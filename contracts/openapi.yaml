@@ -734,7 +734,7 @@ components:
       in: header
       required: true
       description: Creata dall'app, conservata 24 ore
-      schema: { type: string, minLength: 16, maxLength: 64 }
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,64}$' }
     SeCorrisponde:
       name: If-Match
       in: header

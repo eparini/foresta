@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -166,8 +167,8 @@ private fun Chat() {
 private fun Moduli() {
     var usaApp by remember { mutableStateOf(true) }
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RiquadroScelta("Userà l’app", "Lo inviti con il suo account Google", usaApp, { usaApp = true })
-        RiquadroScelta("Non userà l’app", "Serve a raggruppare documenti ed eventi", !usaApp, { usaApp = false })
+        RiquadroScelta("Userà l’app", "Lo inviti con il suo account Google", usaApp, { usaApp = true }, Modifier.fillMaxWidth())
+        RiquadroScelta("Non userà l’app", "Serve a raggruppare documenti ed eventi", !usaApp, { usaApp = false }, Modifier.fillMaxWidth())
     }
     CampoTesto("Nome", rememberTextFieldState("Paola"))
     CampoTesto("Email Google", rememberTextFieldState("paola@"), errore = "Controlla l’indirizzo")

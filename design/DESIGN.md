@@ -108,7 +108,7 @@ Niente testo sotto i 13 sp. Iniziale maiuscola solo per la prima parola.
 ## 8. Movimento e accessibilità
 
 - Transizioni tra 150 e 250 ms, solo per spiegare un cambiamento. Rispettare la riduzione delle animazioni.
-- Con testo al 200% le righe crescono in altezza e il valore va a capo sotto il titolo; la frase del giorno può superare le 2 righe e la fascia cresce.
+- Con testo al 200% le righe crescono in altezza e il valore va a capo sotto il titolo; la frase del giorno può superare le 2 righe e la fascia cresce. Le etichette della navigazione crescono solo finché c'è spazio, senza essere tagliate.
 - Contrasto minimo 4,5:1. Il testo su `sole`, `alba` e `foglia` è sempre `bosco`.
 - TalkBack legge ogni riga come un unico elemento: "Bolletta della luce, scade lunedì 28, 84 euro e 30".
 - Gli alberi sono ignorati da TalkBack.
