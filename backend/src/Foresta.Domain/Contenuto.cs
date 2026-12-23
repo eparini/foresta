@@ -1,0 +1,170 @@
+namespace Foresta.Domain;
+
+public enum Categoria { Documento, Immagine, Audio, Nota }
+
+public enum Origine { Condivisione, Scanner, Registrazione, Incolla, Scritta, Chat, File }
+
+public enum StatoContenuto { InCaricamento, InElaborazione, DaVerificare, Pronto, Errore }
+
+public enum TipoDocumento
+{
+    Bolletta, Fattura, Ricevuta, Ricetta, Referto, Circolare, Contratto,
+    Assicurazione, Fiscale, Garanzia, Identita, Nota, Altro,
+}
+
+public sealed record Contenuto
+{
+    public static readonly TimeSpan PermanenzaCestino = TimeSpan.FromDays(30);
+
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public int SchemaVersione { get; init; } = 1;
+    public required Categoria Categoria { get; init; }
+    public required Origine Origine { get; init; }
+    public required StatoContenuto Stato { get; init; }
+    public string Visibilita { get; init; } = "famiglia";
+    public string? LottoId { get; init; }
+    public required string Titolo { get; init; }
+    public TipoDocumento? TipoDocumento { get; init; }
+    public string? Riassunto { get; init; }
+
+    /// <summary>Vuoto significa tutta la famiglia (F-CAT-02).</summary>
+    public IReadOnlyList<string> PersoneIds { get; init; } = [];
+    public IReadOnlyList<string> AreeIds { get; init; } = [];
+    public DateOnly? DataDocumento { get; init; }
+    public required DateTimeOffset DataRiferimento { get; init; }
+    public DatiEstratti DatiEstratti { get; init; } = new();
+    public IReadOnlyList<string> CampiCorretti { get; init; } = [];
+
+    /// <summary>La prima domanda aperta; le altre restano in <see cref="AltreDomande"/>.</summary>
+    public DomandaVerifica? DomandaVerifica { get; init; }
+    public IReadOnlyList<DomandaVerifica> AltreDomande { get; init; } = [];
+
+    /// <summary>Solo per le note. Per i file il testo sta in `testo.json`.</summary>
+    public string? Testo { get; init; }
+    public FileContenuto? File { get; init; }
+    public Elaborazione Elaborazione { get; init; } = new();
+    public required string CreatoDa { get; init; }
+    public required DateTimeOffset CreatoIl { get; init; }
+    public required DateTimeOffset AggiornatoIl { get; init; }
+    public string? EliminatoDa { get; init; }
+    public DateTimeOffset? EliminatoIl { get; init; }
+
+    public Contenuto AvviaElaborazione(DateTimeOffset adesso) =>
+        EliminatoIl is null && Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore
+            ? this with { Stato = StatoContenuto.InElaborazione, AggiornatoIl = adesso }
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>F-CAT-03. Le note non diventano mai `da_verificare` (SPEC 8.3).</summary>
+    public Contenuto ConcludiElaborazione(IReadOnlyList<DomandaVerifica> domande, DateTimeOffset adesso)
+    {
+        if (Stato != StatoContenuto.InElaborazione)
+        {
+            throw RegolaViolata.StatoNonCompatibile();
+        }
+
+        var aperte = Categoria == Categoria.Nota
+            ? []
+            : domande.Where(d => !CampiCorretti.Contains(d.Campo)).ToList();
+        return ConDomande(aperte) with { AggiornatoIl = adesso };
+    }
+
+    public Contenuto SegnaErrore(string codice, DateTimeOffset adesso) =>
+        Stato == StatoContenuto.InElaborazione
+            ? this with
+            {
+                Stato = StatoContenuto.Errore,
+                Elaborazione = Elaborazione with { Errore = codice },
+                AggiornatoIl = adesso,
+            }
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>F-CAT-05: registra i campi corretti da una persona e chiude le domande relative.</summary>
+    public Contenuto RegistraCorrezione(IReadOnlyCollection<string> campi, DateTimeOffset adesso)
+    {
+        if (EliminatoIl is not null || Stato == StatoContenuto.InCaricamento)
+        {
+            throw RegolaViolata.StatoNonCompatibile();
+        }
+
+        var corretto = this with
+        {
+            CampiCorretti = [.. CampiCorretti.Union(campi)],
+            AggiornatoIl = adesso,
+        };
+        if (Stato != StatoContenuto.DaVerificare || DomandaVerifica is null)
+        {
+            return corretto;
+        }
+
+        return corretto.ConDomande(
+            [.. AltreDomande.Prepend(DomandaVerifica).Where(d => !campi.Contains(d.Campo))]);
+    }
+
+    public Contenuto Elimina(string membroId, DateTimeOffset adesso) =>
+        EliminatoIl is not null ? this : this with { EliminatoDa = membroId, EliminatoIl = adesso, AggiornatoIl = adesso };
+
+    public Contenuto Ripristina(DateTimeOffset adesso) =>
+        EliminatoIl is null ? this : this with { EliminatoDa = null, EliminatoIl = null, AggiornatoIl = adesso };
+
+    public bool DaCancellare(DateTimeOffset adesso) => adesso >= EliminatoIl + PermanenzaCestino;
+
+    private Contenuto ConDomande(IReadOnlyList<DomandaVerifica> domande) => this with
+    {
+        Stato = domande.Count == 0 ? StatoContenuto.Pronto : StatoContenuto.DaVerificare,
+        DomandaVerifica = domande.Count == 0 ? null : domande[0],
+        AltreDomande = [.. domande.Skip(1)],
+    };
+}
+
+public sealed record DatiEstratti
+{
+    public string? Fornitore { get; init; }
+    public long? ImportoCentesimi { get; init; }
+    public string? Valuta { get; init; }
+    public DateOnly? Scadenza { get; init; }
+    public DateOnly? PeriodoDa { get; init; }
+    public DateOnly? PeriodoA { get; init; }
+}
+
+public sealed record FileContenuto
+{
+    public required string NomeOriginale { get; init; }
+    public required string Mime { get; init; }
+    public required long Byte { get; init; }
+    public required string Sha256 { get; init; }
+    public int? Pagine { get; init; }
+}
+
+public sealed record Elaborazione
+{
+    public int Tentativi { get; init; }
+    public string? Modello { get; init; }
+    public string? VersionePrompt { get; init; }
+    public string? Errore { get; init; }
+}
+
+/// <param name="Campo">Nome del campo come nel JSON, per esempio `personeIds`.</param>
+public sealed record DomandaVerifica(
+    string Id, string Campo, string Domanda, IReadOnlyList<OpzioneVerifica> Opzioni);
+
+/// <param name="Valori">Valori da applicare al campo se l'opzione viene scelta.</param>
+public sealed record OpzioneVerifica(string Id, string Etichetta, IReadOnlyList<string> Valori);
+
+public sealed record Frammento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public required int Ordine { get; init; }
+    public int? Pagina { get; init; }
+    public double? InizioSecondi { get; init; }
+    public required string Testo { get; init; }
+    public IReadOnlyList<float> Vettore { get; init; } = [];
+    public required string ModelloVettore { get; init; }
+    public IReadOnlyList<string> PersoneIds { get; init; } = [];
+    public IReadOnlyList<string> AreeIds { get; init; } = [];
+    public TipoDocumento? TipoDocumento { get; init; }
+    public DateOnly? DataDocumento { get; init; }
+    public bool Attivo { get; init; } = true;
+}

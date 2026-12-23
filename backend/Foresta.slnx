@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Foresta.Api/Foresta.Api.csproj" />
+    <Project Path="src/Foresta.Application/Foresta.Application.csproj" />
+    <Project Path="src/Foresta.Domain/Foresta.Domain.csproj" />
+    <Project Path="src/Foresta.Infrastructure/Foresta.Infrastructure.csproj" />
+    <Project Path="src/Foresta.Jobs/Foresta.Jobs.csproj" />
+    <Project Path="src/Foresta.Worker/Foresta.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Foresta.Api.Tests/Foresta.Api.Tests.csproj" />
+    <Project Path="tests/Foresta.Domain.Tests/Foresta.Domain.Tests.csproj" />
+    <Project Path="tests/Foresta.Infrastructure.Tests/Foresta.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

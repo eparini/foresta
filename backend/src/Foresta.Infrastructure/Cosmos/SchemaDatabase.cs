@@ -1,0 +1,68 @@
+using System.Collections.ObjectModel;
+using Microsoft.Azure.Cosmos;
+
+namespace Foresta.Infrastructure.Cosmos;
+
+/// <summary>Contenitori di SPEC 7.2. Li crea il deploy.</summary>
+public static class SchemaDatabase
+{
+    public const string Nome = "foresta";
+    public const string Frammenti = "frammenti-v1";
+    public const int DimensioniVettore = 1536;
+
+    private const int SoloSeIndicatoNelDocumento = -1;
+    private const int Giorno = 24 * 60 * 60;
+
+    /// <param name="testoItaliano">
+    /// Indice full-text in italiano: è in anteprima e va prima attivato sull'account. Senza, la
+    /// ricerca usa solo i vettori e un filtro testuale.
+    /// </param>
+    public static IReadOnlyList<ContainerProperties> Contenitori(bool testoItaliano) =>
+    [
+        new("utenti", "/id"),
+        new("sessioni", "/utenteId") { DefaultTimeToLive = SoloSeIndicatoNelDocumento },
+        new("inviti", "/email") { DefaultTimeToLive = SoloSeIndicatoNelDocumento },
+        new("famiglie", "/famigliaId"),
+        new("contenuti", "/famigliaId"),
+        CreaFrammenti(testoItaliano),
+        new("eventi", "/famigliaId"),
+        new("pagamenti", "/famigliaId"),
+        new("liste", "/famigliaId"),
+        new("conversazioni", "/membroId"),
+        new("notifiche", "/famigliaId") { DefaultTimeToLive = 60 * Giorno },
+        new("briefing", "/membroId") { DefaultTimeToLive = 7 * Giorno },
+    ];
+
+    private static ContainerProperties CreaFrammenti(bool testoItaliano)
+    {
+        var contenitore = new ContainerProperties(Frammenti, "/famigliaId")
+        {
+            VectorEmbeddingPolicy = new VectorEmbeddingPolicy(new Collection<Embedding>
+            {
+                new()
+                {
+                    Path = "/vettore",
+                    DataType = VectorDataType.Float32,
+                    DistanceFunction = DistanceFunction.Cosine,
+                    Dimensions = DimensioniVettore,
+                },
+            }),
+        };
+        var indici = contenitore.IndexingPolicy;
+        indici.IncludedPaths.Add(new IncludedPath { Path = "/*" });
+        indici.ExcludedPaths.Add(new ExcludedPath { Path = "/vettore/*" });
+        indici.VectorIndexes.Add(new VectorIndexPath { Path = "/vettore", Type = VectorIndexType.QuantizedFlat });
+
+        if (testoItaliano)
+        {
+            contenitore.FullTextPolicy = new FullTextPolicy
+            {
+                DefaultLanguage = "it-IT",
+                FullTextPaths = [new FullTextPath { Path = "/testo", Language = "it-IT" }],
+            };
+            indici.FullTextIndexes.Add(new FullTextIndexPath { Path = "/testo" });
+        }
+
+        return contenitore;
+    }
+}

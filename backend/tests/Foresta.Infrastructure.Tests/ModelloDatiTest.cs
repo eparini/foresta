@@ -1,0 +1,111 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Foresta.Domain;
+using Foresta.Infrastructure.Cosmos;
+using Microsoft.Azure.Cosmos;
+
+namespace Foresta.Infrastructure.Tests;
+
+/// <summary>Il codice resta allineato agli esempi di SPEC.md e agli enum del contratto.</summary>
+public partial class ModelloDatiTest
+{
+    private static readonly string Radice = TrovaRadice();
+
+    [Theory]
+    [InlineData("### 7.3 Contenuto", typeof(Contenuto))]
+    [InlineData("### 7.4 Frammento", typeof(Frammento))]
+    [InlineData("### 7.5 Evento", typeof(Evento))]
+    [InlineData("### 7.6 Pagamento", typeof(Pagamento))]
+    public void Gli_esempi_della_specifica_si_leggono_e_riscrivono_uguali(string titolo, Type tipo)
+    {
+        var spec = File.ReadAllText(Path.Combine(Radice, "SPEC.md"));
+        var esempio = JsonNode.Parse(BloccoJson().Match(spec, spec.IndexOf(titolo, StringComparison.Ordinal)).Groups[1].Value)!.AsObject();
+
+        var oggetto = JsonSerializer.Deserialize(esempio, tipo, FormatoJson.Opzioni);
+        var riscritto = JsonSerializer.SerializeToNode(oggetto, tipo, FormatoJson.Opzioni)!.AsObject();
+
+        foreach (var (nome, valore) in esempio)
+        {
+            Assert.True(riscritto.ContainsKey(nome), $"Manca {nome}");
+            Assert.True(Uguali(valore, riscritto[nome]), $"{nome}: {valore} diverso da {riscritto[nome]}");
+        }
+    }
+
+    [Theory]
+    [InlineData(typeof(Categoria))]
+    [InlineData(typeof(Origine))]
+    [InlineData(typeof(StatoContenuto))]
+    [InlineData(typeof(TipoDocumento))]
+    [InlineData(typeof(Ruolo))]
+    [InlineData(typeof(Colore))]
+    [InlineData(typeof(IconaArea))]
+    public void Gli_enum_coincidono_con_il_contratto(Type tipo)
+    {
+        var contratto = File.ReadAllText(Path.Combine(Radice, "contracts", "openapi.yaml"));
+        var definizione = Regex.Match(contratto, $@"^    {tipo.Name}:\n(?:      .*\n)*?      enum: \[(.*)\]", RegexOptions.Multiline);
+        Assert.True(definizione.Success, $"{tipo.Name} non trovato nel contratto");
+
+        var attesi = definizione.Groups[1].Value.Split(", ").Order();
+        var presenti = Enum.GetValues(tipo).Cast<object>()
+            .Select(v => JsonSerializer.Serialize(v, tipo, FormatoJson.Opzioni).Trim('"')).Order();
+        Assert.Equal(attesi, presenti);
+    }
+
+    [Fact]
+    public void I_contenitori_sono_quelli_della_specifica()
+    {
+        var spec = File.ReadAllText(Path.Combine(Radice, "SPEC.md"));
+        var sezione = spec[spec.IndexOf("### 7.2", StringComparison.Ordinal)..spec.IndexOf("### 7.3", StringComparison.Ordinal)];
+        var attesi = RigaContenitore().Matches(sezione).Select(m => (m.Groups[1].Value, m.Groups[2].Value));
+
+        Assert.Equal(attesi, SchemaDatabase.Contenitori(testoItaliano: true).Select(c => (c.Id, c.PartitionKeyPath)));
+    }
+
+    [Fact] // SPEC 7.4
+    public void Il_vettore_ha_il_suo_indice_ed_e_escluso_da_quello_normale()
+    {
+        var frammenti = SchemaDatabase.Contenitori(testoItaliano: true).Single(c => c.Id == SchemaDatabase.Frammenti);
+
+        var vettore = Assert.Single(frammenti.VectorEmbeddingPolicy.Embeddings);
+        Assert.Equal((1536, DistanceFunction.Cosine), ((int)vettore.Dimensions, vettore.DistanceFunction));
+        Assert.Equal(VectorIndexType.QuantizedFlat, Assert.Single(frammenti.IndexingPolicy.VectorIndexes).Type);
+        Assert.Contains(frammenti.IndexingPolicy.ExcludedPaths, p => p.Path == "/vettore/*");
+        Assert.Equal("it-IT", frammenti.FullTextPolicy.DefaultLanguage);
+
+        var senzaTesto = SchemaDatabase.Contenitori(testoItaliano: false).Single(c => c.Id == SchemaDatabase.Frammenti);
+        Assert.Empty(senzaTesto.IndexingPolicy.FullTextIndexes);
+    }
+
+    /// <summary>Confronta gli istanti per valore: "…00Z" e "…00+00:00" sono lo stesso momento.</summary>
+    private static bool Uguali(JsonNode? a, JsonNode? b)
+    {
+        if (a is JsonObject oggetto)
+        {
+            return b is JsonObject altro && oggetto.All(p => altro.ContainsKey(p.Key) && Uguali(p.Value, altro[p.Key]));
+        }
+
+        return JsonNode.DeepEquals(a, b)
+            || (a?.GetValueKind() == JsonValueKind.String && b?.GetValueKind() == JsonValueKind.String
+                && a.GetValue<string>().EndsWith('Z')
+                && DateTimeOffset.TryParse(a.GetValue<string>(), out var x)
+                && DateTimeOffset.TryParse(b.GetValue<string>(), out var y) && x == y);
+    }
+
+    private static string TrovaRadice()
+    {
+        var cartella = new DirectoryInfo(AppContext.BaseDirectory);
+        while (cartella is not null && !File.Exists(Path.Combine(cartella.FullName, "SPEC.md")))
+        {
+            cartella = cartella.Parent;
+        }
+
+        return cartella?.FullName ?? throw new InvalidOperationException("SPEC.md non trovato");
+    }
+
+    [GeneratedRegex(@"```json\r?\n(.*?)```", RegexOptions.Singleline)]
+    private static partial Regex BloccoJson();
+
+    [GeneratedRegex(@"^\| `([a-z0-9-]+)` \| `(/\w+)` \|", RegexOptions.Multiline)]
+    private static partial Regex RigaContenitore();
+}

@@ -1,0 +1,107 @@
+namespace Foresta.Domain;
+
+public enum Ruolo { Amministratore, Membro }
+
+public enum Colore { Bosco, Sole, Petalo, Germoglio, Cielo, Lilla }
+
+/// <summary>Documenti del contenitore `famiglie`, distinti da `tipo`.</summary>
+public sealed record Famiglia
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "famiglia";
+    public int SchemaVersione { get; init; } = 1;
+    public required string Nome { get; init; }
+    public required DateTimeOffset CreatoIl { get; init; }
+}
+
+public sealed record Membro
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "membro";
+    public int SchemaVersione { get; init; } = 1;
+    public required string Nome { get; init; }
+    public IReadOnlyList<string> Soprannomi { get; init; } = [];
+    public required Colore Colore { get; init; }
+
+    /// <summary>Nullo per un membro senza account.</summary>
+    public string? UtenteId { get; init; }
+    public Ruolo? Ruolo { get; init; }
+    public string? FotoVersione { get; init; }
+
+    /// <summary>F-NUC-07: identificativo ed etichette restano gli stessi.</summary>
+    public Membro CollegaAccount(string utenteId) =>
+        UtenteId is null
+            ? this with { UtenteId = utenteId, Ruolo = Domain.Ruolo.Membro }
+            : throw RegolaViolata.StatoNonCompatibile();
+}
+
+/// <summary>Regole che riguardano l'insieme dei membri.</summary>
+public static class RegoleMembri
+{
+    /// <summary>F-NUC-12, F-NUC-09.</summary>
+    public static Membro CambiaRuolo(IReadOnlyCollection<Membro> membri, string membroId, Ruolo ruolo)
+    {
+        var membro = membri.Single(m => m.Id == membroId);
+        if (membro.UtenteId is null)
+        {
+            throw RegolaViolata.StatoNonCompatibile();
+        }
+
+        if (ruolo != Ruolo.Amministratore)
+        {
+            RichiediAltroAmministratore(membri, membro);
+        }
+
+        return membro with { Ruolo = ruolo };
+    }
+
+    /// <summary>F-NUC-09.</summary>
+    public static void VerificaRimozione(IReadOnlyCollection<Membro> membri, string membroId) =>
+        RichiediAltroAmministratore(membri, membri.Single(m => m.Id == membroId));
+
+    private static void RichiediAltroAmministratore(IEnumerable<Membro> membri, Membro membro)
+    {
+        if (membro.Ruolo == Ruolo.Amministratore
+            && !membri.Any(m => m.Id != membro.Id && m.Ruolo == Ruolo.Amministratore))
+        {
+            throw new RegolaViolata("ultimo_amministratore");
+        }
+    }
+}
+
+public enum IconaArea { Casa, Auto, Salute, Scuola, Redditi, Bollette, Altro }
+
+public sealed record Area
+{
+    public const string IdAltro = "area-altro";
+
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "area";
+    public int SchemaVersione { get; init; } = 1;
+    public required string Nome { get; init; }
+    public required IconaArea Icona { get; init; }
+    public required int Ordine { get; init; }
+    public bool Archiviata { get; init; }
+
+    public bool Protetta => Id == IdAltro;
+
+    public Area Archivia() =>
+        Protetta ? throw new RegolaViolata("area_protetta") : this with { Archiviata = true };
+
+    /// <summary>F-NUC-10: le aree scelte alla creazione, con Altro sempre in fondo.</summary>
+    public static IReadOnlyList<Area> Iniziali(string famigliaId, IReadOnlyCollection<string>? scelte = null) =>
+        [.. Enum.GetValues<IconaArea>()
+            .Select(icona => (icona, id: $"area-{icona.ToString().ToLowerInvariant()}"))
+            .Where(a => a.id == IdAltro || scelte is null || scelte.Contains(a.id))
+            .Select((a, indice) => new Area
+            {
+                Id = a.id,
+                FamigliaId = famigliaId,
+                Nome = a.icona.ToString(),
+                Icona = a.icona,
+                Ordine = indice,
+            })];
+}
