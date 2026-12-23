@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Aggiungi un contenuto</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #eaf1de; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<header style="flex: none; background: #fbe9b4; padding: 12px 16px 12px 20px; min-height: 48px; display: flex; align-items: center; gap: 8px"><a href="Main.dc.html" aria-label="Torna alla home" style="flex: none; width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; min-height: 44px; display: flex; align-items: center">Aggiungi</h1></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<button style="border: 0; border-radius: 22px; background: #f8bf3c; color: #17402c; min-height: 92px; padding: 0 20px; display: flex; align-items: center; gap: 16px; text-align: left"><svg aria-hidden="true" width="52" height="52" viewBox="6 6 28 28" style="flex: none"><path d="M10 16v-4a2 2 0 0 1 2-2h4M24 10h4a2 2 0 0 1 2 2v4M30 24v4a2 2 0 0 1-2 2h-4M16 30h-4a2 2 0 0 1-2-2v-4M12 20h16" fill="none" stroke="#17402c" stroke-width="2.600" stroke-linecap="round"></path></svg><span style="display: flex; flex-direction: column"><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 21px">Scansiona un documento</b><span style="font-size: 15px">Una o più pagine</span></span></button>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px"><button style="border: 0; border-radius: 22px; background: #ffffff; color: #17402c; min-height: 64px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; text-align: left"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M11 11h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zm1 14h16l-5-7-4 5-3-3zM15 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="#17402c" fill-rule="evenodd"></path></svg>Foto o file</button><a href="Registra.dc.html" style="border: 0; border-radius: 22px; background: #ffffff; color: #17402c; min-height: 64px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; text-align: left; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><rect x="16" y="8" width="8" height="15" rx="4" fill="#17402c"></rect><path d="M12 19a8 8 0 0 0 16 0M20 27v5" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round"></path></svg>Registra</a><a href="Nota.dc.html" style="border: 0; border-radius: 22px; background: #ffffff; color: #17402c; min-height: 64px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; text-align: left; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M11 28l1-5L25 10l5 5-13 13zM22 29h8v-2h-6z" fill="#17402c"></path></svg>Scrivi nota</a><a href="Nota.dc.html" style="border: 0; border-radius: 22px; background: #ffffff; color: #17402c; min-height: 64px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; text-align: left; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M15 11h-3a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V12a1 1 0 0 0-1-1h-3v3H15zM17 8h6v4h-6z" fill="#17402c"></path></svg>Incolla</a></div>
+<p style="margin: 0 4px; font-size: 14px; color: #4d6656">Da WhatsApp e dalle altre app puoi usare Condividi e scegliere Foresta.</p>
+<h2 style="margin: 4px 4px -4px; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Appena aggiunti</h2>
+<sc-if value="{{ dubbio }}" hint-placeholder-val="{{ true }}"><section style="background: #17402c; color: #ffffff; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px"><div><p style="margin: 0; font-size: 14px; color: #cfe6d2">Circolare gita scolastica</p><p style="margin: 3px 0 0; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 20px">Per chi è?</p></div><div style="display: flex; gap: 8px"><button onClick="{{ giulia }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; flex: 1; background: #f8bf3c; color: #17402c">Giulia</button><button onClick="{{ tutti }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; flex: 1; background: #2b5a42; color: #ffffff">Tutta la famiglia</button></div></section></sc-if>
+<section style="background: #ffffff; border-radius: 22px; padding: 4px 16px; display: flex; flex-direction: column"><sc-if value="{{ fatto }}" hint-placeholder-val="{{ false }}"><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M20 10l13 6-13 6-13-6zM12 21v5c3 4 13 4 16 0v-5l-8 4z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Circolare gita scolastica</b><span style="font-size: 14px; color: #4d6656">{{ per }}</span></span></a>
+</sc-if><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#f6d3d8"></rect><path d="M17 10h6v7h7v6h-7v7h-6v-7h-7v-6h7z" fill="#a3283f"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Ricetta del pediatra</b><span style="font-size: 14px; color: #4d6656">Sto leggendo il testo</span></span></a>
+<a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#fbe9b4"></rect><path d="M22 8L12 22h7l-2 10 11-15h-7z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Bolletta della luce</b><span style="font-size: 14px; color: #4d6656">Archiviata in Casa e Bollette</span></span></a>
+</section>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<nav aria-label="Principale" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; text-align: center; font-size: 13px; font-weight: 600">
+<a href="Main.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#4d6656"><path d="M12 2l5 8h-2.500l4.500 8H5l4.500-8H7zM11 18h2v4h-2z"></path></svg>Home</a>
+<a href="Calendario.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="4"></rect><path d="M8 3v4M16 3v4M4 11h16"></path></svg>Calendario</a>
+<a href="Aggiungi.dc.html" aria-label="Aggiungi" style="justify-self: center; width: 56px; height: 52px; border: 0; border-radius: 20px; background: #f8bf3c; display: grid; place-items: center; padding: 0; text-decoration: none"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="#17402c" stroke-width="2.600" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></a>
+<a href="Archivio.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Archivio</a>
+<a href="Liste.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l1.500 1.500L8 6M4 16l1.500 1.500L8 15M12 7h8M12 16h8"></path></svg>Liste</a>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { per: '' }; }
+  renderVals() {
+    const s = this.state.per; return { dubbio: !s, fatto: !!s, per: s ? 'Scuola, ' + s : '', giulia: () => this.setState({ per: 'Giulia' }), tutti: () => this.setState({ per: 'tutta la famiglia' }) };
+  }
+}
+</script>
+</body>
+</html>

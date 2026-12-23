@@ -1,0 +1,1362 @@
+openapi: 3.0.3
+info:
+  title: Foresta API
+  version: 1.0.0
+  description: |
+    Contratto della fase 1 (Archivio). Approvato il 23 dicembre 2026.
+
+    Copre accesso, nucleo, membri, inviti, aree, contenuti, catalogazione e cestino.
+    Le fasi successive aggiungono percorsi, senza cambiare quelli già pubblicati.
+
+    **Convenzioni**
+
+    - Identificativi ULID. Fanno eccezione le aree iniziali (`area-casa`, `area-altro`…).
+    - Istanti in UTC, ISO 8601. Date senza orario `YYYY-MM-DD`. Importi in centesimi interi.
+    - `famigliaId` e `membroId` di chi chiama vengono dalla sessione e non si inviano mai.
+    - Una risorsa di un altro nucleo risponde sempre `404`, mai `403`.
+    - Creazioni: `Idempotency-Key` obbligatoria. La stessa chiave con lo stesso corpo restituisce
+      la risposta originale; con un corpo diverso risponde `409 chiave_riutilizzata`.
+    - Modifiche: `If-Match` obbligatorio, con il valore di `etag` della risorsa.
+      Se manca `428`, se è superato `412`.
+    - `PATCH`: un campo assente resta com'è. Per svuotare un campo si usa `campiDaAzzerare`.
+    - Errori in formato Problem Details (RFC 9457), con `codice` stabile per l'app.
+    - I campi e i valori di enumerazione sconosciuti vanno tollerati dal client.
+servers:
+  - url: http://localhost:8080/v1
+    description: Sviluppo locale
+security:
+  - sessione: []
+tags:
+  - name: Accesso
+  - name: Famiglia
+  - name: Inviti
+  - name: Aree
+  - name: Contenuti
+  - name: Cestino
+  - name: Servizio
+
+paths:
+  /auth/google:
+    post:
+      tags: [Accesso]
+      operationId: accediConGoogle
+      summary: Scambia il token Google con una sessione Foresta (F-NUC-01)
+      description: |
+        Riesce per ogni email Google verificata, anche non invitata: in quel caso `GET /io` non
+        contiene alcun nucleo né dato altrui.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessoGoogle' }
+      responses:
+        '200':
+          description: Sessione aperta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sessione' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /auth/rinnova:
+    post:
+      tags: [Accesso]
+      operationId: rinnovaSessione
+      summary: Ruota il refresh token
+      description: |
+        Il refresh token usato non vale più. Se un token già ruotato viene ripresentato, tutta la
+        catena di sessioni di quel dispositivo è revocata.
+        Il rinnovo ripetuto entro 60 secondi dallo stesso dispositivo (risposta persa in rete)
+        non è considerato un riuso.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshToken' }
+      responses:
+        '200':
+          description: Nuova coppia di token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sessione' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /auth/esci:
+    post:
+      tags: [Accesso]
+      operationId: esci
+      summary: Chiude la sessione di questo dispositivo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshToken' }
+      responses:
+        '204': { description: Sessione chiusa. Risponde così anche se era già chiusa }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /io:
+    get:
+      tags: [Accesso]
+      operationId: leggiIo
+      summary: Profilo, nucleo e inviti in attesa (F-NUC-02)
+      responses:
+        '200':
+          description: Stato di chi ha effettuato l'accesso
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Io' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /famiglia:
+    get:
+      tags: [Famiglia]
+      operationId: leggiFamiglia
+      summary: Nucleo con membri, inviti in attesa e aree (F-IMP-02)
+      responses:
+        '200':
+          description: Nucleo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Famiglia' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    post:
+      tags: [Famiglia]
+      operationId: creaFamiglia
+      summary: Crea il nucleo (F-NUC-02, F-NUC-03, F-NUC-04, F-NUC-10)
+      description: |
+        Chi crea diventa amministratore. `403 creazione_non_abilitata` se l'email non è in
+        configurazione, `409 gia_in_una_famiglia` se l'account appartiene già a un nucleo.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovaFamiglia' }
+      responses:
+        '201':
+          description: Nucleo creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Famiglia' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/membri:
+    post:
+      tags: [Famiglia]
+      operationId: creaMembro
+      summary: Aggiunge un membro senza account (F-NUC-06). Solo amministratore
+      description: Un membro con account nasce da `POST /famiglia/inviti` e dall'accettazione.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoMembro' }
+      responses:
+        '201':
+          description: Membro creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membro' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/membri/{membroId}:
+    parameters:
+      - $ref: '#/components/parameters/MembroId'
+    patch:
+      tags: [Famiglia]
+      operationId: modificaMembro
+      summary: Modifica nome, soprannomi, colore e ruolo (F-IMP-04, F-IMP-07, F-NUC-12)
+      description: |
+        Un amministratore modifica chiunque; gli altri solo sé stessi, e mai il ruolo.
+        `409 ultimo_amministratore` se non ne resterebbe nessuno, `409 stato_non_compatibile` se si
+        dà un ruolo a chi non ha account.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaMembro' }
+      responses:
+        '200':
+          description: Membro aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membro' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Famiglia]
+      operationId: rimuoviMembro
+      summary: Rimuove un membro (F-NUC-08, F-NUC-09, F-IMP-05). Solo amministratore
+      description: |
+        Con account: le sessioni smettono di valere subito, compresi i token di accesso già
+        emessi. Senza account: contenuti ed eventi perdono l'etichetta ma non si cancellano.
+        `409 ultimo_amministratore` se non ne resterebbe nessuno.
+      responses:
+        '204': { description: Membro rimosso }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/membri/{membroId}/foto:
+    parameters:
+      - $ref: '#/components/parameters/MembroId'
+    get:
+      tags: [Famiglia]
+      operationId: leggiFotoMembro
+      summary: Foto del membro
+      description: L'app la conserva usando `fotoVersione` del membro come chiave.
+      responses:
+        '200':
+          description: Immagine
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    put:
+      tags: [Famiglia]
+      operationId: impostaFotoMembro
+      summary: Imposta la foto (F-NUC-06, F-IMP-04)
+      description: JPEG già ridotto dall'app, al massimo 1 MB. Stessi permessi di `modificaMembro`.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Membro con la nuova `fotoVersione`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membro' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '413': { $ref: '#/components/responses/TroppoGrande' }
+    delete:
+      tags: [Famiglia]
+      operationId: eliminaFotoMembro
+      summary: Toglie la foto e torna all'iniziale
+      responses:
+        '204': { description: Foto tolta }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /famiglia/inviti:
+    post:
+      tags: [Inviti]
+      operationId: creaInvito
+      summary: Invita un'email (F-NUC-05, F-NUC-07, F-IMP-03). Solo amministratore
+      description: |
+        Con `membroId` collega un membro senza account esistente, che conserva identificativo e
+        tag. Senza, il membro viene creato all'accettazione con `nome` e `colore`.
+        L'app compone il testo da condividere. `409 gia_presente` se l'email è già nel nucleo o
+        ha già un invito in attesa.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoInvito' }
+      responses:
+        '201':
+          description: Invito creato, valido 7 giorni
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invito' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/inviti/{invitoId}:
+    parameters:
+      - $ref: '#/components/parameters/InvitoId'
+    delete:
+      tags: [Inviti]
+      operationId: revocaInvito
+      summary: Revoca un invito in attesa (F-IMP-06). Solo amministratore
+      responses:
+        '204': { description: Invito revocato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /inviti/{invitoId}/accetta:
+    parameters:
+      - $ref: '#/components/parameters/InvitoId'
+    post:
+      tags: [Inviti]
+      operationId: accettaInvito
+      summary: Entra nel nucleo (F-NUC-02, F-NUC-11)
+      description: |
+        L'invito si cerca solo tra quelli dell'email verificata di chi chiama. Con un'altra email
+        la risposta è `404`, senza rivelare che l'invito esiste. `410 invito_non_valido` se è
+        scaduto o revocato, `409 gia_in_una_famiglia` se l'account ha già un nucleo.
+        Ripetere l'accettazione riuscita restituisce lo stesso risultato.
+      responses:
+        '200':
+          description: Nucleo di cui ora si fa parte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Famiglia' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '410': { $ref: '#/components/responses/NonPiuValido' }
+
+  /inviti/{invitoId}/rifiuta:
+    parameters:
+      - $ref: '#/components/parameters/InvitoId'
+    post:
+      tags: [Inviti]
+      operationId: rifiutaInvito
+      summary: Rifiuta l'invito (schermata Invito)
+      responses:
+        '204': { description: Invito rifiutato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '410': { $ref: '#/components/responses/NonPiuValido' }
+
+  /famiglia/aree:
+    post:
+      tags: [Aree]
+      operationId: creaArea
+      summary: Aggiunge un'area, in fondo prima di Altro (F-NUC-10). Solo amministratore
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovaArea' }
+      responses:
+        '201':
+          description: Area creata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Area' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/aree/{areaId}:
+    parameters:
+      - $ref: '#/components/parameters/AreaId'
+    patch:
+      tags: [Aree]
+      operationId: modificaArea
+      summary: Rinomina, archivia o riattiva (F-NUC-10). Solo amministratore
+      description: |
+        I contenuti conservano l'etichetta di un'area archiviata, che però non è più proposta
+        dall'AI né selezionabile. `409 area_protetta` se si prova ad archiviare Altro.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaArea' }
+      responses:
+        '200':
+          description: Area aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Area' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /famiglia/ordine-aree:
+    put:
+      tags: [Aree]
+      operationId: ordinaAree
+      summary: Riordina le aree in una sola operazione (F-NUC-10). Solo amministratore
+      description: |
+        L'elenco contiene tutte le aree attive, una volta ciascuna, altrimenti
+        `409 elenco_aree_superato`. Vince l'ultima scrittura: non serve `If-Match`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrdineAree' }
+      responses:
+        '200':
+          description: Aree nel nuovo ordine
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Area' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /archivio/conteggi:
+    get:
+      tags: [Contenuti]
+      operationId: leggiConteggi
+      summary: Numeri mostrati in Archivio, Aree, Scheda membro e Impostazioni
+      description: Conta i contenuti fuori dal cestino, tranne `cestino`.
+      responses:
+        '200':
+          description: Conteggi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conteggi' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /contenuti:
+    get:
+      tags: [Contenuti]
+      operationId: elencaContenuti
+      summary: Elenco con ricerca e filtri (F-SEZ-01, F-SEZ-03, F-SEZ-05)
+      description: |
+        Dal più recente per `creatoIl`; nel cestino per `eliminatoIl`. I filtri si sommano.
+        Nella fase 1 `testo` cerca in titolo, riassunto, fornitore e testo delle note. La ricerca
+        dentro i file arriva con la fase 2, senza cambiare questo contratto.
+        I contenuti `in_caricamento` compaiono solo a chi li ha aggiunti.
+      parameters:
+        - name: testo
+          in: query
+          schema: { type: string, minLength: 2, maxLength: 200 }
+        - name: categoria
+          in: query
+          schema: { $ref: '#/components/schemas/Categoria' }
+        - name: tipoDocumento
+          in: query
+          schema: { $ref: '#/components/schemas/TipoDocumento' }
+        - name: membroId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: areaId
+          in: query
+          schema: { $ref: '#/components/schemas/AreaIdValore' }
+        - name: stato
+          in: query
+          description: Ripetibile, per esempio `stato=da_verificare&stato=errore`
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/StatoContenuto' }
+        - name: dal
+          in: query
+          description: Confronta `dataDocumento`; se manca, il giorno di `creatoIl` a Roma
+          schema: { type: string, format: date }
+        - name: al
+          in: query
+          description: Estremo compreso
+          schema: { type: string, format: date }
+        - name: lottoId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: cestino
+          in: query
+          description: Se `true`, solo i contenuti nel cestino
+          schema: { type: boolean, default: false }
+        - name: cursore
+          in: query
+          schema: { type: string, maxLength: 2000 }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Pagina di contenuti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaContenuti' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+    post:
+      tags: [Contenuti]
+      operationId: creaContenuto
+      summary: Nuovo file o nota (F-ACQ-01…10, SPEC 8.1)
+      description: |
+        Con `file` crea il record `in_caricamento` e restituisce dove caricare.
+        Con `nota` salva subito il testo, passa a `in_elaborazione` e non ha `caricamento`.
+
+        **Doppioni (F-ACQ-10).** Se un file attivo del nucleo ha lo stesso SHA-256 risponde
+        `409 file_gia_presente`, con `contenutoEsistenteId`. Per "Aggiungi comunque" si ripete la
+        richiesta con `consentiDoppione: true` e una nuova `Idempotency-Key`.
+        Un file nel cestino non conta come doppione.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoContenuto' }
+      responses:
+        '201':
+          description: Contenuto creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContenutoCreato' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '413': { $ref: '#/components/responses/TroppoGrande' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /contenuti/{contenutoId}:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    get:
+      tags: [Contenuti]
+      operationId: leggiContenuto
+      summary: Dettaglio (F-SEZ-04)
+      responses:
+        '200':
+          description: Contenuto, anche se nel cestino
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contenuto' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    patch:
+      tags: [Contenuti]
+      operationId: modificaContenuto
+      summary: Corregge i dati o risponde alla verifica (F-CAT-05, F-CAT-03)
+      description: |
+        Ogni campo inviato entra in `campiCorretti` e nessuna rielaborazione lo sovrascrive.
+        Con `rispostaVerifica` il server applica l'opzione scelta. Se restano altri dubbi espone il
+        successivo in `domandaVerifica`, altrimenti lo stato diventa `pronto`.
+        Correggere a mano il campo in dubbio chiude allo stesso modo la domanda.
+        `409 stato_non_compatibile` se il contenuto è nel cestino o `in_caricamento`.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaContenuto' }
+      responses:
+        '200':
+          description: Contenuto aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contenuto' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Cestino]
+      operationId: eliminaContenuto
+      summary: Sposta nel cestino per 30 giorni (F-ELI-01, F-ELI-02)
+      description: |
+        Ripeterla non cambia nulla. Un contenuto `in_caricamento` viene invece eliminato subito:
+        è l'annullamento dell'invio.
+      responses:
+        '204': { description: Contenuto nel cestino }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /contenuti/{contenutoId}/caricamento:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    post:
+      tags: [Contenuti]
+      operationId: rinnovaCaricamento
+      summary: Nuovo URL di scrittura quando il precedente è scaduto (F-ACQ-08)
+      description: |
+        L'URL vale 15 minuti, ma la rete può mancare più a lungo. `404` se il record è già stato
+        eliminato (oltre 24 ore): l'app ha ancora la copia locale e ripete `POST /contenuti` con
+        una nuova `Idempotency-Key`.
+      responses:
+        '200':
+          description: Nuovo URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Caricamento' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /contenuti/{contenutoId}/completa:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    post:
+      tags: [Contenuti]
+      operationId: completaCaricamento
+      summary: Fine del caricamento, avvia l'elaborazione (SPEC 8.1)
+      description: |
+        Verifica che il file ci sia e corrisponda a quanto dichiarato: `409 file_mancante` o
+        `409 file_non_corrispondente`. Ripeterla dopo un successo restituisce lo stato corrente.
+      responses:
+        '202':
+          description: Preso in carico. L'app può cancellare la copia locale (F-ACQ-15)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contenuto' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /contenuti/{contenutoId}/file:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    get:
+      tags: [Contenuti]
+      operationId: leggiUrlFile
+      summary: URL di lettura firmato, valido 5 minuti
+      parameters:
+        - name: variante
+          in: query
+          schema:
+            type: string
+            enum: [originale, anteprima]
+            default: originale
+      responses:
+        '200':
+          description: URL firmato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UrlLettura' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /contenuti/{contenutoId}/riprova:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    post:
+      tags: [Contenuti]
+      operationId: riprovaElaborazione
+      summary: Nuova elaborazione dopo un errore (F-CAT-06)
+      description: Ammessa solo nello stato `errore`, altrimenti `409 stato_non_compatibile`.
+      responses:
+        '202':
+          description: Rimesso in coda
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contenuto' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /contenuti/{contenutoId}/ripristina:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    post:
+      tags: [Cestino]
+      operationId: ripristinaContenuto
+      summary: Toglie dal cestino e recupera lo stato precedente
+      responses:
+        '200':
+          description: Contenuto ripristinato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contenuto' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /cestino:
+    delete:
+      tags: [Cestino]
+      operationId: svuotaCestino
+      summary: Cancella in modo definitivo tutto il cestino (F-ELI-05)
+      description: |
+        Riguarda solo ciò che è nel cestino al momento della richiesta. I contenuti spariscono
+        subito; file e testi vengono cancellati in background.
+      responses:
+        '202': { description: Cancellazione avviata }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /salute:
+    get:
+      tags: [Servizio]
+      operationId: verificaSalute
+      summary: Verifica di funzionamento, senza dettagli interni
+      security: []
+      responses:
+        '200':
+          description: Servizio attivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Salute' }
+        '503':
+          description: Una dipendenza non risponde
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Salute' }
+
+components:
+  securitySchemes:
+    sessione:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Token di accesso Foresta, 30 minuti. A ogni richiesta il server controlla anche che il
+        membro esista ancora: senza questo controllo la revoca di F-NUC-08 non sarebbe immediata.
+
+  parameters:
+    ChiaveIdempotenza:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Creata dall'app, conservata 24 ore
+      schema: { type: string, minLength: 16, maxLength: 64 }
+    SeCorrisponde:
+      name: If-Match
+      in: header
+      required: true
+      description: Valore di `etag` letto con la risorsa
+      schema: { type: string }
+    MembroId:
+      name: membroId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    InvitoId:
+      name: invitoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    AreaId:
+      name: areaId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/AreaIdValore' }
+    ContenutoId:
+      name: contenutoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+
+  responses:
+    RichiestaNonValida:
+      description: Dati non validi
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NonAutenticato:
+      description: Sessione assente, scaduta o revocata
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NonPermesso:
+      description: Operazione riservata all'amministratore o non abilitata
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NonTrovato:
+      description: Non esiste, o appartiene a un altro nucleo
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Conflitto:
+      description: Lo stato attuale non permette l'operazione. `codice` dice perché
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NonPiuValido:
+      description: Invito scaduto o revocato
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    VersioneSuperata:
+      description: Qualcun altro ha modificato la risorsa. Rileggere e riprovare
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    VersioneMancante:
+      description: Manca `If-Match`
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    TroppoGrande:
+      description: Oltre i limiti di F-ACQ-03
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    TroppeRichieste:
+      description: Limite di richieste superato
+      headers:
+        Retry-After:
+          description: Secondi da attendere
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+
+  schemas:
+    Ulid:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+      example: 01JFRX0000000000000000000A
+    AreaIdValore:
+      type: string
+      description: ULID, oppure `area-…` per le aree iniziali
+      pattern: '^(area-[a-z]+|[0-9A-HJKMNP-TV-Z]{26})$'
+      example: area-bollette
+    Colore:
+      type: string
+      description: Tavolozza "Scelta colore" di DESIGN.md
+      enum: [bosco, sole, petalo, germoglio, cielo, lilla]
+    Nome:
+      type: string
+      minLength: 1
+      maxLength: 60
+    Soprannomi:
+      type: array
+      maxItems: 10
+      items: { type: string, minLength: 1, maxLength: 40 }
+
+    Problema:
+      type: object
+      required: [title, status, codice]
+      properties:
+        type: { type: string, default: 'about:blank' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: 'Per chi sviluppa. L''app mostra testi propri, scelti da `codice`' }
+        codice: { $ref: '#/components/schemas/CodiceErrore' }
+        traccia: { type: string, description: Identificativo da cercare nei log }
+        errori:
+          type: object
+          description: Per `dati_non_validi`, messaggi per campo
+          additionalProperties:
+            type: array
+            items: { type: string }
+        contenutoEsistenteId:
+          description: Solo per `file_gia_presente`
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+    CodiceErrore:
+      type: string
+      enum:
+        - dati_non_validi
+        - token_google_non_valido
+        - email_non_verificata
+        - sessione_non_valida
+        - solo_amministratore
+        - creazione_non_abilitata
+        - non_trovato
+        - gia_in_una_famiglia
+        - gia_presente
+        - ultimo_amministratore
+        - invito_non_valido
+        - area_protetta
+        - nome_gia_usato
+        - elenco_aree_superato
+        - file_gia_presente
+        - file_troppo_grande
+        - file_mancante
+        - file_non_corrispondente
+        - stato_non_compatibile
+        - chiave_riutilizzata
+        - versione_superata
+        - versione_mancante
+        - troppe_richieste
+        - errore_interno
+
+    AccessoGoogle:
+      type: object
+      required: [idToken]
+      properties:
+        idToken: { type: string, description: Token di identità ottenuto con Credential Manager }
+    RefreshToken:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+    Sessione:
+      type: object
+      required: [tokenAccesso, scadeIl, refreshToken, refreshScadeIl]
+      properties:
+        tokenAccesso: { type: string }
+        scadeIl: { type: string, format: date-time }
+        refreshToken: { type: string }
+        refreshScadeIl: { type: string, format: date-time }
+
+    Io:
+      type: object
+      required: [utenteId, email, membroId, ruolo, invitiRicevuti, puoCreareFamiglia]
+      properties:
+        utenteId: { $ref: '#/components/schemas/Ulid' }
+        email: { type: string, format: email }
+        membroId:
+          type: string
+          nullable: true
+          description: Assente se l'account non fa parte di alcun nucleo
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        ruolo:
+          type: string
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Ruolo' }]
+        invitiRicevuti:
+          type: array
+          items: { $ref: '#/components/schemas/InvitoRicevuto' }
+        puoCreareFamiglia:
+          type: boolean
+          description: Email abilitata (F-NUC-03) e nessun nucleo
+    InvitoRicevuto:
+      type: object
+      description: Il minimo per la schermata Invito, prima di accettare
+      required: [id, famigliaNome, invitatoDa, membri, scadeIl]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        famigliaNome: { type: string }
+        invitatoDa: { type: string, description: Nome di chi invita }
+        membri:
+          type: array
+          items:
+            type: object
+            required: [nome, colore]
+            properties:
+              nome: { type: string }
+              colore: { $ref: '#/components/schemas/Colore' }
+        scadeIl: { type: string, format: date-time }
+
+    Ruolo:
+      type: string
+      enum: [amministratore, membro]
+    NuovaFamiglia:
+      type: object
+      required: [nome, nomeMembro, colore]
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        nomeMembro:
+          description: Nome di chi crea, come lo vedranno gli altri
+          allOf: [{ $ref: '#/components/schemas/Nome' }]
+        colore: { $ref: '#/components/schemas/Colore' }
+        areeIniziali:
+          type: array
+          description: Aree scelte in CreaFamiglia. Se manca, tutte. Altro c'è sempre
+          uniqueItems: true
+          items:
+            type: string
+            enum: [area-casa, area-auto, area-salute, area-scuola, area-redditi, area-bollette]
+    Famiglia:
+      type: object
+      required: [id, nome, membri, inviti, aree]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        nome: { type: string }
+        membri:
+          type: array
+          items: { $ref: '#/components/schemas/Membro' }
+        inviti:
+          type: array
+          description: Solo quelli in attesa
+          items: { $ref: '#/components/schemas/Invito' }
+        aree:
+          type: array
+          description: Nell'ordine scelto, archiviate comprese
+          items: { $ref: '#/components/schemas/Area' }
+
+    Membro:
+      type: object
+      required: [id, nome, soprannomi, colore, haAccount, ruolo, fotoVersione, etag]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        nome: { type: string }
+        soprannomi: { $ref: '#/components/schemas/Soprannomi' }
+        colore: { $ref: '#/components/schemas/Colore' }
+        haAccount: { type: boolean }
+        ruolo:
+          type: string
+          nullable: true
+          description: Assente per chi non ha account
+          allOf: [{ $ref: '#/components/schemas/Ruolo' }]
+        fotoVersione: { type: string, nullable: true, description: Assente se non c'è foto }
+        etag: { type: string }
+    NuovoMembro:
+      type: object
+      required: [nome, colore]
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        soprannomi: { $ref: '#/components/schemas/Soprannomi' }
+        colore: { $ref: '#/components/schemas/Colore' }
+    ModificaMembro:
+      type: object
+      minProperties: 1
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        soprannomi: { $ref: '#/components/schemas/Soprannomi' }
+        colore: { $ref: '#/components/schemas/Colore' }
+        ruolo:
+          description: Solo un amministratore può cambiarlo, e solo a chi ha un account
+          allOf: [{ $ref: '#/components/schemas/Ruolo' }]
+
+    NuovoInvito:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        membroId:
+          description: Membro senza account da collegare. In alternativa a `nome` e `colore`
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        nome:
+          description: Obbligatorio senza `membroId`
+          allOf: [{ $ref: '#/components/schemas/Nome' }]
+        colore:
+          description: Obbligatorio senza `membroId`
+          allOf: [{ $ref: '#/components/schemas/Colore' }]
+    Invito:
+      type: object
+      required: [id, nome, colore, email, membroId, scadeIl]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        nome: { type: string }
+        colore: { $ref: '#/components/schemas/Colore' }
+        email: { type: string, format: email, nullable: true, description: Presente solo per l'amministratore }
+        membroId:
+          type: string
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        scadeIl: { type: string, format: date-time }
+
+    Area:
+      type: object
+      required: [id, nome, icona, archiviata, protetta, etag]
+      properties:
+        id: { $ref: '#/components/schemas/AreaIdValore' }
+        nome: { type: string }
+        icona: { $ref: '#/components/schemas/IconaArea' }
+        archiviata: { type: boolean }
+        protetta: { type: boolean, description: Vero solo per Altro }
+        etag: { type: string }
+    IconaArea:
+      type: string
+      description: Icone di DESIGN.md. Un'area nuova usa `altro`
+      enum: [casa, auto, salute, scuola, redditi, bollette, altro]
+    NuovaArea:
+      type: object
+      required: [nome]
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+    ModificaArea:
+      type: object
+      minProperties: 1
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        archiviata: { type: boolean }
+    OrdineAree:
+      type: object
+      required: [areeIds]
+      properties:
+        areeIds:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/AreaIdValore' }
+
+    Conteggi:
+      type: object
+      required: [perArea, perMembro, note, daVerificare, cestino]
+      properties:
+        perArea:
+          type: object
+          description: Chiave `areaId`
+          additionalProperties: { type: integer }
+        perMembro:
+          type: object
+          description: Chiave `membroId`. Serve anche alla conferma di F-IMP-05
+          additionalProperties: { type: integer }
+        note: { type: integer }
+        daVerificare: { type: integer }
+        cestino: { type: integer }
+
+    Categoria:
+      type: string
+      enum: [documento, immagine, audio, nota]
+    Origine:
+      type: string
+      enum: [condivisione, scanner, registrazione, incolla, scritta, chat, file]
+    StatoContenuto:
+      type: string
+      enum: [in_caricamento, in_elaborazione, da_verificare, pronto, errore]
+    TipoDocumento:
+      type: string
+      enum: [bolletta, fattura, ricevuta, ricetta, referto, circolare, contratto, assicurazione, fiscale, garanzia, identita, nota, altro]
+
+    NuovoContenuto:
+      type: object
+      description: |
+        Esattamente uno tra `file` e `nota`, altrimenti `400`. Non è un `oneOf` perché il
+        generatore Kotlin lo traduce in una classe inutilizzabile.
+      required: [origine]
+      properties:
+        origine:
+          description: |
+            Per un file `condivisione`, `scanner`, `registrazione` o `file`; per una nota
+            `incolla`, `scritta` o `condivisione`. `chat` è riservata al server
+          allOf: [{ $ref: '#/components/schemas/Origine' }]
+        lottoId:
+          description: Creato dall'app, uguale per tutto lo stesso invio (F-ACQ-09)
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        dataRiferimento:
+          type: string
+          format: date-time
+          description: Quando l'utente ha aggiunto il contenuto, anche se era offline. Serve alle date relative
+        file: { $ref: '#/components/schemas/NuovoFile' }
+        nota: { $ref: '#/components/schemas/NuovaNota' }
+    NuovoFile:
+      type: object
+      required: [nomeOriginale, mime, byte, sha256]
+      properties:
+        nomeOriginale: { type: string, minLength: 1, maxLength: 255 }
+        mime: { type: string, maxLength: 127, example: application/pdf }
+        byte:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Al massimo 50 MB, 100 MB per l'audio
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        consentiDoppione: { type: boolean, default: false }
+    NuovaNota:
+      type: object
+      required: [testo]
+      properties:
+        testo: { type: string, minLength: 1, maxLength: 50000 }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+    ContenutoCreato:
+      type: object
+      required: [contenuto, caricamento]
+      properties:
+        contenuto: { $ref: '#/components/schemas/Contenuto' }
+        caricamento:
+          type: object
+          nullable: true
+          description: Assente per le note
+          allOf: [{ $ref: '#/components/schemas/Caricamento' }]
+    Caricamento:
+      type: object
+      required: [url, metodo, intestazioni, scadeIl]
+      properties:
+        url: { type: string, format: uri, description: Firmato per quel solo file. Non va mai nei log }
+        metodo: { type: string, enum: [PUT] }
+        intestazioni:
+          type: object
+          description: Da inviare così come sono
+          additionalProperties: { type: string }
+        scadeIl: { type: string, format: date-time }
+    UrlLettura:
+      type: object
+      required: [url, scadeIl]
+      properties:
+        url: { type: string, format: uri }
+        scadeIl: { type: string, format: date-time }
+
+    PersoneIds:
+      type: array
+      uniqueItems: true
+      description: Vuoto significa tutta la famiglia, o nessuno in particolare
+      items: { $ref: '#/components/schemas/Ulid' }
+    AreeIds:
+      type: array
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/AreaIdValore' }
+
+    ContenutoSintesi:
+      type: object
+      required: [id, categoria, stato, titolo, tipoDocumento, personeIds, areeIds, dataDocumento, haAnteprima, domandaVerifica, elaborazione, lottoId, creatoDa, creatoIl, eliminatoDa, eliminatoIl, cancellazioneIl, etag]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        categoria: { $ref: '#/components/schemas/Categoria' }
+        stato: { $ref: '#/components/schemas/StatoContenuto' }
+        titolo: { type: string, description: 'Prima della catalogazione: nome del file, o inizio della nota' }
+        tipoDocumento:
+          type: string
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/TipoDocumento' }]
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+        dataDocumento: { type: string, format: date, nullable: true }
+        haAnteprima: { type: boolean }
+        domandaVerifica:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/DomandaVerifica' }]
+        elaborazione: { $ref: '#/components/schemas/Elaborazione' }
+        lottoId:
+          type: string
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        creatoDa: { $ref: '#/components/schemas/Autore' }
+        creatoIl: { type: string, format: date-time }
+        eliminatoDa:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+        eliminatoIl: { type: string, format: date-time, nullable: true }
+        cancellazioneIl: { type: string, format: date-time, nullable: true, description: Quando la cancellazione sarà definitiva }
+        etag: { type: string }
+    Contenuto:
+      allOf:
+        - $ref: '#/components/schemas/ContenutoSintesi'
+        - type: object
+          required: [origine, riassunto, dataRiferimento, datiEstratti, campiCorretti, testo, file, aggiornatoIl]
+          properties:
+            origine: { $ref: '#/components/schemas/Origine' }
+            riassunto: { type: string, nullable: true }
+            dataRiferimento: { type: string, format: date-time }
+            datiEstratti: { $ref: '#/components/schemas/DatiEstratti' }
+            campiCorretti:
+              type: array
+              items: { type: string }
+            testo: { type: string, nullable: true, description: Solo per le note }
+            file:
+              type: object
+              nullable: true
+              allOf: [{ $ref: '#/components/schemas/FileContenuto' }]
+            aggiornatoIl: { type: string, format: date-time }
+    Autore:
+      type: object
+      description: Il nome resta leggibile anche se il membro è stato rimosso (F-NUC-08)
+      required: [membroId, nome]
+      properties:
+        membroId: { $ref: '#/components/schemas/Ulid' }
+        nome: { type: string }
+    FileContenuto:
+      type: object
+      required: [nomeOriginale, mime, byte, pagine, testoRicercabile]
+      properties:
+        nomeOriginale: { type: string }
+        mime: { type: string }
+        byte: { type: integer, format: int64 }
+        pagine: { type: integer, nullable: true }
+        testoRicercabile:
+          type: boolean
+          description: Falso se il formato è solo archiviato. L'app lo dice chiaramente (F-ACQ-02)
+    DatiEstratti:
+      type: object
+      required: [fornitore, importoCentesimi, valuta, scadenza, periodoDa, periodoA]
+      properties:
+        fornitore: { type: string, nullable: true }
+        importoCentesimi: { type: integer, format: int64, nullable: true }
+        valuta: { type: string, nullable: true, example: EUR }
+        scadenza: { type: string, format: date, nullable: true }
+        periodoDa: { type: string, format: date, nullable: true }
+        periodoA: { type: string, format: date, nullable: true }
+    Elaborazione:
+      type: object
+      required: [passo, rinviataAl, errore]
+      properties:
+        passo:
+          type: string
+          nullable: true
+          description: Presente solo con stato `in_elaborazione`
+          allOf: [{ $ref: '#/components/schemas/PassoElaborazione' }]
+        rinviataAl:
+          type: string
+          format: date-time
+          nullable: true
+          description: Presente se è stato superato il tetto di spesa AI (SPEC 11)
+        errore:
+          type: string
+          nullable: true
+          description: Presente solo con stato `errore`
+          allOf: [{ $ref: '#/components/schemas/ErroreElaborazione' }]
+    PassoElaborazione:
+      type: string
+      enum: [in_coda, lettura_testo, catalogazione]
+    ErroreElaborazione:
+      type: string
+      enum: [file_illeggibile, file_protetto, file_non_corrispondente, servizio_non_disponibile, sconosciuto]
+    DomandaVerifica:
+      type: object
+      description: Una domanda alla volta, precisa (F-CAT-03)
+      required: [id, campo, domanda, opzioni]
+      properties:
+        id: { type: string }
+        campo:
+          type: string
+          enum: [personeIds, areeIds, dataDocumento, importoCentesimi, scadenza]
+        domanda: { type: string, example: 'Per chi è?' }
+        opzioni:
+          type: array
+          description: Può essere vuoto. In quel caso l'app apre la correzione del campo
+          maxItems: 4
+          items:
+            type: object
+            required: [id, etichetta]
+            properties:
+              id: { type: string }
+              etichetta: { type: string, example: Giulia }
+    ModificaContenuto:
+      type: object
+      minProperties: 1
+      properties:
+        titolo: { type: string, minLength: 1, maxLength: 200 }
+        tipoDocumento: { $ref: '#/components/schemas/TipoDocumento' }
+        riassunto: { type: string, maxLength: 1000 }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+        dataDocumento: { type: string, format: date }
+        fornitore: { type: string, maxLength: 200 }
+        importoCentesimi: { type: integer, format: int64, minimum: 0 }
+        scadenza: { type: string, format: date }
+        periodoDa: { type: string, format: date }
+        periodoA: { type: string, format: date }
+        testo:
+          type: string
+          minLength: 1
+          maxLength: 50000
+          description: Solo per le note. Avvia una nuova elaborazione, che rispetta `campiCorretti`
+        campiDaAzzerare:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [riassunto, dataDocumento, fornitore, importoCentesimi, scadenza, periodoDa, periodoA]
+        rispostaVerifica:
+          type: object
+          required: [domandaId, opzioneId]
+          properties:
+            domandaId: { type: string }
+            opzioneId: { type: string }
+    PaginaContenuti:
+      type: object
+      required: [voci, cursoreSuccessivo]
+      properties:
+        voci:
+          type: array
+          items: { $ref: '#/components/schemas/ContenutoSintesi' }
+        cursoreSuccessivo: { type: string, nullable: true }
+
+    Salute:
+      type: object
+      required: [stato, versione]
+      properties:
+        stato: { type: string, enum: [attivo, degradato] }
+        versione: { type: string }

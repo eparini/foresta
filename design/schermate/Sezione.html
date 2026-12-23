@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Sezione di una persona</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #eaf1de; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<header style="flex: none; background: #fbe9b4; padding: 12px 16px 12px 20px; min-height: 48px; display: flex; align-items: center; gap: 8px"><a href="Archivio.dc.html" aria-label="Torna all’archivio" style="flex: none; width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; min-height: 44px; display: flex; align-items: center">Giulia</h1><a href="Membro.dc.html" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffffff; display: grid; place-items: center; text-decoration: none; font-weight: 600; font-size: 15px">Modifica</a></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 4px 4px -4px; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">In arrivo</h2><section style="background: #ffffff; border-radius: 22px; padding: 4px 16px; display: flex; flex-direction: column; flex: none"><a href="Evento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#fbe9b4"></rect><path d="M20 8l3.500 8 8.500.8-6.400 5.700 1.900 8.500L20 26.600 12.500 31l1.900-8.500L8 16.800l8.500-.8z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Recita di Natale</b><span style="font-size: 14px; color: #4d6656">Oggi</span></span><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 19px">16.30</b></a>
+<a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#fbe9b4"></rect><path d="M13 8v8a3 3 0 0 0 2 2.8V32h3V18.8a3 3 0 0 0 2-2.8V8h-2v7h-1V8h-1v7h-1V8zM24 32h3V8c-3 1-5 5-5 11h2z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Mensa scolastica</b><span style="font-size: 14px; color: #4d6656">Scade mercoledì 30</span></span><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 19px">62,00 €</b></a>
+</section>
+<div style="flex: none; display: flex; gap: 8px; padding-top: 4px"><button onClick="{{ f0 }}" aria-pressed="{{ o0 }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; padding: 0 14px; background: {{ b0 }}; color: {{ c0 }}">Tutto 31</button><button onClick="{{ f1 }}" aria-pressed="{{ o1 }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; padding: 0 14px; background: {{ b1 }}; color: {{ c1 }}">Scuola</button><button onClick="{{ f2 }}" aria-pressed="{{ o2 }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; padding: 0 14px; background: {{ b2 }}; color: {{ c2 }}">Salute</button><button onClick="{{ f3 }}" aria-pressed="{{ o3 }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; padding: 0 14px; background: {{ b3 }}; color: {{ c3 }}">Note</button></div>
+<section style="background: #ffffff; border-radius: 22px; padding: 4px 16px; display: flex; flex-direction: column; flex: none"><sc-if value="{{ sc }}" hint-placeholder-val="{{ true }}"><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M20 10l13 6-13 6-13-6zM12 21v5c3 4 13 4 16 0v-5l-8 4z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Circolare gita scolastica</b><span style="font-size: 14px; color: #4d6656">Scuola, oggi</span></span></a>
+</sc-if><sc-if value="{{ sa }}" hint-placeholder-val="{{ true }}"><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#f6d3d8"></rect><path d="M17 10h6v7h7v6h-7v7h-6v-7h-7v-6h7z" fill="#a3283f"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Ricetta del pediatra</b><span style="font-size: 14px; color: #4d6656">Salute, oggi</span></span></a>
+</sc-if><sc-if value="{{ no }}" hint-placeholder-val="{{ true }}"><a href="Nota.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M11 28l1-5L25 10l5 5-13 13zM22 29h8v-2h-6z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Dentista, da ricordare</b><span style="font-size: 14px; color: #4d6656">Nota di Sara, ieri</span></span></a>
+</sc-if><sc-if value="{{ sc }}" hint-placeholder-val="{{ true }}"><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#d5e8cf"></rect><path d="M20 10l13 6-13 6-13-6zM12 21v5c3 4 13 4 16 0v-5l-8 4z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Pagella primo periodo</b><span style="font-size: 14px; color: #4d6656">Scuola, 18 dicembre</span></span></a>
+</sc-if><sc-if value="{{ sa }}" hint-placeholder-val="{{ true }}"><a href="Documento.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#f6d3d8"></rect><path d="M17 10h6v7h7v6h-7v7h-6v-7h-7v-6h7z" fill="#a3283f"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Certificato sportivo</b><span style="font-size: 14px; color: #4d6656">Salute, 2 dicembre</span></span></a>
+</sc-if></section>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<nav aria-label="Principale" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; text-align: center; font-size: 13px; font-weight: 600">
+<a href="Main.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#4d6656"><path d="M12 2l5 8h-2.500l4.500 8H5l4.500-8H7zM11 18h2v4h-2z"></path></svg>Home</a>
+<a href="Calendario.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="4"></rect><path d="M8 3v4M16 3v4M4 11h16"></path></svg>Calendario</a>
+<a href="Aggiungi.dc.html" aria-label="Aggiungi" style="justify-self: center; width: 56px; height: 52px; border: 0; border-radius: 20px; background: #f8bf3c; display: grid; place-items: center; padding: 0; text-decoration: none"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="#17402c" stroke-width="2.600" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></a>
+<a href="Archivio.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Archivio</a>
+<a href="Liste.dc.html" style="text-decoration: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #4d6656"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4d6656" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l1.500 1.500L8 6M4 16l1.500 1.500L8 15M12 7h8M12 16h8"></path></svg>Liste</a>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { f: 0 }; }
+  renderVals() {
+    const f = this.state.f, r = { sc: f < 2, sa: f === 0 || f === 2, no: f === 0 || f === 3 }; [0, 1, 2, 3].forEach((i) => { const on = f === i; r['o' + i] = on; r['f' + i] = () => this.setState({ f: i }); r['b' + i] = on ? '#17402c' : '#ffffff'; r['c' + i] = on ? '#ffffff' : '#17402c'; }); return r;
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Segreti e configurazione locale
+google-services.json
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+local.properties
+appsettings.*.local.json
+secrets.json
+
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+
+# Android e Kotlin
+.gradle/
+.kotlin/
+build/
+captures/
+*.apk
+*.aab
+
+# Strumenti
+.idea/
+.vs/
+.vscode/
+node_modules/
+openapitools.json
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

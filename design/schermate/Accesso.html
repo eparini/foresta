@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Accesso</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #fbe9b4; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 12px"><svg aria-hidden="true" width="88" height="88" viewBox="0 0 36 36" style="flex: none"><rect width="36" height="36" rx="11" fill="#17402c"></rect><path d="M18 6l7 10h-3.500l6 10h-19l6-10H11zM16.500 26h3v4h-3z" fill="#f8bf3c"></path></svg><h1 style="margin: 0; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 46px; line-height: 1">Foresta</h1><p style="margin: 0; font-size: 20px; line-height: 1.35; max-width: 300px">Documenti, scadenze e spese di casa, in un posto solo.</p></div>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<a href="CreaFamiglia.dc.html" style="flex: none; width: 100%; height: 52px; border: 0; border-radius: 26px; background: #f8bf3c; color: #17402c; font-weight: 700; font-size: 16px; box-sizing: border-box; background: #17402c; color: #ffffff; display: grid; place-items: center; text-decoration: none">Accedi con Google</a><p style="margin: 4px 8px 10px; font-size: 14px; text-align: center">Ti hanno invitato? Usa l’email a cui è arrivato l’invito.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

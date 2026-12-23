@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Dettaglio di un documento</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #eaf1de; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<header style="flex: none; background: #fbe9b4; padding: 12px 16px 12px 20px; min-height: 48px; display: flex; align-items: center; gap: 8px"><a href="Archivio.dc.html" aria-label="Torna all’archivio" style="flex: none; width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; min-height: 44px; display: flex; align-items: center">Bolletta della luce</h1><button aria-label="Altre azioni" style="flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #ffffff; display: grid; place-items: center; padding: 0"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="#17402c"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg></button></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="flex: none; display: flex; gap: 14px; align-items: stretch"><button aria-label="Apri il documento" style="flex: none; width: 104px; height: 138px; border: 0; border-radius: 14px; background: #ffffff; padding: 12px; display: flex; flex-direction: column; gap: 7px"><span style="width: 32px; height: 12px; border-radius: 3px; background: #f8bf3c"></span><span style="width: 100%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 86%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 94%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 60%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 100%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 72%; height: 5px; border-radius: 2px; background: #c9d6bb"></span><span style="width: 50%; height: 12px; border-radius: 3px; background: #17402c"></span></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px"><p style="margin: 0">Energia elettrica di novembre, consumo in linea con il mese prima.</p><div style="display: flex; flex-wrap: wrap; gap: 6px"><span style="min-height: 34px; padding: 0 14px; border-radius: 17px; background: #d5e8cf; color: #17402c; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px">Bollette</span><span style="min-height: 34px; padding: 0 14px; border-radius: 17px; background: #d5e8cf; color: #17402c; display: inline-flex; align-items: center; font-weight: 600; font-size: 15px">Casa</span></div><p style="margin: 0; font-size: 14px; color: #4d6656">Aggiunta da Sara, ieri</p></div></div>
+<sc-if value="{{ aperta }}" hint-placeholder-val="{{ true }}"><section style="flex: none; background: #17402c; color: #ffffff; border-radius: 22px; padding: 16px; display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column"><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 24px; line-height: 1.2">84,30 €</b><span style="font-size: 15px; color: #cfe6d2">Scade lunedì 28</span></span><button onClick="{{ paga }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; background: #f8bf3c; color: #17402c; font-weight: 700">Segna pagata</button></section></sc-if>
+<sc-if value="{{ pagata }}" hint-placeholder-val="{{ false }}"><section style="flex: none; background: #cfe3bd; border-radius: 22px; padding: 12px 12px 12px 16px; display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column"><b style="font-weight: 600">Pagata oggi da te</b><span style="font-size: 14px">Puoi allegare la ricevuta</span></span><button onClick="{{ paga }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; background: #ffffff; color: #17402c">Annulla</button></section></sc-if>
+<div style="flex: none; display: flex; align-items: center; justify-content: space-between; margin: -2px 4px -10px"><h2 style="margin: 0; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Cosa ho letto</h2><a href="#correggi" style="min-height: 44px; display: grid; place-items: center; font-weight: 600; font-size: 15px">Correggi</a></div>
+<section style="background: #ffffff; border-radius: 22px; padding: 4px 16px; display: flex; flex-direction: column; flex: none"><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; border-bottom: 1px solid #e0e9d3"><span style="color: #4d6656">Fornitore</span><b style="font-weight: 600; text-align: right">Fornitore Energia</b></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; border-bottom: 1px solid #e0e9d3"><span style="color: #4d6656">Periodo</span><b style="font-weight: 600; text-align: right">1 – 30 novembre</b></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; border-bottom: 1px solid #e0e9d3"><span style="color: #4d6656">Data documento</span><b style="font-weight: 600; text-align: right">10 dicembre</b></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px"><span style="color: #4d6656">Numero cliente</span><b style="font-weight: 600; text-align: right">0000 1234</b></div></section>
+<h2 style="margin: 4px 4px -4px; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Collegati</h2><section style="background: #ffffff; border-radius: 22px; padding: 4px 16px; display: flex; flex-direction: column; flex: none"><a href="#dettaglio" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; border-bottom: 1px solid #e0e9d3"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#fbe9b4"></rect><path d="M22 8L12 22h7l-2 10 11-15h-7z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Bolletta di ottobre</b><span style="font-size: 14px; color: #4d6656">81,90 €, pagata</span></span></a>
+<a href="#dettaglio" style="display: flex; align-items: center; gap: 12px; min-height: 64px; text-decoration: none"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="flex: none"><rect width="40" height="40" rx="14" fill="#fbe9b4"></rect><path d="M22 8L12 22h7l-2 10 11-15h-7z" fill="#17402c"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-weight: 600">Bolletta di novembre 2025</b><span style="font-size: 14px; color: #4d6656">79,40 €, pagata</span></span></a>
+</section>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; gap: 8px"><button style="flex: none; width: 100%; height: 52px; border: 0; border-radius: 26px; background: #f8bf3c; color: #17402c; font-weight: 700; font-size: 16px; flex: 1; width: auto; background: #17402c; color: #ffffff">Apri il PDF</button><button style="flex: none; width: 100%; height: 52px; border: 0; border-radius: 26px; background: #f8bf3c; color: #17402c; font-weight: 700; font-size: 16px; width: auto; padding: 0 24px; background: #ffffff">Condividi</button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { p: false }; }
+  renderVals() {
+    return { aperta: !this.state.p, pagata: this.state.p, paga: () => this.setState({ p: !this.state.p }) };
+  }
+}
+</script>
+</body>
+</html>

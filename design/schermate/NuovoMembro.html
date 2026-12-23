@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Aggiungi un membro</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #eaf1de; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<header style="flex: none; background: #fbe9b4; padding: 12px 16px 12px 20px; min-height: 48px; display: flex; align-items: center; gap: 8px"><a href="Impostazioni.dc.html" aria-label="Torna alle impostazioni" style="flex: none; width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; min-height: 44px; display: flex; align-items: center">Nuovo membro</h1></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<button onClick="{{ A }}" aria-pressed="{{ onA }}" style="flex: none; border: 0; border-radius: 22px; padding: 14px 16px; text-align: left; font-size: 16px; line-height: 1.35; background: {{ bA }}; color: {{ cA }}; display: flex; flex-direction: column; gap: 2px"><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Userà l’app</b><span style="font-size: 15px">Lo inviti con il suo account Google</span></button>
+<button onClick="{{ B }}" aria-pressed="{{ onB }}" style="flex: none; border: 0; border-radius: 22px; padding: 14px 16px; text-align: left; font-size: 16px; line-height: 1.35; background: {{ bB }}; color: {{ cB }}; display: flex; flex-direction: column; gap: 2px"><b style="font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Non userà l’app</b><span style="font-size: 15px">Per esempio un figlio: serve a raggruppare documenti ed eventi</span></button>
+<div style="flex: none; display: flex; flex-direction: column; gap: 6px"><label for="nome" style="margin: 0 4px; font-weight: 600">Nome</label><input id="nome" type="text" placeholder="Come lo chiamate in casa" style="height: 52px; box-sizing: border-box; width: 100%; border: 0; border-radius: 18px; background: #ffffff; padding: 0 16px; font: 500 16px Figtree, system-ui, sans-serif; color: #17402c"></div>
+<sc-if value="{{ onA }}" hint-placeholder-val="{{ true }}"><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><label for="email" style="margin: 0 4px; font-weight: 600">Email Google</label><input id="email" type="email" placeholder="nome@gmail.com" style="height: 52px; box-sizing: border-box; width: 100%; border: 0; border-radius: 18px; background: #ffffff; padding: 0 16px; font: 500 16px Figtree, system-ui, sans-serif; color: #17402c"><p style="margin: 0 4px; font-size: 14px; color: #4d6656">Prepariamo un invito da mandare come preferisci. Vale 7 giorni.</p></div></sc-if>
+<sc-if value="{{ onB }}" hint-placeholder-val="{{ false }}"><div style="flex: none; display: flex; flex-direction: column; gap: 6px"><label for="sopr" style="margin: 0 4px; font-weight: 600">Soprannomi</label><input id="sopr" type="text" placeholder="Giuli, la piccola" style="height: 52px; box-sizing: border-box; width: 100%; border: 0; border-radius: 18px; background: #ffffff; padding: 0 16px; font: 500 16px Figtree, system-ui, sans-serif; color: #17402c"><p style="margin: 0 4px; font-size: 14px; color: #4d6656">Mi aiutano a capire di chi parla un messaggio.</p></div></sc-if>
+<div style="flex: none; display: flex; flex-direction: column; gap: 6px"><p style="margin: 0 4px; font-weight: 600">Colore</p><div style="display: flex; gap: 8px"><sc-for list="{{ colori }}" as="c" hint-placeholder-count="6"><button onClick="{{ c.scegli }}" aria-label="{{ c.nome }}" aria-pressed="{{ c.on }}" style="width: 48px; height: 48px; box-sizing: border-box; border-radius: 50%; border: 4px solid {{ c.bordo }}; background: {{ c.v }}; padding: 0"></button></sc-for></div></div>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<button style="flex: none; width: 100%; height: 52px; border: 0; border-radius: 26px; background: #f8bf3c; color: #17402c; font-weight: 700; font-size: 16px">{{ azione }}</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { app: true, col: 3 }; }
+  renderVals() {
+    const colori = ["#17402c", "#f8bf3c", "#f6d3d8", "#b9d9ae", "#a9cbe0", "#dcc6ea"].map((v, i) => ({ v, nome: ["Bosco", "Sole", "Petalo", "Foglia", "Cielo", "Lilla"][i], on: i === this.state.col, bordo: i === this.state.col ? '#3a7d54' : '#ffffff', scegli: () => this.setState({ col: i }) })); const A = this.state.app; return { colori, onA: A, onB: !A, A: () => this.setState({ app: true }), B: () => this.setState({ app: false }), bA: A ? '#17402c' : '#ffffff', cA: A ? '#ffffff' : '#17402c', bB: A ? '#ffffff' : '#17402c', cB: A ? '#17402c' : '#ffffff', azione: A ? 'Prepara l’invito' : 'Aggiungi alla famiglia' };
+  }
+}
+</script>
+</body>
+</html>

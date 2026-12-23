@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Scrivi una nota</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#17402c}a:hover{color:#0d2a1c}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#4d6656;opacity:1}
+:focus-visible{outline:3px solid #17402c;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: #eaf1de; color: #17402c; font-family: Figtree, system-ui, sans-serif; font-size: 16px; line-height: 1.35">
+<header style="flex: none; background: #fbe9b4; padding: 12px 16px 12px 20px; min-height: 48px; display: flex; align-items: center; gap: 8px"><a href="Aggiungi.dc.html" aria-label="Torna ad Aggiungi" style="flex: none; width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17402c" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a><h1 style="margin: 0; flex: 1; font-family: Gabarito, Figtree, sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; min-height: 44px; display: flex; align-items: center">Nota</h1></header>
+<main style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="flex: 1 1 0; min-height: 200px; background: #ffffff; border-radius: 22px; padding: 16px; display: flex"><textarea id="testo" aria-label="Testo della nota" placeholder="Scrivi o incolla qui" style="flex: 1; width: 100%; border: 0; outline: 0; resize: none; background: transparent; font: 400 18px/1.45 Figtree, system-ui, sans-serif; color: #17402c" defaultValue="Il dentista ha spostato Giulia a giovedì 14 gennaio alle 15. Portare la lastra vecchia."></textarea></div>
+<button style="flex: none; align-self: flex-start; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; background: #ffffff; color: #17402c">Incolla dagli appunti</button>
+<h2 style="margin: 4px 4px -4px; font-family: Gabarito, Figtree, sans-serif; font-weight: 600; font-size: 18px">Riguarda qualcuno?</h2><div style="flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px"><sc-for list="{{ v }}" as="a" hint-placeholder-count="6"><button onClick="{{ a.tocca }}" aria-pressed="{{ a.on }}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-weight: 600; font-size: 15px; background: {{ a.bg }}; color: {{ a.fg }}">{{ a.t }}</button></sc-for></div>
+<p style="flex: none; margin: 0 4px; font-size: 14px; color: #4d6656">Puoi anche lasciare vuoto. Se trovo una data, ti propongo un promemoria.</p>
+</main>
+<div style="flex: none; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 8px">
+<a href="Main.dc.html" style="flex: none; width: 100%; height: 52px; border: 0; border-radius: 26px; background: #f8bf3c; color: #17402c; font-weight: 700; font-size: 16px; box-sizing: border-box; display: grid; place-items: center; text-decoration: none">Salva la nota</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { s: {} }; }
+  renderVals() {
+    return { v: ['Ema', 'Sara', 'Giulia', 'Marco', 'Casa', 'Salute'].map((t, i) => { const on = !!this.state.s[i]; return { t, on, bg: on ? '#17402c' : '#ffffff', fg: on ? '#ffffff' : '#17402c', tocca: () => this.setState({ s: { ...this.state.s, [i]: !on } }) }; }) };
+  }
+}
+</script>
+</body>
+</html>
