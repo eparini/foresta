@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Foresta.Infrastructure.Cosmos;
 
@@ -16,7 +15,7 @@ public static class FormatoJson
             Converters =
             {
                 new IstanteUtc(),
-                new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false),
+                new EnumRigoroso(),
             },
         };
         opzioni.MakeReadOnly(populateMissingResolver: true);

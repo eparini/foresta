@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 da iniziare. Contratto della fase 1 e design approvati il 23 dicembre 2026. `Catalogo` in `MainActivity` è provvisorio: lascia il posto all'accesso. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti e aree. Mancano contenuti, catalogazione, cestino e tutta la parte Android. Contratto della fase 1 e design approvati il 23 dicembre 2026. `Catalogo` in `MainActivity` è provvisorio: lascia il posto all'accesso. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -60,7 +60,16 @@ Backend, dalla cartella `backend/` (lì `global.json` sceglie SDK e piattaforma 
 dotnet build Foresta.slnx
 dotnet test --solution Foresta.slnx
 dotnet format Foresta.slnx --verify-no-changes
+docker compose up -d                          # Cosmos DB e Azurite locali, porte 18081 e 11000
 dotnet run --project src/Foresta.Api          # http://localhost:8080/v1/salute
+FORESTA_EMULATORI=1 dotnet test --project tests/Foresta.Api.Tests   # le stesse prove sugli emulatori
+```
+
+Prima del primo avvio dell'API, i valori che non stanno nel repository:
+
+```
+dotnet user-secrets set Foresta:ChiaveSessioni "<32-64 byte casuali in Base64>" --project src/Foresta.Api
+dotnet user-secrets set Foresta:EmailCreatori:0 "<email>" --project src/Foresta.Api
 ```
 
 Android, dalla cartella `android/`:

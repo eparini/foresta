@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Hosting;
 
 namespace Foresta.Api.Tests;
 
-public class SaluteTest(WebApplicationFactory<Program> fabbrica) : IClassFixture<WebApplicationFactory<Program>>
+public class SaluteTest(Ambiente fabbrica)
 {
     [Fact]
     public async Task Risponde_attivo()
@@ -15,6 +15,16 @@ public class SaluteTest(WebApplicationFactory<Program> fabbrica) : IClassFixture
 
         Assert.Equal("attivo", (string?)corpo!["stato"]);
         Assert.NotNull(corpo["versione"]);
+    }
+
+    [Fact]
+    public void Una_configurazione_incompleta_ferma_l_avvio()
+    {
+        foreach (var nome in new[] { "Cosmos:Endpoint", "File:Endpoint", "Google:ClientId", "Foresta:ChiaveSessioni" })
+        {
+            using var incompleta = fabbrica.WithWebHostBuilder(b => b.UseSetting(nome, ""));
+            Assert.Contains(nome, Assert.Throws<InvalidOperationException>(() => incompleta.CreateClient()).Message);
+        }
     }
 
     [Fact]

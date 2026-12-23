@@ -68,8 +68,8 @@ paths:
       description: |
         Il refresh token usato non vale più. Se un token già ruotato viene ripresentato, tutta la
         catena di sessioni di quel dispositivo è revocata.
-        Il rinnovo ripetuto entro 60 secondi dallo stesso dispositivo (risposta persa in rete)
-        non è considerato un riuso.
+        Fa eccezione l'ultimo token ruotato: ripresentarlo entro 60 secondi (risposta persa in
+        rete) non è un riuso e restituisce lo stesso refresh token.
       security: []
       requestBody:
         required: true
@@ -213,7 +213,7 @@ paths:
       description: |
         Con account: le sessioni smettono di valere subito, compresi i token di accesso già
         emessi. Senza account: contenuti ed eventi perdono l'etichetta ma non si cancellano.
-        `409 ultimo_amministratore` se non ne resterebbe nessuno.
+        `409 ultimo_amministratore` se non ne resterebbe nessuno. Ripeterla non cambia nulla.
       responses:
         '204': { description: Membro rimosso }
         '401': { $ref: '#/components/responses/NonAutenticato' }
@@ -351,6 +351,7 @@ paths:
       tags: [Aree]
       operationId: creaArea
       summary: Aggiunge un'area, in fondo prima di Altro (F-NUC-10). Solo amministratore
+      description: Al massimo 50, archiviate comprese. Oltre, `400 dati_non_validi`.
       parameters:
         - $ref: '#/components/parameters/ChiaveIdempotenza'
       requestBody:

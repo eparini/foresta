@@ -1,6 +1,6 @@
 namespace Foresta.Domain;
 
-public sealed record Utente
+public sealed record Utente : IDocumento
 {
     /// <summary>Da <see cref="Identificativo.DaChiave"/> su `sub`: due primi accessi simultanei non creano due utenti.</summary>
     public required string Id { get; init; }
@@ -16,27 +16,46 @@ public sealed record Utente
 
 public sealed record Dispositivo(string Id, string TokenFirebase, DateTimeOffset AggiornatoIl);
 
-public sealed record Sessione
+/// <summary>
+/// Un accesso da un dispositivo. Tutti i refresh token nati da quell'accesso vivono in questo solo
+/// documento: cancellarlo li revoca insieme, con i token di accesso già emessi.
+/// </summary>
+public sealed record Sessione : IDocumento
 {
+    /// <summary>Quanto si tollera un rinnovo ripetuto, se la risposta si è persa in rete.</summary>
+    public static readonly TimeSpan Tolleranza = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan Durata = TimeSpan.FromDays(60);
+
     public required string Id { get; init; }
     public required string UtenteId { get; init; }
     public int SchemaVersione { get; init; } = 1;
-
-    /// <summary>Uguale per tutti i token nati dallo stesso accesso: il riuso li revoca insieme.</summary>
-    public required string CatenaId { get; init; }
     public required string HashToken { get; init; }
+    public string? HashPrecedente { get; init; }
     public DateTimeOffset? RuotatoIl { get; init; }
     public required DateTimeOffset ScadeIl { get; init; }
 
     /// <summary>TTL di Cosmos DB, in secondi.</summary>
     public required int Ttl { get; init; }
+
+    public bool Valida(DateTimeOffset adesso) => adesso < ScadeIl;
+
+    public Sessione Ruota(string nuovoHash, DateTimeOffset adesso) => this with
+    {
+        HashToken = nuovoHash,
+        HashPrecedente = HashToken,
+        RuotatoIl = adesso,
+        ScadeIl = adesso + Durata,
+    };
+
+    public bool RinnovoRipetuto(string hash, DateTimeOffset adesso) =>
+        hash == HashPrecedente && adesso - RuotatoIl <= Tolleranza;
 }
 
 /// <summary>
 /// Creazione già eseguita con una `Idempotency-Key`. Salva quale risorsa è nata, non la risposta:
 /// gli URL firmati non vanno conservati e si rigenerano.
 /// </summary>
-public sealed record RichiestaEseguita
+public sealed record RichiestaEseguita : IDocumento
 {
     /// <summary>La chiave inviata dall'app.</summary>
     public required string Id { get; init; }
@@ -57,7 +76,7 @@ public sealed record RichiestaEseguita
 
 public enum StatoInvito { InAttesa, Accettato, Rifiutato, Revocato }
 
-public sealed record Invito
+public sealed record Invito : IDocumento
 {
     public static readonly TimeSpan Durata = TimeSpan.FromDays(7);
 
@@ -78,6 +97,9 @@ public sealed record Invito
 
     /// <summary>TTL di Cosmos DB, più lungo della validità per poter dire "scaduto".</summary>
     public required int Ttl { get; init; }
+
+    /// <summary>Il membro che nasce dall'invito prende il suo identificativo: accettare due volte non ne crea due.</summary>
+    public string MembroDestinazione => MembroId ?? Id;
 
     public bool Valido(DateTimeOffset adesso) => Stato == StatoInvito.InAttesa && adesso < ScadeIl;
 

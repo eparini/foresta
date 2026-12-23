@@ -5,7 +5,7 @@ public enum Ruolo { Amministratore, Membro }
 public enum Colore { Bosco, Sole, Petalo, Germoglio, Cielo, Lilla }
 
 /// <summary>Documenti del contenitore `famiglie`, distinti da `tipo`.</summary>
-public sealed record Famiglia
+public sealed record Famiglia : IDocumento
 {
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
@@ -15,7 +15,7 @@ public sealed record Famiglia
     public required DateTimeOffset CreatoIl { get; init; }
 }
 
-public sealed record Membro
+public sealed record Membro : IDocumento
 {
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
@@ -70,7 +70,7 @@ public static class RegoleMembri
         }
 
         RichiediAltroAmministratore(membri, membro);
-        return membro with { RimossoIl = adesso, UtenteId = null, Ruolo = null };
+        return membro with { RimossoIl = adesso, UtenteId = null, Ruolo = null, FotoVersione = null };
     }
 
     private static void RichiediAltroAmministratore(IEnumerable<Membro> membri, Membro membro)
@@ -85,7 +85,7 @@ public static class RegoleMembri
 
 public enum IconaArea { Casa, Auto, Salute, Scuola, Redditi, Bollette, Altro }
 
-public sealed record Area
+public sealed record Area : IDocumento
 {
     public const string IdAltro = "area-altro";
 

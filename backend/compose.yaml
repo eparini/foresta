@@ -1,0 +1,13 @@
+# Emulatori per lo sviluppo: docker compose up -d
+# Porte diverse da quelle predefinite, per convivere con altri progetti.
+name: foresta
+services:
+  cosmos:
+    # vnext-latest dell'8 ottobre 2026, fissata: un aggiornamento non deve rompere la CI.
+    image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:4535ddbd27bba762f3e068f7585feb0022a2559ceccc9394b23aa38d91d77c38
+    command: ["--protocol", "http", "--enable-explorer", "false"]
+    ports: ["127.0.0.1:18081:8081"]
+  file:
+    image: mcr.microsoft.com/azure-storage/azurite:3.37.0
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+    ports: ["127.0.0.1:11000:10000"]

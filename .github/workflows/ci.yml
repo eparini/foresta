@@ -2,7 +2,6 @@ name: Verifiche
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -38,6 +37,25 @@ jobs:
       - run: dotnet format Foresta.slnx --verify-no-changes --no-restore
       - run: dotnet build Foresta.slnx --no-restore
       - run: dotnet test --solution Foresta.slnx --no-build
+
+  # Le prove dell'API su Cosmos DB e Azurite: in memoria alcuni errori non si vedono.
+  emulatori:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+      - run: docker compose up -d
+      - run: dotnet build tests/Foresta.Api.Tests
+      - run: timeout 120 sh -c 'until curl -sf http://localhost:18081/ > /dev/null; do sleep 2; done'
+      - run: dotnet test --project tests/Foresta.Api.Tests --no-build
+        env:
+          FORESTA_EMULATORI: 1
 
   # Senza google-services.json: il progetto compila comunque.
   android:

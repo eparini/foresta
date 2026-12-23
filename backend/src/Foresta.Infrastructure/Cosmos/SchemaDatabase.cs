@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using Foresta.Application;
+using Foresta.Domain;
 using Microsoft.Azure.Cosmos;
 
 namespace Foresta.Infrastructure.Cosmos;
@@ -35,6 +37,28 @@ public static class SchemaDatabase
         new("notifiche", "/famigliaId") { DefaultTimeToLive = 60 * Giorno },
         new("briefing", "/membroId") { DefaultTimeToLive = 7 * Giorno },
     ];
+
+    public static string ContenitoreDi(Type tipo) => tipo.Name switch
+    {
+        nameof(Utente) => "utenti",
+        nameof(Sessione) => "sessioni",
+        nameof(RichiestaEseguita) => "richieste",
+        nameof(Invito) => "inviti",
+        nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
+        _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
+    };
+
+    public static string ContenitoreDi(IEnumerable<Scrittura> scritture) =>
+        scritture.Select(s => ContenitoreDi((s switch
+        {
+            Scrittura.Crea(var documento) => documento,
+            Scrittura.Sostituisci(var documento, _) => documento,
+            _ => throw new ArgumentOutOfRangeException(nameof(scritture)),
+        }).GetType())).Distinct().Single();
+
+    /// <summary>Valore di `tipo` nel contenitore `famiglie`, nullo dove il tipo è uno solo.</summary>
+    public static string? TipoDi(Type tipo) =>
+        ContenitoreDi(tipo) == "famiglie" ? tipo.Name.ToLowerInvariant() : null;
 
     private static ContainerProperties CreaFrammenti(bool testoItaliano, VectorIndexType indiceVettori)
     {

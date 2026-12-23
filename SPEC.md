@@ -66,7 +66,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-NUC-08** Rimuovere un membro con account revoca subito le sue sessioni: l'API controlla l'appartenenza a ogni richiesta. I contenuti che ha aggiunto restano al nucleo, con il suo nome come autore.
 - **F-NUC-09** Non si può rimuovere l'ultimo amministratore, né togliergli il ruolo.
 - **F-NUC-12** Un amministratore può nominare amministratore un altro membro con account, o togliergli il ruolo.
-- **F-NUC-10** Aree iniziali: Casa, Auto, Salute, Scuola, Redditi, Bollette, Altro. Alla creazione del nucleo si può scegliere quali tenere; "Altro" c'è sempre. Si possono aggiungere, rinominare, riordinare e archiviare. "Altro" non si elimina.
+- **F-NUC-10** Aree iniziali: Casa, Auto, Salute, Scuola, Redditi, Bollette, Altro. Alla creazione del nucleo si può scegliere quali tenere; "Altro" c'è sempre. Si possono aggiungere, rinominare, riordinare e archiviare. "Altro" non si elimina. Al massimo 50 aree, archiviate comprese [A].
 
 **Accettazione:** un account Google non invitato non vede alcun dato del nucleo, nemmeno conoscendone gli identificativi.
 
@@ -290,6 +290,7 @@ Contenitore privato `contenuti`:
 {famigliaId}/{contenutoId}/originale.{estensione}
 {famigliaId}/{contenutoId}/testo.json
 {famigliaId}/{contenutoId}/anteprima.jpg
+{famigliaId}/membri/{membroId}/{fotoVersione}.jpg
 ```
 
 Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome originale del file è un metadato, mai parte del percorso. Contenitore separato `esportazioni`, con eliminazione automatica dopo 2 giorni.
@@ -299,7 +300,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | Contenitore | Chiave di partizione | Documenti |
 |---|---|---|
 | `utenti` | `/id` | Account Google, nucleo di appartenenza, dispositivi |
-| `sessioni` | `/utenteId` | Refresh token in hash, TTL attivo |
+| `sessioni` | `/utenteId` | Una per accesso da dispositivo, con refresh token in hash, TTL attivo |
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
 | `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
@@ -654,6 +655,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - L'API verifica firma, emittente, destinatario, scadenza ed email verificata del token Google. Poi emette un token di accesso di 30 minuti e un refresh token di 60 giorni, a rotazione e salvato in hash.
 - Ogni query filtra per `famigliaId` preso dalla sessione. Test automatici provano l'accesso tra nuclei diversi su ogni endpoint.
+- La revoca immediata richiede che ogni istanza dell'API legga dati aggiornati: Cosmos DB con coerenza forte, oppure una sola istanza [V].
 - Identità gestita per Storage, Cosmos DB, Key Vault e servizi AI; chiavi locali disattivate dove possibile.
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
