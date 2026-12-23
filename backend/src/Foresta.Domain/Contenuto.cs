@@ -12,6 +12,13 @@ public enum TipoDocumento
     Assicurazione, Fiscale, Garanzia, Identita, Nota, Altro,
 }
 
+public enum PassoElaborazione { InCoda, LetturaTesto, Catalogazione }
+
+public enum ErroreElaborazione
+{
+    FileIlleggibile, FileProtetto, FileNonCorrispondente, ServizioNonDisponibile, Sconosciuto,
+}
+
 public sealed record Contenuto
 {
     public static readonly TimeSpan PermanenzaCestino = TimeSpan.FromDays(30);
@@ -43,6 +50,7 @@ public sealed record Contenuto
     /// <summary>Solo per le note. Per i file il testo sta in `testo.json`.</summary>
     public string? Testo { get; init; }
     public FileContenuto? File { get; init; }
+    public bool HaAnteprima { get; init; }
     public Elaborazione Elaborazione { get; init; } = new();
     public required string CreatoDa { get; init; }
     public required DateTimeOffset CreatoIl { get; init; }
@@ -52,7 +60,16 @@ public sealed record Contenuto
 
     public Contenuto AvviaElaborazione(DateTimeOffset adesso) =>
         EliminatoIl is null && Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore
-            ? this with { Stato = StatoContenuto.InElaborazione, AggiornatoIl = adesso }
+            ? InCoda(adesso)
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>
+    /// Nuovo testo di una nota, che va rielaborata. Vale anche durante un'elaborazione: il worker
+    /// salva con l'ETag letto all'inizio, quindi il risultato del testo vecchio viene scartato.
+    /// </summary>
+    public Contenuto ModificaTestoNota(string testo, DateTimeOffset adesso) =>
+        EliminatoIl is null && Categoria == Categoria.Nota
+            ? InCoda(adesso) with { Testo = testo }
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>F-CAT-03. Le note non diventano mai `da_verificare` (SPEC 8.3).</summary>
@@ -66,15 +83,19 @@ public sealed record Contenuto
         var aperte = Categoria == Categoria.Nota
             ? []
             : domande.Where(d => !CampiCorretti.Contains(d.Campo)).ToList();
-        return ConDomande(aperte) with { AggiornatoIl = adesso };
+        return ConDomande(aperte) with
+        {
+            Elaborazione = Elaborazione with { Passo = null, RinviataAl = null },
+            AggiornatoIl = adesso,
+        };
     }
 
-    public Contenuto SegnaErrore(string codice, DateTimeOffset adesso) =>
+    public Contenuto SegnaErrore(ErroreElaborazione errore, DateTimeOffset adesso) =>
         Stato == StatoContenuto.InElaborazione
             ? this with
             {
                 Stato = StatoContenuto.Errore,
-                Elaborazione = Elaborazione with { Errore = codice },
+                Elaborazione = Elaborazione with { Errore = errore, Passo = null, RinviataAl = null },
                 AggiornatoIl = adesso,
             }
             : throw RegolaViolata.StatoNonCompatibile();
@@ -109,6 +130,13 @@ public sealed record Contenuto
 
     public bool DaCancellare(DateTimeOffset adesso) => adesso >= EliminatoIl + PermanenzaCestino;
 
+    private Contenuto InCoda(DateTimeOffset adesso) => this with
+    {
+        Stato = StatoContenuto.InElaborazione,
+        Elaborazione = Elaborazione with { Passo = PassoElaborazione.InCoda, RinviataAl = null, Errore = null },
+        AggiornatoIl = adesso,
+    };
+
     private Contenuto ConDomande(IReadOnlyList<DomandaVerifica> domande) => this with
     {
         Stato = domande.Count == 0 ? StatoContenuto.Pronto : StatoContenuto.DaVerificare,
@@ -141,7 +169,11 @@ public sealed record Elaborazione
     public int Tentativi { get; init; }
     public string? Modello { get; init; }
     public string? VersionePrompt { get; init; }
-    public string? Errore { get; init; }
+    public PassoElaborazione? Passo { get; init; }
+
+    /// <summary>Presente se è stato superato il tetto di spesa AI (SPEC 11).</summary>
+    public DateTimeOffset? RinviataAl { get; init; }
+    public ErroreElaborazione? Errore { get; init; }
 }
 
 /// <param name="Campo">Nome del campo come nel JSON, per esempio `personeIds`.</param>

@@ -54,28 +54,36 @@ Fase 0 in corso. Contratto della fase 1 e design approvati il 23 dicembre 2026. 
 
 ## Comandi
 
-Disponibile ora:
+Backend, dalla cartella `backend/` (lì `global.json` sceglie SDK e piattaforma di test):
+
+```
+dotnet build Foresta.slnx
+dotnet test --solution Foresta.slnx
+dotnet format Foresta.slnx --verify-no-changes
+dotnet run --project src/Foresta.Api          # http://localhost:8080/v1/salute
+```
+
+Android, dalla cartella `android/`:
+
+```
+./gradlew assembleDebug testDebugUnitTest lintDebug
+```
+
+Contratto, dalla radice:
 
 ```
 npx --yes @redocly/cli@latest lint contracts/openapi.yaml
 ```
 
-Dopo lo scheletro della fase 0, dalla radice. Chi crea lo scheletro li prova e corregge questa sezione:
-
-```
-dotnet build backend
-dotnet test backend
-dotnet format backend --verify-no-changes
-cd android && ./gradlew assembleDebug testDebugUnitTest lintDebug
-```
-
-Strumenti: .NET SDK 10, JDK 17, Android SDK, Docker per gli emulatori, Node per il controllo del contratto.
+Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. Configurazione di Google e Firebase in `infra/PREREQUISITI.md`.
 
 ## Fatti verificati (23 dicembre 2026)
 
-- **Emulatore Cosmos DB Linux:** niente indice `quantizedFlat` né full-text. La ricerca sta dietro un'interfaccia e la parte ibrida si prova su un account reale, con autorizzazione.
+- **Emulatore Cosmos DB Linux:** niente indice `quantizedFlat` né full-text: in locale si creano i contenitori con `DiskANN` e senza testo italiano. La ricerca sta dietro un'interfaccia e la parte ibrida si prova su un account reale, con autorizzazione.
 - **Cosmos DB:** policy e indice dei vettori vanno decisi alla creazione del contenitore. Il full-text in italiano è in anteprima e toglie le parole vuote solo in inglese.
 - **Document Intelligence Read:** HEIF è supportato, WebP non è elencato: va convertito prima. Il piano gratuito legge solo 2 pagine e 4 MB.
 - **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono.
 - **Job di Container Apps:** cron solo in UTC. L'ora di Roma la decide il codice.
 - **`gpt-5-mini`:** ritiro previsto il 13 luglio 2027. Il nome del modello sta solo in configurazione.
+- **`oneOf` nel contratto:** il generatore Kotlin produce classi inutilizzabili. Usare un oggetto con campi alternativi, come `NuovoContenuto`.
+- **Robolectric con JDK 17:** le prove di schermata girano con `sdk = 35`.

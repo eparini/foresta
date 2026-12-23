@@ -2,6 +2,7 @@ namespace Foresta.Domain;
 
 public sealed record Utente
 {
+    /// <summary>Da <see cref="Identificativo.DaChiave"/> su `sub`: due primi accessi simultanei non creano due utenti.</summary>
     public required string Id { get; init; }
     public int SchemaVersione { get; init; } = 1;
 
@@ -29,6 +30,29 @@ public sealed record Sessione
 
     /// <summary>TTL di Cosmos DB, in secondi.</summary>
     public required int Ttl { get; init; }
+}
+
+/// <summary>
+/// Creazione già eseguita con una `Idempotency-Key`. Salva quale risorsa è nata, non la risposta:
+/// gli URL firmati non vanno conservati e si rigenerano.
+/// </summary>
+public sealed record RichiestaEseguita
+{
+    /// <summary>La chiave inviata dall'app.</summary>
+    public required string Id { get; init; }
+    public required string UtenteId { get; init; }
+    public int SchemaVersione { get; init; } = 1;
+    public required string Operazione { get; init; }
+    public required string HashCorpo { get; init; }
+    public required string RisorsaId { get; init; }
+
+    public void VerificaStessaRichiesta(string operazione, string hashCorpo)
+    {
+        if (Operazione != operazione || HashCorpo != hashCorpo)
+        {
+            throw new RegolaViolata("chiave_riutilizzata");
+        }
+    }
 }
 
 public enum StatoInvito { InAttesa, Accettato, Rifiutato, Revocato }

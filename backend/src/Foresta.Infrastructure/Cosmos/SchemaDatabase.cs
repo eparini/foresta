@@ -17,14 +17,17 @@ public static class SchemaDatabase
     /// Indice full-text in italiano: è in anteprima e va prima attivato sull'account. Senza, la
     /// ricerca usa solo i vettori e un filtro testuale.
     /// </param>
-    public static IReadOnlyList<ContainerProperties> Contenitori(bool testoItaliano) =>
+    /// <param name="indiceVettori">L'emulatore Linux accetta solo `DiskANN`.</param>
+    public static IReadOnlyList<ContainerProperties> Contenitori(
+        bool testoItaliano, VectorIndexType indiceVettori = VectorIndexType.QuantizedFlat) =>
     [
         new("utenti", "/id"),
         new("sessioni", "/utenteId") { DefaultTimeToLive = SoloSeIndicatoNelDocumento },
+        new("richieste", "/utenteId") { DefaultTimeToLive = Giorno },
         new("inviti", "/email") { DefaultTimeToLive = SoloSeIndicatoNelDocumento },
         new("famiglie", "/famigliaId"),
         new("contenuti", "/famigliaId"),
-        CreaFrammenti(testoItaliano),
+        CreaFrammenti(testoItaliano, indiceVettori),
         new("eventi", "/famigliaId"),
         new("pagamenti", "/famigliaId"),
         new("liste", "/famigliaId"),
@@ -33,7 +36,7 @@ public static class SchemaDatabase
         new("briefing", "/membroId") { DefaultTimeToLive = 7 * Giorno },
     ];
 
-    private static ContainerProperties CreaFrammenti(bool testoItaliano)
+    private static ContainerProperties CreaFrammenti(bool testoItaliano, VectorIndexType indiceVettori)
     {
         var contenitore = new ContainerProperties(Frammenti, "/famigliaId")
         {
@@ -51,7 +54,7 @@ public static class SchemaDatabase
         var indici = contenitore.IndexingPolicy;
         indici.IncludedPaths.Add(new IncludedPath { Path = "/*" });
         indici.ExcludedPaths.Add(new ExcludedPath { Path = "/vettore/*" });
-        indici.VectorIndexes.Add(new VectorIndexPath { Path = "/vettore", Type = VectorIndexType.QuantizedFlat });
+        indici.VectorIndexes.Add(new VectorIndexPath { Path = "/vettore", Type = indiceVettori });
 
         if (testoItaliano)
         {

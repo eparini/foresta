@@ -13,7 +13,11 @@ public static class FormatoJson
         var opzioni = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             IgnoreReadOnlyProperties = true,
-            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false) },
+            Converters =
+            {
+                new IstanteUtc(),
+                new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false),
+            },
         };
         opzioni.MakeReadOnly(populateMissingResolver: true);
         return opzioni;

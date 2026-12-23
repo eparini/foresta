@@ -15,7 +15,7 @@ info:
     - `famigliaId` e `membroId` di chi chiama vengono dalla sessione e non si inviano mai.
     - Una risorsa di un altro nucleo risponde sempre `404`, mai `403`.
     - Creazioni: `Idempotency-Key` obbligatoria. La stessa chiave con lo stesso corpo restituisce
-      la risposta originale; con un corpo diverso risponde `409 chiave_riutilizzata`.
+      la risorsa già creata, con URL di caricamento rinnovato se serve; con un corpo diverso risponde `409 chiave_riutilizzata`.
     - Modifiche: `If-Match` obbligatorio, con il valore di `etag` della risorsa.
       Se manca `428`, se è superato `412`.
     - `PATCH`: un campo assente resta com'è. Per svuotare un campo si usa `campiDaAzzerare`.

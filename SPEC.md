@@ -63,7 +63,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-NUC-11** Prima di accettare, chi è invitato legge che tutto il nucleo vedrà ciò che aggiunge e che solo le conversazioni con la chat restano private.
 - **F-NUC-06** Si possono aggiungere membri senza account con nome, foto facoltativa, colore e soprannomi. I soprannomi aiutano l'AI a riconoscere la persona.
 - **F-NUC-07** Un membro senza account può essere collegato in seguito a un'email, con un invito. Identificativo e tag restano gli stessi.
-- **F-NUC-08** Rimuovere un membro con account revoca subito le sue sessioni: l'API controlla l'appartenenza a ogni richiesta. I contenuti che ha aggiunto restano al nucleo.
+- **F-NUC-08** Rimuovere un membro con account revoca subito le sue sessioni: l'API controlla l'appartenenza a ogni richiesta. I contenuti che ha aggiunto restano al nucleo, con il suo nome come autore.
 - **F-NUC-09** Non si può rimuovere l'ultimo amministratore, né togliergli il ruolo.
 - **F-NUC-12** Un amministratore può nominare amministratore un altro membro con account, o togliergli il ruolo.
 - **F-NUC-10** Aree iniziali: Casa, Auto, Salute, Scuola, Redditi, Bollette, Altro. Alla creazione del nucleo si può scegliere quali tenere; "Altro" c'è sempre. Si possono aggiungere, rinominare, riordinare e archiviare. "Altro" non si elimina.
@@ -300,8 +300,9 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 |---|---|---|
 | `utenti` | `/id` | Account Google, nucleo di appartenenza, dispositivi |
 | `sessioni` | `/utenteId` | Refresh token in hash, TTL attivo |
+| `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
-| `famiglie` | `/famigliaId` | Nucleo, membri, aree (campo `tipo`) |
+| `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
 | `contenuti` | `/famigliaId` | Documenti, immagini, audio, note |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
@@ -350,10 +351,13 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
     "sha256": "…",
     "pagine": 2
   },
+  "haAnteprima": true,
   "elaborazione": {
     "tentativi": 1,
     "modello": "gpt-5-mini",
     "versionePrompt": "estrazione-1",
+    "passo": null,
+    "rinviataAl": null,
     "errore": null
   },
   "creatoDa": "01JFRM…",

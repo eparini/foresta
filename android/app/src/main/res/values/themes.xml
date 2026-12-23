@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="radura">#EAF1DE</color>
+    <color name="bosco">#17402C</color>
+
+    <style name="Tema.Foresta" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/radura</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

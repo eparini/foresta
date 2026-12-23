@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Foresta.Domain;
 
@@ -18,6 +20,15 @@ public static class Identificativo
             valore = (valore << 8) | b;
         }
 
+        return Scrivi(valore);
+    }
+
+    /// <summary>Sempre lo stesso identificativo per la stessa chiave. Non è ordinato nel tempo.</summary>
+    public static string DaChiave(string chiave) =>
+        Scrivi(BinaryPrimitives.ReadUInt128BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(chiave))));
+
+    private static string Scrivi(UInt128 valore)
+    {
         Span<char> testo = stackalloc char[Lunghezza];
         for (var i = Lunghezza - 1; i >= 0; i--)
         {

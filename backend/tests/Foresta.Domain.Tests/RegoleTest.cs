@@ -45,6 +45,9 @@ public class RegoleTest
         Assert.True(Identificativo.Valido(primo));
         Assert.True(string.CompareOrdinal(primo, dopo) < 0);
         Assert.StartsWith("01ARYZ6S41", Identificativo.Nuovo(DateTimeOffset.FromUnixTimeMilliseconds(1469918176385)));
+        Assert.Equal(Identificativo.DaChiave("google-1"), Identificativo.DaChiave("google-1"));
+        Assert.NotEqual(Identificativo.DaChiave("google-1"), Identificativo.DaChiave("google-2"));
+        Assert.True(Identificativo.Valido(Identificativo.DaChiave("google-1")));
         Assert.False(Identificativo.Valido("01JFRX"));
         Assert.False(Identificativo.Valido(new string('U', 26)));
     }
@@ -77,6 +80,37 @@ public class RegoleTest
         Assert.Equal(StatoContenuto.Pronto, corretto.ConcludiElaborazione([Domanda("personeIds")], Adesso).Stato);
     }
 
+    [Fact] // F-CAT-06
+    public void Riprovare_cancella_l_errore_precedente()
+    {
+        var fallito = Contenuto().SegnaErrore(ErroreElaborazione.FileIlleggibile, Adesso);
+        Assert.Equal(ErroreElaborazione.FileIlleggibile, fallito.Elaborazione.Errore);
+
+        var riprovato = fallito.AvviaElaborazione(Adesso);
+        Assert.Equal((PassoElaborazione.InCoda, (ErroreElaborazione?)null), (riprovato.Elaborazione.Passo, riprovato.Elaborazione.Errore));
+        Assert.Null(riprovato.ConcludiElaborazione([], Adesso).Elaborazione.Passo);
+    }
+
+    [Theory]
+    [InlineData(StatoContenuto.Pronto)]
+    [InlineData(StatoContenuto.Errore)]
+    [InlineData(StatoContenuto.InElaborazione)]
+    public void Cambiare_il_testo_rielabora_solo_le_note(StatoContenuto stato)
+    {
+        var nota = Contenuto(stato, Categoria.Nota).ModificaTestoNota("nuovo", Adesso);
+        Assert.Equal((StatoContenuto.InElaborazione, "nuovo"), (nota.Stato, nota.Testo));
+        Viola("stato_non_compatibile", () => Contenuto(stato).ModificaTestoNota("nuovo", Adesso));
+    }
+
+    [Fact]
+    public void Una_chiave_di_idempotenza_vale_per_una_sola_richiesta()
+    {
+        var fatta = new RichiestaEseguita { Id = "k", UtenteId = "u", Operazione = "creaArea", HashCorpo = "h", RisorsaId = "r" };
+        fatta.VerificaStessaRichiesta("creaArea", "h");
+        Viola("chiave_riutilizzata", () => fatta.VerificaStessaRichiesta("creaArea", "altro"));
+        Viola("chiave_riutilizzata", () => fatta.VerificaStessaRichiesta("creaMembro", "h"));
+    }
+
     [Fact] // F-ELI-02
     public void Il_ripristino_recupera_lo_stato_e_il_cestino_dura_30_giorni()
     {
@@ -105,12 +139,14 @@ public class RegoleTest
     public void Resta_sempre_un_amministratore()
     {
         Membro[] uno = [Membro("a", Ruolo.Amministratore), Membro("b", Ruolo.Membro), Membro("c", null)];
-        Viola("ultimo_amministratore", () => RegoleMembri.VerificaRimozione(uno, "a"));
+        Viola("ultimo_amministratore", () => RegoleMembri.Rimuovi(uno, "a", Adesso));
         Viola("ultimo_amministratore", () => RegoleMembri.CambiaRuolo(uno, "a", Ruolo.Membro));
         Viola("stato_non_compatibile", () => RegoleMembri.CambiaRuolo(uno, "c", Ruolo.Amministratore));
 
         Membro[] due = [uno[0], RegoleMembri.CambiaRuolo(uno, "b", Ruolo.Amministratore), uno[2]];
-        RegoleMembri.VerificaRimozione(due, "a");
+        var rimosso = RegoleMembri.Rimuovi(due, "a", Adesso);
+        Assert.Equal(("a", (string?)null), (rimosso.Nome, rimosso.UtenteId));
+        Viola("ultimo_amministratore", () => RegoleMembri.Rimuovi([rimosso, due[1], due[2]], "b", Adesso));
         Assert.Equal(Ruolo.Membro, RegoleMembri.CambiaRuolo(due, "a", Ruolo.Membro).Ruolo);
     }
 
@@ -175,6 +211,13 @@ public class RegoleTest
 
         var settimanale = evento with { Ripetizione = Ripetizione.Settimanale };
         Assert.Equal([new DateOnly(2027, 2, 14)], settimanale.Occorrenze(new DateOnly(2027, 2, 8), new DateOnly(2027, 2, 14)));
+
+        var gita = evento with { Inizio = new DateTime(2027, 1, 10), Fine = new DateTime(2027, 1, 15), Ripetizione = null };
+        Assert.Equal([new DateOnly(2027, 1, 10)], gita.Occorrenze(new DateOnly(2027, 1, 12), new DateOnly(2027, 1, 20)));
+        Assert.Single(gita.Occorrenze(new DateOnly(2027, 1, 15), new DateOnly(2027, 1, 20)));
+        Assert.Empty(gita.Occorrenze(new DateOnly(2027, 1, 16), new DateOnly(2027, 1, 20)));
+        var gitaMensile = gita with { Ripetizione = Ripetizione.Mensile };
+        Assert.Equal([new DateOnly(2027, 3, 10)], gitaMensile.Occorrenze(new DateOnly(2027, 3, 14), new DateOnly(2027, 3, 20)));
 
         var unico = evento with { Ripetizione = null };
         Assert.Single(unico.Occorrenze(new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31)));

@@ -40,6 +40,8 @@ public partial class ModelloDatiTest
     [InlineData(typeof(Ruolo))]
     [InlineData(typeof(Colore))]
     [InlineData(typeof(IconaArea))]
+    [InlineData(typeof(PassoElaborazione))]
+    [InlineData(typeof(ErroreElaborazione))]
     public void Gli_enum_coincidono_con_il_contratto(Type tipo)
     {
         var contratto = File.ReadAllText(Path.Combine(Radice, "contracts", "openapi.yaml"));
@@ -50,6 +52,14 @@ public partial class ModelloDatiTest
         var presenti = Enum.GetValues(tipo).Cast<object>()
             .Select(v => JsonSerializer.Serialize(v, tipo, FormatoJson.Opzioni).Trim('"')).Order();
         Assert.Equal(attesi, presenti);
+    }
+
+    [Fact] // SPEC 7.2
+    public void Gli_istanti_si_salvano_in_utc_e_a_lunghezza_fissa()
+    {
+        var aRoma = new DateTimeOffset(2026, 12, 24, 0, 30, 0, TimeSpan.FromHours(1));
+        Assert.Equal("\"2026-12-23T23:30:00.000Z\"", JsonSerializer.Serialize(aRoma, FormatoJson.Opzioni));
+        Assert.Equal("\"2026-12-23T23:30:00.120Z\"", JsonSerializer.Serialize<DateTimeOffset?>(aRoma.AddMilliseconds(120), FormatoJson.Opzioni));
     }
 
     [Fact]

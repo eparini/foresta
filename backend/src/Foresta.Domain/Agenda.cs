@@ -44,13 +44,15 @@ public sealed record Evento
     }
 
     /// <summary>
-    /// Giorni in cui l'evento cade, estremi compresi. Si calcola sempre dalla data iniziale:
+    /// Giorni di inizio delle occorrenze che toccano il periodo, estremi compresi: un evento di più
+    /// giorni già cominciato è incluso, con il suo giorno di inizio. Si calcola sempre dalla data iniziale:
     /// il 31 gennaio mensile diventa 28 febbraio e poi torna 31 marzo.
     /// </summary>
     public IEnumerable<DateOnly> Occorrenze(DateOnly dal, DateOnly al)
     {
         var primo = DateOnly.FromDateTime(Inizio);
-        for (var n = PrimoIndice(primo, dal); ; n++)
+        var durata = Fine is null ? 0 : Math.Max(0, DateOnly.FromDateTime(Fine.Value).DayNumber - primo.DayNumber);
+        for (var n = PrimoIndice(primo, dal.AddDays(-durata)); ; n++)
         {
             var giorno = Ripetizione switch
             {
@@ -64,7 +66,7 @@ public sealed record Evento
                 yield break;
             }
 
-            if (giorno >= dal)
+            if (giorno.AddDays(durata) >= dal)
             {
                 yield return giorno;
             }

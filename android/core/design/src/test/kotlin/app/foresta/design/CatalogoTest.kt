@@ -1,0 +1,108 @@
+package app.foresta.design
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Ogni prova gira con testo normale e ingrandito al 200%. Lo schermo è molto alto perché l'area
+ * toccabile si misura correttamente solo sui comandi visibili.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h9000dp-mdpi")
+class CatalogoTest(private val scala: Float) {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun mostra() = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
+            TemaForesta { Catalogo() }
+        }
+    }
+
+    @Test
+    fun `ogni comando ha un area toccabile di 48 dp e un nome`() {
+        mostra()
+        val minimo = with(compose.density) { 48.dp.toPx() } - 1
+        val nodi = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue("trovati ${nodi.size} comandi", nodi.size > 40)
+        nodi.forEach { nodo ->
+            val nome = nodo.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } +
+                nodo.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+            assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
+            assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun `le etichette della navigazione sono intere e mai sotto 13 sp su uno schermo stretto`() {
+        mostra()
+        listOf("Home", "Calendario", "Archivio", "Liste").forEach { testo ->
+            val esiti = mutableListOf<TextLayoutResult>()
+            val misura = compose.onNode(hasText(testo) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action
+            assertTrue(misura!!(esiti))
+            val esito = esiti.single()
+            val misuraVista = with(compose.density) { esito.layoutInput.style.fontSize.toPx() } * scala
+            assertTrue("$testo a $misuraVista", misuraVista >= 12.9f)
+            assertTrue("$testo tagliato", !esito.hasVisualOverflow && esito.getLineRight(0) <= esito.size.width)
+        }
+    }
+
+    @Test
+    fun `TalkBack legge etichetta e testo scritto nel campo`() {
+        mostra()
+        val campo = compose.onNode(hasText("Nome") and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+            .fetchSemanticsNode().config
+        assertTrue(campo[SemanticsProperties.EditableText].text == "Paola")
+        assertTrue(SemanticsProperties.ContentDescription !in campo)
+    }
+
+    @Test
+    fun `la decisione diventa un esito annullabile`() {
+        mostra()
+        compose.onNodeWithText("Aggiungi al calendario").performScrollTo().performClick()
+        compose.onNodeWithText("Dentista aggiunto al calendario").assertIsDisplayed()
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+            .fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        compose.onAllNodes(hasText("Annulla"))[0].performClick()
+        compose.onNodeWithText("Aggiungi al calendario").assertExists()
+    }
+
+    @Test
+    fun `TalkBack legge la riga come un unico elemento`() {
+        mostra()
+        compose.onNodeWithContentDescription("Bolletta della luce, scade lunedì 28, 84 euro e 30")
+            .performScrollTo()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        compose.onNodeWithText("84,30 €").assertDoesNotExist()
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "scala {0}")
+        fun scale() = listOf(1f, 2f)
+    }
+}

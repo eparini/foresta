@@ -30,9 +30,12 @@ public sealed record Membro
     public Ruolo? Ruolo { get; init; }
     public string? FotoVersione { get; init; }
 
+    /// <summary>Un membro rimosso resta salvato: serve il nome di chi ha aggiunto i contenuti.</summary>
+    public DateTimeOffset? RimossoIl { get; init; }
+
     /// <summary>F-NUC-07: identificativo ed etichette restano gli stessi.</summary>
     public Membro CollegaAccount(string utenteId) =>
-        UtenteId is null
+        UtenteId is null && RimossoIl is null
             ? this with { UtenteId = utenteId, Ruolo = Domain.Ruolo.Membro }
             : throw RegolaViolata.StatoNonCompatibile();
 }
@@ -44,7 +47,7 @@ public static class RegoleMembri
     public static Membro CambiaRuolo(IReadOnlyCollection<Membro> membri, string membroId, Ruolo ruolo)
     {
         var membro = membri.Single(m => m.Id == membroId);
-        if (membro.UtenteId is null)
+        if (membro.UtenteId is null || membro.RimossoIl is not null)
         {
             throw RegolaViolata.StatoNonCompatibile();
         }
@@ -58,13 +61,22 @@ public static class RegoleMembri
     }
 
     /// <summary>F-NUC-09.</summary>
-    public static void VerificaRimozione(IReadOnlyCollection<Membro> membri, string membroId) =>
-        RichiediAltroAmministratore(membri, membri.Single(m => m.Id == membroId));
+    public static Membro Rimuovi(IReadOnlyCollection<Membro> membri, string membroId, DateTimeOffset adesso)
+    {
+        var membro = membri.Single(m => m.Id == membroId);
+        if (membro.RimossoIl is not null)
+        {
+            return membro;
+        }
+
+        RichiediAltroAmministratore(membri, membro);
+        return membro with { RimossoIl = adesso, UtenteId = null, Ruolo = null };
+    }
 
     private static void RichiediAltroAmministratore(IEnumerable<Membro> membri, Membro membro)
     {
         if (membro.Ruolo == Ruolo.Amministratore
-            && !membri.Any(m => m.Id != membro.Id && m.Ruolo == Ruolo.Amministratore))
+            && !membri.Any(m => m.Id != membro.Id && m.RimossoIl is null && m.Ruolo == Ruolo.Amministratore))
         {
             throw new RegolaViolata("ultimo_amministratore");
         }
