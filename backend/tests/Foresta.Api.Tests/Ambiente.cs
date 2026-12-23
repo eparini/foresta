@@ -68,11 +68,13 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        // Avvia il server prima dei test: in parallelo ne partirebbero due, con dati diversi.
+        var servizi = Services;
         if (Emulatori)
         {
             await EmulatoriLocali.Prepara(
-                Services.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>(),
-                Services.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
+                servizi.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>(),
+                servizi.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
                 CancellationToken.None,
                 Database);
         }
