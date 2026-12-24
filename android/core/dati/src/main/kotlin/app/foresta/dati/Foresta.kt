@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -81,8 +82,8 @@ class Foresta(
         .build()
 
     private val formato = FormatoJson.asConverterFactory("application/json".toMediaType())
-    private fun retrofit(client: OkHttpClient) =
-        Retrofit.Builder().baseUrl(indirizzo).client(client).addConverterFactory(formato).build()
+    private fun retrofit(client: Call.Factory) =
+        Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
     /** Cambia a ogni chiusura della sessione: ciò che era in corso non deve toccare la seguente né farla aspettare. */
     @Volatile
@@ -96,11 +97,10 @@ class Foresta(
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Una coda propria: le richieste ferme ad aspettare un rinnovo non devono togliergli il posto.
-    private val autenticato = retrofit(
-        clientBase.newBuilder().dispatcher(Dispatcher()).authenticator(sessione)
-            .addInterceptor(sessione).addInterceptor(Invio.controlla).addNetworkInterceptor(Invio.segna)
-            .build(),
-    )
+    private val clientAutenticato = clientBase.newBuilder().dispatcher(Dispatcher()).authenticator(sessione)
+        .addInterceptor(sessione).addInterceptor(Invio.controlla).addNetworkInterceptor(Invio.segna)
+        .build()
+    private val autenticato = retrofit { clientAutenticato.newCall(sessione.lega(it)) }
     private val accesso = autenticato.create<AccessoApi>()
     private val famiglie = autenticato.create<FamigliaApi>()
     private val inviti = autenticato.create<InvitiApi>()

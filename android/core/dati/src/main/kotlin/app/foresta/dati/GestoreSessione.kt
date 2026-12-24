@@ -92,11 +92,19 @@ internal class GestoreSessione(
         }
     }
 
+    /**
+     * Lega [richiesta] alla sessione di adesso. Va fatto appena la si chiede: quando OkHttp la fa partire,
+     * su un altro thread, può essere già entrato qualcun altro.
+     */
+    fun lega(richiesta: Request): Request =
+        richiesta.newBuilder().tag(Credenziali::class.java, correnti() ?: throw SessioneFinitaIO()).build()
+
     override fun intercept(chain: Interceptor.Chain): Response {
-        val mie = correnti() ?: throw SessioneFinitaIO()
+        val mie = chain.request().tag(Credenziali::class.java) ?: throw SessioneFinitaIO()
+        richiediCorrenti(mie)
         // Dopo un riavvio c'è solo il refresh token: si rinnova prima di una richiesta destinata al 401.
         val token = mie.accesso ?: rinnova(mie, rifiutato = null)
-        return chain.proceed(chain.request().con(token).newBuilder().tag(Credenziali::class.java, mie).build())
+        return chain.proceed(chain.request().con(token))
     }
 
     override fun authenticate(route: Route?, response: Response): Request? {

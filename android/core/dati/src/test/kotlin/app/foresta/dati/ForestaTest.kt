@@ -159,7 +159,7 @@ class ForestaTest {
         ) {}
         gestore.leggiDeposito()
         val client = OkHttpClient.Builder().addInterceptor(gestore).authenticator(gestore).build()
-        fun leggi() = client.newCall(Request.Builder().url(server.url("/v1/io")).build()).execute().use { it.code }
+        fun leggi() = client.newCall(gestore.lega(Request.Builder().url(server.url("/v1/io")).build())).execute().use { it.code }
         assertEquals(200, leggi())
         assertEquals("refresh-2", deposito.token)
         richieste.clear()
@@ -417,28 +417,88 @@ class ForestaTest {
         assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
     }
 
+    /** Una modifica ferma sul server, che poi riesce. */
+    private inner class ModificaFerma {
+        private val arrivata = CountDownLatch(1)
+        private val libera = CountDownLatch(1)
+
+        init {
+            altre["PATCH famiglia/membri/$MEMBRO"] = {
+                arrivata.countDown()
+                libera.await(10, TimeUnit.SECONDS)
+                json(membro("Emanuela", 2))
+            }
+        }
+
+        fun aspetta() = assertTrue(arrivata.await(5, TimeUnit.SECONDS))
+        fun lascia() = libera.countDown()
+    }
+
+    private suspend fun modifica(nome: String) = foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = nome))
+
+    /** Esce chi c'era ed entra un altro, con un token diverso. */
+    private suspend fun cambiaUtente() {
+        altre["POST auth/google"] = {
+            generazione++
+            json(sessione())
+        }
+        foresta.esci()
+        foresta.accedi("token-google")
+    }
+
+    private fun modifiche() = richieste.filter { it.method == "PATCH" }
+
     @Test
     fun `una modifica in coda non passa alla sessione di chi entra dopo`() = runBlocking {
         foresta.avvia()
         foresta.aggiorna()
-        val arrivata = CountDownLatch(1)
-        val libera = CountDownLatch(1)
-        altre["GET famiglia"] = {
-            arrivata.countDown()
-            libera.await(10, TimeUnit.SECONDS)
-            json(famiglia())
-        }
-        val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
-        assertTrue(arrivata.await(5, TimeUnit.SECONDS))
-        val inCoda = async(start = CoroutineStart.UNDISPATCHED) {
-            errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
-        }
-        foresta.esci()
-        foresta.accedi("token-google")
-        libera.countDown()
-        lettura.join()
+        val ferma = ModificaFerma()
+        val prima = launch(Dispatchers.IO) { modifica("Emanuela") }
+        ferma.aspetta()
+        val inCoda = async(start = CoroutineStart.UNDISPATCHED) { errore { modifica("Ema") } }
+        cambiaUtente()
+        ferma.lascia()
+        prima.join()
         assertTrue(inCoda.await() is ErroreForesta.SessioneFinita)
-        assertTrue(richieste.none { it.method == "PATCH" })
+        assertEquals("""{"nome":"Emanuela"}""", modifiche().single().body?.utf8())
+    }
+
+    @Test
+    fun `una modifica gia partita resta di chi l'ha chiesta`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val ferma = ModificaFerma()
+        val partita = launch(Dispatchers.IO) { modifica("Emanuela") }
+        ferma.aspetta()
+        cambiaUtente()
+        ferma.lascia()
+        partita.join()
+        assertEquals("Bearer accesso-2", modifiche().single().headers["Authorization"])
+        assertNull("i dati di prima non tornano", foresta.lettura.value.dati)
+    }
+
+    @Test
+    fun `una modifica chiesta e non ancora partita non prende il token di chi entra dopo`() = runBlocking {
+        val chiesta = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        // Il client impiega un po' a farla partire: succede con il telefono sotto carico.
+        val lento = OkHttpClient.Builder().addInterceptor {
+            if (it.request().method == "PATCH") {
+                chiesta.countDown()
+                libera.await(10, TimeUnit.SECONDS)
+            }
+            it.proceed(it.request())
+        }.build()
+        foresta = Foresta(server.url("/v1/").toString(), deposito, client = lento)
+        foresta.avvia()
+        foresta.aggiorna()
+        val esito = async(Dispatchers.IO) { errore { modifica("Emanuela") } }
+        assertTrue(chiesta.await(5, TimeUnit.SECONDS))
+        cambiaUtente()
+        libera.countDown()
+        assertTrue(esito.await() is ErroreForesta.SessioneFinita)
+        assertTrue(modifiche().isEmpty())
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
     }
 
     @Test
