@@ -119,7 +119,7 @@ public class ElaborazioneTest
         Assert.Contains((await scena.Anna.Ok(HttpMethod.Get, "/v1/contenuti?areaId=area-bollette"))["voci"]!.AsArray(), v => (string)v!["id"]! == id);
 
         var salvato = await scena.Leggi(id);
-        Assert.Equal((1, "simulato", "estrazione-1", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
+        Assert.Equal((1, "simulato", "estrazione-2", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
         await using var testo = await scena.Ambiente.Archivio.Leggi(PercorsiFile.Testo(salvato), Annulla);
         var json = await JsonNode.ParseAsync(testo!, cancellationToken: Annulla);
         Assert.Equal((salvato.File!.Versione, "file"), ((string)json!["versioneFile"]!, (string)json["pagine"]![0]!["origine"]!));
@@ -422,6 +422,53 @@ public class ElaborazioneTest
         scena.Ambiente.Ocr.Guasto = null;
         await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
         Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+    }
+
+    [Fact] // SPEC 8.1, 11
+    public async Task Un_servizio_che_chiede_di_aspettare_viene_ascoltato()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Ricetta inventata"), "r.jpg", "image/jpeg");
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Motivo = "http_429", Attesa = TimeSpan.FromMinutes(5) };
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TimeSpan.FromMinutes(5), "ServizioNonDisponibile http_429"), (esito.Fra, esito.Causa));
+        Assert.Equal(0, await Spesi(scena));
+
+        // Meno della nostra attesa non accorcia, e un valore assurdo non blocca per giorni. Se può essere costata, resta contata.
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromSeconds(1), ForsePagato = true };
+        Assert.Equal(TimeSpan.FromMinutes(2), (await scena.Elabora(id)).Fra);
+        Assert.Equal(scena.Ambiente.Ocr.Stima(1), await Spesi(scena));
+        var altro = await scena.Aggiungi(Documenti.Foto("Altra ricetta inventata"), "s.jpg", "image/jpeg");
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromDays(9) };
+        Assert.Equal(TimeSpan.FromHours(1), (await scena.Elabora(altro)).Fra);
+    }
+
+    [Fact] // SPEC 8.1, 11: riprovare costerebbe senza cambiare l'esito
+    public async Task Una_richiesta_rifiutata_si_paga_una_volta_e_non_si_riprova()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new RichiestaRifiutata(700);
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Fallito, nameof(RichiestaRifiutata), 700), (esito.Tipo, esito.Causa, esito.Costo));
+        Assert.Equal((700, 1), (await Spesi(scena), scena.Ambiente.Modello.Chiamate));
+        Assert.Equal(ErroreElaborazione.Sconosciuto, (await scena.Leggi(id)).Elaborazione.Errore);
+        Assert.Equal(TipoEsito.Superato, (await scena.Elabora(id)).Tipo);
+
+        // Chi vuole può riprovare a mano.
+        scena.Ambiente.Modello.Durante = null;
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+    }
+
+    [Fact] // SPEC 8.2: il piano gratuito dell'OCR legge due pagine e tace sulle altre
+    public async Task Le_pagine_che_l_ocr_non_restituisce_lasciano_il_testo_incompleto()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Pdf([], [], []), "scansione.pdf", "application/pdf");
+        scena.Ambiente.Ocr.Cambia = letto => letto with { Pagine = [new PaginaTesto(1, "Circolare inventata della scuola", OrigineTesto.Ocr)] };
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Contains("\"troncato\":true", scena.Ambiente.Modello.UltimiDati);
     }
 
     [Fact] // SPEC 8.1

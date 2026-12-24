@@ -12,7 +12,7 @@ namespace Foresta.Infrastructure.Ai;
 /// </summary>
 internal static class PromptEstrazione
 {
-    public const string Versione = "estrazione-1";
+    public const string Versione = "estrazione-2";
 
     /// <summary>Lettere accentate leggibili e meno token. Virgolette e a capo restano sempre protetti.</summary>
     private static readonly JsonSerializerOptions Formato = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
@@ -37,7 +37,7 @@ internal static class PromptEstrazione
         pagine = richiesta.Pagine.Select(p => new { p.Numero, p.Nome, p.Testo }),
     }, Formato);
 
-    private static string Leggi(string nome)
+    internal static string Leggi(string nome)
     {
         using var risorsa = typeof(PromptEstrazione).Assembly.GetManifestResourceStream(nome) ?? throw new InvalidOperationException($"Manca {nome}");
         using var lettore = new StreamReader(risorsa);
