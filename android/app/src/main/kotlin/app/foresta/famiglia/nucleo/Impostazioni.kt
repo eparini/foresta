@@ -29,6 +29,7 @@ import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
+import app.foresta.famiglia.contenuti.nome
 
 class ImpostazioniModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
     fun esci() = esegui(chiudeSessione = true) { esciDaForesta(foresta, google) }
@@ -43,7 +44,8 @@ fun Impostazioni(
     apriInvito: (String) -> Unit,
     aggiungi: () -> Unit,
     apriAree: () -> Unit,
-) = ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, modello::esci)
+    apriCestino: () -> Unit,
+) = ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci)
 
 /** F-IMP-02, F-IMP-07, F-IMP-08. Le voci non ancora pronte non si mostrano. */
 @Composable
@@ -54,6 +56,7 @@ fun ImpostazioniContenuto(
     apriInvito: (String) -> Unit,
     aggiungi: () -> Unit,
     apriAree: () -> Unit,
+    apriCestino: () -> Unit,
     esci: () -> Unit,
 ) {
     val dati = lettura.dati ?: return
@@ -92,6 +95,13 @@ fun ImpostazioniContenuto(
                 )
                 Divisorio()
             }
+            RigaApribile(
+                stringResource(R.string.cestino),
+                valore = dati.conteggi?.cestino?.toString(),
+                altezza = 52.dp,
+                premi = apriCestino,
+            )
+            Divisorio()
             RigaApribile(stringResource(R.string.esci), altezza = 52.dp, premi = { esce = true })
         }
     }
