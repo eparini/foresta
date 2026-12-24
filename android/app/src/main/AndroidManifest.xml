@@ -11,6 +11,13 @@
     <!-- F-ACQ-10: lo sblocco prima di aprire un contenuto dal pannello di condivisione. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- F-CHA-07: per sapere se c'è chi ascolta. Il microfono lo usa quell'app, non Foresta. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!-- Backup disattivato: SPEC 11. -->
     <application
         android:name=".ForestaApp"
