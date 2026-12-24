@@ -65,7 +65,10 @@ if (app.Environment.IsDevelopment())
         app.Services.GetRequiredService<CosmosClient>(),
         app.Services.GetRequiredService<BlobServiceClient>(),
         app.Services.GetRequiredService<QueueServiceClient>(),
-        CancellationToken.None);
+        CancellationToken.None,
+        configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome,
+        configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore,
+        configurazione["Code:Nome"] ?? CodaAzure.Nome);
 }
 
 app.UseForwardedHeaders();

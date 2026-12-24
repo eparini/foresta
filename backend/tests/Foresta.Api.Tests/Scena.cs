@@ -121,6 +121,12 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
         static T Valore<T>(JsonNode? nodo) => nodo.Deserialize<T>(FormatoJson.Opzioni)!;
     }
 
+    /// <summary>
+    /// Per chi tiene ferma una chiamata ai vettori mentre fa altro: su un emulatore lento può volerci più della
+    /// scadenza normale.
+    /// </summary>
+    public static readonly (string Nome, string Valore)[] VettoriSenzaFretta = [("Elaborazione:TempoMassimo", "00:05:00"), ("Elaborazione:TempoVettori", "00:03:00")];
+
     /// <summary>Un ambiente a parte: l'orologio va avanti e il job vede tutti i nuclei.</summary>
     public static async Task<Scena> Prepara(string database, IReadOnlyDictionary<string, string>? valori = null)
     {

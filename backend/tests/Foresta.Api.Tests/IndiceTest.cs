@@ -63,7 +63,7 @@ public class IndiceTest
     [Fact] // SPEC 8.1: il servizio non risponde mai, e i documenti in coda sono tanti
     public async Task Con_i_vettori_bloccati_una_nota_nuova_e_subito_pronta()
     {
-        await using var scena = await Prepara();
+        await using var scena = await Prepara(Scena.VettoriSenzaFretta);
         var ids = new List<string>();
         for (var i = 0; i < 40; i++)
         {

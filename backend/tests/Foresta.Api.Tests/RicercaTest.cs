@@ -25,6 +25,9 @@ public class RicercaTest
 
     private static Task<Scena> Prepara() => Scena.Prepara("foresta-prove-ricerca");
 
+    private static Task<Scena> SenzaFretta() =>
+        Scena.Prepara("foresta-prove-ricerca", Scena.VettoriSenzaFretta.ToDictionary(v => v.Nome, v => v.Valore));
+
     /// <summary>Il job aspetta che il messaggio di una modifica appena salvata non possa più essere in coda.</summary>
     private static async Task Dopo(Scena scena)
     {
@@ -291,7 +294,7 @@ public class RicercaTest
     [Fact] // SPEC 8.1, 11
     public async Task Messaggi_ripetuti_e_worker_insieme_pagano_una_volta_sola()
     {
-        await using var scena = await Prepara();
+        await using var scena = await SenzaFretta();
         var id = await scena.Pronto("Manuale", [Lungo(3)]);
         var arrivato = new TaskCompletionSource();
         var riprendi = new TaskCompletionSource();
@@ -320,7 +323,7 @@ public class RicercaTest
     [Fact] // SPEC 11: prima di ogni spesa si ricontrolla
     public async Task Cestinato_o_corretto_mentre_si_calcola_non_si_paga_altro()
     {
-        await using var scena = await Prepara();
+        await using var scena = await SenzaFretta();
         foreach (var cestina in new[] { true, false })
         {
             var id = await scena.Pronto("Manuale", [Lungo(Indicizzatore.PerRichiesta + 2, $"s{cestina}")]);
