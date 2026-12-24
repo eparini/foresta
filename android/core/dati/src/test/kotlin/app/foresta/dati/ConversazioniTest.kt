@@ -238,10 +238,41 @@ class ConversazioniTest {
         repeat(2) { invii += caduta }
         invii += problema(429, "tetto_ai_raggiunto")
         val (_, errore) = chiedi()
-        assertEquals(CodiceErrore.tetto_ai_raggiunto, errore?.codice)
+        assertTrue("una delle prime può essere arrivata", errore is ErroreForesta.EsitoIncerto)
+        assertEquals(CodiceErrore.tetto_ai_raggiunto, errore?.radice?.codice)
         val quante = inviate().size
         assertEquals("dopo il rifiuto non si aspetta più", pause.size, quante - 1)
         assertTrue(quante in 2..3) // OkHttp può ripetere da solo dopo una caduta.
+    }
+
+    @Test
+    fun `F-CHA-02 un errore non dice che una domanda gia mandata non e stata presa`() = runBlocking {
+        invii += problema(429, "tetto_ai_raggiunto")
+        assertTrue(chiedi(domanda.copy(incerta = true)).second is ErroreForesta.EsitoIncerto)
+        assertTrue(chiedi().second is ErroreForesta.Rifiutato)
+        letture += problema(429, "troppe_richieste")
+        assertTrue(chiedi(domanda.copy(rispostaId = RISPOSTA)).second is ErroreForesta.EsitoIncerto)
+        server.close()
+        assertTrue(chiedi(domanda.copy(incerta = true)).second is ErroreForesta.EsitoIncerto)
+        assertTrue(chiedi(domanda.copy(rispostaId = RISPOSTA)).second is ErroreForesta.EsitoIncerto)
+        assertTrue(chiedi().second is ErroreForesta.ReteAssente)
+    }
+
+    @Test
+    fun `F-CHA-02 riconosce la propria domanda anche se il server l'ha ripulita`() = runBlocking {
+        invii += problema(409, "risposta_in_corso")
+        letture += conversazione(messaggio("in_corso", ""), chiesta("Perché? 👩\u200D🚀"))
+        letture += conversazione(messaggio("completo"), chiesta("Perché? 👩\u200D🚀"))
+        val (eventi, _) = chiedi(domanda.copy(testo = "\u200BPerche\u0301? 👩\u200D🚀 \uFEFF"))
+        assertTrue(eventi.last() is EventoRisposta.Fine)
+    }
+
+    @Test
+    fun `il testo si ripulisce come fa il server`() {
+        assertEquals("a\nb\nc\td e", ripulita(" a\r\nb\u000Bc\td\u0007e\u202E "))
+        assertEquals("\u00E8", ripulita("e\u0300"))
+        assertEquals("a?", ripulita("a\uD83D"))
+        assertTrue(!stessaDomanda("Quando?", "quando?"))
     }
 
     @Test
@@ -259,7 +290,9 @@ class ConversazioniTest {
                 invii.clear()
                 invii += problema(stato, codice)
                 val (eventi, errore) = chiedi()
-                assertEquals(codice, errore?.codice?.value)
+                assertEquals(codice, errore?.radice?.codice?.value)
+                // Con un 500 può averla salvata prima di rompersi.
+                assertEquals(codice == "errore_interno", errore is ErroreForesta.EsitoIncerto)
                 assertEquals(emptyList<EventoRisposta>(), eventi)
             }
         assertEquals(emptyList<Long>(), pause)

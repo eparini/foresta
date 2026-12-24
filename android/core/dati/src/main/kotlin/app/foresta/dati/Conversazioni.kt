@@ -60,6 +60,8 @@ data class Domanda(
     val testo: String,
     /** Se il server ha già detto di averla presa: allora non si rimanda, si aspetta la risposta. */
     val rispostaId: String? = null,
+    /** Se è già stata mandata senza sapere com'è finita: allora nessun errore dice più che non è stata presa. */
+    val incerta: Boolean = false,
 )
 
 /** Che cosa succede mentre la risposta si prepara. [Fine] ed [Errore] sono gli ultimi. */
@@ -111,12 +113,13 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
      * Fa la domanda e porta la risposta fino in fondo. Se il collegamento cade il server continua:
      * si ricontrolla con attese crescenti, senza mai fare una seconda domanda.
      *
-     * Fallisce con [ErroreForesta.EsitoIncerto] se dopo tutte le attese non si sa ancora com'è
-     * finita: ripetere con la stessa [Domanda] è sicuro. Con ogni altro errore la domanda non è stata presa.
+     * Fallisce con [ErroreForesta.EsitoIncerto] se il server può averla presa: ripetere con la stessa
+     * [Domanda] è sicuro. Con ogni altro errore non è stata presa, tranne che con
+     * [ErroreForesta.SessioneFinita], che non lo dice, e con `non_trovato`: la conversazione non c'è più.
      */
     fun chiedi(mio: Turno, domanda: Domanda): Flow<EventoRisposta> = flusso(mio) {
         var rispostaId = domanda.rispostaId
-        insisti(mio) {
+        insisti(mio, incerta = domanda.incerta || rispostaId != null) {
             val attesa = rispostaId
             if (attesa != null) {
                 ricontrolla(mio, domanda.conversazioneId, attesa)
@@ -150,20 +153,23 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
         }
         val quale = messaggi.indexOfFirst { it.autore == AutoreMessaggio.foresta && it.stato == StatoMessaggio.in_corso }
         if (quale < 0) return null
-        val sua = messaggi.getOrNull(quale + 1)?.takeIf { it.autore == AutoreMessaggio.persona && it.testo == domanda.testo } ?: throw rifiuto
+        val sua = messaggi.getOrNull(quale + 1)?.takeIf { it.autore == AutoreMessaggio.persona && stessaDomanda(it.testo, domanda.testo) } ?: throw rifiuto
         return EventoRisposta.Inizio(sua.id, messaggi[quale].id)
     }
 
     /** Aspetta una risposta che il server sta già preparando. Fallisce come [chiedi]. */
     fun segui(mio: Turno, conversazioneId: String, rispostaId: String): Flow<EventoRisposta> =
-        flusso(mio) { insisti(mio) { ricontrolla(mio, conversazioneId, rispostaId) } }
+        flusso(mio) { insisti(mio, incerta = true) { ricontrolla(mio, conversazioneId, rispostaId) } }
 
     /** Ciò che era già in viaggio quando la sessione è finita non arriva a nessuno. */
     private fun flusso(mio: Turno, blocco: suspend ProducerScope<EventoRisposta>.() -> Unit): Flow<EventoRisposta> =
         channelFlow(blocco).flowOn(Dispatchers.IO).onEach { foresta.richiedi(mio) }
 
-    /** @param prova vero se la risposta è arrivata, o se si sa che non arriverà. */
-    private suspend fun ProducerScope<EventoRisposta>.insisti(mio: Turno, prova: suspend () -> Boolean) {
+    /**
+     * @param incerta come in [Domanda].
+     * @param prova vero se la risposta è arrivata, o se si sa che non arriverà.
+     */
+    private suspend fun ProducerScope<EventoRisposta>.insisti(mio: Turno, incerta: Boolean, prova: suspend () -> Boolean) {
         var ultimo: ErroreForesta = ErroreForesta.Rifiutato(409, CodiceErrore.risposta_in_corso)
         for ((tentativo, attesa) in (listOf(0L) + ATTESE).withIndex()) {
             if (tentativo > 0) pausa(attesa)
@@ -173,13 +179,19 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
             } catch (e: ErroreForesta) {
                 ensureActive() // Chi se ne va interrompe la lettura, che sembra una rete caduta.
                 foresta.richiedi(mio)
-                if (!daRicontrollare(e, primo = tentativo == 0)) throw e
+                if (!daRicontrollare(e, primo = tentativo == 0)) {
+                    val definitivo = e is ErroreForesta.SessioneFinita || e.codice == CodiceErrore.non_trovato
+                    throw if (definitivo || !incerta && tentativo == 0 && e.nonPresa) e else ErroreForesta.EsitoIncerto(e)
+                }
                 ultimo = e
             }
             send(EventoRisposta.Riprendo)
         }
         throw ErroreForesta.EsitoIncerto(ultimo)
     }
+
+    /** Vale solo per il primo invio. Il server rifiuta con `chat_non_disponibile` prima di salvare la domanda. */
+    private val ErroreForesta.nonPresa get() = senzaEffetto || codice == CodiceErrore.chat_non_disponibile
 
     private fun daRicontrollare(errore: ErroreForesta, primo: Boolean) = when (errore) {
         is ErroreForesta.ReteAssente -> !primo || !errore.senzaEffetto

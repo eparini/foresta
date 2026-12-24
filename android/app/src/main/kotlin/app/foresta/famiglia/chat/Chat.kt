@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,7 @@ import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
+import app.foresta.dati.radice
 import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.IconaVoce
@@ -86,6 +88,9 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.testoDi
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 /** I comandi della chat. [fonte] apre un contenuto, alla pagina se è nota. [parla] è nullo se il telefono non sa ascoltare. */
 class AzioniChat(
@@ -118,6 +123,10 @@ fun Chat(
         onPauseOrDispose { modello.davanti(false) }
     }
     val stato by modello.stato.collectAsStateWithLifecycle()
+    // Se Android chiude l'app senza preavviso si perde al massimo l'ultima parola.
+    LaunchedEffect(modello, stato.pronta) {
+        if (stato.pronta) snapshotFlow { modello.testo.text.toString() }.drop(1).collectLatest { delay(500); modello.conservaTesto() }
+    }
     val utenteId = lettura.dati?.io?.utenteId.orEmpty()
     val ascolto = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { modello.sentito(EsitoVoce.di(it)) }
     var spiega by rememberSaveable { mutableStateOf(false) }
@@ -302,15 +311,24 @@ private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, fonte: (String
 @Composable
 private fun Interrotta(arrivo: InArrivo, riprova: () -> Unit) = SchedaElenco {
     val errore = arrivo.errore
-    val titolo = if (arrivo.ferma) R.string.chat_non_partita else R.string.chat_in_sospeso
+    val radice = errore?.radice
+    val titolo = when {
+        arrivo.scaduta -> R.string.chat_scaduta
+        arrivo.ferma -> R.string.chat_non_partita
+        else -> R.string.chat_in_sospeso
+    }
     val causa = when {
-        errore == null -> R.string.chat_non_partita_testo
-        errore is ErroreForesta.EsitoIncerto -> R.string.chat_in_sospeso_testo
-        errore is ErroreForesta.Rifiutato -> causa(errore.codice)
-        else -> testoDi(errore) ?: R.string.errore_server
+        arrivo.scaduta -> R.string.chat_scaduta_testo
+        errore == null || radice == null -> R.string.chat_non_partita_testo
+        errore is ErroreForesta.EsitoIncerto && !arrivo.ferma && radice.codice !in SPIEGATI -> R.string.chat_in_sospeso_testo
+        radice is ErroreForesta.Rifiutato -> causa(radice.codice)
+        else -> testoDi(radice) ?: R.string.errore_server
     }
     Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { RigaErrore(stringResource(titolo), stringResource(causa), riprova) }
 }
+
+/** Si dicono anche quando non si sa se la domanda è stata presa: riprovare subito non serve. */
+private val SPIEGATI = setOf(CodiceErrore.tetto_ai_raggiunto, CodiceErrore.chat_non_disponibile)
 
 @StringRes
 private fun causa(codice: CodiceErrore?): Int = when (codice) {

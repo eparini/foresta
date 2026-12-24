@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.ConversazioneConMessaggi
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.StatoMessaggio
@@ -17,6 +18,9 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.dati.EventoRisposta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
+import app.foresta.dati.StatoSessione
+import app.foresta.dati.radice
+import app.foresta.dati.stessaDomanda
 import app.foresta.famiglia.R
 import app.foresta.famiglia.contenuti.Bozze
 import java.time.Clock
@@ -42,7 +46,9 @@ import kotlinx.serialization.builtins.ListSerializer
  * @property domanda nullo se la domanda è già tra i messaggi, perché la si è trovata nella conversazione.
  * @property riprende il collegamento è caduto e si sta ricontrollando.
  * @property errore la domanda non è partita, o non si sa com'è finita: si può riprovare.
- * @property ferma di sicuro il server non l'ha presa. Dopo un riavvio dell'app senza [errore]: non si sa più quale fosse.
+ * @property ferma riparte solo se lo chiede la persona: di sicuro il server non l'ha presa, o è [scaduta]. Dopo un
+ * riavvio dell'app senza [errore]: non si sa più quale fosse.
+ * @property scaduta non si sa se il server l'aveva presa, e non glielo si può più chiedere senza rischiare di farla due volte.
  */
 data class InArrivo(
     val domanda: String?,
@@ -55,6 +61,7 @@ data class InArrivo(
     val riprende: Boolean = false,
     val errore: ErroreForesta? = null,
     val ferma: Boolean = false,
+    val scaduta: Boolean = false,
 ) {
     val interrotta get() = ferma || errore != null
 }
@@ -92,7 +99,7 @@ data class StatoChat(
             val resto = messaggi.filter { it.id != arrivo.domandaId && it.id != arrivo.rispostaId }
             // Se il collegamento è caduto prima dell'inizio non se ne conoscono gli id, ma il server può averle già.
             val incorso = resto.lastOrNull()?.takeIf { it.stato == StatoMessaggio.in_corso } ?: return resto
-            val doppia = resto.getOrNull(resto.lastIndex - 1)?.takeIf { it.autore == AutoreMessaggio.persona && it.testo == arrivo.domanda }
+            val doppia = resto.getOrNull(resto.lastIndex - 1)?.takeIf { it.autore == AutoreMessaggio.persona && stessaDomanda(it.testo, arrivo.domanda.orEmpty()) }
             return if (doppia == null || arrivo.ferma) resto else resto - incorso - doppia
         }
 }
@@ -100,7 +107,9 @@ data class StatoChat(
 /**
  * Una domanda non conclusa.
  *
- * @property ferma non è partita, o è stata rifiutata: si rimanda solo se lo chiede la persona.
+ * @property quando è nata [chiave].
+ * @property inviata può essere arrivata al server. Si scrive prima di ogni invio: se l'app si chiude a metà non si sa.
+ * Vero anche per quelle salvate prima che ci fosse questo campo.
  * @property scaduta non si sa se era arrivata, e il server ne ha dimenticato la chiave: questa è nuova.
  */
 @Serializable
@@ -112,9 +121,12 @@ private data class Sospesa(
     val conversazioneId: String? = null,
     val domandaId: String? = null,
     val rispostaId: String? = null,
-    val ferma: Boolean = false,
+    val inviata: Boolean = true,
     val scaduta: Boolean = false,
-)
+) {
+    /** Si rimanda solo se lo chiede la persona. */
+    val ferma get() = rispostaId == null && (scaduta || !inviata)
+}
 
 /** Una domanda che il server non ha ancora confermato, per la cronologia. */
 data class DomandaSospesa(val chiave: String, val conversazioneId: String?, val testo: String)
@@ -125,7 +137,7 @@ data class DomandaSospesa(val chiave: String, val conversazioneId: String?, val 
  *
  * Sul telefono restano soltanto le domande non concluse, cifrate come le bozze: se Android chiude
  * l'app, o se si passa a un'altra conversazione, si riprendono con la stessa chiave. Al massimo una
- * per conversazione.
+ * per conversazione. Anche ciò che è scritto nel campo e non inviato: quello si toglie quando si esce dall'account.
  */
 class ChatModello(
     private val foresta: Foresta,
@@ -138,7 +150,9 @@ class ChatModello(
 
     /** Quello di chi è entrato: il modello non gli sopravvive. */
     private val mio = foresta.turno
-    private val nome = "chat-" + foresta.lettura.value.dati?.io?.utenteId.orEmpty()
+    private val utenteId = foresta.lettura.value.dati?.io?.utenteId.orEmpty()
+    private val nome = "chat-$utenteId"
+    private val nomeTesto = "chat-testo-$utenteId"
 
     /** L'ultima è quella più recente. */
     private var tutte = emptyList<Sospesa>()
@@ -180,10 +194,11 @@ class ChatModello(
                 }
             }
             if (salvate != null) {
-                tutte = salvate.map(::valida)
+                tutte = salvate
                 pubblicaSospese()
                 tutte.lastOrNull()?.let(::mostra)
             }
+            bozze.leggi(nomeTesto)?.let { testo.setTextAndPlaceCursorAtEnd(insieme(it, testo.text)) }
             pronta = true
             _stato.update { it.copy(pronta = true) }
             if (davanti) riprendi()
@@ -192,8 +207,23 @@ class ChatModello(
 
     /** Dopo un giorno il server ha dimenticato la chiave: rimandarla da soli potrebbe fare la domanda due volte. */
     private fun valida(s: Sospesa): Sospesa {
-        if (s.rispostaId != null || s.quando.toInstant() + SCADENZA_CHIAVE >= orologio.instant()) return s
-        return s.copy(chiave = nuovaChiave(), chiaveConversazione = nuovaChiave(), ferma = true, scaduta = s.scaduta || !s.ferma)
+        if (s.scaduta || s.rispostaId != null || s.quando.toInstant() + SCADENZA_CHIAVE >= orologio.instant()) return s
+        return s.copy(
+            chiave = nuovaChiave(),
+            chiaveConversazione = nuovaChiave(),
+            quando = if (s.inviata) s.quando else adesso(), // Per cercarla nella conversazione.
+            inviata = false,
+            scaduta = s.inviata,
+        )
+    }
+
+    /** Riprende con la stessa chiave. Se è scaduta prima si rilegge la conversazione, poi decide la persona. */
+    private fun prosegui(s: Sospesa) {
+        val valida = valida(s)
+        if (!valida.scaduta) return manda(valida)
+        annota(valida)
+        _stato.update { it.copy(letta = false, arrivo = InArrivo(valida.testo, ferma = true, scaduta = true)) }
+        rileggi()
     }
 
     private fun mostra(salvata: Sospesa) {
@@ -206,13 +236,26 @@ class ChatModello(
                 salvata.domandaId,
                 salvata.rispostaId,
                 ferma = salvata.ferma,
+                scaduta = salvata.scaduta,
             ),
         )
     }
 
     fun davanti(davanti: Boolean) {
         this.davanti = davanti
-        if (davanti && pronta) riprendi()
+        if (!davanti) conservaTesto() else if (pronta) riprendi()
+    }
+
+    /** Ciò che è nel campo: come una nota non salvata. */
+    fun conservaTesto() {
+        if (pronta && !uscito) bozze.scrivi(nomeTesto, testo.text.toString().ifBlank { null })
+    }
+
+    /** La persona ha scelto di uscire: se la sessione è solo scaduta, al rientro ritrova tutto. */
+    private val uscito get() = (foresta.statoSessione.value as? StatoSessione.Assente)?.scaduta == false
+
+    override fun onCleared() {
+        if (uscito) bozze.scrivi(nomeTesto, null)
     }
 
     private fun riprendi() {
@@ -220,7 +263,7 @@ class ChatModello(
         val s = sospesa
         when {
             lavoro?.isActive == true -> Unit
-            s != null && !s.ferma -> manda(s)
+            s != null && !s.ferma -> prosegui(s)
             attuale.conversazioneId != null && (daRileggere || !attuale.letta || s == null && attuale.arrivo != null) -> rileggi()
         }
     }
@@ -231,19 +274,20 @@ class ChatModello(
         if (domanda.isEmpty() || !_stato.value.puoChiedere) return
         // Quella non presa lascia il posto a questa, ma non sparisce: torna nel campo.
         val lasciata = sospesa
-        lasciata?.let { conserva(tutte - it) }
         if (lasciata == null) testo.clearText() else testo.setTextAndPlaceCursorAtEnd(lasciata.testo)
         chiedi(domanda)
+        conservaTesto() // Dopo la domanda: se l'app si chiude in mezzo, meglio due volte che nessuna.
     }
 
     private fun chiedi(domanda: String) = manda(
-        Sospesa(domanda, nuovaChiave(), nuovaChiave(), adesso(), _stato.value.conversazioneId),
+        Sospesa(domanda, nuovaChiave(), nuovaChiave(), adesso(), _stato.value.conversazioneId, inviata = false),
     )
 
     fun riprova() {
         if (lavoro?.isActive == true) return
-        val s = sospesa
-        if (s != null) manda(s) else rileggi()
+        val s = sospesa ?: return rileggi()
+        // Scaduta e non trovata nella conversazione appena riletta: la persona ha deciso.
+        if (s.scaduta && _stato.value.letta) manda(s) else prosegui(s)
     }
 
     /** Il server ha concluso senza rispondere: è una domanda nuova, con una chiave nuova. */
@@ -256,7 +300,7 @@ class ChatModello(
 
     private fun manda(s: Sospesa) {
         lettura?.cancel()
-        annota(s.copy(ferma = false, scaduta = false, quando = if (s.ferma) adesso() else s.quando))
+        annota(s.copy(scaduta = false, quando = if (s.scaduta) adesso() else s.quando))
         _stato.update {
             it.copy(leggo = false, arrivo = InArrivo(s.testo, s.domandaId, s.rispostaId), conclusa = null, avviso = null)
         }
@@ -266,9 +310,10 @@ class ChatModello(
             val id = s.conversazioneId ?: foresta.conversazioni.crea(mio, s.chiaveConversazione).id.also { id ->
                 annota(sospesa?.copy(conversazioneId = id))
                 _stato.update { it.copy(conversazioneId = id) }
-                salvataggio?.join()
             }
-            foresta.conversazioni.chiedi(mio, Domanda(id, s.chiave, s.testo, s.rispostaId))
+            annota(sospesa?.copy(inviata = true))
+            salvataggio?.join()
+            foresta.conversazioni.chiedi(mio, Domanda(id, s.chiave, s.testo, s.rispostaId, incerta = s.inviata))
         }
     }
 
@@ -282,7 +327,7 @@ class ChatModello(
                 nonRiuscita(e)
             }
             val adesso = _stato.value
-            if (rilegge && (daRileggere || !adesso.letta || adesso.messaggi.any { it.stato == StatoMessaggio.in_corso })) rileggi()
+            if (rilegge && (daRileggere || !adesso.letta || adesso.messaggi.any { it.stato == StatoMessaggio.in_corso })) rileggi(riprende = false)
         }
     }
 
@@ -344,12 +389,13 @@ class ChatModello(
         if (s != null) {
             if ((errore as? ErroreForesta.Rifiutato)?.codice == CodiceErrore.non_trovato) {
                 // La conversazione è stata eliminata da un altro telefono: riprovando se ne apre un'altra.
-                annota(Sospesa(s.testo, nuovaChiave(), nuovaChiave(), s.quando, ferma = true))
+                annota(Sospesa(s.testo, nuovaChiave(), nuovaChiave(), adesso(), inviata = false))
                 _stato.value = StatoChat(arrivo = InArrivo(s.testo))
             } else {
-                annota(s.copy(ferma = errore !is ErroreForesta.EsitoIncerto))
+                val nonSiSa = errore is ErroreForesta.EsitoIncerto || errore is ErroreForesta.SessioneFinita
+                annota(s.copy(inviata = s.inviata && nonSiSa))
                 // C'è un'altra domanda, fatta da un altro telefono: la si fa vedere.
-                if (errore.codice == CodiceErrore.risposta_in_corso) daRileggere = true
+                if (errore.radice.codice == CodiceErrore.risposta_in_corso) daRileggere = true
             }
         }
         arriva { copy(cerca = false, riprende = false, errore = errore, ferma = sospesa?.ferma == true) }
@@ -372,10 +418,8 @@ class ChatModello(
     }
 
     private fun riapri(s: Sospesa) {
-        val valida = valida(s)
-        conserva(tutte.map { if (it.chiave == s.chiave) valida else it })
-        mostra(valida)
-        if (!valida.ferma) manda(valida)
+        mostra(s)
+        if (!s.ferma) prosegui(s)
     }
 
     /** Rinuncia a una domanda in sospeso. Se il server l'aveva presa, resta nella sua conversazione. */
@@ -397,12 +441,15 @@ class ChatModello(
         _stato.value = stato
     }
 
-    fun rileggi() {
+    fun rileggi() = rileggi(riprende = true)
+
+    /** @param riprende se si riesce a leggere, riparte anche la domanda in sospeso. Non subito dopo che non è riuscita. */
+    private fun rileggi(riprende: Boolean) {
         if (_stato.value.conversazioneId == null || lettura?.isActive == true) return
-        lettura = viewModelScope.launch { leggiMessaggi() }
+        lettura = viewModelScope.launch { leggiMessaggi(riprende) }
     }
 
-    private suspend fun leggiMessaggi() {
+    private suspend fun leggiMessaggi(riprende: Boolean) {
         val id = _stato.value.conversazioneId ?: return
         _stato.update { it.copy(leggo = true, errore = it.errore.takeIf { _ -> it.letta }) }
         daRileggere = false
@@ -421,11 +468,20 @@ class ChatModello(
                     lettiAlle = orologio.instant(),
                 )
             }
-            sospesa?.takeIf { it.scaduta }?.let { s ->
-                val arrivata = letta.messaggi.any {
-                    it.autore == AutoreMessaggio.persona && it.testo == s.testo && it.creatoIl > s.quando.minus(OROLOGI_DIVERSI)
+            var s = sospesa
+            if (s != null && !s.ferma && lavoro?.isActive != true) {
+                s = valida(s)
+                if (s.scaduta) {
+                    annota(s)
+                    arriva { copy(errore = null, ferma = true, scaduta = true) }
                 }
-                if (arrivata) annota(null)
+            }
+            if (s != null && letta.contiene(s)) {
+                lavoro?.cancel()
+                annota(null)
+                if (s.rispostaId != null) _stato.update { it.copy(conclusa = s.rispostaId) }
+            } else if (s != null && riprende && !s.ferma && lavoro?.isActive != true) {
+                return prosegui(s)
             }
             val ultima = letta.messaggi.firstOrNull()
             if (sospesa == null && ultima?.stato == StatoMessaggio.in_corso) {
@@ -437,6 +493,15 @@ class ChatModello(
         } catch (e: ErroreForesta) {
             daRileggere = true
             _stato.update { it.copy(leggo = false, errore = e) }
+        }
+    }
+
+    /** Vero se c'è la risposta, o se si ritrova la domanda di cui non si può più chiedere. */
+    private fun ConversazioneConMessaggi.contiene(s: Sospesa) = messaggi.any {
+        if (s.scaduta) {
+            it.autore == AutoreMessaggio.persona && stessaDomanda(it.testo, s.testo) && it.creatoIl > s.quando.minus(OROLOGI_DIVERSI)
+        } else {
+            it.id == s.rispostaId && it.stato != StatoMessaggio.in_corso
         }
     }
 
@@ -462,8 +527,8 @@ class ChatModello(
     /** F-CHA-07: ciò che si è detto finisce nel campo. Parte solo con un tocco. */
     fun sentito(esito: EsitoVoce) {
         if (esito is EsitoVoce.Sentito) {
-            val prima = testo.text.trim()
-            testo.setTextAndPlaceCursorAtEnd((if (prima.isEmpty()) esito.testo else "$prima ${esito.testo}").take(MASSIMO))
+            testo.setTextAndPlaceCursorAtEnd(insieme(testo.text, esito.testo))
+            conservaTesto()
         }
         avvisa(
             when (esito) {
@@ -512,6 +577,10 @@ class ChatModello(
         private val SCADENZA_CHIAVE: Duration = Duration.ofHours(23)
 
         private val OROLOGI_DIVERSI: Duration = Duration.ofMinutes(10)
+
+        /** Android può aver chiuso l'app mentre si parlava: ciò che era scritto si ritrova prima di ciò che si è detto. */
+        private fun insieme(prima: CharSequence, dopo: CharSequence) =
+            listOf(prima.trim(), dopo.trim()).filter { it.isNotEmpty() }.joinToString(" ").take(MASSIMO)
 
         private fun nuovaChiave() = UUID.randomUUID().toString()
     }

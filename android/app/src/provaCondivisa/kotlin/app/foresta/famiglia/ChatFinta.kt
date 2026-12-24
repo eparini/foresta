@@ -12,6 +12,7 @@ import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.chat.RiconoscimentoVocale
 import android.content.Intent
+import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
@@ -125,7 +126,8 @@ class ChatFinta(private val backend: BackendFinto) {
         if (tenuta.messaggi.lastOrNull()?.stato == StatoMessaggio.in_corso) throw Rifiuto(409, "risposta_in_corso")
         rifiuti.removeFirstOrNull()?.let { (stato, codice) -> throw Rifiuto(stato, codice) }
         val r = risponde(testo)
-        val domanda = domanda(testo)
+        // Il server salva il testo ripulito: senza caratteri invisibili e con gli accenti uniti.
+        val domanda = domanda(Normalizer.normalize(testo.replace("\u200B", ""), Normalizer.Form.NFC))
         val risposta = risposta(r.pezzi.joinToString(""), r.evidenza, r.fonti, if (r.errore == null) StatoMessaggio.completo else StatoMessaggio.errore)
             .copy(codiceErrore = r.errore?.let(CodiceErrore::valueOf))
         tenuta.messaggi += listOf(domanda, risposta)

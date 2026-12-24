@@ -167,6 +167,17 @@ class PercorsoChatTest {
         tocca(hasContentDescription("Parla"))
         aspetta(campo and hasText("Quando è la festa?"))
         assertEquals(2, ascolti)
+        // Dalla home parla subito, ma tornando indietro da un'altra schermata non ascolta di nuovo.
+        tocca(hasContentDescription("Indietro"))
+        tocca(hasContentDescription("Parla"))
+        aspetta(hasContentDescription("Conversazioni precedenti"))
+        compose.waitUntil(10_000) { ascolti == 3 }
+        tocca(hasContentDescription("Conversazioni precedenti"))
+        aspetta(hasText("Nuova conversazione"))
+        tocca(hasContentDescription("Indietro"))
+        aspetta(campo)
+        compose.waitForIdle()
+        assertEquals(3, ascolti)
     }
 
     @Test

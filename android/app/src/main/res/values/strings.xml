@@ -507,6 +507,8 @@
     <string name="chat_non_riuscita">Non riesco a rispondere</string>
     <string name="chat_non_partita">Non ho preso la domanda</string>
     <string name="chat_non_partita_testo">Era rimasta sul telefono. Vuoi mandarla adesso?</string>
+    <string name="chat_scaduta">Non so se avevo preso la domanda</string>
+    <string name="chat_scaduta_testo">È passato troppo tempo per controllare. Se qui non vedi la risposta, puoi mandarla di nuovo</string>
     <string name="chat_in_sospeso">Non so ancora la risposta</string>
     <string name="chat_in_sospeso_testo">Ci sto mettendo più del solito. Riprova: non mando la domanda due volte</string>
     <string name="chat_tetto">Per oggi la famiglia ha raggiunto il limite di spesa. Riprova domani</string>
