@@ -36,6 +36,7 @@ enum class CausaCaricamento { SERVIZIO, TROPPO_GRANDE, NON_ACCETTATO, COPIA_ROVI
  * @property esistenteId per [StatoCaricamento.DOPPIONE].
  * @property testo solo per una nota: non ha una copia a parte, così è cifrato anche lui.
  * @property tentata una creazione è partita, e non si sa se è arrivata.
+ * @property rimandata zero, o quando è toccato a questo file fermare un giro: più è alto, più va in fondo.
  * @property senzaPadroneDal da quando si è visto che chi l'ha aggiunto non è dentro.
  */
 @Serializable
@@ -59,6 +60,7 @@ internal data class VoceCaricamento(
     val consentiDoppione: Boolean = false,
     val causa: CausaCaricamento? = null,
     val tentativi: Int = 0,
+    val rimandata: Int = 0,
     @Contextual val senzaPadroneDal: OffsetDateTime? = null,
 )
 
@@ -97,6 +99,11 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
 
     fun dimenticaPersi() {
         avvisoPersi.delete()
+    }
+
+    fun eliminaIlleggibili() {
+        nonLette.forEach(::elimina)
+        nonLette.clear()
     }
 
     /** Le voci intere. Ciò che è rimasto a metà si elimina. */

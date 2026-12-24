@@ -165,6 +165,7 @@ class AggiungiModello(
 
     fun aggiungiComunque(file: FileInCarico) = nellaCoda { aggiungiComunque(it, file.id) }
     fun riprova() = nellaCoda { riprova(it) }
+    fun eliminaIlleggibili() = nellaCoda { eliminaIlleggibili() }
     fun chiudiPersi() = nellaCoda { dimenticaPersi() }
     fun togli(file: FileInCarico) = nellaCoda { togli(it, file.id) }
 
@@ -361,6 +362,7 @@ fun Aggiungi(
             togli = modello::togliScansione,
         ),
         modello::chiudiPersi,
+        modello::eliminaIlleggibili,
     )
 }
 
@@ -377,6 +379,7 @@ fun AggiungiContenuto(
     azioni: AzioniCarico,
     scanner: AzioniScanner,
     chiudiPersi: () -> Unit = {},
+    eliminaIlleggibili: () -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -407,7 +410,7 @@ fun AggiungiContenuto(
         if (stato.oltre) Nota(stringResource(R.string.scelti_troppi, FormatoFile.FILE_MASSIMI))
         val righe = buildList<@Composable () -> Unit> {
             if (stato.mancanti.persi) add { RigaPersi(chiudiPersi) }
-            if (stato.mancanti.illeggibili) add { RigaIlleggibili() }
+            if (stato.mancanti.illeggibili) add { RigaIlleggibili(eliminaIlleggibili) }
             stato.rifiutati.forEach { add { RigaRifiutata(it) } }
             stato.ferme.forEach { add { RigaFerma(it, scanner.riprova, scanner.togli) } }
             stato.file.forEach { add { RigaCarico(it, stato.fermo, azioni) } }
