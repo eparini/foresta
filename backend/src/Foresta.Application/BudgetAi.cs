@@ -1,0 +1,69 @@
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Il nucleo ha raggiunto il tetto di oggi: si riprende a `Riprende`.</summary>
+public sealed class TettoSuperato(DateTimeOffset riprende) : Exception("tetto_superato")
+{
+    public DateTimeOffset Riprende { get; } = riprende;
+}
+
+/// <summary>
+/// Tetto giornaliero di spesa AI per nucleo (SPEC 11). La stima si registra prima della chiamata e si
+/// corregge dopo: più worker insieme non lo superano, e una chiamata interrotta resta contata.
+/// </summary>
+public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impostazioni, TimeProvider orologio)
+{
+    private const long MicroEuroPerCentesimo = 10_000;
+
+    /// <summary>Tutti i contenuti di un nucleo aggiornano lo stesso documento: i conflitti sono normali.</summary>
+    private const int Ripetizioni = 30;
+
+    /// <param name="costo">Quanto è costata davvero, dal risultato.</param>
+    /// <exception cref="TettoSuperato" />
+    public async Task<T> Spendi<T>(string famigliaId, long stima, Func<Task<T>> chiamata, Func<T, long> costo, CancellationToken annulla)
+    {
+        var giorno = DateOnly.FromDateTime(Roma.Locale(orologio.GetUtcNow()).DateTime);
+        await Registra(famigliaId, giorno, stima, controlla: true, annulla);
+        T risultato;
+        try
+        {
+            risultato = await chiamata();
+        }
+        catch (ServizioNonDisponibile)
+        {
+            await Registra(famigliaId, giorno, -stima, controlla: false, CancellationToken.None);
+            throw;
+        }
+
+        await Registra(famigliaId, giorno, costo(risultato) - stima, controlla: false, CancellationToken.None);
+        return risultato;
+    }
+
+    private async Task Registra(string famigliaId, DateOnly giorno, long microEuro, bool controlla, CancellationToken annulla)
+    {
+        if (microEuro == 0 && !controlla)
+        {
+            return;
+        }
+
+        await Application.Ripetizioni.SuConflitto(async () =>
+        {
+            var letta = await deposito.Leggi<SpesaAi>(famigliaId, SpesaAi.IdDi(giorno), annulla);
+            var spesi = letta?.Valore.MicroEuro ?? 0;
+
+            // Un documento che da solo costa più del tetto passa se è il primo del giorno: altrimenti non passerebbe mai.
+            var tetto = impostazioni.TettoGiornalieroCentesimi * MicroEuroPerCentesimo;
+            if (controlla && (tetto <= 0 || (spesi > 0 && spesi + microEuro > tetto)))
+            {
+                throw new TettoSuperato(Roma.InizioDi(giorno.AddDays(1)));
+            }
+
+            var nuova = (letta?.Valore ?? new SpesaAi { Id = SpesaAi.IdDi(giorno), FamigliaId = famigliaId, MicroEuro = 0 })
+                with
+            { MicroEuro = Math.Max(0, spesi + microEuro) };
+            await deposito.Scrivi(famigliaId, [letta is null ? new Scrittura.Crea(nuova) : new Scrittura.Sostituisci(nuova, letta.Etag)], annulla);
+            return true;
+        }, Ripetizioni);
+    }
+}
