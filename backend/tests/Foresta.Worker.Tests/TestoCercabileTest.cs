@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Foresta.Application;
 
 namespace Foresta.Worker.Tests;
@@ -7,6 +8,8 @@ namespace Foresta.Worker.Tests;
 /// <summary>SPEC 8.3: importi e date si leggono interi dal testo, la citazione dice solo dove.</summary>
 public class TestoCercabileTest
 {
+    private static readonly CultureInfo Italiano = CultureInfo.GetCultureInfo("it-IT");
+
     /// <summary>Un giovedì.</summary>
     private static readonly DateOnly Oggi = new(2026, 12, 24);
 
@@ -14,90 +17,91 @@ public class TestoCercabileTest
 
     private static string Scritta(DateOnly data) => data.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>Con un punto interrogativo ciò che si può solo proporre.</summary>
-    private static string Importi(string testo) =>
-        string.Join(' ', Leggi(testo).Importi.Where(i => i.Centesimi is not null).Select(i => $"{i.Centesimi}{(i.Certo ? "" : "?")}"));
+    private static string Importi(IEnumerable<ImportoTrovato> importi) => string.Join(' ', importi.Where(i => i.Certo).Select(i => i.Centesimi));
 
-    private static string Date(string testo) => string.Join(' ', Leggi(testo).Date.Select(d => Scritta(d.Valore) + (d.Certa ? "" : "?")));
+    private static string Date(IEnumerable<DataTrovata> date) => string.Join(' ', date.Where(d => d.Certa).Select(d => Scritta(d.Valore)));
 
     [Theory]
     [InlineData("Totale 84,30 euro", "8430")]
     [InlineData("Totale € 1.234,56", "123456")]
     [InlineData("€1.234", "123400")]
-    [InlineData("84.30 €", "8430")]
     [InlineData("84,30€", "8430")]
     [InlineData("EUR84,30", "8430")]
-    [InlineData("€. 84,30", "8430")]
     [InlineData("Euro 84,30.", "8430")]
     [InlineData("euro 84", "8400")]
-    [InlineData("€ 25", "2500")]
     [InlineData("25.000 euro", "2500000")]
-    [InlineData("1,234.56 EUR", "123456")]
     [InlineData("1.234.567,89 €", "123456789")]
-    [InlineData("1'234,50 euro", "123450")]
-    [InlineData("1234,56", "123456")]
+    [InlineData("1234,56 €", "123456")]
     [InlineData("0,00 €", "0")]
-    [InlineData("quota di 25 euro a testa", "2500")]
-    [InlineData("84,30 euro/mese", "8430")]
-    [InlineData("acconto 10,00\nsaldo 20,50", "1000 2050")]
-    [InlineData("Totale 84,30 entro il 15/01/2027", "8430")]
-    [InlineData("€ 1\u00A0234,56 e 1\u202F234 euro e 1\u2009234\u2009567,00 €", "123456 123400 123456700")]
-    [InlineData("€ 1 234,56", "123456")]
-    public void Importi_in_euro(string testo, string attesi) => Assert.Equal(attesi, Importi(testo));
+    [InlineData("Quota di 25 euro a testa", "2500")]
+    [InlineData("Totale:\u00A0€\u00A084,30, entro il 15/01/2027", "8430")]
+    [InlineData("Bolletta luce - € 84,30", "8430")]
+    [InlineData("€ 69,10 € 15,20 € 84,30", "6910 1520 8430")]
+    [InlineData("Scadenza 15/01/2027 € 84,30", "8430")]
+    [InlineData("Scadenza 15 gennaio 2027\n84,30 €", "8430")]
+    [InlineData("84,30 € 15 gennaio 2027", "8430")]
+    [InlineData("Totale 84,30\nPagare 84,30 €", "8430 8430")]
+    public void Importi_certi(string testo, string attesi) => Assert.Equal(attesi, Importi(Leggi(testo).Importi));
 
-    [Theory] // Nel dubbio si propone, ma non si accetta
-    [InlineData("2 150,00", "215000?")]
-    [InlineData("1 234,56 euro", "123456?")]
-    [InlineData("- 84,30 euro", "8430?")]
-    [InlineData("-84,30 euro", "8430?")]
-    [InlineData("− 84,30 €", "8430?")]
-    [InlineData("€ -84,30", "8430?")]
-    [InlineData("- € 84,30", "8430?")]
-    [InlineData("€ 84,30-", "8430?")]
-    [InlineData("84,30 € -", "8430?")]
-    [InlineData("84.30", "8430?")]
-    [InlineData("consumo 84,30 kWh", "8430?")]
-    [InlineData("84,30\nTotal USD", "8430?")]
-    [InlineData("sconto 10,00 saldo", "1000?")]
-    public void Importi_incerti(string testo, string attesi) => Assert.Equal(attesi, Importi(testo));
-
-    [Theory]
-    [InlineData("entro il 15/01/2027")]
-    [InlineData("entro il 15.01.2027 o 15-01-27")]
-    [InlineData("consumo 120 kWh, iva 22%")]
-    [InlineData("tasso 12,50 % e 3,20 per cento e 4,10‰")]
-    [InlineData("ore 16.30, alle 8.15, 16:30")]
-    [InlineData("84,30 $ oppure usd 12,00 o £ 9,99 e 5,00 CHF")]
-    [InlineData("84,30 PLN")]
-    [InlineData("codice 1234567890123")]
-    [InlineData("a4,30 b")]
+    [Theory] // Si possono proporre, mai confermare
+    [InlineData("1234,56")]
+    [InlineData("84.30 €")]
+    [InlineData("1,234.56 EUR")]
+    [InlineData("1'234,50 euro")]
+    [InlineData("€ 1 234,56")]
+    [InlineData("€ 1\u00A0234,56")]
     [InlineData("84,3 euro")]
     [InlineData("€ 1.234,5")]
-    [InlineData("8¹ euro e 1½ euro")]
     [InlineData("1.23.456 euro")]
+    [InlineData("0284,30 euro")]
+    [InlineData("- 84,30 euro")]
+    [InlineData("−84,30 €")]
+    [InlineData("€ -84,30")]
+    [InlineData("- € 84,30")]
+    [InlineData("Conguaglio -€ 84,30")]
+    [InlineData("Conguaglio\n- € 84,30")]
+    [InlineData("Conguaglio -\n€ 84,30")]
+    [InlineData("€ 84,30-")]
+    [InlineData("84,30 € -")]
+    [InlineData("(€ 84,30)")]
+    [InlineData("25 € 300")]
+    [InlineData("1 € 284,30")]
+    [InlineData("€ 84,30 kWh")]
+    [InlineData("84,30 €/kWh")]
+    [InlineData("€ 84,30%")]
+    [InlineData("k€ 25")]
+    [InlineData("25 k€")]
+    [InlineData("in mila € 25,00")]
+    [InlineData("€ 25,00\nmilioni")]
+    [InlineData("Importo\t84,30\t€")]
+    [InlineData("84,30\n\n€")]
+    [InlineData("Totale 84 euro e 30 centesimi")]
+    [InlineData("Totale 84 virgola 30 euro")]
+    [InlineData("Conguaglio meno 84,30 euro")]
+    [InlineData("€ 6,00 1 rata")]
+    [InlineData("Quote 10,00 5 €")]
+    [InlineData("84,30 $ oppure usd 12,00 o £ 9,99")]
+    [InlineData("a4,30 €")]
+    [InlineData("8¹ euro e 1½ euro")]
+    [InlineData("٨4,30 euro e १२ €")]
     [InlineData("99999999999999999999,00 euro")]
     [InlineData("123.456.789.012.345.678.901 euro")]
     [InlineData("184.467.440.737.095.600,46 euro")]
-    [InlineData("٨٤,٣٠ euro e १२ €")]
-    public void Non_sono_importi_in_euro(string testo) => Assert.Equal("", Importi(testo));
+    [InlineData("Totale - 84,30\nPagare 84,30 $")]
+    public void Importi_incerti(string testo) => Assert.Equal("", Importi(Leggi(testo).Importi));
 
     [Theory]
     [InlineData("il 15/01/2027", "2027-01-15")]
     [InlineData("scadenza:15/01/2027", "2027-01-15")]
     [InlineData("il 5.1.27", "2027-01-05")]
     [InlineData("2027-01-15", "2027-01-15")]
-    [InlineData("2027/01/15", "2027-01-15")]
     [InlineData("15 gennaio 2027", "2027-01-15")]
-    [InlineData("15 gennaio, 2027", "2027-01-15")]
-    [InlineData("15 gennaio del 2027", "2027-01-15")]
-    [InlineData("15 gennaio 27", "2027-01-15")]
-    [InlineData("15 gennaio 24", "2024-01-15")]
-    [InlineData("15 gennaio '24, poi", "2024-01-15")]
-    [InlineData("15-gen-2027 e 15/gen/2027", "2027-01-15 2027-01-15")]
-    [InlineData("l'8 marzo 2027", "2027-03-08")]
+    [InlineData("15 gennaio\n2024", "2024-01-15")]
+    [InlineData("15 GEN. 2027", "2027-01-15")]
+    [InlineData("l'8 marzo 2027", "")]
     [InlineData("1° marzo 2027", "2027-03-01")]
     [InlineData("1º marzo 2027", "2027-03-01")]
-    [InlineData("15 GEN. 2027", "2027-01-15")]
+    [InlineData("dal 01/11/2026 - 30/11/2026", "2026-11-01 2026-11-30")]
     [InlineData("entro il 15 gennaio", "2027-01-15")]
     [InlineData("entro il 15 gennaio alle 10:30", "2027-01-15")]
     [InlineData("entro il 24/12", "2026-12-24")]
@@ -105,38 +109,54 @@ public class TestoCercabileTest
     [InlineData("il 29 febbraio", "2028-02-29")]
     [InlineData("domani", "2026-12-25")]
     [InlineData("dopodomani", "2026-12-26")]
-    [InlineData("giovedì", "2026-12-31")]
-    [InlineData("venerdì", "2026-12-25")]
-    [InlineData("giovedì 15 gennaio 2027", "2027-01-15")]
-    public void Date_scritte(string testo, string attese) => Assert.Equal(attese, Date(testo));
+    [InlineData("entro giovedì", "2026-12-31")]
+    [InlineData("entro venerdì", "2026-12-25")]
+    [InlineData("entro giovedì 15 gennaio 2027", "2027-01-15")]
+    public void Date_certe(string testo, string attese) => Assert.Equal(attese, Date(Leggi(testo).Date));
 
     [Theory]
-    [InlineData("1 5/01/2027", "2027-01-05?")]
-    [InlineData("15/01/20 27", "2020-01-15?")]
-    [InlineData("15 gennaio 24 rate", "2024-01-15?")]
-    [InlineData("15 gennaio scorso", "2027-01-15?")]
-    [InlineData("15 gennaio 9999", "2027-01-15?")]
-    [InlineData("ogni giovedì", "2026-12-31?")]
-    [InlineData("domenica scorsa", "2026-12-27?")]
-    public void Date_incerte(string testo, string attese) => Assert.Equal(attese, Date(testo));
-
-    [Theory]
+    [InlineData("1 5/01/2027")]
+    [InlineData("15/01/20 27")]
+    [InlineData("15 gennaio 27")]
+    [InlineData("15 gennaio 24 rate")]
+    [InlineData("15 gennaio scorso")]
+    [InlineData("15 gennaio 9999")]
+    [InlineData("ogni giovedì")]
+    [InlineData("domenica scorsa")]
     [InlineData("31/02/2027 e 10/13/2027 e 0/1/2027")]
-    [InlineData("84,30 euro e 12.50 €")]
     [InlineData("rata 1/12")]
     [InlineData("15012027")]
     [InlineData("15 / 01 / 2027")]
     [InlineData("١٢/١٢/٢٠٢٦")]
-    [InlineData("15/01/9999")]
-    public void Non_sono_date(string testo) => Assert.Equal("", Date(testo));
+    public void Date_incerte(string testo) => Assert.Equal("", Date(Leggi(testo).Date));
+
+    [Theory] // Il modello può non dire nulla della data del documento: conta ciò che c'è scritto
+    [InlineData("Bolletta dicembre 2024", false)]
+    [InlineData("Bolletta dicembre '24", false)]
+    [InlineData("Bolletta dicembre 2026", true)]
+    [InlineData("Emessa il 10/12/2024", false)]
+    [InlineData("Emessa il 10/12/2026", true)]
+    [InlineData("Emessa il 10/12/24", false)]
+    [InlineData("Anno 2024", false)]
+    [InlineData("Anno 2027", true)]
+    [InlineData("Anno scolastico 2023/2024", false)]
+    [InlineData("Periodo 01/11/2026 - 30/11/2026, poi 15/02/2027", false)]
+    [InlineData("Importo 2.024,00 euro", true)]
+    public void Una_data_senza_anno_deve_andare_d_accordo_con_tutte_le_altre(string altro, bool certa)
+    {
+        foreach (var testo in new[] { $"{altro}\nPagare entro il 15 gennaio", $"Pagare entro il 15 gennaio\n{altro}" })
+        {
+            Assert.Equal(certa, Leggi(testo).Date.Any(d => d is { Certa: true, Intera: false } && d.Valore == new DateOnly(2027, 1, 15)));
+        }
+    }
 
     [Theory] // SPEC 8.3
     [InlineData("[10/12/2026, 08:15] Ada: entro domani", "2026-12-10 2026-12-11")]
     [InlineData("10/12/26, 08:15 - Ada: entro domani", "2026-12-10 2026-12-11")]
     [InlineData("Inviato: giovedì 10 dicembre 2026 08:15\nEntro domani", "2026-12-10 2026-12-11")]
     [InlineData("[10/12/2026, 08:15] Ada: ciao\n[12/12/2026, 08:15] Ada: entro domani", "2026-12-10 2026-12-12 2026-12-13")]
-    [InlineData("Visita del 10/12/2026, 08:15. Entro domani", "2026-12-10 2026-12-25")]
-    public void Domani_si_conta_dal_messaggio(string testo, string attese) => Assert.Equal(attese, Date(testo));
+    [InlineData("Visita del 10/12/2026, 08:15. Entro domani", "2026-12-10")]
+    public void Domani_si_conta_dal_messaggio(string testo, string attese) => Assert.Equal(attese, Date(Leggi(testo).Date));
 
     [Theory]
     [InlineData("totale: 84,30 EURO", true)]
@@ -154,96 +174,132 @@ public class TestoCercabileTest
     [Theory] // Il ritaglio da solo direbbe altro
     [InlineData("Totale 1.284,30 euro", "284,30 euro", "128430", "")]
     [InlineData("Totale 184,30 euro", "84,30 euro", "18430", "")]
-    [InlineData("Totale 84,30 USD", "Totale 84,30", "", "")]
     [InlineData("Totale - 84,30 euro", "84,30 euro", "", "")]
     [InlineData("Scadenza 15/01/2027", "5/01/2027", "", "2027-01-15")]
     [InlineData("Scadenza 15 gennaio 2024", "Scadenza 15 gennaio", "", "2024-01-15")]
-    [InlineData("Totale 12\r84,30 euro", "84,30 euro", "8430", "")]
-    [InlineData("Pagina 1\f84,30 euro", "84,30 euro", "8430", "")]
     public void La_citazione_conferma_solo_valori_interi(string testo, string citazione, string importi, string date)
     {
         var riscontro = Leggi(testo).Cerca(citazione)!;
-        Assert.Equal((importi, date), (string.Join(' ', riscontro.Importi), string.Join(' ', riscontro.Date.Select(d => Scritta(d.Valore)))));
+        Assert.Equal((importi, date), (Importi(riscontro.Importi), Date(riscontro.Date)));
     }
 
     [Fact]
     public void Un_pezzo_ripetuto_con_valori_diversi_non_conferma_nulla()
     {
         var testo = Leggi("Rata 10,00 euro il 15/01/2027\nRata 20,00 euro il 15/02/2027\nSaldo 5,00 euro\nSaldo 5,00 euro");
-        Assert.Empty(testo.Cerca("0,00 euro il 15/0")!.Importi);
-        Assert.Empty(testo.Cerca("0,00 euro il 15/0")!.Date);
-        Assert.Equal([500], testo.Cerca("Saldo 5,00 euro")!.Importi);
-        Assert.Equal([1000], testo.Cerca("Rata 10,00 euro")!.Importi);
+        var riscontro = testo.Cerca("0,00 euro il 15/0")!;
+        Assert.Equal(("", ""), (Importi(riscontro.Importi), Date(riscontro.Date)));
+        Assert.Equal([1000, 2000], riscontro.Importi.Select(i => i.Centesimi));
+        Assert.Equal("500", Importi(testo.Cerca("Saldo 5,00 euro")!.Importi));
+        Assert.Equal("1000", Importi(testo.Cerca("Rata 10,00 euro")!.Importi));
     }
 
     /// <summary>
-    /// Testi a caso, sempre gli stessi: di ognuno si sa che cosa c'è scritto. Qualunque pezzo se ne
-    /// citi, non deve confermare un importo o una data diversi.
+    /// Testi a caso, sempre gli stessi, rovinati in ogni posizione come può fare una lettura sbagliata.
+    /// Il codice può perdere un valore, mai confermarne uno diverso da quello scritto.
     /// </summary>
     [Fact]
-    public void Nessun_ritaglio_conferma_un_valore_diverso()
+    public void Un_testo_rovinato_non_conferma_mai_un_altro_valore()
     {
         var caso = new Random(20261224);
-        string[] mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-        var confermati = 0;
-        for (var giro = 0; giro < 400; giro++)
+        string[] spazi = [" ", "\n", "\t", "\f", "\r\n", "\n\n", "\u00A0", "  "];
+        string[] separatori = [".", ",", "'", "’", "-", "/", ";", ":", "·", "‚", "_", "=", " . ", " , ", "-\n", ".\n", ",\n", "\n.", "\n,", " - ", "\t.", "(", ")", "%"];
+        string[] cifre = ["7", " 7 ", "7 ", " 7", "7\n", "\n7", "7.", ".7", "7,", ",7"];
+        var (intatti, confermati) = (0, 0);
+        for (var giro = 0; giro < 250; giro++)
         {
-            var (testo, importi, date) = (new StringBuilder(), new HashSet<long>(), new HashSet<DateOnly>());
-            for (var i = 0; i < 3; i++)
+            var centesimi = caso.NextInt64(1, (long)Math.Pow(10, caso.Next(3, 10)));
+            var tondo = caso.Next(4) == 0;
+            centesimi = tondo ? centesimi * 100 : centesimi;
+            var numero = (centesimi / 100m).ToString((caso.Next(2) == 0 ? "#,##0" : "0") + (tondo ? "" : ".00"), Italiano);
+            var importo = caso.Next(4) switch { 0 => $"€ {numero}", 1 => $"{numero} €", 2 => $"Euro {numero}", _ => $"{numero} euro" };
+            var data = new DateOnly(2000, 1, 1).AddDays(caso.Next(15_000));
+            var scritta = data.ToString(caso.Next(6) switch { 0 => "dd/MM/yyyy", 1 => "d.M.yyyy", 2 => "yyyy-MM-dd", 3 => "dd-MM-yy", 4 => "d MMMM yyyy", _ => "dd MMM yyyy" }, Italiano);
+            var testo = $"Voce {importo}{(caso.Next(2) == 0 && !tondo ? "\n" : " entro il ")}{scritta} fine";
+
+            var letto = Leggi(testo);
+            Assert.True(Importi(letto.Importi) == $"{centesimi}" && Date(letto.Date) == Scritta(data), testo);
+            intatti++;
+            for (var i = 0; i <= testo.Length; i++)
             {
-                var centesimi = caso.NextInt64((long)Math.Pow(10, caso.Next(3, 9)));
-                var (intero, decimali) = (centesimi / 100, (centesimi % 100).ToString("00", CultureInfo.InvariantCulture));
-                var gruppi = intero.ToString("#,##0", CultureInfo.InvariantCulture);
-                var numero = $"{gruppi.Replace(",", (string[])[".", "", "\u00A0", "\u202F"] is var s ? s[caso.Next(4)] : "")},{decimali}";
-                var (forma, vale) = caso.Next(8) switch
+                foreach (var (aggiunta, conCifra) in spazi.Concat(separatori).Select(a => (a, false)).Concat(cifre.Select(a => (a, true))))
                 {
-                    0 => ($"€ {numero}", true),
-                    1 => ($"€{numero}", true),
-                    2 => ($"{numero}€", true),
-                    3 => ($"- {numero} euro", false),
-                    4 => ($"{numero} USD", false),
-                    5 => ($"{numero} %", false),
-                    _ => ($"{numero} euro", true),
-                };
-                if (vale)
-                {
-                    importi.Add(centesimi);
+                    var rovinato = testo.Insert(i, aggiunta);
+                    letto = Leggi(rovinato);
+
+                    // Una cifra o un segno attaccati possono formare un altro numero scritto davvero: "1284" con una virgola è "12,84".
+                    // Vale solo se lo spazio aggiunto insieme non ha spezzato quello di prima.
+                    var staccata = aggiunta.Trim() == aggiunta
+                        || (aggiunta.TrimEnd() == aggiunta && !Numerico(testo, i - 1)) || (aggiunta.TrimStart() == aggiunta && !Numerico(testo, i));
+                    var scritto = Attorno(rovinato, i + aggiunta.Length - aggiunta.TrimStart().Length, aggiunta.Trim().Length).Trim('.', ',');
+                    var ammessi = new HashSet<string> { $"{centesimi}", conCifra ? "700" : "" };
+                    if (staccata && Regex.IsMatch(scritto, @"^[0-9]{1,3}(\.[0-9]{3})*(,[0-9]{2})?$|^[0-9]+(,[0-9]{2})?$"))
+                    {
+                        ammessi.Add($"{(long)(decimal.Parse(scritto, Italiano) * 100)}");
+                    }
+
+                    Assert.All(letto.Importi.Where(v => v.Certo), v => Assert.True(ammessi.Contains($"{v.Centesimi}"), $"{v.Centesimi} in «{rovinato}», era «{testo}»"));
+                    Assert.All(
+                        letto.Date.Where(d => d.Certa),
+                        d => Assert.True(d.Valore == data || (conCifra && staccata && Forme(d.Valore).Any(f => Regex.Replace(rovinato, @"\s+", " ").Contains(f, StringComparison.OrdinalIgnoreCase))), $"{d.Valore:O} in «{rovinato}», era «{testo}»"));
+                    confermati += letto.Importi.Count(v => v.Certo);
                 }
-
-                var data = new DateOnly(2000, 1, 1).AddDays(caso.Next(15_000));
-                date.Add(data);
-                var scritta = caso.Next(6) switch
-                {
-                    0 => data.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
-                    1 => data.ToString("d.M.yyyy", CultureInfo.InvariantCulture),
-                    2 => data.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    3 => data.ToString("dd-MM-yy", CultureInfo.InvariantCulture),
-                    4 => $"{data.Day} {mesi[data.Month - 1]} {data.Year}",
-                    _ => $"{data.Day} {mesi[data.Month - 1][..3]} {data.Year % 100:00}",
-                };
-                testo.Append("Voce ").Append(forma).Append(caso.Next(2) == 0 ? "\n" : " scade il ").Append(scritta).Append('\n');
-            }
-
-            var scritto = testo.ToString();
-            var cercabile = Leggi(scritto);
-            for (var i = 0; i < 60; i++)
-            {
-                var inizio = caso.Next(scritto.Length - 3);
-                var pezzo = scritto.Substring(inizio, caso.Next(3, Math.Min(60, scritto.Length - inizio) + 1));
-                if (cercabile.Cerca(pezzo) is not { } riscontro)
-                {
-                    // Solo se, tolti gli spazi e la punteggiatura ai lati, ne resta troppo poco.
-                    Assert.True(pezzo.Trim(' ', '\n', '.', '\u00A0', '\u202F').Length < 3, $"«{pezzo}» non trovato in «{scritto}»");
-                    continue;
-                }
-
-                Assert.All(riscontro.Importi, v => Assert.True(importi.Contains(v), $"{v} da «{pezzo}» in «{scritto}»"));
-                Assert.All(riscontro.Date, d => Assert.True(date.Contains(d.Valore), $"{d} da «{pezzo}» in «{scritto}»"));
-                confermati += riscontro.Importi.Count + riscontro.Date.Count;
             }
         }
 
-        Assert.True(confermati > 10_000, $"Troppo pochi per provare qualcosa: {confermati}");
+        Assert.True(confermati > intatti * 100, $"Troppo pochi per provare qualcosa: {confermati}");
+
+        static bool Numerico(string testo, int i) => i >= 0 && i < testo.Length && (char.IsAsciiDigit(testo[i]) || testo[i] is '.' or ',');
+
+        static string Attorno(string testo, int inizio, int lunghezza)
+        {
+            var fine = inizio + lunghezza;
+            while (Numerico(testo, inizio - 1))
+            {
+                inizio--;
+            }
+
+            while (Numerico(testo, fine))
+            {
+                fine++;
+            }
+
+            return testo[inizio..fine];
+        }
+
+        static IEnumerable<string> Forme(DateOnly data) =>
+            from forma in new[] { "dd/MM/yyyy", "d.M.yyyy", "d.MM.yyyy", "dd.M.yyyy", "dd.MM.yyyy", "yyyy-MM-dd", "dd-MM-yy", "d MMMM yyyy", "dd MMM yyyy" }
+            select data.ToString(forma, Italiano);
+    }
+
+    [Fact] // Più rovine insieme, e ogni ritaglio come citazione
+    public void Nessuna_citazione_di_un_testo_rovinato_conferma_un_altro_valore()
+    {
+        var caso = new Random(8430);
+        string[] rovine = [" ", "\n", "\t", ".\n", "\n.", " - ", " ·", "_", ";", "\n\n"];
+        var confermati = 0;
+        for (var giro = 0; giro < 3000; giro++)
+        {
+            var centesimi = caso.NextInt64(100, 100_000_000);
+            var data = new DateOnly(2000, 1, 1).AddDays(caso.Next(15_000));
+            var testo = $"Voce € {(centesimi / 100m).ToString("#,##0.00", Italiano)}\nScadenza {data.ToString("d/M/yyyy", Italiano)}";
+            for (var i = caso.Next(4); i > 0; i--)
+            {
+                testo = testo.Insert(caso.Next(testo.Length), rovine[caso.Next(rovine.Length)]);
+            }
+
+            var letto = Leggi(testo);
+            for (var i = 0; i < 20; i++)
+            {
+                var inizio = caso.Next(testo.Length - 3);
+                var riscontro = letto.Cerca(testo.Substring(inizio, caso.Next(3, testo.Length - inizio)));
+                Assert.All(riscontro?.Importi.Where(v => v.Certo) ?? [], v => Assert.True(v.Centesimi == centesimi, $"{v.Centesimi} in «{testo}»"));
+                Assert.All(riscontro?.Date.Where(d => d.Certa) ?? [], d => Assert.True(d.Valore == data, $"{d.Valore:O} in «{testo}»"));
+                confermati += riscontro?.Importi.Count(v => v.Certo) ?? 0;
+            }
+        }
+
+        Assert.True(confermati > 5_000, $"Troppo pochi per provare qualcosa: {confermati}");
     }
 
     [Theory] // Se il tempo crescesse con il quadrato della lunghezza, qui non si finirebbe
@@ -263,6 +319,11 @@ public class TestoCercabileTest
     [InlineData("[ ")]
     [InlineData("-1")]
     [InlineData("domani ")]
+    [InlineData("€ 1 ")]
+    [InlineData("il 1/1 ")]
+    [InlineData("1,1 ")]
+    [InlineData("1a")]
+    [InlineData("1 -")]
     [InlineData("e\u0301\u0302")]
     [InlineData("\u0301")]
     [InlineData("10/12/2026 08:15 ")]

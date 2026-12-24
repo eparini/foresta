@@ -54,9 +54,10 @@ public static class Riscontri
     public static string Normalizza(string testo) => TestoNormale.Di(testo).Testo;
 }
 
-internal enum Spazio : byte { Nessuno, Stretto, Singolo, Largo, Riga }
+/// <summary>`Vuoto` è almeno una riga vuota.</summary>
+internal enum Spazio : byte { Nessuno, Spazi, Tabulazione, Riga, Vuoto }
 
-/// <param name="Spazi">Per ogni spazio di `Testo`, da che cosa veniva: "1 234" e "1⇥234" sono cose diverse.</param>
+/// <param name="Spazi">Per ogni spazio di `Testo`, da che cosa veniva: "84,30 €" sulla stessa riga e in due celle sono cose diverse.</param>
 internal sealed record TestoNormale(string Testo, IReadOnlyList<Spazio> Spazi)
 {
     public static TestoNormale Di(string testo)
@@ -71,11 +72,10 @@ internal sealed record TestoNormale(string Testo, IReadOnlyList<Spazio> Spazi)
                 var questo = carattere.Value switch
                 {
                     '\n' or 0x2028 or 0x2029 => Spazio.Riga,
-                    '\t' => Spazio.Largo,
-                    0xA0 or 0x2007 or 0x2009 or 0x200A or 0x202F => Spazio.Stretto,
-                    _ => Spazio.Singolo,
+                    '\t' => Spazio.Tabulazione,
+                    _ => Spazio.Spazi,
                 };
-                attesa = attesa == Spazio.Nessuno ? questo : attesa == Spazio.Riga || questo == Spazio.Riga ? Spazio.Riga : Spazio.Largo;
+                attesa = (attesa, questo) is (Spazio.Riga, Spazio.Riga) ? Spazio.Vuoto : (Spazio)Math.Max((byte)attesa, (byte)questo);
                 continue;
             }
 
@@ -89,7 +89,7 @@ internal sealed record TestoNormale(string Testo, IReadOnlyList<Spazio> Spazi)
             foreach (var c in Semplifica(carattere))
             {
                 normale.Append(c);
-                spazi.Add(c == ' ' ? Spazio.Singolo : Spazio.Nessuno);
+                spazi.Add(c == ' ' ? Spazio.Spazi : Spazio.Nessuno);
             }
         }
 

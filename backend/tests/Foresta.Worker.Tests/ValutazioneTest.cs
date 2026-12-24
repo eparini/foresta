@@ -115,10 +115,10 @@ public class ValutazioneTest
     }
 
     [Theory]
-    [InlineData("2027-01-16", "Qual è la scadenza?")] // non è nel testo
-    [InlineData("2027-02-30", "Qual è la scadenza?")] // non esiste
-    [InlineData("15/01/2027", "Qual è la scadenza?")] // non è nel formato giusto
-    [InlineData("2026-12-10", "La scadenza è il 10 dicembre 2026?")] // è nel testo, non nella citazione
+    [InlineData("2027-01-16", "La scadenza è il 15 gennaio 2027?")] // non è nel testo
+    [InlineData("2027-02-30", "La scadenza è il 15 gennaio 2027?")] // non esiste
+    [InlineData("15/01/2027", "La scadenza è il 15 gennaio 2027?")] // non è nel formato giusto
+    [InlineData("2026-12-10", "La scadenza è il 10 dicembre 2026 o il 15 gennaio 2027?")] // è nel testo, non nella citazione
     public void Una_scadenza_che_non_torna_si_chiede(string scadenza, string domanda)
     {
         var esito = Valuta(r => r["pagamento"]!["scadenza"] = scadenza);

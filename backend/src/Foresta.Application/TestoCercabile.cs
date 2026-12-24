@@ -1,34 +1,26 @@
 using System.Collections.Frozen;
 using System.Globalization;
-using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Foresta.Application;
 
-/// <param name="Centesimi">In euro. Nullo se il numero non è un importo: percentuali, orari, altre valute.</param>
-/// <param name="Certo">Falso se si può leggere anche in un altro modo: si propone, ma non conferma nulla.</param>
-public sealed record ImportoTrovato(int Inizio, int Fine, long? Centesimi, bool Certo);
+/// <param name="Certo">Falso se si può solo proporre in una domanda: lo stesso punto può avere più letture.</param>
+public sealed record ImportoTrovato(int Inizio, int Fine, long Centesimi, bool Certo);
 
 /// <param name="Certa">Come per gli importi.</param>
-/// <param name="SenzaAnno">L'anno è dedotto: vale la prima ricorrenza dalla data di riferimento in poi.</param>
-/// <param name="ContataDa">Solo per "domani" e simili.</param>
-public sealed record DataTrovata(int Inizio, int Fine, DateOnly Valore, bool Certa, bool SenzaAnno = false, DateOnly? ContataDa = null)
-{
-    public bool Intera => !SenzaAnno && ContataDa is null;
+/// <param name="Intera">Scritta con giorno, mese e anno, non dedotta.</param>
+public sealed record DataTrovata(int Inizio, int Fine, DateOnly Valore, bool Certa, bool Intera);
 
-    /// <summary>Se resta la stessa contandola da un altro giorno, per esempio la data del documento.</summary>
-    public bool AncheDa(DateOnly giorno) =>
-        (ContataDa ?? giorno) == giorno && (!SenzaAnno || TestoCercabile.Ricorrenza(Valore.Month, Valore.Day, giorno) == Valore);
-}
-
-/// <summary>Valori che una citazione conferma.</summary>
-public sealed record Riscontro(IReadOnlySet<long> Importi, IReadOnlyList<DataTrovata> Date);
+/// <summary>Ciò che una citazione indica.</summary>
+public sealed record Riscontro(IReadOnlyList<ImportoTrovato> Importi, IReadOnlyList<DataTrovata> Date);
 
 /// <summary>
-/// Importi e date di un testo, ciascuno intero e con la sua posizione (SPEC 8.3). Si leggono una volta
-/// sola dal testo completo: una citazione serve solo a indicarne la posizione, perché letta da sola
-/// potrebbe aver perso una cifra, l'anno, il segno o la valuta. Nel dubbio un valore non è certo.
+/// Importi e date di un testo, con la loro posizione (SPEC 8.3). Si leggono una volta sola dal testo
+/// completo: una citazione letta da sola potrebbe aver perso una cifra, l'anno, il segno o la valuta.
+/// Un valore è incerto, a meno che non sia scritto in una delle poche forme riconosciute qui e che
+/// niente di vicino possa farne parte. Meglio una domanda in più che un valore falso.
 /// </summary>
-public sealed class TestoCercabile
+public sealed partial class TestoCercabile
 {
     private const int MassimoCitazione = 2000;
     private const int MassimoPezzi = 10;
@@ -36,36 +28,38 @@ public sealed class TestoCercabile
     /// <summary>Un pezzo che si ripete di più non indica nulla.</summary>
     private const int MassimoRipetizioni = 1000;
 
+    /// <summary>Un numero o una data più lunghi non interessano, e così il tempo resta lineare.</summary>
+    private const int MassimoNumero = 16;
+
+    /// <summary>Punteggiatura che può stare tra una parola e un valore. Tutto il resto lo rende incerto.</summary>
+    private const string PrimaDiImporto = ".,;:!?\"|*)";
+    private const string DopoImporto = ".,;:!?\"|*(";
+    private const string AccantoAData = ".,;:!?\"|*()[]-";
+
     private static readonly string[] Mesi =
         ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
     private static readonly string[] Giorni = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
 
-    private static readonly FrozenSet<string> Euro = Parole("€ euro eur");
+    /// <summary>Parole che possono seguire un numero sulla stessa riga. Le altre potrebbero cambiarne il senso, come "kWh" o "scorso".</summary>
+    private static readonly FrozenSet<string> Seguono = Parole("e o a al alle ore da di con per iva il entro scad scade scadenza presso compresa inclusa");
 
-    /// <summary>Senza le sigle che in italiano sono anche altro, come CUP o GEL.</summary>
-    private static readonly FrozenSet<string> AltreValute = Parole("""
-        usd gbp chf jpy cny cad aud nzd hkd sgd sek nok dkk isk pln czk huf ron bgn rsd mkd bam mdl hrk uah rub try ils aed sar qar kwd egp mad tnd
-        zar inr krw thb idr myr php vnd brl mxn ars clp itl btc eth kr kn sfr frs dollaro dollari dollar dollars sterlina sterline pound pounds
-        franco franchi yen yuan rublo rubli zloty fiorino fiorini lira lire rupia rupie peso pesos
-        """);
-
-    /// <summary>Parole che possono seguire un importo senza valuta. Qualsiasi altra potrebbe essere un'unità di misura.</summary>
-    private static readonly FrozenSet<string> DopoImporto = Parole("e entro da per con iva scad scade scadenza");
-    private static readonly FrozenSet<string> PrimaDiOrario = Parole("ore ora alle dalle h");
-    private static readonly FrozenSet<string> PrimaDiData = Parole($"il entro al dal del di giorno scad scade scadenza data {string.Join(' ', Giorni)}");
-    private static readonly FrozenSet<string> Spostano = Parole("scorso scorsa passato passata prossimo prossima seguente successivo successiva us");
-    private static readonly FrozenSet<string> Ripetono = Parole("ogni i il tutti dal al scorso scorsa prossimo prossima");
-    private static readonly FrozenSet<string> PrimaDiMessaggio = Parole("inviato data date sent giorno");
+    /// <summary>Parole che introducono un giorno senza anno: "rata 1/12" non è una data.</summary>
+    private static readonly FrozenSet<string> Introducono = Parole($"entro il al per scad scade scadenza {string.Join(' ', Giorni)}");
 
     private readonly string testo;
     private readonly IReadOnlyList<Spazio> spazi;
     private readonly List<ImportoTrovato> importi = [];
     private readonly List<DataTrovata> date = [];
 
-    /// <summary>Importi senza valuta, per indice: sono euro solo se nel testo non ce n'è un'altra.</summary>
-    private readonly List<int> senzaValuta = [];
-    private bool altraValuta;
+    /// <summary>Posti in <see cref="date"/> con date dedotte, da completare quando si conoscono tutti gli anni del testo.</summary>
+    private readonly List<(int Indice, bool Relativa, DateOnly Base, Func<DateOnly, DateOnly?> Risolvi)> dedotte = [];
+
+    /// <summary>Importi puliti ma senza euro accanto: valgono se lo stesso valore è certo altrove.</summary>
+    private readonly List<int> senzaEuro = [];
+
+    /// <summary>Tra quali giorni stanno le altre date, i mesi con anno e gli anni del testo.</summary>
+    private (DateOnly PrimoInizio, DateOnly UltimoInizio, DateOnly PrimaFine)? periodi;
 
     /// <summary>Da quale giorno si conta "domani": l'ultimo messaggio incontrato, altrimenti il riferimento.</summary>
     private DateOnly giornoMessaggio;
@@ -74,7 +68,14 @@ public sealed class TestoCercabile
     {
         (this.testo, spazi) = TestoNormale.Di(testo);
         Riferimento = giornoMessaggio = riferimento;
-        Leggi();
+        for (var i = 0; i < this.testo.Length;)
+        {
+            i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
+        }
+
+        var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
+        senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
+        date = CompletaDedotte();
     }
 
     public DateOnly Riferimento { get; }
@@ -85,26 +86,19 @@ public sealed class TestoCercabile
 
     /// <summary>
     /// Nullo se la citazione non si ritrova nel testo. Può essere fatta di più pezzi uniti da "…". Se un
-    /// pezzo si trova in più punti con valori diversi, non si sa quale intendesse e non ne conferma nessuno.
+    /// pezzo si trova in più punti con valori diversi, non si sa quale intendesse e nessuno è certo.
     /// </summary>
     public Riscontro? Cerca(string citazione)
     {
-        if (citazione.Length > MassimoCitazione)
-        {
-            return null;
-        }
-
-        // I puntini di sospensione normalizzati sono tre punti.
-        var pezzi = Riscontri.Normalizza(citazione).Split("...").Select(p => p.Trim(' ', '[', ']', '.')).Where(p => p.Length > 0).ToList();
-        if (pezzi.Count is 0 or > MassimoPezzi)
-        {
-            return null;
-        }
-
-        var (trovati, trovate) = (new HashSet<long>(), new List<DataTrovata>());
+        // I puntini di sospensione normalizzati sono tre punti, come quelli che riempiono una riga: conta prima la citazione intera.
+        var normale = citazione.Length > MassimoCitazione ? "" : Riscontri.Normalizza(citazione);
+        var pezzi = normale.Length > 0 && testo.Contains(normale, StringComparison.Ordinal)
+            ? [normale]
+            : normale.Split("...").Select(p => p.Trim(' ', '[', ']', '.')).Where(p => p.Length > 0).ToList();
+        var riscontro = new Riscontro([], []);
         foreach (var pezzo in pezzi)
         {
-            var punti = pezzo.Length < 3 ? [] : Punti(pezzo);
+            var punti = pezzo.Length < 3 || pezzi.Count > MassimoPezzi ? [] : Punti(pezzo);
             if (punti.Count == 0)
             {
                 return null;
@@ -112,18 +106,14 @@ public sealed class TestoCercabile
 
             if (punti.Count <= MassimoRipetizioni)
             {
-                trovati.UnionWith(Concordi(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => (i.Centesimi, i.Certo)).Where(i => i.Certo).Select(i => i.Centesimi!.Value));
-                trovate.AddRange(Concordi(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => (d.Valore, d.Certa)).Where(d => d.Certa));
+                riscontro = new Riscontro(
+                    [.. riscontro.Importi, .. Toccati(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => i.Centesimi, i => i with { Certo = false })],
+                    [.. riscontro.Date, .. Toccati(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => d.Valore, d => d with { Certa = false })]);
             }
         }
 
-        return new Riscontro(trovati, trovate);
+        return pezzi.Count == 0 ? null : riscontro;
     }
-
-    /// <summary>Il primo giorno così da `da` in poi.</summary>
-    internal static DateOnly? Ricorrenza(int mese, int giorno, DateOnly da) =>
-        // Otto anni: tra due 29 febbraio possono passarne tanti.
-        Enumerable.Range(da.Year, 9).Select(anno => Data(anno, mese, giorno)).FirstOrDefault(d => d >= da);
 
     private List<int> Punti(string pezzo)
     {
@@ -136,14 +126,16 @@ public sealed class TestoCercabile
         return punti;
     }
 
-    /// <summary>Ciò che il pezzo tocca, se in ogni punto in cui si trova tocca gli stessi valori.</summary>
-    private static List<T> Concordi<T, V>(List<int> punti, int lunghezza, List<T> trovati, Func<T, (int Inizio, int Fine)> dove, Func<T, V> valore)
+    private static List<T> Toccati<T, V>(
+        List<int> punti, int lunghezza, List<T> trovati, Func<T, (int Inizio, int Fine)> dove, Func<T, V> valore, Func<T, T> incerto)
     {
-        var primi = Toccati(punti[0]);
+        var primi = Presso(punti[0]);
         var valori = primi.Select(valore).ToHashSet();
-        return punti.Skip(1).All(p => valori.SetEquals(Toccati(p).Select(valore))) ? primi : [];
+        return punti.Skip(1).All(p => valori.SetEquals(Presso(p).Select(valore)))
+            ? primi
+            : [.. punti.Take(3).SelectMany(Presso).Select(incerto)];
 
-        List<T> Toccati(int punto)
+        List<T> Presso(int punto)
         {
             var (basso, alto) = (0, trovati.Count);
             while (basso < alto)
@@ -156,444 +148,467 @@ public sealed class TestoCercabile
         }
     }
 
-    private void Leggi()
-    {
-        for (var i = 0; i < testo.Length;)
-        {
-            if (char.IsAsciiDigit(testo[i]))
-            {
-                i = Numero(i);
-            }
-            else if (char.IsLetter(testo[i]))
-            {
-                var fine = FineParola(i);
-                Relativa(i, fine);
-                altraValuta |= AltreValute.Contains(testo[i..fine]);
-                i = fine;
-            }
-            else
-            {
-                altraValuta |= AltroSimbolo(testo[i]);
-                i++;
-            }
-        }
-
-        foreach (var i in altraValuta ? senzaValuta : [])
-        {
-            importi[i] = importi[i] with { Certo = false };
-        }
-    }
-
-    /// <summary>Un numero con tutto ciò che gli è attaccato: "15/01/2027" non contiene "5/01/2027", né "1.284,30" "284,30".</summary>
     private int Numero(int inizio)
     {
         var fine = FineNumero(inizio);
-        return DataNumerica(inizio, fine) ? fine : DataConMese(inizio, fine) ?? Importo(inizio, fine);
+        if (fine - inizio > MassimoNumero)
+        {
+            return fine;
+        }
+
+        var scritto = testo[inizio..fine];
+        if (DataNumerica(inizio, fine, scritto) || DataConMese(inizio, ref fine, scritto))
+        {
+            return fine;
+        }
+
+        if (scritto.AsSpan().IndexOfAny("/:-") < 0)
+        {
+            Importo(inizio, fine, scritto);
+        }
+
+        if (!scritto.Contains(','))
+        {
+            foreach (var pezzo in scritto.Split('.', '\'', '/', '-', ':'))
+            {
+                Anno(pezzo.Length == 4 || (pezzo.Length == 2 && inizio > 0 && testo[inizio - 1] == '\'') ? pezzo : "", 1, 12);
+            }
+        }
+
+        return fine;
     }
 
     // Importi.
 
-    private int Importo(int inizio, int fine)
+    private void Importo(int inizio, int fine, string scritto)
     {
-        var (valore, precedenti, certo) = (testo[inizio..fine], new StringBuilder(), true);
+        var prima = EuroPrima(inizio);
+        var dopo = EuroDopo(fine);
+        var suoPrima = prima >= 0 && !ConteseDa(NumeroPrimaDi(prima), n => EuroPrima(n) >= 0);
+        var suoDopo = dopo >= 0 && !ConteseDa(NumeroDopo(dopo), n => EuroDopo(FineNumero(n)) >= 0);
+        var pulito = ImportoCanonico().IsMatch(scritto)
+            && PulitoPrima(suoPrima ? prima : inizio, PrimaDiImporto, completo: suoPrima || scritto.Contains(','), suoPrima)
+            && PulitoDopo(suoDopo ? dopo : fine, DopoImporto, completo: suoDopo || scritto.Contains(','), ogniParola: suoDopo);
 
-        // Migliaia separate da uno spazio. "2 150,00" può anche essere una quantità e un prezzo.
-        var gruppiCerti = true;
-        while (valore.Length <= 3 || precedenti.Length > 0)
+        var letto = Centesimi(scritto) * Moltiplicatore(fine);
+        var conEuro = prima >= 0 || dopo >= 0;
+        if (letto is { } valore && (conEuro || scritto.AsSpan().IndexOfAny(",.") >= 0 || Moltiplicatore(fine) > 1))
         {
-            if (!valore.All(char.IsAsciiDigit) || Da(fine) is not (Spazio.Stretto or Spazio.Singolo))
+            if (pulito && !(suoPrima || suoDopo))
             {
-                break;
+                senzaEuro.Add(importi.Count);
             }
 
-            var prossimo = FineNumero(fine + 1);
-            var gruppo = testo[(fine + 1)..prossimo];
-            if (gruppo.Length < 3 || !gruppo[..3].All(char.IsAsciiDigit) || !(gruppo.Length == 3 || (gruppo.Length == 6 && gruppo[3] is ',' or '.')))
-            {
-                break;
-            }
-
-            gruppiCerti &= Da(fine) == Spazio.Stretto;
-            precedenti.Append(valore);
-            (valore, fine) = (gruppo, prossimo);
+            importi.Add(new ImportoTrovato(inizio, fine, valore, pulito && (suoPrima || suoDopo)));
         }
 
-        valore = precedenti.Append(valore).ToString();
-        var prima = Prima(inizio);
-        var dopo = Dopo(fine);
-        var euro = prima.Euro || dopo.Euro;
-        certo &= !prima.Meno && !dopo.Meno && !prima.Spezzato && (gruppiCerti || prima.Euro);
-        var letto = prima.Attaccato || prima.Altro || dopo.Altro ? null : Centesimi(valore);
-        long? centesimi = letto is { } l && (euro || l.Virgola || l.Punto) ? l.Valore : null;
-        if (centesimi is not null && !euro)
+        if (!pulito)
         {
-            // "84.30" può essere un orario o una versione, "84,30 kWh" un consumo.
-            certo &= letto!.Value.Virgola && !dopo.Parola;
-            senzaValuta.Add(importi.Count);
-        }
-
-        importi.Add(new ImportoTrovato(inizio, fine, centesimi, certo && centesimi is not null));
-        return fine;
-    }
-
-    /// <summary>Nullo se non è scritto come un importo, per esempio con uno o tre decimali.</summary>
-    private static (long Valore, bool Virgola, bool Punto)? Centesimi(string numero)
-    {
-        var decimali = numero.Length > 3 && numero[^3] is ',' or '.' ? numero[^3] : '\0';
-        var intero = decimali == '\0' ? numero : numero[..^3];
-        var gruppi = intero.Split('.', ',', '\'');
-        if (gruppi.Length > 1)
-        {
-            var separatore = intero[gruppi[0].Length];
-            var regolari = gruppi[0].Length is >= 1 and <= 3 && gruppi[0][0] != '0' && gruppi.Skip(1).All(g => g.Length == 3)
-                && intero.All(c => char.IsAsciiDigit(c) || c == separatore) && separatore != decimali && !(separatore == ',' && decimali == '\0');
-            if (!regolari)
+            foreach (var unito in Uniti(inizio, fine).Select(Centesimi).OfType<long>())
             {
-                return null;
+                importi.Add(new ImportoTrovato(inizio, fine, unito, false));
             }
         }
-
-        // Nove cifre: dieci milioni di euro sono già troppi, e il prodotto non può traboccare.
-        var cifre = string.Concat(gruppi) + (decimali == '\0' ? "00" : numero[^2..]);
-        return cifre.Length <= 11 && long.TryParse(cifre, NumberStyles.None, CultureInfo.InvariantCulture, out var centesimi)
-            ? (centesimi, decimali == ',', decimali == '.')
-            : null;
     }
 
-    private readonly record struct Contorno(bool Euro, bool Altro, bool Meno, bool Parola, bool Attaccato, bool Spezzato);
+    /// <summary>In "25 € 300" il simbolo può essere di tutti e due i numeri. Non lo è di una data, né di un numero che ha già il suo.</summary>
+    private bool ConteseDa(int numero, Func<int, bool> haIlSuo) =>
+        numero >= 0 && !haIlSuo(numero) && !EData(numero);
 
-    /// <summary>Che cosa precede un numero: valuta, segno, o altro che lo rende incerto.</summary>
-    private Contorno Prima(int inizio)
+    /// <summary>Le letture possibili se il numero è stato spezzato: serve a proporre quello giusto.</summary>
+    private IEnumerable<string> Uniti(int inizio, int fine)
     {
-        var i = SaltaIndietro(inizio);
-        var vicino = i == inizio;
-        var meno = i > 0 && testo[i - 1] == '-';
-        i = meno ? SaltaIndietro(i - 1) : i;
-        if (i == 0)
+        var inizi = new List<int> { inizio };
+        for (var i = Vicino(inizio, -1); i >= 0 && inizi.Count < 3; i = Vicino(i, -1))
         {
-            return new Contorno(Meno: meno, Euro: false, Altro: false, Parola: false, Attaccato: false, Spezzato: false);
+            inizi.Add(i);
         }
 
-        // "€. 84,30"
-        var simbolo = testo[i - 1] == '.' && i > 1 && testo[i - 2] == '€' ? i - 1 : i;
-        var parola = InizioParola(simbolo);
-        var segno = testo[parola..simbolo];
-        var euro = Euro.Contains(segno);
-        var altro = AltreValute.Contains(segno) || AltroSimbolo(testo[i - 1]) || PrimaDiOrario.Contains(segno);
-        var c = testo[i - 1];
-        var separatore = c is '.' or ',' or '\'' or '/' or ':';
-        var primaCifra = i > 1 && char.IsAsciiDigit(testo[i - 2]);
-        if (euro)
-        {
-            // "- € 84,30", e "25 € 300" dove non si sa di chi sia il simbolo.
-            var j = SaltaIndietro(parola);
-            meno |= j > 0 && testo[j - 1] == '-';
-            euro = !(j > 0 && char.IsAsciiDigit(testo[j - 1]));
-            return new Contorno(euro, false, meno, false, false, false);
-        }
-
-        return new Contorno(
-            Euro: false,
-            altro,
-            meno,
-            Parola: false,
-            Attaccato: vicino && !meno && (char.IsLetterOrDigit(c) || c is ',' or '/' or '#' || (c == '.' && i > 1 && testo[i - 2] != '.' && !char.IsLetter(testo[i - 2]))),
-            Spezzato: !vicino && separatore && primaCifra);
+        var seguente = Vicino(fine, 1);
+        var fini = seguente < 0 ? new[] { fine } : [fine, FineNumero(seguente)];
+        return from i in inizi
+               from f in fini
+               where (i, f) != (inizio, fine) && f - i <= MassimoNumero && testo.AsSpan(i, f - i).IndexOfAny(",.") >= 0 | EuroPrima(i) >= 0 | EuroDopo(f) >= 0
+               select testo[i..f];
     }
 
-    private Contorno Dopo(int fine)
+    /// <summary>L'inizio di un numero incompleto separato da `i` solo da spazi e segni, oppure -1.</summary>
+    private int Vicino(int i, int verso)
     {
-        var i = SaltaAvanti(fine);
-        var spazio = Da(fine);
-        if (i == testo.Length)
+        var j = i;
+        while (Math.Abs(j - i) < 3 && Carattere(verso < 0 ? j - 1 : j) is var c && c != '\0' && !char.IsLetterOrDigit(c) && c is not ('€' or '%'))
         {
-            return default;
+            j += verso;
         }
 
-        var c = testo[i];
-        var parola = char.IsLetter(c) || c == '€' ? testo[i..FineParola(i)] : "";
-        var euro = Euro.Contains(parola);
-        if (euro)
+        if (!char.IsAsciiDigit(Carattere(verso < 0 ? j - 1 : j)))
         {
-            var dopo = i + parola.Length;
-            var j = SaltaAvanti(dopo);
-            return new Contorno(!(j < testo.Length && char.IsAsciiDigit(testo[j])), false, MenoFinale(dopo), false, false, false);
+            return -1;
         }
 
-        return new Contorno(
-            Euro: false,
-            Altro: c is '%' or '‰' || AltroSimbolo(c) || AltreValute.Contains(parola) || parola is "percento" or "cento"
-                || (parola == "per" && string.CompareOrdinal(testo, i, "per cento", 0, 9) == 0),
-            Meno: MenoFinale(fine),
-            Parola: spazio is Spazio.Nessuno or Spazio.Stretto or Spazio.Singolo && ((parola.Length > 0 && !DopoImporto.Contains(parola)) || c is '/' or '#'),
-            Attaccato: false,
-            Spezzato: false);
+        var inizio = verso < 0 ? InizioNumero(j) : j;
+        return inizio >= 0 && !Completo(Scritto(verso < 0 ? inizio : j)) | verso > 0 ? inizio : -1;
     }
 
-    /// <summary>"84,30-" o "84,30 -" a fine riga. In "84,30 - scade il…" è solo un trattino.</summary>
-    private bool MenoFinale(int fine)
+    /// <summary>
+    /// Letto con indulgenza, per proporlo: conta come virgola l'ultimo segno seguito da una o due cifre.
+    /// </summary>
+    private static long? Centesimi(string scritto)
     {
-        var i = SaltaAvanti(fine);
-        return i < testo.Length && testo[i] == '-' && (i == fine || i + 1 == testo.Length || Da(i + 1) is Spazio.Largo or Spazio.Riga);
+        var numero = scritto.Replace(" ", "");
+        var segno = numero.LastIndexOfAny([',', '.']);
+        var decimali = numero.Length - segno - 1;
+        var cifre = string.Concat(numero.Where(char.IsAsciiDigit)) + (segno > 0 && decimali is 1 or 2 ? new string('0', 2 - decimali) : "00");
+
+        // Undici cifre sono già un miliardo di euro: così i prodotti non possono traboccare.
+        return cifre.Length <= 11 && !scritto.Contains('/') && !scritto.Contains(':') ? long.Parse(cifre, CultureInfo.InvariantCulture) : null;
+    }
+
+    private long Moltiplicatore(int fine)
+    {
+        var parola = ParolaDopo(SaltaSpazio(EuroDopo(fine) is >= 0 and var dopo ? dopo : fine));
+        return parola switch
+        {
+            "mila" or "k" => 1_000,
+            "mln" => 1_000_000,
+            _ => parola.StartsWith("milion", StringComparison.Ordinal) ? 1_000_000 : 1,
+        };
+    }
+
+    /// <summary>L'inizio del simbolo o della parola subito prima, oppure -1. In mezzo solo spazi o un a capo.</summary>
+    private int EuroPrima(int inizio)
+    {
+        var i = inizio > 0 && spazi[inizio - 1] is Spazio.Spazi or Spazio.Riga ? inizio - 1 : inizio;
+        var parola = InizioParola(i);
+        return Carattere(i - 1) == '€' ? i - 1 : testo[parola..i] is "euro" or "eur" ? parola : -1;
+    }
+
+    private int EuroDopo(int fine)
+    {
+        var i = fine < testo.Length && spazi[fine] is Spazio.Spazi or Spazio.Riga ? fine + 1 : fine;
+        return Carattere(i) == '€' ? i + 1 : ParolaDopo(i) is "euro" or "eur" ? FineParola(i) : -1;
+    }
+
+    // Vicini. Si guarda anche oltre spazi, a capo e pagine: un numero può essere stato spezzato ovunque.
+
+    /// <param name="completo">Si riconosce anche subito dopo un altro valore: in "1542,7 9 €" il 9 può essere un resto.</param>
+    private bool PulitoPrima(int i, string ammessi, bool completo, bool conSimbolo = false)
+    {
+        var j = i;
+        while (j > 0 && (testo[j - 1] == ' ' || ammessi.Contains(testo[j - 1])))
+        {
+            j--;
+        }
+
+        var mezzo = testo.AsSpan(j, i - j);
+        if (mezzo.Length > 0 && mezzo[^1] is '.' or ',' or ';' && !mezzo.EndsWith("..."))
+        {
+            return false;
+        }
+
+        var prima = Carattere(j - 1);
+        return prima switch
+        {
+            '\0' => true,
+            '€' => mezzo.EndsWith(" ") && (!char.IsAsciiDigit(Carattere(SaltaIndietro(j - 1) - 1)) || CompletoPrima(SaltaIndietro(j - 1))),
+
+            // "Bolletta luce - € 84,30": con il simbolo dopo è un separatore, altrimenti può essere un segno meno.
+            '-' => conSimbolo && mezzo is " " && spazi[j] == Spazio.Spazi && j > 1 && spazi[j - 2] == Spazio.Spazi && j > 2 && char.IsLetter(testo[j - 3]),
+            _ when char.IsAsciiDigit(prima) => completo && mezzo.EndsWith(" ") && CompletoPrima(j),
+            _ => char.IsLetter(prima) && mezzo.Length > 0 && !CambiaValore(testo[InizioParola(j)..j]),
+        };
+    }
+
+    /// <param name="completo">Il valore ha già i centesimi, l'euro o l'anno: dopo uno spazio possono esserci altri valori.</param>
+    private bool PulitoDopo(int i, string ammessi, bool completo, bool ogniParola)
+    {
+        var j = i;
+        while (j < testo.Length && (testo[j] == ' ' || ammessi.Contains(testo[j])))
+        {
+            j++;
+        }
+
+        var mezzo = testo.AsSpan(i, j - i);
+        var dopo = Carattere(j);
+        if (dopo == '\0')
+        {
+            return true;
+        }
+
+        if (char.IsAsciiDigit(dopo))
+        {
+            // Una data, un'ora o un altro importo. In "84,30 5" non si sa che cosa sia il 5.
+            return completo && mezzo.EndsWith(" ") && (Completo(Scritto(j)) || Scritto(j).Contains(':') || EData(j));
+        }
+
+        // "84 euro e 30"
+        var parola = ParolaDopo(j);
+        if (parola == "e" && char.IsAsciiDigit(Carattere(SaltaSpazio(j + 1))))
+        {
+            return false;
+        }
+
+        return mezzo.Length > 0 && ((dopo == '€' && (mezzo is " " || (completo && mezzo.EndsWith(" "))))
+            || (parola.Length > 0 && !CambiaValore(parola) && (ogniParola || mezzo is not " " || spazi[i] is Spazio.Riga or Spazio.Vuoto || Seguono.Contains(parola))));
+    }
+
+    /// <summary>"25 mila euro", "meno 84 euro", "84 virgola 30".</summary>
+    private static bool CambiaValore(string parola) => parola is "k" or "meno" or "virgola" || parola.StartsWith("mil", StringComparison.Ordinal) || parola.StartsWith("ml", StringComparison.Ordinal);
+
+    /// <summary>Un importo con i centesimi o una data con l'anno: dopo uno spazio comincia un'altra cosa.</summary>
+    private static bool Completo(string scritto) => (scritto.Contains(',') && ImportoCanonico().IsMatch(scritto)) || DataIntera().IsMatch(scritto);
+
+    private bool EData(int numero) =>
+        DataIntera().IsMatch(Scritto(numero)) || DataBreve().IsMatch(Scritto(numero)) || MeseDopo(FineNumero(numero)) > 0;
+
+    private bool CompletoPrima(int fine)
+    {
+        if (InizioNumero(fine) is not (>= 0 and var inizio))
+        {
+            return false;
+        }
+
+        // L'anno di "15 gennaio 2027".
+        return Completo(testo[inizio..fine]) || (fine - inizio == 4 && inizio > 0 && Mese(testo[InizioParola(inizio - 1)..(inizio - 1)]) > 0);
     }
 
     // Date.
 
-    private bool DataNumerica(int inizio, int fine)
+    private bool DataNumerica(int inizio, int fine, string scritto)
     {
-        var numero = testo[inizio..Math.Min(fine, inizio + 11)];
-        var parti = numero.Split('/', '.', '-');
-        if (parti.Length is not (2 or 3) || parti.Any(p => p.Length is < 1 or > 4 || !p.All(char.IsAsciiDigit)))
+        var parti = scritto.Split('/', '.', '-');
+        if (parti.Length == 2 && scritto.Contains('/') && parti.All(p => p.Length <= 2 && p.All(char.IsAsciiDigit)))
         {
-            return false;
-        }
-
-        var segni = numero.Where(c => !char.IsAsciiDigit(c)).Distinct().ToList();
-        if (segni.Count != 1)
-        {
-            return false;
-        }
-
-        var valori = parti.Select(p => int.Parse(p, CultureInfo.InvariantCulture)).ToArray();
-        var isolata = !(inizio > 0 && (char.IsLetterOrDigit(testo[inizio - 1]) || testo[inizio - 1] == '#'))
-            && !(fine < testo.Length && ((char.IsLetter(testo[fine]) && !(testo[fine] == 't' && parti[0].Length == 4)) || testo[fine] == '#'));
-
-        // "1 5/01/2027": un giorno di una cifra dopo un'altra cifra può essere un 15 spezzato.
-        var intera = parti[0].Length != 1 || !(inizio > 1 && Da(inizio - 1) is Spazio.Singolo or Spazio.Stretto && char.IsAsciiDigit(testo[inizio - 2]));
-        if (parti.Length == 2)
-        {
-            if (segni[0] != '/' || parti.Any(p => p.Length > 2) || Ricorrenza(valori[1], valori[0], giornoMessaggio) is not { } prossima)
-            {
-                return false;
-            }
-
-            // Senza anno somiglia a "rata 1/12": conta solo dopo una parola che introduce una data.
-            var i = SaltaIndietro(inizio);
-            i = i > 0 && testo[i - 1] is ':' or '.' ? i - 1 : i;
-            if (!PrimaDiData.Contains(testo[InizioParola(i)..i]))
-            {
-                return false;
-            }
-
-            date.Add(new DataTrovata(inizio, fine, prossima, isolata && intera && Anno(fine) is (null, _, true), SenzaAnno: true));
+            SenzaAnno(inizio, fine, int.Parse(parti[0], CultureInfo.InvariantCulture), int.Parse(parti[1], CultureInfo.InvariantCulture));
             return true;
         }
 
-        var (giorno, anno) = parti[0].Length == 4 ? (2, 0) : (0, 2);
-        if (parti[1].Length > 2 || parti[giorno].Length > 2 || parti[anno].Length is not (2 or 4) || Data(AnnoIntero(parti[anno]), valori[1], valori[giorno]) is not { } data)
+        if (!DataIntera().IsMatch(scritto) && !DataBreve().IsMatch(scritto))
         {
             return false;
         }
 
-        // "15/01/20 27": l'anno può essere spezzato.
-        var annoIntero = parti[anno].Length == 4 || !(Da(fine) is Spazio.Singolo or Spazio.Stretto && FineNumero(fine + 1) == fine + 3 && char.IsAsciiDigit(testo[fine + 1]));
-        var certa = isolata && intera && annoIntero;
-        date.Add(new DataTrovata(inizio, fine, data, certa));
-        if (certa && IntestazioneMessaggio(inizio, fine))
+        var (anno, giorno) = parti[0].Length == 4 ? (parti[0], parti[2]) : (parti[2], parti[0]);
+        if (Data(anno, parti[1], giorno) is not { } data)
         {
-            giornoMessaggio = data;
+            return false;
+        }
+
+        Aggiungi(inizio, fine, data, anno.Length == 4);
+        if (giorno.Length == 1 && Vicino(inizio, -1) is >= 0 and var decina && FineNumero(decina) == decina + 1 && Data(anno, parti[1], testo[decina] + giorno) is { } altra)
+        {
+            date.Add(new DataTrovata(inizio, fine, altra, false, Intera: true));
+        }
+
+        if (anno.Length == 2 && Vicino(fine, 1) is >= 0 and var resto && Data(anno + Scritto(resto), parti[1], giorno) is { } lunga)
+        {
+            date.Add(new DataTrovata(inizio, fine, lunga, false, Intera: true));
         }
 
         return true;
     }
 
-    /// <summary>"15 gennaio 2027", "15-gen-27", "1° marzo". Nullo se il numero non è seguito da un mese.</summary>
-    private int? DataConMese(int inizio, int fine)
+    /// <summary>"15 gennaio 2027", "15 gen 27", "1° marzo".</summary>
+    private bool DataConMese(int inizio, ref int fine, string scritto)
     {
-        if (fine - inizio > 2 || (inizio > 0 && (char.IsLetterOrDigit(testo[inizio - 1]) || testo[inizio - 1] == '#')))
-        {
-            return null;
-        }
-
-        var i = fine;
-        if (i < testo.Length && (testo[i] == '°' || (testo[i] == 'o' && FineParola(i) == i + 1)))
-        {
-            i++;
-        }
-
-        if (i < testo.Length && testo[i] is ' ' or '-' or '/' or '.')
-        {
-            i++;
-        }
-
-        if (i >= testo.Length || !char.IsLetter(testo[i]))
-        {
-            return null;
-        }
-
-        var fineMese = FineParola(i);
-        var nome = testo[i..fineMese];
-        var mese = 1 + Array.FindIndex(Mesi, m => m == nome || (nome.Length == 3 && m.StartsWith(nome, StringComparison.Ordinal)) || (nome == "sett" && m == "settembre"));
-        var giorno = int.Parse(testo[inizio..fine], CultureInfo.InvariantCulture);
-        if (mese == 0)
-        {
-            return null;
-        }
-
-        // "1 5 gennaio": vedi DataNumerica.
-        var intera = fine - inizio != 1 || !(inizio > 1 && Da(inizio - 1) is Spazio.Singolo or Spazio.Stretto && char.IsAsciiDigit(testo[inizio - 2]));
-        var (anno, fineAnno, certo) = Anno(fineMese);
-        var data = anno is { } scritto ? Data(scritto, mese, giorno) : Ricorrenza(mese, giorno, giornoMessaggio);
-        if (data is not { } valore)
-        {
-            return null;
-        }
-
-        date.Add(new DataTrovata(inizio, fineAnno, valore, certo && intera, SenzaAnno: anno is null));
-        if (certo && anno is not null && IntestazioneMessaggio(inizio, fineAnno))
-        {
-            giornoMessaggio = valore;
-        }
-
-        return fineAnno;
-    }
-
-    /// <summary>
-    /// L'anno dopo giorno e mese. Non certo se c'è un numero che potrebbe esserlo: "15 gennaio 24" a fine
-    /// frase è il 2024, "15 gennaio 24 rate" non si sa.
-    /// </summary>
-    private (int? Anno, int Fine, bool Certo) Anno(int fine)
-    {
-        var i = fine;
-        while (i < testo.Length && testo[i] is ' ' or '.' or ',' or '/' or '-' or '\'')
-        {
-            i++;
-        }
-
-        if (i < testo.Length && char.IsLetter(testo[i]))
-        {
-            var parola = testo[i..FineParola(i)];
-            if (Spostano.Contains(parola) || (parola == "u" && string.CompareOrdinal(testo, i, "u.s", 0, 3) == 0))
-            {
-                return (null, fine, false);
-            }
-
-            if (parola is not ("del" or "dell" or "anno"))
-            {
-                return (null, fine, true);
-            }
-
-            i += parola.Length;
-            while (i < testo.Length && testo[i] is ' ' or '\'')
-            {
-                i++;
-            }
-        }
-
-        if (i >= testo.Length || !char.IsAsciiDigit(testo[i]))
-        {
-            return (null, fine, true);
-        }
-
-        var fineNumero = FineNumero(i);
-        var numero = testo[i..fineNumero];
-        if (!numero.All(char.IsAsciiDigit) || numero.Length is not (2 or 4))
-        {
-            // Un orario, un importo: l'anno non c'è.
-            return (null, fine, true);
-        }
-
-        if (numero.Length == 4)
-        {
-            return AnnoIntero(numero) is var anno && DateAmmesse.Contiene(anno) ? (anno, fineNumero, true) : (null, fine, false);
-        }
-
-        // Dopo può esserci solo la fine della riga o un segno di punteggiatura.
-        var j = SaltaAvanti(fineNumero);
-        var chiuso = j == testo.Length || Da(fineNumero) is Spazio.Riga or Spazio.Largo || testo[j] is ',' or ';' or ')' or ']' or '.';
-        return (AnnoIntero(numero), fineNumero, chiuso && !Enumerable.Range(fine, i - fine).Any(k => spazi[k] is Spazio.Riga or Spazio.Largo));
-    }
-
-    private void Relativa(int inizio, int fine)
-    {
-        var parola = testo[inizio..fine];
-        var giorno = Array.IndexOf(Giorni, parola);
-        int? aggiunti = parola switch
-        {
-            "oggi" or "stasera" => 0,
-            "domani" => 1,
-            "dopodomani" => 2,
-
-            // Detto di giovedì, "giovedì" è il prossimo.
-            _ => giorno < 0 ? null : ((giorno - (int)giornoMessaggio.DayOfWeek + 6) % 7) + 1,
-        };
-        if (aggiunti is not { } giorni)
-        {
-            return;
-        }
-
-        var certa = true;
-        if (giorno >= 0)
-        {
-            // In "giovedì 15 gennaio" il giorno è un altro; "ogni giovedì" non è una data.
-            var i = SaltaAvanti(fine);
-            i = i < testo.Length && testo[i] is ',' or '.' or '-' ? SaltaAvanti(i + 1) : i;
-            if (i < testo.Length && char.IsAsciiDigit(testo[i]))
-            {
-                return;
-            }
-
-            var p = SaltaIndietro(inizio);
-            certa = !(i < testo.Length && char.IsLetter(testo[i]) && Spostano.Contains(testo[i..FineParola(i)])) && !Ripetono.Contains(testo[InizioParola(p)..p]);
-        }
-
-        date.Add(new DataTrovata(inizio, fine, giornoMessaggio.AddDays(giorni), certa, ContataDa: giornoMessaggio));
-    }
-
-    /// <summary>"[10/12/2026, 08:15] Ada: …" o "Inviato: giovedì 10 dicembre 2026 08:15": data a inizio riga seguita dall'ora.</summary>
-    private bool IntestazioneMessaggio(int inizio, int fine)
-    {
-        var i = fine;
-        while (i < testo.Length && testo[i] is ' ' or ',' or '-')
-        {
-            i++;
-        }
-
-        if (i < testo.Length && testo[i] == 'a' && string.CompareOrdinal(testo, i, "alle ", 0, 5) == 0)
-        {
-            i += string.CompareOrdinal(testo, i, "alle ore ", 0, 9) == 0 ? 9 : 5;
-        }
-
-        if (i >= testo.Length || !char.IsAsciiDigit(testo[i]) || !testo[i..FineNumero(i)].Contains(':'))
+        var mese = MeseDopo(fine);
+        if (scritto.Length > 2 || mese == 0)
         {
             return false;
         }
 
-        // Le parole prima della data, fino a inizio riga: poche e note.
-        for (var j = inizio; ;)
+        var spaziato = fine < testo.Length && (testo[fine] == ' ' || testo[fine] is '°' or 'o');
+        var fineMese = FineParola(IndiceMese(fine));
+        var i = Carattere(fineMese) == '.' ? fineMese + 1 : fineMese;
+        i = SaltaSpazio(i);
+        var anno = i > fineMese && char.IsAsciiDigit(Carattere(i)) ? Scritto(i) : "";
+        if (Data(anno, mese.ToString(CultureInfo.InvariantCulture), scritto) is { } data)
         {
-            while (j > 0 && spazi[j - 1] != Spazio.Riga && testo[j - 1] is ' ' or '[' or '(' or ':' or ',')
-            {
-                j--;
-            }
+            fine = i + anno.Length;
+            Aggiungi(inizio, fine, data, completa: spaziato && anno.Length == 4);
+            return true;
+        }
 
-            if (j == 0 || spazi[j - 1] == Spazio.Riga)
-            {
-                return true;
-            }
+        fine = fineMese;
+        SenzaAnno(inizio, fine, int.Parse(scritto, CultureInfo.InvariantCulture), mese);
+        return true;
+    }
 
-            var parola = InizioParola(j);
-            if (parola == j || !(PrimaDiMessaggio.Contains(testo[parola..j]) || Giorni.Contains(testo[parola..j]) || testo[parola..j] == "il"))
-            {
-                return false;
-            }
+    /// <summary>Con l'anno di due cifre è certa solo nella forma "15/01/27" e se dopo non ce ne sono altre.</summary>
+    private void Aggiungi(int inizio, int fine, DateOnly data, bool completa)
+    {
+        var messaggio = IntestazioneMessaggio(inizio, fine);
+        var pulita = PulitoPrima(inizio, AccantoAData, completo: true) && (messaggio || PulitoDopo(fine, AccantoAData, completa, ogniParola: true));
 
-            j = parola;
+        // "€ 4.8.01" è un importo rovinato.
+        var breve = DataBreve().IsMatch(testo[inizio..fine])
+            && (EuroPrima(inizio) is var prima && (prima < 0 || NumeroPrimaDi(prima) >= 0)) && (EuroDopo(fine) is var dopo && (dopo < 0 || NumeroDopo(dopo) >= 0));
+        date.Add(new DataTrovata(inizio, fine, data, pulita && (completa || breve), Intera: true));
+        if (pulita && messaggio)
+        {
+            giornoMessaggio = data;
+        }
+        else
+        {
+            Periodo(data, data);
         }
     }
 
-    // Movimenti nel testo. Su una riga sola: ciò che sta a capo non riguarda il numero.
+    private void SenzaAnno(int inizio, int fine, int giorno, int mese)
+    {
+        DateOnly? Risolvi(DateOnly da) => Ricorrenza(mese, giorno, da);
+        if (Risolvi(giornoMessaggio) is not null)
+        {
+            var prima = SaltaIndietro(inizio);
+            var forma = Introducono.Contains(testo[InizioParola(prima)..prima]) && PulitoDopo(fine, AccantoAData, completo: false, ogniParola: false);
+            Dedotta(inizio, fine, forma, relativa: false, Risolvi);
+        }
+    }
 
-    private Spazio Da(int i) => i < testo.Length ? spazi[i] : Spazio.Nessuno;
+    private int Parola(int inizio)
+    {
+        var fine = FineParola(inizio);
+        var parola = fine - inizio > 12 ? "" : testo[inizio..fine];
+        if (Mese(parola) is > 0 and var mese)
+        {
+            // "dicembre 2024", "dicembre '24"
+            var i = SaltaSpazio(fine);
+            i = Carattere(i) == '\'' ? i + 1 : i;
+            if (char.IsAsciiDigit(Carattere(i)) && Scritto(i) is { Length: 2 or 4 } anno)
+            {
+                Anno(anno, mese, mese);
+                return i + anno.Length;
+            }
+        }
 
-    private int SaltaAvanti(int i) => Da(i) is Spazio.Nessuno or Spazio.Riga ? i : i + 1;
+        var giorno = Array.IndexOf(Giorni, parola);
+        int? aggiunti = parola switch { "oggi" or "stasera" => 0, "domani" => 1, "dopodomani" => 2, _ => null };
+        var dopo = fine + 1 < testo.Length && Carattere(fine) is ',' or '.' ? SaltaSpazio(fine + 1) : SaltaSpazio(fine);
+        if ((giorno < 0 && aggiunti is null) || (giorno >= 0 && char.IsAsciiDigit(Carattere(dopo))))
+        {
+            // In "giovedì 15 gennaio" il giorno è un altro.
+            return fine;
+        }
 
-    private int SaltaIndietro(int i) => i > 0 && spazi[i - 1] is not (Spazio.Nessuno or Spazio.Riga) ? i - 1 : i;
+        var prima = SaltaIndietro(inizio);
+        var forma = (giorno < 0 || Introducono.Contains(testo[InizioParola(prima)..prima])) && PulitoDopo(fine, AccantoAData, completo: true, ogniParola: false);
 
+        // Detto di giovedì, "giovedì" è il prossimo.
+        Dedotta(inizio, fine, forma, relativa: true, da => da.AddDays(aggiunti ?? (((giorno - (int)da.DayOfWeek + 6) % 7) + 1)));
+        return fine;
+    }
+
+    private void Dedotta(int inizio, int fine, bool forma, bool relativa, Func<DateOnly, DateOnly?> risolvi)
+    {
+        dedotte.Add((date.Count, relativa, giornoMessaggio, risolvi));
+        date.Add(new DataTrovata(inizio, fine, risolvi(giornoMessaggio)!.Value, forma, Intera: false));
+    }
+
+    /// <summary>
+    /// Una data dedotta è certa solo se ogni altra data, mese o anno del testo la porterebbe allo stesso
+    /// giorno. Le date crescono con quella da cui si contano: basta provare la prima e l'ultima.
+    /// </summary>
+    private List<DataTrovata> CompletaDedotte()
+    {
+        if (periodi is not var (primo, ultimo, fine) || dedotte.Count == 0)
+        {
+            return date;
+        }
+
+        var (completate, copiate) = (new List<DataTrovata>(date.Count), 0);
+        foreach (var (indice, relativa, da, risolvi) in dedotte)
+        {
+            var trovata = date[indice];
+            var concorde = relativa ? ultimo <= da && da <= fine : risolvi(primo) == trovata.Valore && risolvi(ultimo) == trovata.Valore;
+            completate.AddRange(date.Skip(copiate).Take(indice - copiate));
+            completate.Add(trovata with { Certa = trovata.Certa && concorde });
+            copiate = indice + 1;
+            if (!concorde)
+            {
+                completate.AddRange(new[] { risolvi(primo), risolvi(ultimo) }.OfType<DateOnly>().Distinct().Where(d => d != trovata.Valore)
+                    .Select(d => trovata with { Valore = d, Certa = false }));
+            }
+        }
+
+        completate.AddRange(date.Skip(copiate));
+        return completate;
+    }
+
+    private void Anno(string scritto, int dalMese, int alMese)
+    {
+        if (scritto.Length > 0 && Data(scritto, $"{dalMese}", "1") is { } inizio)
+        {
+            Periodo(inizio, new DateOnly(inizio.Year, alMese, DateTime.DaysInMonth(inizio.Year, alMese)));
+        }
+    }
+
+    private void Periodo(DateOnly inizio, DateOnly fine) =>
+        periodi = periodi is var (primo, ultimo, prima)
+            ? (inizio < primo ? inizio : primo, inizio > ultimo ? inizio : ultimo, fine < prima ? fine : prima)
+            : (inizio, inizio, fine);
+
+    /// <summary>"[10/12/2026, 08:15] Ada: …" o "Inviato: giovedì 10 dicembre 2026 08:15": data a inizio riga seguita dall'ora.</summary>
+    private bool IntestazioneMessaggio(int inizio, int fine)
+    {
+        var riga = inizio;
+        while (riga > 0 && spazi[riga - 1] is not (Spazio.Riga or Spazio.Vuoto) && inizio - riga < 30)
+        {
+            riga--;
+        }
+
+        return PrimaDellaData().IsMatch(testo[riga..inizio]) && OraDopoLaData().IsMatch(testo[fine..Math.Min(testo.Length, fine + 18)]);
+    }
+
+    /// <summary>Il primo giorno così da `da` in poi.</summary>
+    private static DateOnly? Ricorrenza(int mese, int giorno, DateOnly da)
+    {
+        // Otto anni: tra due 29 febbraio possono passarne tanti.
+        for (var anno = da.Year; anno <= da.Year + 8; anno++)
+        {
+            if (Data(anno, mese, giorno) is { } data && data >= da)
+            {
+                return data;
+            }
+        }
+
+        return null;
+    }
+
+    private static DateOnly? Data(string anno, string mese, string giorno) =>
+        anno.Length is 2 or 4 && int.TryParse(anno, NumberStyles.None, CultureInfo.InvariantCulture, out var a) && int.TryParse(giorno, NumberStyles.None, CultureInfo.InvariantCulture, out var g)
+            ? Data(anno.Length == 4 ? a : a < 70 ? 2000 + a : 1900 + a, int.Parse(mese, CultureInfo.InvariantCulture), g)
+            : null;
+
+    private static DateOnly? Data(int anno, int mese, int giorno) =>
+        DateAmmesse.Contiene(anno) && mese is >= 1 and <= 12 && giorno >= 1 && giorno <= DateTime.DaysInMonth(anno, mese)
+            ? new DateOnly(anno, mese, giorno)
+            : null;
+
+    private static int Mese(string parola) =>
+        1 + Array.FindIndex(Mesi, m => m == parola || (parola.Length == 3 && m.StartsWith(parola, StringComparison.Ordinal)) || (parola == "sett" && m == "settembre"));
+
+    private int MeseDopo(int fine) => Mese(ParolaDopo(IndiceMese(fine)));
+
+    private int IndiceMese(int fine)
+    {
+        var i = Carattere(fine) == '°' || ParolaDopo(fine) == "o" ? fine + 1 : fine;
+        return Carattere(i) is ' ' or '-' or '/' or '.' ? i + 1 : i;
+    }
+
+    // Movimenti nel testo.
+
+    private char Carattere(int i) => i >= 0 && i < testo.Length ? testo[i] : '\0';
+
+    private int SaltaSpazio(int i) => Carattere(i) == ' ' ? i + 1 : i;
+
+    private int SaltaIndietro(int i) => Carattere(i - 1) == ' ' ? i - 1 : i;
+
+    private string Scritto(int numero) => testo[numero..Math.Min(FineNumero(numero), numero + MassimoNumero + 1)];
+
+    /// <summary>Un numero con tutto ciò che gli è attaccato: "15/01/2027" non contiene "5/01/2027", né "1.284,30" "284,30".</summary>
     private int FineNumero(int i)
     {
-        while (i < testo.Length && (char.IsAsciiDigit(testo[i])
-            || (testo[i] is '.' or ',' or '\'' or '/' or ':' or '-' && i + 1 < testo.Length && char.IsAsciiDigit(testo[i + 1]) && i > 0 && char.IsAsciiDigit(testo[i - 1]))))
+        while (char.IsAsciiDigit(Carattere(i)) || (Carattere(i) is '.' or ',' or '\'' or '/' or ':' or '-' && char.IsAsciiDigit(Carattere(i + 1))))
         {
             i++;
         }
@@ -601,14 +616,28 @@ public sealed class TestoCercabile
         return i;
     }
 
+    /// <summary>-1 se il numero che finisce in `fine` è troppo lungo.</summary>
+    private int InizioNumero(int fine)
+    {
+        var i = fine;
+        while (fine - i <= MassimoNumero && (char.IsAsciiDigit(Carattere(i - 1)) || (Carattere(i - 1) is '.' or ',' or '\'' or '/' or ':' or '-' && char.IsAsciiDigit(Carattere(i - 2)))))
+        {
+            i--;
+        }
+
+        return fine - i <= MassimoNumero ? i : -1;
+    }
+
+    private int NumeroPrimaDi(int i) => char.IsAsciiDigit(Carattere(SaltaIndietro(i) - 1)) ? InizioNumero(SaltaIndietro(i)) : -1;
+
+    private int NumeroDopo(int i) => char.IsAsciiDigit(Carattere(SaltaSpazio(i))) ? SaltaSpazio(i) : -1;
+
+    private string ParolaDopo(int i) => testo[Math.Min(i, testo.Length)..Math.Min(FineParola(i), testo.Length)];
+
+    /// <summary>Le parole che interessano sono corte: oltre non si guarda, così il tempo resta lineare.</summary>
     private int FineParola(int i)
     {
-        if (testo[i] == '€')
-        {
-            return i + 1;
-        }
-
-        while (i < testo.Length && char.IsLetter(testo[i]))
+        while (char.IsLetter(Carattere(i)))
         {
             i++;
         }
@@ -616,16 +645,10 @@ public sealed class TestoCercabile
         return i;
     }
 
-    /// <summary>Le parole che interessano sono corte: più indietro non si guarda, così il tempo resta lineare.</summary>
     private int InizioParola(int fine)
     {
-        if (fine > 0 && testo[fine - 1] == '€')
-        {
-            return fine - 1;
-        }
-
         var i = fine;
-        while (i > 0 && fine - i < 20 && char.IsLetter(testo[i - 1]))
+        while (fine - i < 20 && char.IsLetter(Carattere(i - 1)))
         {
             i--;
         }
@@ -633,15 +656,21 @@ public sealed class TestoCercabile
         return i;
     }
 
-    private static bool AltroSimbolo(char c) => c != '€' && char.GetUnicodeCategory(c) == UnicodeCategory.CurrencySymbol;
+    private static FrozenSet<string> Parole(string elenco) => elenco.Split(' ').ToFrozenSet();
 
-    private static int AnnoIntero(string anno) =>
-        int.Parse(anno, CultureInfo.InvariantCulture) is var numero && anno.Length == 4 ? numero : numero < 70 ? 2000 + numero : 1900 + numero;
+    /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
+    [GeneratedRegex(@"^(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2})(?:,[0-9]{2})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex ImportoCanonico();
 
-    private static DateOnly? Data(int anno, int mese, int giorno) =>
-        DateAmmesse.Contiene(anno) && mese is >= 1 and <= 12 && giorno >= 1 && giorno <= DateTime.DaysInMonth(anno, mese)
-            ? new DateOnly(anno, mese, giorno)
-            : null;
+    [GeneratedRegex(@"^(?:[0-9]{1,2}([/.-])[0-9]{1,2}\1[0-9]{4}|[0-9]{4}([/-])[0-9]{2}\2[0-9]{2})$", RegexOptions.CultureInvariant)]
+    private static partial Regex DataIntera();
 
-    private static FrozenSet<string> Parole(string elenco) => elenco.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToFrozenSet();
+    [GeneratedRegex(@"^[0-9]{1,2}([/.-])[0-9]{1,2}\1[0-9]{2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex DataBreve();
+
+    [GeneratedRegex(@"^[\[(]?(?:(?:inviato|data|date|sent) ?: ?)?(?:[a-z]{6,9},? )?$", RegexOptions.CultureInvariant)]
+    private static partial Regex PrimaDellaData();
+
+    [GeneratedRegex(@"^,? ?(?:- ?|alle |ore |alle ore )?[0-9]{1,2}:[0-9]{2}", RegexOptions.CultureInvariant)]
+    private static partial Regex OraDopoLaData();
 }

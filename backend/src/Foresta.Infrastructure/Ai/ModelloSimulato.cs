@@ -122,9 +122,9 @@ internal sealed partial class ModelloSimulato : IChatClient
 
         List<int> Righe(Func<string, bool> filtro) => [.. Enumerable.Range(0, normali.Count).Where(i => filtro(normali[i]))];
 
-        List<long> Importi(string riga) => [.. new TestoCercabile(riga, riferimento).Importi.Select(i => i.Centesimi).OfType<long>()];
+        List<long> Importi(string riga) => [.. new TestoCercabile(riga, riferimento).Importi.GroupBy(i => i.Inizio, (_, letture) => letture.First().Centesimi)];
 
-        List<DateOnly> Date(string riga) => [.. new TestoCercabile(riga, riferimento).Date.Select(d => d.Valore)];
+        List<DateOnly> Date(string riga) => [.. new TestoCercabile(riga, riferimento).Date.GroupBy(d => d.Inizio, (_, letture) => letture.First().Valore)];
 
         List<DateOnly> Intere(string riga) => [.. new TestoCercabile(riga, riferimento).Date.Where(d => d.Intera).Select(d => d.Valore)];
 

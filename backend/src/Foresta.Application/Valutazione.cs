@@ -77,7 +77,7 @@ public sealed class Valutazione
         this.richiesta = richiesta;
         this.prefisso = prefisso;
         this.testo = testo;
-        dateIntere = [.. testo.Date.Where(d => d.Certa && d.Intera).Select(d => d.Valore)];
+        dateIntere = [.. testo.Date.Where(d => d is { Certa: true, Intera: true }).Select(d => d.Valore)];
 
         // Una data nel futuro lontano è un errore di lettura.
         dataDocumento = NelTesto(risposta.DataDocumento) is { } data && data <= testo.Riferimento.AddYears(1) ? data : null;
@@ -160,7 +160,7 @@ public sealed class Valutazione
             return dataDocumento;
         }
 
-        ChiediData("dataDocumento", "La data del documento è", "Qual è la data del documento?", "Nessuna data", dataDocumento);
+        ChiediData("dataDocumento", "La data del documento è", "Qual è la data del documento?", "Nessuna data", dataDocumento, null);
         return null;
     }
 
@@ -170,19 +170,19 @@ public sealed class Valutazione
         long? importo = pagamento.ImportoCentesimi;
         if (Dubbi("importoCentesimi").Any()
             || importo is < 0 or > MassimoCentesimi
-            || citato?.Importi.Contains(importo.Value) != true)
+            || citato?.Importi.Any(i => i.Certo && i.Centesimi == importo) != true)
         {
-            ChiediImporto(importo, citato is null ? [] : citato.Importi);
+            ChiediImporto(importo, citato);
             importo = null;
         }
 
         var scadenza = Data(pagamento.Scadenza);
         var scadenzaCerta = !Dubbi("scadenza").Any() && (pagamento.Scadenza is null || (scadenza is { } giorno
-            && citato?.Date.Any(d => d.Valore == giorno && d.AncheDa(dataDocumento ?? d.ContataDa ?? testo.Riferimento)) == true
+            && citato?.Date.Any(d => d.Certa && d.Valore == giorno) == true
             && !(dataDocumento is { } data && giorno < data.AddYears(-1))));
         if (!scadenzaCerta)
         {
-            ChiediScadenza(scadenza);
+            ChiediScadenza(scadenza, citato);
             scadenza = null;
         }
 
@@ -205,25 +205,25 @@ public sealed class Valutazione
     {
         if (Dubbi("importoCentesimi").Any())
         {
-            ChiediImporto(null, []);
+            ChiediImporto(null, null);
         }
 
         if (Dubbi("scadenza").Any())
         {
-            ChiediScadenza(null);
+            ChiediScadenza(null, null);
         }
 
         return new DatiEstratti();
     }
 
-    private void ChiediImporto(long? proposto, IEnumerable<long> citati)
+    private void ChiediImporto(long? proposto, Riscontro? citato)
     {
         // Si propone solo ciò che è scritto nel documento.
         var nelTesto = testo.Importi.Select(i => i.Centesimi).ToHashSet();
         var candidati = Dubbi("importoCentesimi").SelectMany(d => d.Opzioni)
             .Select(o => long.TryParse(o, NumberStyles.None, CultureInfo.InvariantCulture, out var centesimi) ? centesimi : (long?)null)
-            .Prepend(proposto).OfType<long>().Concat(citati)
-            .Where(i => i is >= 0 and <= MassimoCentesimi && nelTesto.Contains(i)).Distinct().Take(MassimoOpzioni - 1).ToList();
+            .Prepend(proposto).OfType<long>().Where(nelTesto.Contains).Concat(citato?.Importi.Select(i => i.Centesimi) ?? [])
+            .Where(i => i <= MassimoCentesimi).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             "importoCentesimi",
             candidati.Count == 0 ? "Qual è l'importo?" : $"L'importo è {Elenco(candidati.Select(Scritto))}?",
@@ -232,14 +232,15 @@ public sealed class Valutazione
         static string Scritto(long centesimi) => $"{(centesimi / 100m).ToString("#,##0.00", Italiano)} €";
     }
 
-    private void ChiediScadenza(DateOnly? proposta) =>
-        ChiediData("scadenza", "La scadenza è", "Qual è la scadenza?", "Nessuna scadenza", proposta);
+    private void ChiediScadenza(DateOnly? proposta, Riscontro? citato) =>
+        ChiediData("scadenza", "La scadenza è", "Qual è la scadenza?", "Nessuna scadenza", proposta, citato);
 
-    private void ChiediData(string campo, string inizio, string aperta, string nessuna, DateOnly? proposta)
+    private void ChiediData(string campo, string inizio, string aperta, string nessuna, DateOnly? proposta, Riscontro? citato)
     {
         var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
         var candidate = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
-            .Prepend(proposta).OfType<DateOnly>().Where(nelTesto.Contains).Distinct().Take(MassimoOpzioni - 1).ToList();
+            .Prepend(proposta).OfType<DateOnly>().Where(nelTesto.Contains).Concat(citato?.Date.Select(d => d.Valore) ?? [])
+            .Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
             candidate.Count == 0 ? aperta : $"{inizio} {Elenco(candidate.Select(d => ConArticolo(d.Day) + Scritta(d)))}?",
