@@ -137,13 +137,17 @@ public class ChatTest
         string[] rimasti = ["Quanto pago?", "84,30 €"];
         await Dialogo(scena, conversazione, "Ripeti la girasolite", "Non lo so.");
         Assert.Equal(rimasti, Precedenti(scena));
-        await Dialogo(scena, conversazione, "E adesso?", "Nemmeno.", Leggi(referto));
-        Assert.Equal(rimasti, scena.Ambiente.Chat.Richieste.Last().Turni.Take(2).Select(t => t is TurnoChat.Persona(var d) ? d : "84,30 €"));
-        Assert.DoesNotContain("girasolite", JsonSerializer.Serialize(Esiti(scena)));
+
+        // Le interazioni nate dopo, con il contesto già ripulito, tornano. Il contenuto non si riapre.
+        await Dialogo(scena, conversazione, "E adesso?", "Nemmeno.");
+        Assert.Equal([.. rimasti, "Ripeti la girasolite", "Non lo so."], Precedenti(scena));
+        await Dialogo(scena, conversazione, "Leggilo", "Non si può.", Leggi(referto));
         Assert.True(Assert.Single(Esiti(scena)).AsObject().ContainsKey("errore"));
+        await Dialogo(scena, conversazione, "Va bene", "Bene.");
+        Assert.Equal([.. rimasti, "Ripeti la girasolite", "Non lo so.", "E adesso?", "Nemmeno.", "Leggilo", "Non si può."], Precedenti(scena));
 
         // Per la persona la conversazione è sempre intera.
-        Assert.Equal(12, (await Messaggi(scena.Anna, conversazione)).Count);
+        Assert.Equal(16, (await Messaggi(scena.Anna, conversazione)).Count);
         if (definitivo)
         {
             return;
@@ -151,8 +155,99 @@ public class ChatTest
 
         await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{referto}/ripristina");
         await Dialogo(scena, conversazione, "E ora?", "Hai la girasolite.");
-        Assert.Equal(12, Precedenti(scena).Count);
+        Assert.Equal(16, Precedenti(scena).Count);
         Assert.Contains("Hai la girasolite", Precedenti(scena));
+
+        // Di nuovo nel cestino: questa volta anche l'ultima ne deriva, quelle di prima no.
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{referto}");
+        await Dialogo(scena, conversazione, "Allora?", "Non lo so.");
+        Assert.Equal([.. rimasti, "Ripeti la girasolite", "Non lo so.", "E adesso?", "Nemmeno.", "Leggilo", "Non si può.", "Va bene", "Bene."], Precedenti(scena));
+    }
+
+    [Theory] // F-ELI-03: la risposta a cavallo dell'eliminazione può averlo usato, da uno strumento o dal contesto
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Eliminato_mentre_si_risponde_quella_risposta_resta_fuori(bool letto)
+    {
+        await using var scena = await Prepara();
+        var referto = await Documento(scena, "Referto", ["Diagnosi inventata: girasolite"]);
+        var conversazione = await Apri(scena.Anna);
+        if (!letto)
+        {
+            await Dialogo(scena, conversazione, "Che cosa dice?", "Hai la girasolite", Cerca("diagnosi"));
+        }
+
+        // Con lo strumento, dopo che il contenuto è stato letto; senza, mentre il modello lavora sul contesto di prima.
+        var quando = scena.Ambiente.Chat.Chiamate + (letto ? 2 : 1);
+        scena.Ambiente.Chat.Durante = async (numero, _) =>
+        {
+            if (numero == quando)
+            {
+                await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{referto}");
+            }
+        };
+        await Dialogo(scena, conversazione, "Dimmi la diagnosi", "È girasolite", letto ? [Cerca("diagnosi")] : []);
+        Assert.Equal(quando, scena.Ambiente.Chat.Chiamate);
+        await Dialogo(scena, conversazione, "Ripeti", "Non lo so.");
+        Assert.Empty(Precedenti(scena));
+        await Dialogo(scena, conversazione, "Grazie", "Prego.");
+        Assert.Equal(["Ripeti", "Non lo so."], Precedenti(scena));
+    }
+
+    [Fact] // F-ELI-03: ogni contenuto porta via solo ciò che può derivarne
+    public async Task Due_contenuti_eliminati_in_momenti_diversi()
+    {
+        await using var scena = await Prepara();
+        var referto = await Documento(scena, "Referto", ["Diagnosi inventata: girasolite"]);
+        var bolletta = await Documento(scena, "Bolletta luce", Bolletta);
+        scena.Ambiente.Vettori.Guasto = new ServizioNonDisponibile();
+        var conversazione = await Apri(scena.Anna);
+        await Dialogo(scena, conversazione, "D0", "R0", Cerca("girasolite"));
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{referto}");
+        await Dialogo(scena, conversazione, "D1", "R1");
+        await Dialogo(scena, conversazione, "D2", "R2", Cerca("bolletta"));
+        await Dialogo(scena, conversazione, "D3", "R3");
+        Assert.Equal(["D1", "R1", "D2", "R2"], Precedenti(scena));
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{bolletta}");
+        await Dialogo(scena, conversazione, "D4", "R4");
+        Assert.Equal(["D1", "R1"], Precedenti(scena));
+        await Dialogo(scena, conversazione, "D5", "R5");
+        Assert.Equal(["D1", "R1", "D4", "R4"], Precedenti(scena));
+
+        // D3 deriva dalla bolletta ma non dal referto, che torna da solo.
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{referto}/ripristina");
+        await Dialogo(scena, conversazione, "D6", "R6");
+        Assert.Equal(["D0", "R0", "D1", "R1", "D4", "R4", "D5", "R5"], Precedenti(scena));
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{bolletta}/ripristina");
+        await Dialogo(scena, conversazione, "D7", "R7");
+        Assert.Equal([.. Enumerable.Range(0, 7).SelectMany(i => new[] { $"D{i}", $"R{i}" })], Precedenti(scena));
+    }
+
+    [Fact] // F-ELI-03: senza il dato si presume che derivi da tutto ciò che precede
+    public async Task Un_messaggio_salvato_prima_vale_per_ordine()
+    {
+        await using var scena = await Prepara();
+        var referto = await Documento(scena, "Referto", ["Diagnosi inventata: girasolite"]);
+        var conversazione = await Apri(scena.Anna);
+        await Dialogo(scena, conversazione, "D0", "R0", Cerca("diagnosi"));
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{referto}");
+        await Dialogo(scena, conversazione, "D1", "R1");
+        await Dialogo(scena, conversazione, "D2", "R2");
+        Assert.Equal(["D1", "R1"], Precedenti(scena));
+
+        var membroId = scena.Chi.Membro!.Id;
+        var ricerca = scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>();
+        var prima = (await ricerca.Messaggi(membroId, conversazione, null, 100, Annulla)).Single(m => m.Numero == 3);
+        Assert.Equal([1], prima.Escluse);
+        var letta = (await scena.Ambiente.Deposito.Leggi<MessaggioChat>(membroId, prima.Id, Annulla))!;
+        await scena.Ambiente.Deposito.Scrivi(membroId, [new Scrittura.Sostituisci(letta.Valore with { Escluse = [] }, letta.Etag)], Annulla);
+
+        // Esclusa la prima risposta senza il dato, esce anche quella che l'aveva nel contesto.
+        await Dialogo(scena, conversazione, "D3", "R3");
+        Assert.Empty(Precedenti(scena));
+        await Dialogo(scena, conversazione, "D4", "R4");
+        Assert.Equal(["D3", "R3"], Precedenti(scena));
+        Assert.Equal([1, 3, 5], (await ricerca.Provenienze(membroId, conversazione, Annulla))[^1].Escluse);
     }
 
     [Fact] // F-ELI-03: la risposta che lo aveva letto non è più tra le ultime, quelle che la ripetono sì
@@ -172,12 +267,15 @@ public class ChatTest
 
         Assert.Equal(["Ripeti", "Girasolite 1", "Ripeti", "Girasolite 2"], Precedenti(scena));
         await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{referto}");
-        await Dialogo(scena, con, "Ripeti", "Non lo so.");
-        Assert.Empty(Precedenti(scena));
+        for (var i = 1; i <= 4; i++)
+        {
+            await Dialogo(scena, con, $"Domanda {i}", $"Non lo so {i}");
+            Assert.Equal([.. Enumerable.Range(1, i - 1).TakeLast(2).SelectMany(n => new[] { $"Domanda {n}", $"Non lo so {n}" })], Precedenti(scena));
+        }
 
         // Un'altra conversazione, che non lo aveva letto, non perde nulla.
-        var visti = await scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>().Visti(scena.Chi.Membro!.Id, senza, Annulla);
-        Assert.Equal([bolletta], visti.Select(v => v.ContenutoId).Distinct());
+        var provenienze = await scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>().Provenienze(scena.Chi.Membro!.Id, senza, Annulla);
+        Assert.Equal([bolletta], Assert.Single(provenienze).Visti);
         await Dialogo(scena, senza, "Sicuro?", "Sì.");
         Assert.Equal(["Quanto pago?", "84,30 €"], Precedenti(scena));
     }

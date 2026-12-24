@@ -26,12 +26,20 @@ public sealed class ConversazioniCosmos(Database database) : IRicercaConversazio
                 .WithParameter("@massimo", massimo).WithParameter("@conversazioneId", conversazioneId).WithParameter("@prima", prima ?? int.MaxValue),
             new PartitionKey(membroId), r => DepositoCosmos.Converti<MessaggioChat>(r).Valore, annulla);
 
-    public Task<IReadOnlyList<(string ContenutoId, int Numero)>> Visti(string membroId, string conversazioneId, CancellationToken annulla) =>
+    public Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition("""
-                SELECT v.contenutoId, c.numero FROM c JOIN v IN c.visti WHERE c.tipo = 'messaggio' AND c.conversazioneId = @conversazioneId
+                SELECT c.numero, c.visti, c.escluse FROM c
+                WHERE c.tipo = 'messaggio' AND c.conversazioneId = @conversazioneId AND c.autore = 'foresta' ORDER BY c.numero
                 """).WithParameter("@conversazioneId", conversazioneId),
-            new PartitionKey(membroId), r => (Testo(r, "contenutoId"), r.GetProperty("numero").GetInt32()), annulla);
+            new PartitionKey(membroId),
+            r => new Provenienza(
+                r.GetProperty("numero").GetInt32(),
+                [.. r.GetProperty("visti").EnumerateArray().Select(v => Testo(v, "contenutoId"))],
+
+                // I primi messaggi non l'avevano.
+                r.TryGetProperty("escluse", out var escluse) ? [.. escluse.EnumerateArray().Select(n => n.GetInt32())] : []),
+            annulla);
 
     public Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         Contenitore.Cerca(

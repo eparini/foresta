@@ -171,7 +171,8 @@ public sealed class ServizioConversazioni(
             }
 
             await ammetti();
-            var precedenti = await Precedenti(conversazione.Valore, adesso, annulla);
+            IReadOnlyList<int> escluse = conversazione.Valore.Messaggi == 0 ? [] : await Escluse(conversazione.Valore, annulla);
+            var precedenti = await Precedenti(conversazione.Valore, escluse, adesso, annulla);
             var domanda = new MessaggioChat
             {
                 Id = domandaId,
@@ -191,6 +192,7 @@ public sealed class ServizioConversazioni(
                 Autore = AutoreMessaggio.Foresta,
                 Stato = StatoMessaggio.InCorso,
                 Testo = "",
+                Escluse = escluse,
             };
             scritture.Add(new Scrittura.Crea(domanda));
             scritture.Add(new Scrittura.Crea(risposta));
@@ -238,26 +240,39 @@ public sealed class ServizioConversazioni(
     });
 
     /// <summary>
-    /// Ciò che il modello può rileggere. Si ferma alla prima risposta preparata con un contenuto che adesso non si può
-    /// aprire (F-ELI-02, F-ELI-03): tutto ciò che è stato scritto dopo, domande comprese, può ripeterne i dati senza
-    /// citarlo. Si guarda ogni volta l'intera conversazione, perché quella risposta può non essere più tra le ultime.
+    /// Le risposte che non possono tornare al modello, con le loro domande (F-ELI-02, F-ELI-03): quelle che hanno visto
+    /// un contenuto che adesso non si può aprire, e a catena quelle che possono derivarne senza citarlo. Si ricalcola
+    /// ogni volta su tutta la conversazione: se il contenuto torna dal cestino rientrano.
     /// </summary>
-    private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(Conversazione conversazione, DateTimeOffset adesso, CancellationToken annulla)
+    private async Task<IReadOnlyList<int>> Escluse(Conversazione conversazione, CancellationToken annulla)
+    {
+        var risposte = await ricerca.Provenienze(conversazione.MembroId, conversazione.Id, annulla);
+        var consultabili = await Consultabili(conversazione.FamigliaId, [.. risposte.SelectMany(r => r.Visti).Distinct()], annulla);
+        var escluse = new List<int>();
+        foreach (var risposta in risposte)
+        {
+            if (!risposta.Visti.All(consultabili.ContainsKey) || escluse.Except(risposta.Escluse).Any())
+            {
+                escluse.Add(risposta.Numero);
+            }
+        }
+
+        return escluse;
+    }
+
+    private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(
+        Conversazione conversazione, IReadOnlyList<int> escluse, DateTimeOffset adesso, CancellationToken annulla)
     {
         if (conversazione.Messaggi == 0 || impostazioni.Interazioni == 0)
         {
             return [];
         }
 
-        var visti = await ricerca.Visti(conversazione.MembroId, conversazione.Id, annulla);
-        var consultabili = await Consultabili(conversazione.FamigliaId, [.. visti.Select(v => v.ContenutoId).Distinct()], annulla);
-        var limite = visti.Where(v => !consultabili.ContainsKey(v.ContenutoId)).Select(v => v.Numero).DefaultIfEmpty(int.MaxValue).Min();
-
         // Una risposta non riuscita non dice nulla al modello, e la sua domanda sembrerebbe ancora aperta.
         var ultimi = (await ricerca.Messaggi(conversazione.MembroId, conversazione.Id, null, impostazioni.Interazioni * 2, annulla)).ToDictionary(m => m.Numero);
         return
         [
-            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && m.Numero < limite && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
+            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && !escluse.Contains(m.Numero) && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
                 .OrderBy(m => m.Numero)
                 .Where(m => ultimi.ContainsKey(m.Numero - 1))
                 .Select(m => (ultimi[m.Numero - 1], m)),

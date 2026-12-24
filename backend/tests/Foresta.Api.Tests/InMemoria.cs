@@ -120,8 +120,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && (prima is null || m.Numero < prima)))
             .Select(d => d.Valore).OrderByDescending(m => m.Numero).Take(massimo)];
 
-    public async Task<IReadOnlyList<(string ContenutoId, int Numero)>> Visti(string membroId, string conversazioneId, CancellationToken annulla) =>
-        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).SelectMany(d => d.Valore.Visti.Select(v => (v.ContenutoId, d.Valore.Numero)))];
+    public async Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && m.Autore == AutoreMessaggio.Foresta))
+            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.Escluse))];
 
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];

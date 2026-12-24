@@ -86,9 +86,16 @@ public sealed record MessaggioChat : IDocumento
 
     /// <summary>
     /// Che cosa hanno restituito gli strumenti per questa risposta: solo questo si può citare. Se poi uno di questi
-    /// contenuti finisce nel cestino, da qui in avanti la conversazione non torna al modello.
+    /// contenuti finisce nel cestino, questa risposta e ciò che può derivarne non tornano al modello.
     /// </summary>
     public IReadOnlyList<ContenutoVisto> Visti { get; init; } = [];
+
+    /// <summary>
+    /// `Numero` delle risposte precedenti già tolte dal contesto quando è arrivata la domanda, perché un loro contenuto
+    /// non si poteva più aprire: questa non ne deriva. Si presume che derivi da tutte le altre che la precedono, anche
+    /// se erano fuori dal contesto: la persona le aveva lette.
+    /// </summary>
+    public IReadOnlyList<int> Escluse { get; init; } = [];
 
     /// <summary>
     /// Il testo di un contenuto era nel contesto del modello, letto per questa risposta o per una precedente: finché
