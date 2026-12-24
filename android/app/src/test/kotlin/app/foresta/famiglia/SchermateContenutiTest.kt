@@ -1,5 +1,12 @@
 package app.foresta.famiglia
 
+import java.io.File
+import app.foresta.famiglia.caricamento.ScansioneFerma
+import app.foresta.dati.Utente
+import app.foresta.dati.Foresta
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performScrollTo
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -472,7 +479,27 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-ACQ-07 Aggiungi mentre lo scanner si apre`() {
         verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(scanner = StatoScanner.APRO), {}, {}, {}, {}, {}, niente, fermi) }
         c("Apro lo scanner")
+        // Non si tocca due volte, e TalkBack dice cosa succede.
+        compose.onNode(hasText("Scansiona un documento") and hasClickAction())
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         compose.fotografa("C-Aggiungi-$scala")
+    }
+
+    @Test
+    fun `F-ACQ-07 una scansione che aspetta lo spazio si riprova o si toglie`() {
+        val mio = Foresta("http://localhost/v1/", DepositoFinto(null)).turno
+        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", mio, Utente(ulid('U'), ulid('F')))
+        val riprovate = mutableListOf<ScansioneFerma>()
+        val tolte = mutableListOf<ScansioneFerma>()
+        val azioni = AzioniScanner({}, {}, {}, { riprovate += it }, { tolte += it })
+        verifica { AggiungiContenuto(lettura, vuoto, StatoAggiungi(ferme = listOf(ferma)), {}, {}, {}, {}, {}, niente, azioni) }
+        c("Fai posto e riprova")
+        compose.fotografa("D-Aggiungi-$scala")
+        compose.onNodeWithText("Riprova").performScrollTo().performClick()
+        assertEquals(listOf(ferma) to emptyList<ScansioneFerma>(), riprovate to tolte)
+        compose.onNodeWithText("Togli").performScrollTo().performClick()
+        assertEquals(listOf(ferma) to listOf(ferma), riprovate to tolte)
     }
 
     @Test
@@ -480,7 +507,7 @@ class SchermateContenutiTest(private val scala: Float) {
         var continua = 0
         var chiudi = 0
         verifica { FinestraScanner(StatoScanner.AVVISO, AzioniScanner({}, { continua++ }, { chiudi++ })) {} }
-        c("Google non le riceve. Riceve però dati tecnici sul telefono")
+        c("Google non le riceve. Riceve però dati tecnici sul telefono, sull’app e sull’uso dello scanner, con un identificativo dell’installazione.")
         compose.onNodeWithText("Continua").performClick()
         assertEquals(1 to 0, continua to chiudi)
         compose.onNodeWithText("Annulla").performClick()

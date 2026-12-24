@@ -1,23 +1,11 @@
 package app.foresta.famiglia.caricamento
 
-import android.content.IntentSender
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResult
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -40,25 +28,13 @@ enum class StatoScanner {
     NON_RIUSCITO,
 }
 
-class AzioniScanner(val scansiona: () -> Unit, val continua: () -> Unit, val chiudi: () -> Unit)
-
-/**
- * Come `rememberLauncherForActivityResult`, ma con una chiave fissa. Quella casuale sta nello stato di
- * Compose, e se Android chiude l'app con lo scanner davanti non si ritrova: il risultato andrebbe perso.
- */
-@Composable
-fun rememberScanner(finito: (ActivityResult) -> Unit): (IntentSender) -> Unit {
-    val registro = checkNotNull(LocalActivityResultRegistryOwner.current).activityResultRegistry
-    val attuale by rememberUpdatedState(finito)
-    var apertura by remember { mutableStateOf<ActivityResultLauncher<IntentSenderRequest>?>(null) }
-    DisposableEffect(registro) {
-        // Un risultato già arrivato si consegna subito, qui dentro.
-        val registrata = registro.register("scanner", ActivityResultContracts.StartIntentSenderForResult()) { attuale(it) }
-        apertura = registrata
-        onDispose { registrata.unregister() }
-    }
-    return { apertura?.launch(IntentSenderRequest.Builder(it).build()) }
-}
+class AzioniScanner(
+    val scansiona: () -> Unit,
+    val continua: () -> Unit,
+    val chiudi: () -> Unit,
+    val riprova: (ScansioneFerma) -> Unit = {},
+    val togli: (ScansioneFerma) -> Unit = {},
+)
 
 /** L'avviso, o perché lo scanner non c'è: allora si propone [scegli]. */
 @Composable

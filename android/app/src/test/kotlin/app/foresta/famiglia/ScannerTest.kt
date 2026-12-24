@@ -4,10 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Bundle
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -19,12 +20,17 @@ import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.foresta.contratto.models.Origine
+import app.foresta.dati.Caricamenti
+import app.foresta.dati.EsitoCopia
 import app.foresta.dati.FormatoFile
+import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoCaricamento
+import app.foresta.dati.nuovoUlid
 import app.foresta.famiglia.caricamento.EsitoScansione
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Preparazione
 import app.foresta.famiglia.caricamento.ScannerGoogle
+import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.caricamento.accettabili
 import app.foresta.famiglia.caricamento.preparazioneDa
@@ -36,10 +42,13 @@ import java.io.RandomAccessFile
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,10 +130,12 @@ class ScannerTest {
         return this
     }
 
-    /** Il PDF dello scanner si elimina per ultimo: allora la coda ha già tutto quello che avrà. */
+    /** Il PDF dello scanner si elimina per ultimo, anche se è già spostato: allora la coda ha già tutto quello che avrà. */
     private fun AggiungiModello.finisce(risultato: ActivityResult) {
-        scansionato(risultato)
-        finche("pulizia") { scansioni().isEmpty() }
+        val prima = scanner.eliminate
+        val aggiunge = scansionato(risultato)
+        finche("pulizia") { if (aggiunge) scanner.eliminate > prima else scansioni().isEmpty() }
+        assertEquals(emptyList<String>(), scansioni())
     }
 
     private fun SavedStateHandle.dopoLaMorte() = SavedStateHandle(keys().associateWith { get<Any>(it) })
@@ -133,7 +144,8 @@ class ScannerTest {
     fun `le pagine diventano un PDF nella coda, e la copia dello scanner non resta`() {
         val modello = AggiungiModello(app.dipendenze, SavedStateHandle()).aperto()
         assertTrue(modello.scansionato(ScannerFinto.riuscito(scanner.pdf())))
-        finche("coda") { scansioni().isEmpty() }
+        finche("coda") { scanner.eliminate == 1 }
+        assertEquals(emptyList<String>(), scansioni())
         assertEquals(StatoCaricamento.IN_ATTESA, coda().single().stato)
         finche("fine") { modello.stato.value.copio == 0 && modello.stato.value.file.size == 1 }
         assertEquals("Scansione 2026-12-24.pdf" to "application/pdf", coda().single().let { it.nome to it.mime })
@@ -227,6 +239,21 @@ class ScannerTest {
         }
     }
 
+    /** Con il tempo di [runTest], che salta le attese. */
+    @Test
+    fun `se Play Services non risponde si propone altro`() = runTest {
+        avvisato()
+        scanner.risposta = CompletableDeferred()
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        modello.scansiona()
+        val lavoro = launch { modello.apriScanner(attivita) { throw AssertionError("non si apre") } }
+        advanceTimeBy(14_999)
+        assertTrue(lavoro.isActive)
+        advanceTimeBy(2)
+        assertFalse(lavoro.isActive)
+        modello.mostra(StatoScanner.NON_PRONTO)
+    }
+
     @Test
     fun `gli errori di ML Kit`() {
         fun da(codice: Int) = preparazioneDa(MlKitException("inventato", codice))
@@ -256,12 +283,95 @@ class ScannerTest {
         assertEquals(0, coda().size + copie().size)
     }
 
+    private val cartella get() = File(app.noBackupFilesDir, "caricamenti")
+    private fun senzaSpazio() = cartella.apply { deleteRecursively() }.writeText("al posto della cartella")
+
+    /** Una scansione che non è entrata: il PDF c'è ancora. */
+    private fun ferma(modello: AggiungiModello = AggiungiModello(app.dipendenze, SavedStateHandle())): ScansioneFerma {
+        senzaSpazio()
+        modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
+        finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        assertEquals(listOf("123.pdf"), scansioni())
+        return modello.stato.value.ferme.single()
+    }
+
     @Test
-    fun `senza spazio si dice, e non resta nulla`() {
-        File(app.noBackupFilesDir, "caricamenti").apply { deleteRecursively() }.writeText("al posto della cartella")
-        val modello = AggiungiModello(app.dipendenze, SavedStateHandle()).aperto()
-        modello.finisce(ScannerFinto.riuscito(scanner.pdf()))
-        modello.rifiuta(R.string.rifiutato_spazio)
+    fun `senza spazio la scansione aspetta, e si riprova senza rifarla`() {
+        val primo = AggiungiModello(app.dipendenze, SavedStateHandle())
+        val ferma = ferma(primo)
+        assertEquals(emptyList<Any>(), primo.stato.value.rifiutati)
+        // Ancora niente spazio: resta.
+        primo.riprovaScansione(ferma)
+        finche("di nuovo ferma") { primo.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        runBlocking { scanner.svuota() } // Come quando se ne fa un'altra.
+        assertEquals(listOf("123.pdf"), scansioni())
+        // Uscire da Aggiungi per fare posto non la perde.
+        cartella.delete()
+        val dopo = AggiungiModello(app.dipendenze, SavedStateHandle())
+        finche("ritrovata") { dopo.stato.value.ferme.size == 1 }
+        val ultima = dopo.stato.value.ferme.single()
+        dopo.riprovaScansione(ultima)
+        dopo.riprovaScansione(ultima) // Un secondo tocco non fa nulla.
+        finche("in coda") { dopo.stato.value.let { it.file.size == 1 && it.copio == 0 } }
+        assertEquals(emptyList<Any>(), dopo.stato.value.rifiutati)
+        assertEquals("Scansione 2026-12-24.pdf", coda().single().nome)
+        assertEquals(0, scansioni().size + dopo.stato.value.ferme.size)
+        runBlocking { app.dipendenze.caricamenti.carica() }
+        assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
+    }
+
+    @Test
+    fun `una scansione che aspetta si puo togliere`() {
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        modello.togliScansione(ferma(modello))
+        finche("pulizia") { scansioni().isEmpty() && modello.stato.value.ferme.isEmpty() }
+    }
+
+    @Test
+    fun `una scansione che aspetta sparisce se entra un altro, o la stessa persona in un altro nucleo`() {
+        for (famiglia in listOf(false, true)) {
+            ferma()
+            cartella.delete()
+            entraUnAltro(famiglia)
+            finche("pulizia") { scansioni().isEmpty() && app.dipendenze.scansioniFerme.tutte.value.isEmpty() }
+            assertEquals(0, coda().size + copie().size)
+        }
+    }
+
+    private fun codaCon(orologio: Clock = Clock.systemUTC()) = Caricamenti(cartella, app.dipendenze.foresta, orologio) {}
+    private fun Caricamenti.prende(sorgente: Sorgente) =
+        runBlocking { copia(app.dipendenze.foresta.turno, nuovoUlid(), Origine.scanner, sorgente) }
+
+    @Test
+    fun `il PDF si sposta, e si copia solo se non si puo`() {
+        val pdf = scanner.pdf()
+        val spostato = codaCon().prende(Sorgente("a.pdf", null, pdf) { throw AssertionError("copiato") })
+        assertTrue(spostato is EsitoCopia.Riuscita)
+        assertFalse(pdf.exists())
+        assertEquals("%PDF-1.7 tre pagine", copie().single { it.name == "dati" }.readText())
+        cartella.deleteRecursively()
+        // Come tra due dischi: spostare non riesce, leggere sì.
+        val altrove = File(scanner.cartella, "non-ce.pdf")
+        assertTrue(codaCon().prende(Sorgente("b.pdf", null, altrove) { "%PDF-b".byteInputStream() }) is EsitoCopia.Riuscita)
+        assertEquals("%PDF-b", copie().single { it.name == "dati" }.readText())
+    }
+
+    /** Spostare riesce anche con il telefono pieno; scrivere la voce no. */
+    @Test
+    fun `se lo spazio finisce dopo averlo spostato, il PDF torna al suo posto`() {
+        val pdf = scanner.pdf()
+        val pieno = object : Clock() {
+            override fun getZone() = ZoneOffset.UTC
+            override fun withZone(zona: ZoneId) = this
+            override fun instant(): Instant {
+                // La seconda volta che si chiede l'ora la copia c'è, e la voce non ancora.
+                cartella.listFiles().orEmpty().filter { File(it, "dati").exists() }.forEach { File(it, "voce.nuova").mkdir() }
+                return app.orologio.instant()
+            }
+        }
+        assertEquals(EsitoCopia.SenzaSpazio, codaCon(pieno).prende(Sorgente("a.pdf", null, pdf) { pdf.inputStream() }))
+        assertEquals("%PDF-1.7 tre pagine", pdf.readText())
+        assertEquals(emptyList<File>(), copie())
     }
 
     @Test
@@ -359,6 +469,33 @@ class ScannerTest {
     }
 
     @Test
+    fun `l'app che riparte non tocca le scansioni recenti`() {
+        app.ferma()
+        val adesso = app.orologio.millis()
+        scanner.pdf(nome = "vecchia.pdf").setLastModified(adesso - ScannerGoogle.ATTESA.toMillis() - 1_000)
+        scanner.pdf(nome = "recente.pdf") // Può essere un risultato in arrivo.
+        app.riavvia()
+        finche("pulizia all'avvio") { scanner.pulizie > 0 }
+        assertEquals(listOf("recente.pdf"), scansioni())
+    }
+
+    @Test
+    fun `prima di aprire lo scanner si tolgono le copie rimaste`() {
+        scanner.pdf()
+        val vero = ScannerGoogle(app) { app.orologio }
+        val lavoro = app.dipendenze.operazioni.ambito.launch { vero.prepara(attivita) }
+        finche("pulizia") { scansioni().isEmpty() }
+        lavoro.cancel()
+    }
+
+    @Test
+    fun `ML Kit non parte da solo con l'app`() {
+        val tutti = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PROVIDERS).providers.orEmpty().map { it.name }
+        assertTrue(tutti.isNotEmpty())
+        assertEquals(emptyList<String>(), tutti.filter { "mlkit" in it.lowercase() })
+    }
+
+    @Test
     fun `chi esce non lascia scansioni`() {
         scanner.pdf()
         val foresta = app.dipendenze.foresta
@@ -378,6 +515,14 @@ class ScannerTest {
         val pulsante = (hasText(testo, substring = true) or hasContentDescription(testo)) and hasClickAction() and isEnabled()
         finche(testo) { compose.onAllNodes(pulsante).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
         compose.onNode(pulsante).performClick()
+    }
+
+    private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes(atLeastOneRootRequired = false).size
+
+    /** Un fotogramma alla volta, con l'orologio di Compose fermo. */
+    private fun ripeti(condizione: () -> Boolean) = finche("fotogramma") {
+        compose.mainClock.advanceTimeByFrame()
+        condizione()
     }
 
     private fun apriAggiungi() {
@@ -418,19 +563,20 @@ class ScannerTest {
     }
 
     @Test
-    fun `dal rientro dopo che Android ha chiuso l'app`() {
+    fun `chi torna indietro e riapre subito Aggiungi puo scansionare`() {
         avvisato()
         apriAggiungi()
+        compose.mainClock.autoAdvance = false
+        tocca("Indietro")
+        ripeti { quanti(hasText("Scansiona un documento")) == 1 && quanti(hasContentDescription("Aggiungi")) == 1 }
+        compose.onNode(hasContentDescription("Aggiungi") and hasClickAction()).performClick()
+        // Per un attimo ci sono tutte e due: quella che se ne va e la nuova.
+        ripeti { quanti(hasText("Scansiona un documento")) == 2 }
+        compose.mainClock.autoAdvance = true
+        finche("una sola") { quanti(hasText("Scansiona un documento")) == 1 }
         tocca("Scansiona un documento")
-        val codice = scannerAperto()
-        val stato = Bundle()
-        schermo!!.pause().stop().saveInstanceState(stato).destroy()
-        app.riavvia()
-        schermo = Robolectric.buildActivity(MainActivity::class.java).create(stato).start().restoreInstanceState(stato)
-        torna(codice, ScannerFinto.riuscito(scanner.pdf()))
-        schermo!!.postCreate(stato).resume().visible()
+        torna(scannerAperto(), ScannerFinto.riuscito(scanner.pdf()))
         aspetta("Scansione 2026-12-24.pdf")
-        assertEquals(1, coda().size)
     }
 
     @Test

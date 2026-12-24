@@ -61,6 +61,11 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+        <!-- F-ACQ-07: ML Kit lo avvia ForestaApp, dopo Continua. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
         <!-- F-SEZ-04: solo i file che la persona apre o condivide. -->
         <provider
             android:name="androidx.core.content.FileProvider"

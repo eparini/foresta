@@ -18,6 +18,8 @@ import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.ScannerDocumenti
 import app.foresta.famiglia.caricamento.ScannerGoogle
+import app.foresta.famiglia.caricamento.ScansioniFerme
+import app.foresta.famiglia.caricamento.avviaMlKit
 import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
@@ -61,6 +63,7 @@ class Dipendenze(
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, pianifica = pianifica)
     val avvisoScanner = AvvisoScanner(contesto)
+    val scansioniFerme = ScansioniFerme(foresta, scanner)
     val notifiche = Notifiche(contesto, caricamenti)
     val verso = MutableStateFlow<Verso?>(null)
 
@@ -74,6 +77,7 @@ class Dipendenze(
             // Senza nessuno dentro, una scansione non è più di nessuno.
             foresta.statoSessione.collect { if (it is StatoSessione.Assente) scanner.svuota() }
         }
+        operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { scansioniFerme.controlla() } }
         // F-ACQ-08: quando si sa chi è entrato, riparte ciò che aveva lasciato.
         operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi() } }
         notifiche.osserva(operazioni.ambito)
@@ -93,6 +97,13 @@ interface ConDipendenze {
 }
 
 class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
+    override fun onCreate() {
+        super.onCreate()
+        // Se Android ha chiuso l'app con lo scanner davanti, al rientro ricrea per prima l'activity di
+        // ML Kit, che senza questo lancia. Prima di Continua lo scanner non può essere davanti.
+        if (AvvisoScanner(this).lettoDaQualcuno()) avviaMlKit(this)
+    }
+
     override val dipendenze by lazy {
         Dipendenze(
             Foresta(BuildConfig.INDIRIZZO_API, DepositoCifrato(this)),

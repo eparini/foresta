@@ -114,6 +114,16 @@ fun RigaCarico(file: FileInCarico, fermo: Fermo?, azioni: AzioniCarico) =
         }
     }
 
+/** F-ACQ-07. Il telefono non ha spazio per la copia: le pagine ci sono ancora. */
+@Composable
+fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togli: (ScansioneFerma) -> Unit) =
+    RigaFile(IconaVoce.DOCUMENTO, scansione.nome, comandi = {
+        Comandi {
+            Pulsante(stringResource(R.string.riprova), { riprova(scansione) })
+            AzioneDistruttiva(stringResource(R.string.togli_file), { togli(scansione) })
+        }
+    }) { Dettaglio(stringResource(R.string.scansione_ferma), errore = true) }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Comandi(comandi: @Composable () -> Unit) = FlowRow(

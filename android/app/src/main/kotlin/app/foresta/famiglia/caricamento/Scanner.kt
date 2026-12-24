@@ -9,7 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts.StartIntentSend
 import androidx.core.content.edit
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.tasks.Task
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.common.MlKitException
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -17,6 +19,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -41,7 +44,7 @@ sealed interface EsitoScansione {
     /** Lo scanner è finito senza dare un PDF. */
     data object NonRiuscita : EsitoScansione
 
-    /** Va eliminato con [ScannerDocumenti.elimina], comunque vada. */
+    /** Va eliminato con [ScannerDocumenti.elimina], anche se intanto è stato spostato. */
     class Pdf(val file: File) : EsitoScansione
 }
 
@@ -70,7 +73,7 @@ interface ScannerDocumenti {
  * Play Services in [cartella] e ne dà il percorso come `file://`: non lo elimina mai, tocca a noi. Se la
  * copia non riesce, per esempio senza spazio, il PDF manca e può restarne un pezzo.
  *
- * Prima di [prepara] non si chiama nulla di Google: le sue metriche partono da lì (SPEC 11).
+ * Prima di [prepara] non si chiama nulla di Google: le sue metriche partono da lì (SPEC 11). Vedi [avviaMlKit].
  */
 class ScannerGoogle(private val contesto: Context, private val orologio: () -> Clock = Clock::systemUTC) : ScannerDocumenti {
     private val cartella = File(contesto.cacheDir, "mlkit_docscan_ui_client")
@@ -87,13 +90,19 @@ class ScannerGoogle(private val contesto: Context, private val orologio: () -> C
         }
     }
 
-    private fun scanner() = GmsDocumentScanning.getClient(
+    private fun scanner(): GmsDocumentScanner {
+        avviaMlKit(contesto)
+        return GmsDocumentScanning.getClient(opzioni)
+    }
+
+    private val opzioni by lazy {
         GmsDocumentScannerOptions.Builder()
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
             .setGalleryImportAllowed(false) // Per le foto c'è "Foto o file", con la sua origine.
-            .build(),
-    )
+            .setPageLimit(PAGINE_MASSIME)
+            .build()
+    }
 
     override suspend fun pronto(): Boolean = try {
         ModuleInstall.getClient(contesto).areModulesAvailable(scanner()).attendi().areModulesAvailable()
@@ -138,7 +147,20 @@ class ScannerGoogle(private val contesto: Context, private val orologio: () -> C
 
     companion object {
         val ATTESA: Duration = Duration.ofHours(1)
+
+        /** Un PDF oltre i 50 MB di F-ACQ-03 andrebbe rifatto: così ogni pagina può pesarne 2,5. */
+        const val PAGINE_MASSIME = 20
     }
+}
+
+private val avviato = AtomicBoolean()
+
+/**
+ * ML Kit di suo parte con l'app: il manifest lo impedisce, e parte solo dopo Continua. Una volta per
+ * processo: la seconda lancerebbe.
+ */
+fun avviaMlKit(contesto: Context) {
+    if (avviato.compareAndSet(false, true)) MlKit.initialize(contesto)
 }
 
 internal fun preparazioneDa(errore: Exception): Preparazione = when ((errore as? MlKitException)?.errorCode) {
@@ -157,5 +179,6 @@ private suspend fun <T> Task<T>.attendi(): T = suspendCancellableCoroutine { att
 class AvvisoScanner(contesto: Context) {
     private val preferenze by lazy { contesto.getSharedPreferences("scanner", Context.MODE_PRIVATE) }
     fun letto(utenteId: String) = preferenze.getBoolean(utenteId, false)
+    fun lettoDaQualcuno() = preferenze.all.isNotEmpty()
     fun segnaLetto(utenteId: String) = preferenze.edit { putBoolean(utenteId, true) }
 }

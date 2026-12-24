@@ -17,8 +17,13 @@ import java.time.Clock
 import kotlinx.coroutines.CompletableDeferred
 
 /** Al posto di Play Services. Il risultato si legge e si elimina con il codice vero. */
-class ScannerFinto(private val contesto: Context, private val orologio: () -> Clock = Clock::systemUTC) :
-    ScannerDocumenti by ScannerGoogle(contesto, orologio) {
+class ScannerFinto private constructor(
+    private val contesto: Context,
+    private val orologio: () -> Clock,
+    private val vero: ScannerGoogle,
+) : ScannerDocumenti by vero {
+    constructor(contesto: Context, orologio: () -> Clock = Clock::systemUTC) : this(contesto, orologio, ScannerGoogle(contesto, orologio))
+
     val cartella = File(contesto.cacheDir, "mlkit_docscan_ui_client")
 
     /** Nullo se lo scanner si apre. */
@@ -27,6 +32,9 @@ class ScannerFinto(private val contesto: Context, private val orologio: () -> Cl
     /** Finché non è completo Play Services non risponde. */
     var risposta = CompletableDeferred(Unit)
     var pronto = true
+
+    /** Con Robolectric non si apre nulla. */
+    var apre: Intent = Intent("app.foresta.prova.SCANNER").setPackage(contesto.packageName)
     var aperture = 0
         private set
 
@@ -34,11 +42,30 @@ class ScannerFinto(private val contesto: Context, private val orologio: () -> Cl
         aperture++
         risposta.await()
         guasto?.let { return it }
-        val scanner = Intent("app.foresta.prova.SCANNER").setPackage(contesto.packageName)
-        return Preparazione.Pronto(PendingIntent.getActivity(contesto, 0, scanner, PendingIntent.FLAG_IMMUTABLE).intentSender)
+        val come = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return Preparazione.Pronto(PendingIntent.getActivity(contesto, 0, apre, come).intentSender)
     }
 
     override suspend fun pronto() = pronto
+
+    /** Quante sono finite. */
+    @Volatile
+    var pulizie = 0
+        private set
+
+    @Volatile
+    var eliminate = 0
+        private set
+
+    override suspend fun elimina(pdf: File) {
+        vero.elimina(pdf)
+        eliminate++
+    }
+
+    override suspend fun svuota(soloVecchie: Boolean) {
+        vero.svuota(soloVecchie)
+        pulizie++
+    }
 
     /**
      * Un PDF inventato, dove lo mette la libreria, scritto quando dice [orologio]. Compare già con la sua
