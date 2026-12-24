@@ -79,27 +79,26 @@ internal sealed partial class ModelloSimulato : IChatClient
 
         var fornitore = righe.Select(r => Fornitore().Match(r)).FirstOrDefault(m => m.Success)?.Groups[1].Value;
         var rigaData = normali.FirstOrDefault(r => r.StartsWith("data", StringComparison.Ordinal) || r.Contains(" del ", StringComparison.Ordinal));
-        var data = rigaData is null ? null : Prima(Riscontri.Date(rigaData, []));
+        var data = rigaData is null ? null : Prima(Intere(rigaData));
 
         object? pagamento = null;
-        var importi = Righe(r => Totale().IsMatch(r) && Riscontri.Importi(r).Count > 0);
+        var importi = Righe(r => Totale().IsMatch(r) && Importi(r).Count > 0);
         if (importi.Count > 0)
         {
-            var possibili = importi.SelectMany(i => Riscontri.Importi(normali[i])).Distinct().ToList();
+            var possibili = importi.SelectMany(i => Importi(normali[i])).Distinct().ToList();
             if (possibili.Count > 1)
             {
                 dubbi.Add(new { campo = "importoCentesimi", domanda = "Più totali", opzioni = possibili.Take(3).Select(p => p.ToString(CultureInfo.InvariantCulture)) });
             }
 
-            DateOnly[] basi = [data is null ? riferimento : DateOnly.ParseExact(data, "yyyy-MM-dd", CultureInfo.InvariantCulture)];
-            var scadenze = Righe(r => Scadenza().IsMatch(r) && Riscontri.Date(r, basi).Count > 0);
-            var periodo = normali.Where(r => r.StartsWith("periodo", StringComparison.Ordinal)).Select(r => Riscontri.Date(r, []).Order().ToList()).FirstOrDefault(d => d.Count == 2);
+            var scadenze = Righe(r => Scadenza().IsMatch(r) && Date(r).Count > 0);
+            var periodo = normali.Where(r => r.StartsWith("periodo", StringComparison.Ordinal)).Select(r => Intere(r).Order().ToList()).FirstOrDefault(d => d.Count == 2);
             pagamento = new
             {
                 fornitore = fornitore ?? righe[0],
                 causale = righe[0],
                 importoCentesimi = possibili[0],
-                scadenza = scadenze.Count == 0 ? null : Prima(Riscontri.Date(normali[scadenze[0]], basi)),
+                scadenza = scadenze.Count == 0 ? null : Prima(Date(normali[scadenze[0]])),
                 periodoDa = periodo is null ? null : Scritta(periodo[0]),
                 periodoA = periodo is null ? null : Scritta(periodo[1]),
                 areaId = aree.FirstOrDefault() ?? "area-altro",
@@ -123,7 +122,13 @@ internal sealed partial class ModelloSimulato : IChatClient
 
         List<int> Righe(Func<string, bool> filtro) => [.. Enumerable.Range(0, normali.Count).Where(i => filtro(normali[i]))];
 
-        static string? Prima(IReadOnlySet<DateOnly> date) => date.Count == 0 ? null : Scritta(date.Min());
+        List<long> Importi(string riga) => [.. new TestoCercabile(riga, riferimento).Importi.Select(i => i.Centesimi).OfType<long>()];
+
+        List<DateOnly> Date(string riga) => [.. new TestoCercabile(riga, riferimento).Date.Select(d => d.Valore)];
+
+        List<DateOnly> Intere(string riga) => [.. new TestoCercabile(riga, riferimento).Date.Where(d => d.Intera).Select(d => d.Valore)];
+
+        static string? Prima(List<DateOnly> date) => date.Count == 0 ? null : Scritta(date.Min());
 
         static string Scritta(DateOnly data) => data.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

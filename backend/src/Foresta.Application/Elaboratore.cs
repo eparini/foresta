@@ -64,6 +64,12 @@ public sealed class Elaboratore(
     /// <summary>Finito nel cestino a metà: si ferma prima di spendere altro e riparte se viene ripristinato.</summary>
     private sealed class NelCestino : Exception;
 
+    /// <summary>
+    /// Un errore nostro su una risposta già pagata: con lo stesso testo si ripeterebbe uguale, e
+    /// riprovare vorrebbe dire pagarlo di nuovo.
+    /// </summary>
+    private sealed class ErroreDefinitivo(Exception causa) : Exception(causa.GetType().Name);
+
     private sealed class Spesa
     {
         public long Totale { get; set; }
@@ -105,6 +111,11 @@ public sealed class Elaboratore(
         {
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(e.Errore, Adesso));
             return new EsitoLavoro(TipoEsito.NonLeggibile, Causa: e.Errore.ToString(), Costo: spesa.Totale);
+        }
+        catch (ErroreDefinitivo e)
+        {
+            await Aggiorna(lavoro, presa, c => c.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso));
+            return new EsitoLavoro(TipoEsito.Fallito, Causa: e.Message, Costo: spesa.Totale);
         }
         catch (Exception) when (annulla.IsCancellationRequested)
         {
@@ -173,10 +184,21 @@ public sealed class Elaboratore(
             return await Concludi(lavoro, presa, null, null);
         }
 
+        // Prima di pagare: un testo che non si riesce ad analizzare non deve costare nulla.
         var richiesta = await Richiesta(contenuto, testo, annulla);
+        var cercabile = new TestoCercabile(string.Join('\n', testo.Pagine.Select(p => p.Testo)), Roma.Giorno(richiesta.DataRiferimento));
         var risposta = await Spendi(
             contenuto, spesa, catalogatore.Stima(richiesta), () => catalogatore.Cataloga(richiesta, annulla), r => r.Costo, annulla);
-        var esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, string.Join('\n', testo.Pagine.Select(p => p.Testo)), presa);
+        Catalogazione esito;
+        try
+        {
+            esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, cercabile, presa);
+        }
+        catch (Exception e) when (e is not RispostaNonValida)
+        {
+            throw new ErroreDefinitivo(e);
+        }
+
         return await Concludi(lavoro, presa, esito, risposta);
     }
 
@@ -193,28 +215,49 @@ public sealed class Elaboratore(
             return null;
         }
 
-        var percorso = PercorsiFile.Testo(contenuto);
-        if (await TestoSalvato(percorso, annulla) is { } salvato && salvato.VersioneFile == versione)
+        var immagine = FormatoFile.CategoriaDi(dati.Mime) == Categoria.Immagine;
+        var estratto = await TestoSalvato(contenuto, annulla);
+        if (estratto?.VersioneFile != versione)
         {
-            return salvato;
+            var letto = immagine ? await Immagine(contenuto, dati.Mime, spesa, annulla) : await Documento(contenuto, dati.Mime, spesa, annulla);
+            estratto = await Salva(
+                contenuto,
+                new TestoEstratto { VersioneFile = versione, PagineTotali = letto.PagineTotali, Incompleto = letto.Incompleto, Pagine = letto.Pagine },
+                annulla);
         }
 
-        var letto = FormatoFile.CategoriaDi(dati.Mime) == Categoria.Immagine
-            ? new TestoLocale(null, await Immagine(contenuto, dati.Mime, spesa, annulla), [])
-            : await Documento(contenuto, dati.Mime, spesa, annulla);
-        var estratto = new TestoEstratto
+        // SPEC 8.2. Il testo dell'OCR è già salvato: se la descrizione fallisce o viene rinviata non si ripaga.
+        if (immagine
+            && estratto.Pagine.All(p => p.Origine != OrigineTesto.Descrizione)
+            && estratto.Pagine.Sum(p => Riscontri.CaratteriUtili(p.Testo)) < impostazioni.CaratteriUtiliImmagine)
         {
-            VersioneFile = versione,
-            PagineTotali = letto.PagineTotali,
-            Pagine = [.. letto.Pagine.Select(p => p with { Testo = Riscontri.Pulisci(p.Testo), Nome = p.Nome is null ? null : Riscontri.Riga(p.Nome, 100) })],
-        };
-        await file.Salva(percorso, JsonSerializer.SerializeToUtf8Bytes(estratto, FormatoTesto), "application/json", annulla);
+            var descritta = await Spendi(contenuto, spesa, descrizione.Stima(), async () =>
+            {
+                await using var originale = await Originale(contenuto, annulla);
+                return await descrizione.Descrivi(dati.Mime, originale, annulla);
+            }, d => d.Costo, annulla);
+            estratto = await Salva(
+                contenuto,
+                estratto with { Pagine = [.. estratto.Pagine, new PaginaTesto(estratto.Pagine.Count + 1, descritta.Testo, OrigineTesto.Descrizione)] },
+                annulla);
+        }
+
         return estratto;
     }
 
-    private async Task<TestoEstratto?> TestoSalvato(string percorso, CancellationToken annulla)
+    private async Task<TestoEstratto> Salva(Contenuto contenuto, TestoEstratto estratto, CancellationToken annulla)
     {
-        await using var dati = await file.Leggi(percorso, annulla);
+        var pulito = estratto with
+        {
+            Pagine = [.. estratto.Pagine.Select(p => p with { Testo = Riscontri.Pulisci(p.Testo), Nome = p.Nome is null ? null : Riscontri.Riga(p.Nome, 100) })],
+        };
+        await file.Salva(PercorsiFile.Testo(contenuto), JsonSerializer.SerializeToUtf8Bytes(pulito, FormatoTesto), "application/json", annulla);
+        return pulito;
+    }
+
+    private async Task<TestoEstratto?> TestoSalvato(Contenuto contenuto, CancellationToken annulla)
+    {
+        await using var dati = await file.Leggi(PercorsiFile.Testo(contenuto), annulla);
         try
         {
             return dati is null ? null : await JsonSerializer.DeserializeAsync<TestoEstratto>(dati, FormatoTesto, annulla);
@@ -247,29 +290,19 @@ public sealed class Elaboratore(
         }, r => r.Costo, annulla);
         return locale with
         {
+            Incompleto = locale.Incompleto || pagine.Count < locale.DaRiconoscere.Count,
             Pagine = [.. locale.Pagine.Where(p => !pagine.Contains(p.Numero)).Concat(riconosciuto.Pagine.Where(p => pagine.Contains(p.Numero))).OrderBy(p => p.Numero)],
         };
     }
 
-    /// <summary>SPEC 8.2.</summary>
-    private async Task<IReadOnlyList<PaginaTesto>> Immagine(Contenuto contenuto, string mime, Spesa spesa, CancellationToken annulla)
+    private async Task<TestoLocale> Immagine(Contenuto contenuto, string mime, Spesa spesa, CancellationToken annulla)
     {
         var riconosciuto = await Spendi(contenuto, spesa, ocr.Stima(1), async () =>
         {
             await using var originale = await Originale(contenuto, annulla);
             return await ocr.Riconosci(mime, originale, null, annulla);
         }, r => r.Costo, annulla);
-        if (riconosciuto.Pagine.Sum(p => Riscontri.CaratteriUtili(p.Testo)) >= impostazioni.CaratteriUtiliImmagine)
-        {
-            return riconosciuto.Pagine;
-        }
-
-        var descritta = await Spendi(contenuto, spesa, descrizione.Stima(), async () =>
-        {
-            await using var originale = await Originale(contenuto, annulla);
-            return await descrizione.Descrivi(mime, originale, annulla);
-        }, d => d.Costo, annulla);
-        return [.. riconosciuto.Pagine, new PaginaTesto(riconosciuto.Pagine.Count + 1, descritta.Testo, OrigineTesto.Descrizione)];
+        return new TestoLocale(null, riconosciuto.Pagine, []);
     }
 
     private async Task<Stream> Originale(Contenuto contenuto, CancellationToken annulla) =>
@@ -305,11 +338,11 @@ public sealed class Elaboratore(
         return new RichiestaCatalogo(
             contenuto.Categoria,
             contenuto.File?.NomeOriginale,
-            contenuto.DataRiferimento,
+            DateAmmesse.Contiene(contenuto.DataRiferimento) ? contenuto.DataRiferimento : contenuto.CreatoIl,
             [.. membri.Select(m => m.Valore).Where(m => m.RimossoIl is null).OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => new MembroNoto(m.Id, m.Nome, m.Soprannomi))],
             [.. aree.Select(a => a.Valore).Where(a => !a.Archiviata).OrderBy(a => a.Ordine).ThenBy(a => a.Id, StringComparer.Ordinal).Select(a => new AreaNota(a.Id, a.Nome))],
             pagine,
-            pagine.Sum(p => p.Testo.Length) < testo.Pagine.Sum(p => p.Testo.Length) || testo.PagineTotali > testo.Pagine.Count);
+            testo.Incompleto || pagine.Sum(p => p.Testo.Length) < testo.Pagine.Sum(p => p.Testo.Length) || testo.PagineTotali > testo.Pagine.Count);
     }
 
     /// <summary>

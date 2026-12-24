@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Prove;
@@ -28,6 +30,30 @@ public class ElaborazioneTest
             Ambiente.Services.GetRequiredService<Elaboratore>().Elabora(new LavoroContenuto(FamigliaId, id), Annulla);
 
         public async Task<Contenuto> Leggi(string id) => (await Ambiente.Deposito.Leggi<Contenuto>(FamigliaId, id, Annulla))!.Valore;
+
+        /// <summary>Attraverso la coda: il messaggio è l'ultimo rimasto visibile.</summary>
+        public async Task Elabora(string id, CicloCoda ciclo)
+        {
+            var prima = Ambiente.Modello.Chiamate;
+            for (var i = 0; i < 200 && Ambiente.Modello.Chiamate == prima; i++)
+            {
+                if (!await ciclo.TrattaProssimo(Annulla))
+                {
+                    await Task.Delay(50, Annulla);
+                }
+            }
+
+            Assert.True(Ambiente.Modello.Chiamate > prima, id);
+        }
+
+        /// <summary>Sugli emulatori la coda resta: ciò che non è concluso lo elaborerebbe la prova successiva.</summary>
+        public async Task Cestina(params string[] ids)
+        {
+            foreach (var id in ids)
+            {
+                await Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+            }
+        }
 
         public Task<JsonObject> Vedi(string id) => Anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}");
 
@@ -55,11 +81,14 @@ public class ElaborazioneTest
         public Task Correggi(string id, string etag, object modifica) => Anna.Ok(HttpMethod.Patch, $"/v1/contenuti/{id}", modifica, etag: etag);
 
         /// <summary>Il worker con la sua coda, finché il contenuto non è più in elaborazione.</summary>
-        public async Task Consuma(string id, ILogger<CicloCoda>? log = null)
+        public async Task Consuma(string id, Registro? log = null)
         {
-            var ciclo = log is null
-                ? Ambiente.Services.GetRequiredService<CicloCoda>()
-                : ActivatorUtilities.CreateInstance<CicloCoda>(Ambiente.Services, log, 1);
+            if (log is not null)
+            {
+                Ambiente.Services.GetRequiredService<ILoggerFactory>().AddProvider(log);
+            }
+
+            var ciclo = Ambiente.Services.GetRequiredService<CicloCoda>();
             for (var i = 0; i < 200 && (await Leggi(id)).Stato == StatoContenuto.InElaborazione; i++)
             {
                 if (!await ciclo.TrattaProssimo(Annulla))
@@ -468,6 +497,132 @@ public class ElaborazioneTest
         Assert.True(await Spesi(scena) > 0, "Le risposte da buttare si pagano lo stesso");
     }
 
+    /// <summary>Testi legittimi che facevano cadere l'analisi dopo che il modello era già stato pagato.</summary>
+    public static TheoryData<string> Strani =>
+    [
+        "Scadenza ١٢/١٢/٢٠٢٦, totale ٨٤,٣٠ euro",
+        "Codice 123.456.789.012.345.678.901",
+        "Totale 184.467.440.737.095.600,46 euro",
+        "Totale 1\u00BD euro\r\fPagina \u0660",
+    ];
+
+    [Theory] // SPEC 8.3, 11
+    [MemberData(nameof(Strani))]
+    public async Task Un_testo_strano_si_paga_una_volta_sola(string testo)
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Encoding.UTF8.GetBytes($"Bolletta inventata {Guid.NewGuid()}\n{testo}\nTotale 84,30 euro"), "a.txt", "text/plain");
+        Assert.Equal((TipoEsito.Concluso, 1), ((await scena.Elabora(id)).Tipo, scena.Ambiente.Modello.Chiamate));
+    }
+
+    [Theory]
+    [InlineData("9999-12-31T23:30:00Z")]
+    [InlineData("0001-01-01T00:00:00Z")]
+    [InlineData("1899-12-31T00:00:00Z")]
+    [InlineData("2201-01-01T00:00:00Z")]
+    public async Task Una_data_di_riferimento_impossibile_si_rifiuta(string data)
+    {
+        await using var scena = await Prepara();
+        await scena.Anna.Rifiutata(
+            HttpStatusCode.BadRequest, "dati_non_validi", HttpMethod.Post, "/v1/contenuti",
+            new { origine = "scritta", dataRiferimento = data, nota = new { testo = "Entro domani" } }, Persona.NuovaChiave());
+
+        // Una già salvata prima di questo controllo non blocca l'elaborazione.
+        var id = await scena.Nota("Portare 25 euro entro domani");
+        await scena.Ambiente.Cambia(scena.FamigliaId, id, c => c with { DataRiferimento = DateTimeOffset.Parse(data, CultureInfo.InvariantCulture) });
+        Assert.Equal((TipoEsito.Concluso, 1), ((await scena.Elabora(id)).Tipo, scena.Ambiente.Modello.Chiamate));
+    }
+
+    private sealed class CatalogatoreRotto : ICatalogatore
+    {
+        public int Chiamate { get; private set; }
+
+        public long Stima(RichiestaCatalogo richiesta) => 100;
+
+        public Task<RispostaModello> Cataloga(RichiestaCatalogo richiesta, CancellationToken annulla)
+        {
+            Chiamate++;
+            return Task.FromResult(new RispostaModello(null!, "rotto", "prova", 100));
+        }
+    }
+
+    [Fact] // SPEC 8.1, 11: uno sbaglio nostro su una risposta già pagata si ripeterebbe uguale
+    public async Task Un_errore_interno_dopo_la_risposta_non_si_ripete_a_pagamento()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Nota("nota di prova");
+        var rotto = new CatalogatoreRotto();
+        var elaboratore = ActivatorUtilities.CreateInstance<Elaboratore>(scena.Ambiente.Services, rotto);
+        var esito = await elaboratore.Elabora(new LavoroContenuto(scena.FamigliaId, id), Annulla);
+        Assert.Equal((TipoEsito.Fallito, nameof(NullReferenceException), 100), (esito.Tipo, esito.Causa, esito.Costo));
+        Assert.Equal(TipoEsito.Superato, (await elaboratore.Elabora(new LavoroContenuto(scena.FamigliaId, id), Annulla)).Tipo);
+        Assert.Equal((1, ErroreElaborazione.Sconosciuto), (rotto.Chiamate, (await scena.Leggi(id)).Elaborazione.Errore));
+    }
+
+    [Fact] // SPEC 8.2, 11
+    public async Task Se_la_descrizione_non_riesce_l_ocr_non_si_ripaga()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto(), "b.jpg", "image/jpeg");
+        scena.Ambiente.Descrizione.Guasto = new ServizioNonDisponibile();
+        Assert.Equal(TipoEsito.DaRiprovare, (await scena.Elabora(id)).Tipo);
+        scena.Ambiente.Descrizione.Guasto = null;
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Equal((1, 2), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Descrizione.Chiamate));
+        Assert.StartsWith("Fotografia", (await scena.Leggi(id)).Titolo);
+
+        // Anche la descrizione, una volta salvata, non si ripaga.
+        await scena.Ambiente.Cambia(scena.FamigliaId, id, c => c with { Stato = StatoContenuto.InElaborazione });
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Equal((1, 2), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Descrizione.Chiamate));
+    }
+
+    [Fact] // F-ELI-02, SPEC 11
+    public async Task Prima_di_ogni_spesa_si_controlla_che_il_contenuto_sia_ancora_proprio()
+    {
+        await using var scena = await Prepara();
+        var cestinato = await scena.Aggiungi(Documenti.Foto(), "a.jpg", "image/jpeg");
+        scena.Ambiente.Deposito.DopoScrittura = (typeof(Contenuto), () => scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{cestinato}"));
+        Assert.Equal((TipoEsito.Superato, 0), ((await scena.Elabora(cestinato)).Tipo, scena.Ambiente.Ocr.Chiamate));
+
+        // Durante l'OCR passa a un'altra esecuzione: la descrizione non è più affar nostro.
+        var passato = await scena.Aggiungi([.. Documenti.Foto(), 1], "b.jpg", "image/jpeg");
+        scena.Ambiente.Ocr.Durante = () => scena.Ambiente.Cambia(
+            scena.FamigliaId, passato, c => c with { Elaborazione = c.Elaborazione with { Presa = "un'altra" } });
+        Assert.Equal(TipoEsito.Superato, (await scena.Elabora(passato)).Tipo);
+        Assert.Equal((1, 0, 0), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Descrizione.Chiamate, scena.Ambiente.Modello.Chiamate));
+        await scena.Cestina(passato);
+    }
+
+    [Fact] // SPEC 8.3
+    public async Task Il_modello_sa_se_il_documento_non_e_stato_letto_tutto()
+    {
+        await using var scena = await Prepara();
+        var lungo = await scena.Aggiungi([.. "Contratto inventato\n"u8, .. Encoding.UTF8.GetBytes(new string('a', 2_000_000))], "a.txt", "text/plain");
+        await scena.Elabora(lungo);
+        Assert.True((bool)JsonNode.Parse(scena.Ambiente.Modello.UltimiDati!)!["troncato"]!);
+
+        // Cinquantuno pagine scansionate, e all'OCR ne vanno cinquanta. Il testo riconosciuto è corto.
+        var scansione = Documenti.Pdf([.. Enumerable.Repeat(Array.Empty<string>(), 51)]);
+        foreach (var (pagine, troncato) in new[] { (50, true), (51, false) })
+        {
+            var id = await scena.Aggiungi([.. scansione, .. Encoding.UTF8.GetBytes($"\nTESTO-SIMULATO:Referto inventato di prova {pagine}")], "c.pdf", "application/pdf");
+            var elaboratore = ActivatorUtilities.CreateInstance<Elaboratore>(scena.Ambiente.Services, new ImpostazioniElaborazione { PagineOcr = pagine });
+            Assert.Equal(TipoEsito.Concluso, (await elaboratore.Elabora(new LavoroContenuto(scena.FamigliaId, id), Annulla)).Tipo);
+            Assert.Equal(troncato, (bool)JsonNode.Parse(scena.Ambiente.Modello.UltimiDati!)!["troncato"]!);
+        }
+    }
+
+    [Fact] // SPEC 11
+    public async Task Il_primo_contenuto_del_giorno_passa_anche_se_costa_piu_del_tetto()
+    {
+        await using var scena = await Prepara();
+        var budget = scena.Ambiente.Services.GetRequiredService<BudgetAi>();
+        var troppo = (new ImpostazioniElaborazione().TettoGiornalieroCentesimi * 10_000L) + 1;
+        Assert.Equal(troppo, await budget.Spendi(scena.FamigliaId, troppo, () => Task.FromResult(troppo), c => c, Annulla));
+        await Assert.ThrowsAsync<TettoSuperato>(() => budget.Spendi(scena.FamigliaId, 1, () => Task.FromResult(1L), c => c, Annulla));
+    }
+
     [Fact] // SPEC 11
     public async Task Superato_il_tetto_si_rinvia_a_domani_e_il_job_riprende()
     {
@@ -545,7 +700,7 @@ public class ElaborazioneTest
         Assert.Empty(contenuto.AreeIds);
         Assert.Equal((null, null, null), (contenuto.DataDocumento, contenuto.DatiEstratti.ImportoCentesimi, contenuto.DatiEstratti.Scadenza));
         Assert.Equal(
-            ["personeIds", "areeIds", "dataDocumento", "importoCentesimi", "scadenza"],
+            ["personeIds", "areeIds", "importoCentesimi", "scadenza"],
             contenuto.AltreDomande.Prepend(contenuto.DomandaVerifica!).Select(d => d.Campo));
         Assert.DoesNotContain(contenuto.AltreDomande.Prepend(contenuto.DomandaVerifica!), d => d.Domanda.Contains("899"));
 
@@ -563,19 +718,43 @@ public class ElaborazioneTest
         var id = await scena.Bolletta();
         await scena.Consuma(id, log);
         var protetto = await scena.Aggiungi(Documenti.PdfProtetto(), "segreto.pdf", "application/pdf");
-        await scena.Consuma(protetto, log);
+        await scena.Consuma(protetto);
+
+        // Errori che portano con sé il testo, prima durante l'elaborazione e poi mentre si salva l'esito.
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        var rotto = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new InvalidOperationException("Luce Inventata, 84,30 euro");
+        await scena.Elabora(rotto, ciclo);
+        var perso = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () =>
+        {
+            scena.Ambiente.Deposito.ScrittureRimaste = 0;
+            throw new InvalidOperationException("Luce Inventata, 84,30 euro");
+        };
+        await scena.Elabora(perso, ciclo);
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        await scena.Cestina(rotto, perso);
 
         var righe = string.Join('\n', log.Righe);
-        Assert.Contains(id, righe);
-        Assert.Contains(protetto, righe);
-        foreach (var vietato in new[] { "Luce", "84", "8430", "scansione", "segreto", scena.Anna.Email, "http" })
-        {
-            Assert.DoesNotContain(vietato, string.Join('\n', log.Righe.Select(r => r.Replace(id, "").Replace(protetto, ""))).Split(" in ")[0]);
-        }
+        Assert.All([id, protetto, rotto, perso], i => Assert.Contains(i, righe));
+        Assert.All(
+            ["Luce", "Inventata", "energia", "84,30", "84.30", "importo", "scansione", "segreto", scena.Anna.Email, "sig="],
+            vietato => Assert.DoesNotContain(vietato, righe, StringComparison.OrdinalIgnoreCase));
+
+        // In centesimi potrebbe coincidere con una durata o un costo, che si possono scrivere.
+        Assert.DoesNotContain("8430", string.Join('\n', log.Righe.Select(r => Regex.Replace(r, @" in \d+ ms, \d+ milionesimi di euro|[0-9A-HJKMNP-TV-Z]{26}|\d+\.\d+ms", ""))));
     }
 
-    private sealed class Registro : ILogger<CicloCoda>
+    /// <summary>Tutto ciò che API e worker scrivono nei log, eccezioni con il loro stack comprese.</summary>
+    private sealed class Registro : ILoggerProvider, ILogger
     {
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public void Dispose()
+        {
+            // Le righe servono anche dopo.
+        }
+
         public ConcurrentQueue<string> Righe { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

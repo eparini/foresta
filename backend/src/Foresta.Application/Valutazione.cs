@@ -47,12 +47,16 @@ public sealed record Catalogazione(
 
 /// <summary>
 /// Regole di SPEC 8.3. Qui si decide che cosa è certo: il modello può solo aggiungere dubbi, mai toglierne.
-/// Il risultato contiene soltanto identificativi del nucleo, importi e date ritrovati nel testo.
+/// Entrano nei dati soltanto identificativi del nucleo, importi e date ritrovati interi nel testo. Titolo,
+/// riassunto, tipo e fornitore sono invece parole del modello: qui si ripuliscono e basta.
 /// </summary>
 public sealed class Valutazione
 {
     private const string Euro = "EUR";
     private const int MassimoOpzioni = 4;
+
+    /// <summary>Quelli del contratto.</summary>
+    private static readonly string[] CampiConDomanda = ["personeIds", "areeIds", "dataDocumento", "importoCentesimi", "scadenza"];
 
     /// <summary>Dieci milioni di euro: oltre è un errore di lettura.</summary>
     private const long MassimoCentesimi = 1_000_000_000;
@@ -61,30 +65,28 @@ public sealed class Valutazione
 
     private readonly RispostaCatalogo risposta;
     private readonly RichiestaCatalogo richiesta;
-    private readonly DateOnly riferimento;
-    private readonly string testo;
+    private readonly TestoCercabile testo;
+    private readonly HashSet<DateOnly> dateIntere;
     private readonly DateOnly? dataDocumento;
-    private readonly IReadOnlyCollection<DateOnly> basi;
     private readonly List<DomandaVerifica> domande = [];
     private readonly string prefisso;
 
-    private Valutazione(RispostaCatalogo risposta, RichiestaCatalogo richiesta, string testoCompleto, string prefisso)
+    private Valutazione(RispostaCatalogo risposta, RichiestaCatalogo richiesta, TestoCercabile testo, string prefisso)
     {
         this.risposta = risposta;
         this.richiesta = richiesta;
         this.prefisso = prefisso;
-        riferimento = DateOnly.FromDateTime(Roma.Locale(richiesta.DataRiferimento).DateTime);
-        testo = Riscontri.Normalizza(testoCompleto);
+        this.testo = testo;
+        dateIntere = [.. testo.Date.Where(d => d.Certa && d.Intera).Select(d => d.Valore)];
 
         // Una data nel futuro lontano è un errore di lettura.
-        dataDocumento = Data(risposta.DataDocumento, riferimento.AddYears(1));
-        basi = [riferimento, .. dataDocumento is { } data ? [data] : Array.Empty<DateOnly>(), .. DateDeiMessaggi()];
+        dataDocumento = NelTesto(risposta.DataDocumento) is { } data && data <= testo.Riferimento.AddYears(1) ? data : null;
     }
 
-    /// <param name="testoCompleto">Tutto il testo del contenuto, anche la parte non inviata al modello.</param>
+    /// <param name="testo">Tutto il testo del contenuto, anche la parte non inviata al modello.</param>
     /// <param name="prefisso">Rende diverse le domande di elaborazioni diverse: una risposta vecchia non vale per una domanda nuova.</param>
-    public static Catalogazione Valuta(RispostaCatalogo risposta, RichiestaCatalogo richiesta, string testoCompleto, string prefisso) =>
-        new Valutazione(risposta, richiesta, testoCompleto, prefisso).Esegui();
+    public static Catalogazione Valuta(RispostaCatalogo risposta, RichiestaCatalogo richiesta, TestoCercabile testo, string prefisso) =>
+        new Valutazione(risposta, richiesta, testo, prefisso).Esegui();
 
     private Catalogazione Esegui()
     {
@@ -92,6 +94,12 @@ public sealed class Valutazione
         var aree = Aree();
         var data = DataDelDocumento();
         var dati = risposta.Pagamento is { } pagamento ? DatiPagamento(pagamento) : SenzaPagamento();
+        if (domande.Count == 0 && richiesta.Categoria != Categoria.Nota && risposta.Dubbi.Any(d => !CampiConDomanda.Contains(d.Campo)))
+        {
+            // Un dubbio che non sappiamo tradurre in una domanda: una persona guarda il documento e conferma dove sta.
+            aree = ChiediAree();
+        }
+
         return new Catalogazione(
             Testo(risposta.Titolo, 200), RispostaCatalogo.Tipi[risposta.TipoDocumento], Testo(risposta.Riassunto, 1000), persone, aree, data, dati, domande);
     }
@@ -123,6 +131,12 @@ public sealed class Valutazione
             return certe;
         }
 
+        return ChiediAree();
+    }
+
+    private IReadOnlyList<string> ChiediAree()
+    {
+        var note = richiesta.Aree.ToDictionary(a => a.Id, a => a.Nome);
         var candidate = Candidati("areeIds", note);
         Chiedi(
             "areeIds",
@@ -138,9 +152,10 @@ public sealed class Valutazione
     private List<string> Candidati(string campo, Dictionary<string, string> noti) =>
         [.. Dubbi(campo).SelectMany(d => d.Opzioni).Concat(campo == "personeIds" ? risposta.PersoneIds : risposta.AreeIds).Where(noti.ContainsKey).Distinct()];
 
+    /// <summary>Se non si ritrova nel testo resta vuota, senza domanda: non fa scattare nessun promemoria.</summary>
     private DateOnly? DataDelDocumento()
     {
-        if (!Dubbi("dataDocumento").Any() && (risposta.DataDocumento is null || dataDocumento is not null))
+        if (!Dubbi("dataDocumento").Any())
         {
             return dataDocumento;
         }
@@ -151,21 +166,19 @@ public sealed class Valutazione
 
     private DatiEstratti DatiPagamento(RispostaPagamento pagamento)
     {
-        var citato = Riscontri.Citato(pagamento.Citazione, testo);
-        var citazione = citato ? Riscontri.Normalizza(pagamento.Citazione) : "";
-
+        var citato = testo.Cerca(pagamento.Citazione);
         long? importo = pagamento.ImportoCentesimi;
         if (Dubbi("importoCentesimi").Any()
             || importo is < 0 or > MassimoCentesimi
-            || !Riscontri.Importi(citazione).Contains(importo.Value))
+            || citato?.Importi.Contains(importo.Value) != true)
         {
-            ChiediImporto(importo, citazione);
+            ChiediImporto(importo, citato is null ? [] : citato.Importi);
             importo = null;
         }
 
-        var scadenza = Data(pagamento.Scadenza, riferimento.AddYears(50));
+        var scadenza = Data(pagamento.Scadenza);
         var scadenzaCerta = !Dubbi("scadenza").Any() && (pagamento.Scadenza is null || (scadenza is { } giorno
-            && Riscontri.Date(citazione, basi).Contains(giorno)
+            && citato?.Date.Any(d => d.Valore == giorno && d.AncheDa(dataDocumento ?? d.ContataDa ?? testo.Riferimento)) == true
             && !(dataDocumento is { } data && giorno < data.AddYears(-1))));
         if (!scadenzaCerta)
         {
@@ -173,8 +186,8 @@ public sealed class Valutazione
             scadenza = null;
         }
 
-        var da = Data(pagamento.PeriodoDa, riferimento.AddYears(50));
-        var a = Data(pagamento.PeriodoA, riferimento.AddYears(50));
+        var da = NelTesto(pagamento.PeriodoDa);
+        var a = NelTesto(pagamento.PeriodoA);
         var periodo = da is null || a is null || da <= a;
         return new DatiEstratti
         {
@@ -192,7 +205,7 @@ public sealed class Valutazione
     {
         if (Dubbi("importoCentesimi").Any())
         {
-            ChiediImporto(null, "");
+            ChiediImporto(null, []);
         }
 
         if (Dubbi("scadenza").Any())
@@ -203,13 +216,13 @@ public sealed class Valutazione
         return new DatiEstratti();
     }
 
-    private void ChiediImporto(long? proposto, string citazione)
+    private void ChiediImporto(long? proposto, IEnumerable<long> citati)
     {
         // Si propone solo ciò che è scritto nel documento.
-        var nelTesto = Riscontri.Importi(testo);
+        var nelTesto = testo.Importi.Select(i => i.Centesimi).ToHashSet();
         var candidati = Dubbi("importoCentesimi").SelectMany(d => d.Opzioni)
             .Select(o => long.TryParse(o, NumberStyles.None, CultureInfo.InvariantCulture, out var centesimi) ? centesimi : (long?)null)
-            .Prepend(proposto).OfType<long>().Concat(Riscontri.Importi(citazione))
+            .Prepend(proposto).OfType<long>().Concat(citati)
             .Where(i => i is >= 0 and <= MassimoCentesimi && nelTesto.Contains(i)).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             "importoCentesimi",
@@ -224,8 +237,8 @@ public sealed class Valutazione
 
     private void ChiediData(string campo, string inizio, string aperta, string nessuna, DateOnly? proposta)
     {
-        var nelTesto = Riscontri.Date(testo, basi);
-        var candidate = Dubbi(campo).SelectMany(d => d.Opzioni).Select(o => Data(o, riferimento.AddYears(50)))
+        var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
+        var candidate = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
             .Prepend(proposta).OfType<DateOnly>().Where(nelTesto.Contains).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
@@ -243,13 +256,11 @@ public sealed class Valutazione
 
     private IEnumerable<RispostaDubbio> Dubbi(string campo) => risposta.Dubbi.Where(d => d.Campo == campo);
 
-    /// <summary>In un messaggio copiato, "domani" si conta dalla data del messaggio (SPEC 8.3).</summary>
-    private IEnumerable<DateOnly> DateDeiMessaggi() =>
-        richiesta.Categoria == Categoria.Nota ? Riscontri.Date(testo, []).Order().Take(20) : [];
+    private DateOnly? NelTesto(string? scritta) => Data(scritta) is { } data && dateIntere.Contains(data) ? data : null;
 
     /// <summary>Nulla se non è una data vera, scritta come `YYYY-MM-DD`.</summary>
-    private static DateOnly? Data(string? scritta, DateOnly massima) =>
-        DateOnly.TryParseExact(scritta, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) && data.Year >= 1900 && data <= massima
+    private static DateOnly? Data(string? scritta) =>
+        DateOnly.TryParseExact(scritta, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) && DateAmmesse.Contiene(data.Year)
             ? data
             : null;
 

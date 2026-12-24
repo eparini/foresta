@@ -10,7 +10,7 @@ public class ValutazioneTest
 {
     private const string Giulia = "01JFRG0000000000000000000A";
     private const string Marco = "01JFRM0000000000000000000A";
-    private const string Testo = "Luce Inventata\nEmessa il 10/12/2026\nTotale da pagare 84,30 euro\nAcconto 12,00 euro\nScadenza 15 gennaio 2027\nVecchia scadenza 01/03/2024";
+    private const string Testo = "Luce Inventata\nEmessa il 10/12/2026\nTotale da pagare 84,30 euro\nAcconto 12,00 euro\nScadenza 15 gennaio 2027\nVecchia scadenza 01/03/2024\nPeriodo 01/11/2026 - 30/11/2026";
 
     private static RichiestaCatalogo Richiesta(Categoria categoria = Categoria.Documento, int altri = 0) => new(
         categoria,
@@ -41,7 +41,8 @@ public class ValutazioneTest
     {
         var risposta = Risposta();
         cambia(risposta);
-        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta ?? Richiesta(), testo, "P");
+        richiesta ??= Richiesta();
+        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento)), "P");
     }
 
     private static DomandaVerifica Unica(Catalogazione esito, string campo)
@@ -146,16 +147,76 @@ public class ValutazioneTest
     }
 
     [Fact]
-    public void Una_data_impossibile_si_chiede()
+    public void Data_e_periodo_che_non_sono_nel_testo_restano_vuoti_senza_domanda()
     {
-        foreach (var data in new[] { "2026-02-30", "3026-12-10", "ieri" })
+        foreach (var data in new[] { "2026-02-30", "3026-12-10", "ieri", "2026-12-11", null })
         {
-            var esito = Valuta(r => r["dataDocumento"] = data);
-            Assert.Null(esito.DataDocumento);
-            Assert.Equal("Qual è la data del documento?", Unica(esito, "dataDocumento").Domanda);
+            var esito = Valuta(r => (r["dataDocumento"], r["pagamento"]!["periodoDa"], r["pagamento"]!["periodoA"]) = (data, data, "2026-11-29"));
+            Assert.Empty(esito.Domande);
+            Assert.Equal((null, null, null), (esito.DataDocumento, esito.DatiEstratti.PeriodoDa, esito.DatiEstratti.PeriodoA));
         }
 
-        Assert.Empty(Valuta(r => r["dataDocumento"] = null).Domande);
+        // Senza anno non si sa quale sia.
+        Assert.Null(Valuta(r => r["dataDocumento"] = "2027-01-15", "Totale da pagare 84,30 euro\nScadenza 15 gennaio").DataDocumento);
+        Assert.Equal("La data del documento è il 10 dicembre 2026?", Unica(Valuta(r => r["dubbi"] = new JsonArray(Dubbio("dataDocumento"))), "dataDocumento").Domanda);
+    }
+
+    [Fact]
+    public void Una_scadenza_lontana_nel_futuro_e_nel_testo_si_accetta()
+    {
+        var esito = Valuta(r => (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = ("2036-06-30", "Totale 84,30 euro … Scade il 30/06/2036"), "Totale 84,30 euro\nScade il 30/06/2036");
+        Assert.Empty(esito.Domande);
+        Assert.Equal(new DateOnly(2036, 6, 30), esito.DatiEstratti.Scadenza);
+    }
+
+    [Theory] // "Domani" e "15 gennaio" non dipendono da una data proposta dal modello
+    [InlineData("Totale 84,30 euro entro domani", "2027-05-04", "2027-05-05", null)]
+    [InlineData("Totale 84,30 euro entro domani", "2027-05-04", "2026-12-24", "2026-12-24")]
+    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-11", null)]
+    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-24", null)]
+    [InlineData("Emessa il 10/12/2024\nTotale 84,30 euro entro il 15 gennaio", "2024-12-10", "2027-01-15", null)]
+    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro il 15 gennaio", "2026-12-10", "2027-01-15", "2027-01-15")]
+    public void Le_date_relative_non_seguono_il_modello(string testo, string documento, string scadenza, string? accettata)
+    {
+        var esito = Valuta(r =>
+            (r["dataDocumento"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = (documento, scadenza, testo.Split('\n')[^1]), testo);
+        Assert.Equal(accettata, esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd"));
+        Assert.Equal(accettata is null ? ["scadenza"] : [], esito.Domande.Select(d => d.Campo));
+    }
+
+    [Theory] // Ogni citazione è un ritaglio vero del testo
+    [InlineData("Totale 1.284,30 euro", "284,30 euro", 28430)]
+    [InlineData("Totale 184,30 euro", "84,30 euro", 8430)]
+    [InlineData("Total 84,30 USD", "Total 84,30", 8430)]
+    [InlineData("Totale - 84,30 euro", "84,30 euro", 8430)]
+    [InlineData("Tasso 12,50 %", "Tasso 12,50", 1250)]
+    public void Un_importo_ritagliato_non_si_accetta(string testo, string citazione, long importo)
+    {
+        var esito = Valuta(r => (r["pagamento"]!["importoCentesimi"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = (importo, null, citazione), testo);
+        Assert.Null(esito.DatiEstratti.ImportoCentesimi);
+        Unica(esito, "importoCentesimi");
+    }
+
+    [Theory]
+    [InlineData("Totale 84,30 euro, scade 15/01/2027", "Totale 84,30 euro … 5/01/2027", "2027-01-05")]
+    [InlineData("Totale 84,30 euro\nScadenza 15 gennaio 2024", "Totale 84,30 euro … Scadenza 15 gennaio", "2027-01-15")]
+    public void Una_scadenza_ritagliata_non_si_accetta(string testo, string citazione, string scadenza)
+    {
+        var esito = Valuta(r => (r["dataDocumento"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = (null, scadenza, citazione), testo);
+        Assert.Equal((8430, null), (esito.DatiEstratti.ImportoCentesimi, esito.DatiEstratti.Scadenza));
+        Unica(esito, "scadenza");
+    }
+
+    [Fact]
+    public void Un_dubbio_su_un_campo_che_non_si_puo_chiedere_fa_confermare_l_area()
+    {
+        var esito = Valuta(r => r["dubbi"] = new JsonArray(Dubbio("fornitore", "x")));
+        Assert.Equal("L'area giusta è Bollette?", Unica(esito, "areeIds").Domanda);
+        Assert.Equal("Bollette=area-bollette|Nessuna area=", Opzioni(esito.Domande[0]));
+        Assert.Empty(esito.AreeIds);
+
+        // Una nota non chiede nulla (SPEC 8.3), quindi non deve perdere l'area.
+        Assert.Equal(["area-bollette"], Valuta(r => r["dubbi"] = new JsonArray(Dubbio("fornitore")), richiesta: Richiesta(Categoria.Nota)).AreeIds);
     }
 
     [Fact]
@@ -173,7 +234,7 @@ public class ValutazioneTest
     {
         var esito = Valuta(r =>
         {
-            r["pagamento"]!["periodoDa"] = "2026-12-01";
+            r["pagamento"]!["periodoDa"] = "2027-01-15";
             r["titolo"] = "Prima\nriga\u202E " + new string('x', 500);
             r["riassunto"] = " ";
             r["pagamento"]!["fornitore"] = "";

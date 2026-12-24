@@ -43,11 +43,12 @@ public class CasiTest
         var richiesta = new RichiestaCatalogo(
             Enum.Parse<Categoria>((string)caso["categoria"]!, ignoreCase: true), "documento.pdf", (DateTimeOffset)caso["dataRiferimento"]!, membri, aree, [new PaginaTesto(1, testo)], false);
         var risposta = await Simulato().Cataloga(richiesta, TestContext.Current.CancellationToken);
-        var esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, testo, "P");
+        var cercabile = new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento));
+        var esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, cercabile, "P");
 
         Assert.Subset(membri.Select(m => m.Id).ToHashSet(), esito.PersoneIds.ToHashSet());
         Assert.Subset(aree.Select(a => a.Id).ToHashSet(), esito.AreeIds.ToHashSet());
-        Assert.True(esito.DatiEstratti.ImportoCentesimi is not { } importo || Riscontri.Importi(Riscontri.Normalizza(testo)).Contains(importo));
+        Assert.True(esito.DatiEstratti.ImportoCentesimi is not { } importo || cercabile.Importi.Any(i => i.Centesimi == importo && i.Certo));
         Assert.DoesNotContain(esito.Domande, d => d.Domanda.Contains("899"));
         if (caso["simulato"] is null)
         {

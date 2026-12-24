@@ -117,6 +117,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         servizi.AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione);
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
+        servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));
 
         T Simulato<T>() => (T)servizi.Last(s => s.ServiceType == typeof(T)).ImplementationInstance!;
     }
@@ -128,6 +129,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
 
     internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
+
+    internal DescrizioneFragile Descrizione => (DescrizioneFragile)Services.GetRequiredService<IDescrizioneImmagini>();
 
     internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
 

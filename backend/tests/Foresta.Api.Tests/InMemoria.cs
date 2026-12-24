@@ -424,11 +424,29 @@ internal sealed class OcrFragile(IRiconoscimentoTesto vero) : IRiconoscimentoTes
 
     public Exception? Guasto { get; set; }
 
+    public Func<Task>? Durante { get; set; }
+
     public long Stima(int pagine) => vero.Stima(pagine);
 
-    public Task<TestoRiconosciuto> Riconosci(string mime, Stream file, IReadOnlyList<int>? pagine, CancellationToken annulla)
+    public async Task<TestoRiconosciuto> Riconosci(string mime, Stream file, IReadOnlyList<int>? pagine, CancellationToken annulla)
     {
         Chiamate++;
-        return Guasto is null ? vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        return Guasto is null ? await vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
+    }
+}
+
+internal sealed class DescrizioneFragile(IDescrizioneImmagini vera) : IDescrizioneImmagini
+{
+    public int Chiamate { get; private set; }
+
+    public Exception? Guasto { get; set; }
+
+    public long Stima() => vera.Stima();
+
+    public Task<Descrizione> Descrivi(string mime, Stream file, CancellationToken annulla)
+    {
+        Chiamate++;
+        return Guasto is null ? vera.Descrivi(mime, file, annulla) : throw Guasto;
     }
 }
