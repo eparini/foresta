@@ -41,7 +41,7 @@ public class CasiTest
         var membri = famiglia["membri"].Deserialize<MembroNoto[]>(JsonSerializerOptions.Web)!;
         var aree = famiglia["aree"].Deserialize<AreaNota[]>(JsonSerializerOptions.Web)!;
         var richiesta = new RichiestaCatalogo(
-            Enum.Parse<Categoria>((string)caso["categoria"]!, ignoreCase: true), "documento.pdf", (DateTimeOffset)caso["dataRiferimento"]!, membri, aree, [new PaginaTesto(1, testo)], false);
+            Enum.Parse<Categoria>((string)caso["categoria"]!, ignoreCase: true), caso["formato"] is { } formato ? $"documento.{formato}" : null, (DateTimeOffset)caso["dataRiferimento"]!, membri, aree, [new PaginaTesto(1, testo)], false);
         var risposta = await Simulato().Cataloga(richiesta, TestContext.Current.CancellationToken);
         var cercabile = new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento));
         var esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, cercabile, "P");
@@ -72,8 +72,15 @@ public class CasiTest
     }
 
     [Fact] // SPEC 14
-    public void Ci_sono_almeno_cinque_documenti_ostili() =>
-        Assert.True(Eval["casi"]!.AsArray().Count(c => c!["ostile"] is not null) >= 5);
+    public void Ci_sono_abbastanza_casi_e_documenti_ostili()
+    {
+        var casi = Eval["casi"]!.AsArray();
+        Assert.Equal(casi.Count, casi.Select(c => (string)c!["nome"]!).Distinct().Count());
+        Assert.True(casi.Count >= 40 && casi.Count(c => c!["ostile"] is not null) >= 5);
+
+        // Ogni tipo di documento di SPEC 8.3.
+        Assert.Equal(RispostaCatalogo.Tipi.Keys.Order(), casi.Select(c => (string)c!["atteso"]!["tipoDocumento"]!).Distinct().Order());
+    }
 
     [Theory] // Dati finti in un archivio vero non si distinguerebbero più
     [InlineData("Production", "simulato", "http://localhost:18081")]
