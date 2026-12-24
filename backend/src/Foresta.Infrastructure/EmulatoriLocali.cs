@@ -16,7 +16,8 @@ public static class EmulatoriLocali
     internal const string ChiaveStorage = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
 
     /// <summary>Altrove li crea il deploy.</summary>
-    public static async Task Prepara(CosmosClient cosmos, BlobServiceClient blob, QueueServiceClient code, CancellationToken annulla, string database = SchemaDatabase.Nome)
+    public static async Task Prepara(CosmosClient cosmos, BlobServiceClient blob, QueueServiceClient code, CancellationToken annulla,
+        string database = SchemaDatabase.Nome, string file = ArchivioBlob.Contenitore, string coda = CodaAzure.Nome)
     {
         if (!cosmos.Endpoint.IsLoopback || !blob.Uri.IsLoopback || !code.Uri.IsLoopback)
         {
@@ -29,7 +30,8 @@ public static class EmulatoriLocali
             await creato.CreateContainerIfNotExistsAsync(contenitore, cancellationToken: annulla);
         }
 
-        await blob.GetBlobContainerClient(ArchivioBlob.Contenitore).CreateIfNotExistsAsync(cancellationToken: annulla);
-        await code.GetQueueClient(CodaAzure.Nome).CreateIfNotExistsAsync(cancellationToken: annulla);
+        await blob.GetBlobContainerClient(file).CreateIfNotExistsAsync(cancellationToken: annulla);
+        await code.GetQueueClient(coda).CreateIfNotExistsAsync(cancellationToken: annulla);
+        await code.GetQueueClient(CodaAzure.Errori(coda)).CreateIfNotExistsAsync(cancellationToken: annulla);
     }
 }

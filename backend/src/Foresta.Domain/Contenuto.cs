@@ -70,12 +70,61 @@ public sealed record Contenuto : IDocumento
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>
-    /// Nuovo testo di una nota, che va rielaborata. Vale anche durante un'elaborazione: il worker
-    /// salva con l'ETag letto all'inizio, quindi il risultato del testo vecchio viene scartato.
+    /// Nuovo testo di una nota, che va rielaborata. Vale anche durante un'elaborazione: la presa in
+    /// carico decade, quindi il risultato del testo vecchio viene scartato.
     /// </summary>
     public Contenuto ModificaTestoNota(string testo, DateTimeOffset adesso) =>
         EliminatoIl is null && Categoria == Categoria.Nota
             ? InCoda(adesso) with { Testo = testo }
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>
+    /// Un'esecuzione del worker prende il contenuto fino a `finoAl`: due messaggi per lo stesso
+    /// contenuto non pagano due volte. Il tentativo si conta subito, così vale anche se il processo muore.
+    /// </summary>
+    public Contenuto PrendiInCarico(string presa, DateTimeOffset finoAl, DateTimeOffset adesso) =>
+        EliminatoIl is null && Stato == StatoContenuto.InElaborazione && !InCarico(adesso)
+            ? this with
+            {
+                Elaborazione = Elaborazione with
+                {
+                    Tentativi = Elaborazione.Tentativi + 1,
+                    TentativiInvio = Elaborazione.TentativiInvio + 1,
+                    Passo = PassoElaborazione.LetturaTesto,
+                    RinviataAl = null,
+                    Presa = presa,
+                    PresaFinoAl = finoAl,
+                },
+                AggiornatoIl = adesso,
+            }
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    public bool InCarico(DateTimeOffset adesso) => Elaborazione.Presa is not null && Elaborazione.PresaFinoAl > adesso;
+
+    /// <summary>Falso se nel frattempo il contenuto è passato a un'altra esecuzione o è tornato in coda.</summary>
+    public bool PresoDa(string presa) => Stato == StatoContenuto.InElaborazione && Elaborazione.Presa == presa;
+
+    public Contenuto PassaACatalogazione(DateTimeOffset adesso) =>
+        Stato == StatoContenuto.InElaborazione
+            ? this with { Elaborazione = Elaborazione with { Passo = PassoElaborazione.Catalogazione }, AggiornatoIl = adesso }
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>Torna in coda senza aver concluso. Un'interruzione che non dipende dal contenuto non conta come tentativo.</summary>
+    public Contenuto Rilascia(bool contaTentativo, DateTimeOffset? rinviataAl, DateTimeOffset adesso) =>
+        Stato == StatoContenuto.InElaborazione
+            ? this with
+            {
+                Elaborazione = Elaborazione with
+                {
+                    Tentativi = Elaborazione.Tentativi - (contaTentativo ? 0 : 1),
+                    TentativiInvio = Elaborazione.TentativiInvio - (contaTentativo ? 0 : 1),
+                    Passo = PassoElaborazione.InCoda,
+                    RinviataAl = rinviataAl,
+                    Presa = null,
+                    PresaFinoAl = null,
+                },
+                AggiornatoIl = adesso,
+            }
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>F-CAT-03. Le note non diventano mai `da_verificare` (SPEC 8.3).</summary>
@@ -91,7 +140,7 @@ public sealed record Contenuto : IDocumento
             : domande.Where(d => !CampiCorretti.Contains(d.Campo)).ToList();
         return ConDomande(aperte) with
         {
-            Elaborazione = Elaborazione with { Passo = null, RinviataAl = null },
+            Elaborazione = Elaborazione with { Passo = null, RinviataAl = null, Presa = null, PresaFinoAl = null },
             AggiornatoIl = adesso,
         };
     }
@@ -101,7 +150,7 @@ public sealed record Contenuto : IDocumento
             ? this with
             {
                 Stato = StatoContenuto.Errore,
-                Elaborazione = Elaborazione with { Errore = errore, Passo = null, RinviataAl = null },
+                Elaborazione = Elaborazione with { Errore = errore, Passo = null, RinviataAl = null, Presa = null, PresaFinoAl = null },
                 AggiornatoIl = adesso,
             }
             : throw RegolaViolata.StatoNonCompatibile();
@@ -139,7 +188,15 @@ public sealed record Contenuto : IDocumento
     private Contenuto InCoda(DateTimeOffset adesso) => this with
     {
         Stato = StatoContenuto.InElaborazione,
-        Elaborazione = Elaborazione with { Passo = PassoElaborazione.InCoda, RinviataAl = null, Errore = null },
+        Elaborazione = Elaborazione with
+        {
+            Passo = PassoElaborazione.InCoda,
+            RinviataAl = null,
+            Errore = null,
+            TentativiInvio = 0,
+            Presa = null,
+            PresaFinoAl = null,
+        },
         AggiornatoIl = adesso,
     };
 
@@ -215,6 +272,23 @@ public sealed record ImprontaFile : IDocumento
     public int Ttl { get; init; } = 60 * 60;
 }
 
+/// <summary>Spesa AI di un nucleo in un giorno di Roma (SPEC 11), comprese le chiamate ancora in corso.</summary>
+public sealed record SpesaAi : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "spesa";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>Milionesimi di euro: una chiamata costa meno di un centesimo.</summary>
+    public required long MicroEuro { get; init; }
+
+    /// <summary>TTL di Cosmos DB, in secondi.</summary>
+    public int Ttl { get; init; } = 7 * 24 * 60 * 60;
+
+    public static string IdDi(DateOnly giorno) => $"spesa-{giorno:yyyy-MM-dd}";
+}
+
 public sealed record DatiEstratti
 {
     public string? Fornitore { get; init; }
@@ -242,7 +316,15 @@ public sealed record FileContenuto
 
 public sealed record Elaborazione
 {
+    /// <summary>Tutti, anche dopo un "Riprova".</summary>
     public int Tentativi { get; init; }
+
+    /// <summary>Dall'ultimo invio in coda: è questo a decidere quando arrendersi (SPEC 8.1).</summary>
+    public int TentativiInvio { get; init; }
+
+    /// <summary>Esecuzione del worker che ha il contenuto in carico, e fino a quando.</summary>
+    public string? Presa { get; init; }
+    public DateTimeOffset? PresaFinoAl { get; init; }
     public string? Modello { get; init; }
     public string? VersionePrompt { get; init; }
     public PassoElaborazione? Passo { get; init; }

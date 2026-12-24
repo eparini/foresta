@@ -148,7 +148,7 @@ internal sealed record FiltriElenco(
             }
 
             // Fuori da questi anni non ci sono documenti, e il calcolo del giorno di Roma uscirebbe dal calendario.
-            var valida = DateOnly.TryParseExact(inviata, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) && data.Year is >= 1900 and <= 2200;
+            var valida = DateOnly.TryParseExact(inviata, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) && DateAmmesse.Contiene(data.Year);
             convalida.Richiedi(campo, valida, "Data non valida, serve AAAA-MM-GG");
             return data;
         }

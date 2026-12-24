@@ -119,7 +119,7 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
 
     public Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
         DiTutti($"""
-            {Attivi} AND c.stato = 'in_elaborazione' AND c.elaborazione.passo = 'in_coda' AND c.aggiornatoIl <= @istante
+            {Attivi} AND c.stato = 'in_elaborazione' AND c.aggiornatoIl <= @istante
             AND (c.elaborazione.rinviataAl = null OR c.elaborazione.rinviataAl <= @adesso)
             """, istante, adesso, annulla);
 

@@ -7,14 +7,14 @@ using Foresta.Application;
 
 namespace Foresta.Infrastructure;
 
-public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orologio) : IArchivioFile, IDisposable
+public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orologio, string nome = ArchivioBlob.Contenitore) : IArchivioFile, IDisposable
 {
     public const string Contenitore = "contenuti";
 
     private static readonly TimeSpan DurataChiave = TimeSpan.FromDays(1);
     private static readonly TimeSpan DurataCopia = TimeSpan.FromMinutes(5);
 
-    private readonly BlobContainerClient contenitore = servizio.GetBlobContainerClient(Contenitore);
+    private readonly BlobContainerClient contenitore = servizio.GetBlobContainerClient(nome);
     private readonly SemaphoreSlim rinnovo = new(1);
     private UserDelegationKey? chiave;
 

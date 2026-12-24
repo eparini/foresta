@@ -59,7 +59,7 @@ public interface IRicercaContenuti
 
     Task<IReadOnlyList<RiferimentoContenuto>> InCaricamentoDaPrima(DateTimeOffset istante, CancellationToken annulla);
 
-    /// <summary>In coda e non modificati dopo `istante`, tranne quelli rinviati oltre `adesso`.</summary>
+    /// <summary>In elaborazione, a qualsiasi passo, e non modificati dopo `istante`, tranne quelli rinviati oltre `adesso`.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla);
 
     /// <summary>Cancellati in modo definitivo, con i file ancora da cancellare.</summary>

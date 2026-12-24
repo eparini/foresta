@@ -45,7 +45,7 @@ public static class SchemaDatabase
         nameof(RichiestaEseguita) => "richieste",
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
-        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) => "contenuti",
+        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) => "contenuti",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
 
@@ -63,6 +63,7 @@ public static class SchemaDatabase
         nameof(CancellazioneContenuto) => "cancellazione",
         nameof(ImprontaFile) => "impronta",
         nameof(RiordinoFile) => "riordino",
+        nameof(SpesaAi) => "spesa",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),
         _ => null,
     };

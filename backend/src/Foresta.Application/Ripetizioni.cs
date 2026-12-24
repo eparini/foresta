@@ -45,7 +45,7 @@ public static class Ripetizioni
     }
 
     /// <summary>Rilegge e riprova quando un'altra scrittura è arrivata prima. L'azione deve ripartire dalle letture.</summary>
-    public static async Task<T> SuConflitto<T>(Func<Task<T>> azione)
+    public static async Task<T> SuConflitto<T>(Func<Task<T>> azione, int massimo = Massimo)
     {
         for (var tentativo = 1; ; tentativo++)
         {
@@ -53,7 +53,7 @@ public static class Ripetizioni
             {
                 return await azione();
             }
-            catch (ConflittoScrittura) when (tentativo < Massimo)
+            catch (ConflittoScrittura) when (tentativo < massimo)
             {
                 await Task.Delay(Random.Shared.Next(10, 40 * tentativo));
             }

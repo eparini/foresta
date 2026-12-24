@@ -206,6 +206,8 @@ public sealed class ServizioContenuti(
         convalida.Richiedi("origine", nuovo.File is not null
             ? nuovo.Origine is Origine.Condivisione or Origine.Scanner or Origine.Registrazione or Origine.File
             : nuovo.Origine is Origine.Incolla or Origine.Scritta or Origine.Condivisione, "Non ammessa per questo contenuto");
+        convalida.Richiedi(
+            "dataRiferimento", nuovo.DataRiferimento is not { } riferimento || DateAmmesse.Contiene(riferimento), $"Dal {DateAmmesse.PrimoAnno} al {DateAmmesse.UltimoAnno}");
         var dati = nuovo.File?.Convalida(convalida);
         var testo = nuovo.Nota?.Testo;
         convalida.Richiedi(

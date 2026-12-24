@@ -30,14 +30,21 @@ public static class Registrazione
         var cosmos = Indirizzo(configurazione, "Cosmos:Endpoint");
         var file = Indirizzo(configurazione, "File:Endpoint");
         var code = Indirizzo(configurazione, "Code:Endpoint");
+
+        // Nomi diversi da quelli predefiniti servono solo alle prove sugli emulatori.
+        var database = configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome;
+        var contenitore = configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore;
+        var coda = configurazione["Code:Nome"] ?? CodaAzure.Nome;
         return servizi
             .AddSingleton(_ => CreaCosmos(cosmos))
-            .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(SchemaDatabase.Nome)))
-            .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(SchemaDatabase.Nome)))
+            .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton(_ => CreaBlob(file))
-            .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>()))
+            .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), contenitore))
             .AddSingleton(_ => CreaCode(code))
-            .AddSingleton<ICodaElaborazione>(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>().GetQueueClient(CodaAzure.Nome)));
+            .AddSingleton(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>(), coda))
+            .AddSingleton<ICodaElaborazione>(s => s.GetRequiredService<CodaAzure>())
+            .AddSingleton<ICodaLavori>(s => s.GetRequiredService<CodaAzure>());
     }
 
     /// <summary>Su questo computer usa l'emulatore, altrove l'identità gestita: nessuna chiave in configurazione.</summary>
