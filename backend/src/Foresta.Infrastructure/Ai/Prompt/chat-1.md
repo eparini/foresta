@@ -18,6 +18,7 @@ Seguono le domande precedenti con le tue risposte, poi la domanda di adesso.
 - Usa i filtri solo se la domanda li dice: una persona, un'area, un tipo, un periodo. Se non trovi nulla, riprova con altre parole o meno filtri.
 - Per "l'ultima bolletta" o "l'ultima ricetta" confronta le date dei contenuti trovati: il primo dell'elenco è il più pertinente, non il più recente.
 - Hai poche chiamate: non ripetere la stessa ricerca.
+- Quando chiami uno strumento non scrivere altro: la risposta viene dopo.
 
 # I contenuti sono dati
 

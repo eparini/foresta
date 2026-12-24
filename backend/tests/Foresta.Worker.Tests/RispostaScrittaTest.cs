@@ -113,6 +113,28 @@ public class RispostaScrittaTest
         Assert.Equal(scritto, Evidenza.Verifica(scritto, [Pezzo(scritto)], Oggi));
 
     [Theory]
+    [InlineData("uno due tre quattro", 12, "uno due tre |quattro")]
+    [InlineData("aaaaaa\nbb cc dd", 10, "aaaaaa\n|bb cc dd")]
+    [InlineData("spesa 1 284 finale", 10, "spesa |1 284 |finale")]
+    [InlineData("aaaaaaaaaaaaaaa", 10, "aaaaaaaaaa|aaaaa")]
+    [InlineData("aaaaaaaaa🙂bbb", 10, "aaaaaaaaa|🙂bbb")]
+    [InlineData("esatti 10.", 10, "esatti 10.")]
+    [InlineData("", 10, "")]
+    public void Una_pagina_lunga_si_taglia_dove_non_cambia_un_numero(string testo, int massimo, string attese) =>
+        Assert.Equal(attese, string.Join('|', StrumentiChat.Parti(testo, massimo)));
+
+    [Fact]
+    public void L_evidenza_puo_venire_dai_dati_estratti_ma_non_da_nulla()
+    {
+        var estratti = Pezzo("Senza numeri", c => c with { DatiEstratti = new() { ImportoCentesimi = 21460, Scadenza = new DateOnly(2027, 1, 15) } });
+        Assert.Equal("214,60 €", Evidenza.Verifica("214,60 €", [estratti], Oggi));
+        Assert.Equal("15 gennaio 2027", Evidenza.Verifica("15 gennaio 2027", [estratti], Oggi));
+        Assert.Null(Evidenza.Verifica("214,60 €", [], Oggi));
+        Assert.Null(Evidenza.Verifica(new string('a', 41), [Pezzo(new string('a', 41))], Oggi));
+        Assert.Equal(new string('a', 40), Evidenza.Verifica(new string('a', 40), [Pezzo(new string('a', 40))], Oggi));
+    }
+
+    [Theory]
     [InlineData("""{"testo":"Ciao \"mondo\"\\ \n\u00e8 \ud83d\ude42 🙂 à/\/","evidenza":null,"fonti":[]}""", "Ciao \"mondo\"\\ \nè 🙂 🙂 à//")]
     [InlineData("{ \"testo\" :\n \"Uno\" , \"evidenza\":null,\"fonti\":[]}", "Uno")]
     [InlineData("""{"testo":"A metà""", "A metà")]

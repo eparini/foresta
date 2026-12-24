@@ -99,6 +99,7 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
             {
                 ["id"] = Scelto(domanda, trovati).Contenuto.Id,
                 ["daPagina"] = null,
+                ["daParte"] = null,
                 ["aPagina"] = null,
             })
             : null;

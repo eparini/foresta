@@ -77,7 +77,8 @@ public class ChatTest
     private static ChiamataStrumento Cerca(string testo, string id = "c1") =>
         new(id, "cerca_contenuti", JsonSerializer.Serialize(new { testo, personaId = (string?)null, areaId = (string?)null, tipo = (string?)null, dal = (string?)null, al = (string?)null }));
 
-    private static ChiamataStrumento Leggi(string id, int? da = null, int? a = null) => new("l1", "leggi_contenuto", JsonSerializer.Serialize(new { id, daPagina = da, aPagina = a }));
+    private static ChiamataStrumento Leggi(string id, int? da = null, int? a = null, int? parte = null) =>
+        new("l1", "leggi_contenuto", JsonSerializer.Serialize(new { id, daPagina = da, daParte = parte, aPagina = a }));
 
     /// <summary>Prima gli strumenti, uno per giro, poi la risposta.</summary>
     private static Func<int, (string, ChiamataStrumento[])?> Copione(string risposta, params ChiamataStrumento[] strumenti)
@@ -96,6 +97,48 @@ public class ChatTest
     /// <summary>Gli esiti degli strumenti nell'ultima richiesta al modello.</summary>
     private static List<JsonNode> Esiti(Scena scena) =>
         [.. scena.Ambiente.Chat.Richieste.Last().Turni.OfType<TurnoChat.Strumenti>().SelectMany(t => t.Esiti).Select(e => JsonNode.Parse(e)!)];
+
+    /// <summary>Le domande e le risposte precedenti arrivate al modello con l'ultima richiesta.</summary>
+    private static List<string> Precedenti(Scena scena) =>
+        [.. scena.Ambiente.Chat.Richieste.Last().Turni.SkipLast(1).Select(t => t is TurnoChat.Persona(var domanda) ? domanda : (string)JsonNode.Parse(((TurnoChat.Foresta)t).Json)!["testo"]!)];
+
+    private static async Task Dialogo(Scena scena, string conversazione, string domanda, string risposta, params ChiamataStrumento[] strumenti)
+    {
+        scena.Ambiente.Chat.Copione = Copione(risposta.StartsWith('{') ? risposta : Risposta(risposta), strumenti);
+        Assert.Equal("fine", (await Chiedi(scena.Anna, conversazione, domanda))[^1].Nome);
+    }
+
+    [Fact] // SPEC 8.5: dentro gli stessi limiti di chiamate e token
+    public async Task Una_pagina_lunghissima_si_legge_tutta_a_parti()
+    {
+        await using var scena = await Prepara(("Chat:CaratteriLettura", "1000"));
+        var lunga = string.Join('\n', Enumerable.Range(0, 100).Select(i => $"riga {i:000} del verbale inventato"));
+        var id = await Documento(scena, "Verbale", ["Prima pagina", lunga, "Terza pagina", new string('z', 990), "Quinta pagina"]);
+        var conversazione = await Apri(scena.Anna);
+        await Dialogo(scena, conversazione, "Verbale?", "Ecco.", Cerca("verbale inventato"));
+
+        var (testo, letture) = ("", new List<(int?, int?)>());
+        (int? Pagina, int? Parte) da = (null, null);
+        do
+        {
+            letture.Add(da);
+            await Dialogo(scena, conversazione, "Continua", "Ecco.", Leggi(id, da.Pagina, parte: da.Parte));
+            var esito = Assert.Single(Esiti(scena));
+            var pagine = esito["pagine"]!.AsArray();
+            Assert.InRange(pagine.Sum(p => ((string)p!["testo"]!).Length), 1, 1000);
+            testo += string.Concat(pagine.Select(p => (string)p!["testo"]!));
+            da = ((int?)esito["prossimaPagina"], (int?)esito["prossimaParte"]);
+        }
+        while (da.Pagina is not null && letture.Count < 20);
+
+        Assert.Equal($"Prima pagina{lunga}Terza pagina{new string('z', 990)}Quinta pagina", testo);
+        Assert.Equal([(null, null), (2, null), (2, 2), (2, 3), (2, 4), (4, null), (5, null)], letture);
+
+        // Oltre la fine, o prima dell'inizio.
+        await Dialogo(scena, conversazione, "Continua", "Ecco.", Leggi(id, 2, 2, 9), Leggi(id, 2, 2, 0), Leggi(id, 1, 1));
+        Assert.Equal((0, true, "Prima pagina"), Esiti(scena) is [var oltre, var zero, var sola]
+            ? (oltre["pagine"]!.AsArray().Count, zero.AsObject().ContainsKey("errore"), (string)Assert.Single(sola["pagine"]!.AsArray())!["testo"]!) : default);
+    }
 
     [Fact] // F-CHA-01, F-CHA-02
     public async Task Una_domanda_ha_una_risposta_a_pezzi_con_fonte_pagina_ed_evidenza_e_ripeterla_non_costa()
