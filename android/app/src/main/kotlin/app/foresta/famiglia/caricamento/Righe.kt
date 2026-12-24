@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.foresta.dati.CausaCaricamento
@@ -25,7 +30,6 @@ import app.foresta.dati.riprovabile
 import app.foresta.design.Colori
 import app.foresta.design.IconaVoce
 import app.foresta.design.Stili
-import app.foresta.design.componenti.Avanzamento
 import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.IconaSuFondo
 import app.foresta.design.componenti.Pulsante
@@ -99,7 +103,7 @@ fun RigaCarico(file: FileInCarico, fermo: Fermo?, azioni: AzioniCarico) =
                 Dettaglio(stringResource(R.string.tipo_e_misura, tipoDi(file), misura(file.byte)))
                 if (!file.siLegge) Dettaglio(stringResource(R.string.senza_lettura))
             }
-            StatoCaricamento.IN_ATTESA -> Avanzamento(
+            StatoCaricamento.IN_ATTESA -> Barra(
                 file.inviati.toFloat() / file.byte,
                 when {
                     file.inviati > 0 -> caricati(file.inviati, file.byte)
@@ -108,7 +112,7 @@ fun RigaCarico(file: FileInCarico, fermo: Fermo?, azioni: AzioniCarico) =
                     else -> stringResource(R.string.carico_in_attesa)
                 },
             )
-            StatoCaricamento.CARICATO -> Avanzamento(1f, stringResource(R.string.caricato))
+            StatoCaricamento.CARICATO -> Barra(1f, stringResource(R.string.caricato))
             StatoCaricamento.DOPPIONE -> Dettaglio(stringResource(R.string.carico_doppione))
             StatoCaricamento.FALLITO -> Dettaglio(stringResource(causa(file.causa)), errore = true)
         }
@@ -129,7 +133,21 @@ private val FileInCarico.icona
         else -> IconaVoce.DOCUMENTO
     }
 
-/** Il nome viene dall'altra app: si vede tutto, anche se va a capo (DESIGN 8). TalkBack legge il nome e subito dopo lo stato. */
+/** DESIGN, `Condividi2`: come nelle altre righe il dettaglio sta sotto il nome, e la barra chiude. */
+@Composable
+private fun Barra(frazione: Float, testo: String) {
+    Dettaglio(testo)
+    LinearProgressIndicator(
+        progress = { frazione },
+        modifier = Modifier.padding(top = 4.dp).fillMaxWidth().height(8.dp).clip(CircleShape).clearAndSetSemantics {},
+        color = Colori.felce,
+        trackColor = Colori.linea,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+}
+
+/** Il nome viene dall'altra app: si vede tutto, anche se va a capo (DESIGN 8). TalkBack legge nome e stato insieme. */
 @Composable
 fun RigaFile(icona: IconaVoce, nome: String, comandi: @Composable () -> Unit = {}, stato: @Composable () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 8.dp),
