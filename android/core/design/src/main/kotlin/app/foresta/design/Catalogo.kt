@@ -177,6 +177,7 @@ private fun Moduli() {
     var colore by remember { mutableStateOf(ColorePersona.GERMOGLIO) }
     SceltaColore(colore, { colore = it })
     AzioneDistruttiva("Rimuovi dalla famiglia", {})
+    AzioneDistruttiva("Revoca l’invito", {}, abilitata = false)
 }
 
 @Preview(heightDp = 2600)

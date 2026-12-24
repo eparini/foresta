@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -96,6 +98,13 @@ class CatalogoTest(private val scala: Float) {
         compose.onNodeWithText("Aggiungi un membro")
             .assert(hasClickAction())
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+    }
+
+    @Test
+    fun `un'azione distruttiva si può spegnere`() {
+        mostra()
+        compose.onNodeWithText("Rimuovi dalla famiglia").assertIsEnabled()
+        compose.onNodeWithText("Revoca l’invito").assertIsNotEnabled()
     }
 
     @Test

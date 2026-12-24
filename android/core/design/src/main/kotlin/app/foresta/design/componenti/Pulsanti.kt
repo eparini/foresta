@@ -75,16 +75,16 @@ fun Pulsante(
 
 /** Testo bacca senza fondo. Chi la usa chiede sempre conferma. */
 @Composable
-fun AzioneDistruttiva(testo: String, premi: () -> Unit, modifier: Modifier = Modifier) {
+fun AzioneDistruttiva(testo: String, premi: () -> Unit, modifier: Modifier = Modifier, abilitata: Boolean = true) {
     Box(
         modifier
             .clip(Pillola)
-            .clickable(role = Role.Button, onClick = premi)
+            .clickable(enabled = abilitata, role = Role.Button, onClick = premi)
             .heightIn(min = 48.dp)
             .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(testo, style = Stili.voce, color = Colori.bacca, textAlign = TextAlign.Center)
+        Text(testo, style = Stili.voce, color = if (abilitata) Colori.bacca else Colori.muschio, textAlign = TextAlign.Center)
     }
 }
 
