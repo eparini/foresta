@@ -31,23 +31,71 @@ public sealed record RuoloModello(IChatClient Client, string Modello, PrezzoMode
     /// <exception cref="RichiestaRifiutata" />
     public async Task<(string Testo, long Costo)> Chiedi(string istruzioni, AIContent dati, long tokenIngresso, ChatResponseFormat? formato, CancellationToken annulla)
     {
+        // Nessuno strumento: il modello può solo rispondere (SPEC 8.6).
+        var (risposta, _, costo, stimato) = await Esegui(() => Client.GetResponseAsync(
+            [new ChatMessage(ChatRole.System, istruzioni), new ChatMessage(ChatRole.User, [dati])], Opzioni(formato), annulla), tokenIngresso, annulla);
+        var motivo = formato is not ChatResponseFormatJson ? null
+            : risposta.FinishReason == ChatFinishReason.Length ? "risposta_tronca"
+            : !Json(risposta.Text) ? "risposta_anomala"
+            : null;
+        return motivo is null ? (risposta.Text, costo) : throw new RichiestaRifiutata(costo) { Motivo = motivo, Stimato = stimato };
+    }
+
+    /// <summary>Come <see cref="Chiedi"/>, ma la risposta arriva a pezzi e il modello può chiedere uno strumento.</summary>
+    /// <param name="conclusiva">Il modello deve rispondere, senza altri strumenti.</param>
+    /// <returns>Il testo, se non ci sono chiamate, è ancora da controllare.</returns>
+    /// <exception cref="ServizioNonDisponibile" />
+    /// <exception cref="RichiestaRifiutata" />
+    public async Task<(string Testo, IReadOnlyList<FunctionCallContent> Chiamate, long Token, long Costo)> Conversa(
+        IReadOnlyList<ChatMessage> messaggi, IList<AITool> strumenti, bool conclusiva, long tokenIngresso, ChatResponseFormat formato, Action<string> pezzo, CancellationToken annulla)
+    {
+        var opzioni = Opzioni(formato);
+        opzioni.Tools = strumenti;
+        opzioni.ToolMode = conclusiva ? ChatToolMode.None : ChatToolMode.Auto;
+
+        // Con più chiamate insieme il servizio non garantisce gli schemi.
+        opzioni.AllowMultipleToolCalls = false;
+        var (risposta, token, costo, stimato) = await Esegui(async () =>
+        {
+            var arrivati = new List<ChatResponseUpdate>();
+            await foreach (var arrivato in Client.GetStreamingResponseAsync(messaggi, opzioni, annulla))
+            {
+                arrivati.Add(arrivato);
+                if (arrivato.Text.Length > 0)
+                {
+                    pezzo(arrivato.Text);
+                }
+            }
+
+            return arrivati.ToChatResponse();
+        }, tokenIngresso, annulla);
+
+        // Senza un motivo di fine la connessione si è chiusa a metà. In streaming un rifiuto del modello non ha testo.
+        List<FunctionCallContent> chiamate = [.. risposta.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>()];
+        var motivo = risposta.FinishReason is not { } fine || fine == ChatFinishReason.Length ? "risposta_tronca"
+            : chiamate.Count == 0 && risposta.Text.Length == 0 ? "risposta_vuota"
+            : null;
+        return motivo is null ? (risposta.Text, chiamate, token, costo) : throw new RichiestaRifiutata(costo) { Motivo = motivo, Stimato = stimato };
+    }
+
+    private ChatOptions Opzioni(ChatResponseFormat? formato) => new()
+    {
+        ModelId = Modello,
+        MaxOutputTokens = TokenUscita,
+        ResponseFormat = formato,
+
+        // Senza, gli schemi di risposta e strumenti per il servizio sono solo un suggerimento.
+        AdditionalProperties = formato is ChatResponseFormatJson ? new() { ["strict"] = true } : null,
+        Reasoning = Ragionamento is null ? null : new ReasoningOptions { Effort = Ragionamento },
+    };
+
+    private async Task<(ChatResponse Risposta, long Token, long Costo, bool Stimato)> Esegui(
+        Func<Task<ChatResponse>> chiamata, long tokenIngresso, CancellationToken annulla)
+    {
         ChatResponse risposta;
         try
         {
-            // Nessuno strumento: il modello può solo rispondere (SPEC 8.6).
-            risposta = await Client.GetResponseAsync(
-                [new ChatMessage(ChatRole.System, istruzioni), new ChatMessage(ChatRole.User, [dati])],
-                new ChatOptions
-                {
-                    ModelId = Modello,
-                    MaxOutputTokens = TokenUscita,
-                    ResponseFormat = formato,
-
-                    // Senza, lo schema per il servizio è solo un suggerimento.
-                    AdditionalProperties = formato is ChatResponseFormatJson ? new() { ["strict"] = true } : null,
-                    Reasoning = Ragionamento is null ? null : new ReasoningOptions { Effort = Ragionamento },
-                },
-                annulla);
+            risposta = await chiamata();
         }
         catch (ClientResultException e) when (ErroriServizio.DelClient(e, Prezzo.Costo(tokenIngresso, 0)) is { } tradotto)
         {
@@ -67,15 +115,11 @@ public sealed record RuoloModello(IChatClient Client, string Modello, PrezzoMode
         var filtrata = risposta.FinishReason == ChatFinishReason.ContentFilter;
         long? ingresso = risposta.Usage?.InputTokenCount is > 0 and <= MassimoTokenIngresso and var letti ? letti : null;
         long? uscita = risposta.Usage?.OutputTokenCount is { } scritti && scritti >= (filtrata ? 0 : 1) && scritti <= TokenUscita ? scritti : null;
-        var costo = Prezzo.Costo(ingresso ?? tokenIngresso, uscita ?? TokenUscita);
-        var motivo = filtrata || risposta.Messages.Any(m => m.Contents.Any(c => c is ErrorContent)) ? "filtro"
-            : formato is not ChatResponseFormatJson ? null
-            : risposta.FinishReason == ChatFinishReason.Length ? "risposta_tronca"
-            : !Json(risposta.Text) ? "risposta_anomala"
-            : null;
-        return motivo is null
-            ? (risposta.Text, costo)
-            : throw new RichiestaRifiutata(costo) { Motivo = motivo, Stimato = ingresso is null || uscita is null };
+        var (inviati, ricevuti, stimato) = (ingresso ?? tokenIngresso, uscita ?? TokenUscita, ingresso is null || uscita is null);
+        var costo = Prezzo.Costo(inviati, ricevuti);
+        return filtrata || risposta.Messages.Any(m => m.Contents.Any(c => c is ErrorContent))
+            ? throw new RichiestaRifiutata(costo) { Motivo = "filtro", Stimato = stimato }
+            : (risposta, inviati + ricevuti, costo, stimato);
     }
 
     private static bool Json(string testo)
