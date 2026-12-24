@@ -17,7 +17,7 @@ internal sealed record VistaPagina(IEnumerable<VistaSintesi> Voci, string? Curso
 /// <summary>`ContenutoSintesi` nel contratto.</summary>
 internal record VistaSintesi
 {
-    protected VistaSintesi(Documento<Contenuto> documento, IReadOnlyDictionary<string, string> nomi)
+    protected VistaSintesi(Documento<Contenuto> documento, Riferimenti riferimenti)
     {
         var c = documento.Valore;
         Id = c.Id;
@@ -30,19 +30,19 @@ internal record VistaSintesi
         DataDocumento = c.DataDocumento;
         HaAnteprima = c.HaAnteprima;
         DomandaVerifica = c.DomandaVerifica is { } d
-            ? new VistaDomanda(d.Id, d.Campo, d.Domanda, d.Opzioni.Select(o => new VistaOpzione(o.Id, o.Etichetta)))
+            ? new VistaDomanda(d.Id, d.Campo, d.Domanda, d.Opzioni.Where(o => !o.Valori.Any(riferimenti.NonAttivi.Contains)).Select(o => new VistaOpzione(o.Id, o.Etichetta)))
             : null;
         Elaborazione = new VistaElaborazione(c.Elaborazione.Passo, c.Elaborazione.RinviataAl, c.Elaborazione.Errore);
         LottoId = c.LottoId;
-        CreatoDa = VistaAutore.Di(c.CreatoDa, nomi);
+        CreatoDa = VistaAutore.Di(c.CreatoDa, riferimenti.Nomi);
         CreatoIl = c.CreatoIl;
-        EliminatoDa = c.EliminatoDa is { } autore ? VistaAutore.Di(autore, nomi) : null;
+        EliminatoDa = c.EliminatoDa is { } autore ? VistaAutore.Di(autore, riferimenti.Nomi) : null;
         EliminatoIl = c.EliminatoIl;
         CancellazioneIl = c.EliminatoIl + Contenuto.PermanenzaCestino;
         Etag = documento.Etag;
     }
 
-    public static VistaSintesi Di(Documento<Contenuto> documento, IReadOnlyDictionary<string, string> nomi) => new(documento, nomi);
+    public static VistaSintesi Di(Documento<Contenuto> documento, Riferimenti riferimenti) => new(documento, riferimenti);
 
     public string Id { get; }
     public Categoria Categoria { get; }
@@ -66,7 +66,7 @@ internal record VistaSintesi
 
 internal sealed record VistaContenuto : VistaSintesi
 {
-    private VistaContenuto(Documento<Contenuto> documento, IReadOnlyDictionary<string, string> nomi) : base(documento, nomi)
+    private VistaContenuto(Documento<Contenuto> documento, Riferimenti riferimenti) : base(documento, riferimenti)
     {
         var c = documento.Valore;
         Origine = c.Origine;
@@ -81,7 +81,7 @@ internal sealed record VistaContenuto : VistaSintesi
         AggiornatoIl = c.AggiornatoIl;
     }
 
-    public static new VistaContenuto Di(Documento<Contenuto> documento, IReadOnlyDictionary<string, string> nomi) => new(documento, nomi);
+    public static new VistaContenuto Di(Documento<Contenuto> documento, Riferimenti riferimenti) => new(documento, riferimenti);
 
     public Origine Origine { get; }
     public string? Riassunto { get; }

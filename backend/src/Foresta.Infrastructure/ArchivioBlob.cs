@@ -12,6 +12,7 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
     public const string Contenitore = "contenuti";
 
     private static readonly TimeSpan DurataChiave = TimeSpan.FromDays(1);
+    private static readonly TimeSpan DurataCopia = TimeSpan.FromMinutes(5);
 
     private readonly BlobContainerClient contenitore = servizio.GetBlobContainerClient(Contenitore);
     private readonly SemaphoreSlim rinnovo = new(1);
@@ -21,9 +22,19 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
         contenitore.GetBlobClient(percorso).UploadAsync(
             BinaryData.FromBytes(dati), new BlobUploadOptions { HttpHeaders = new BlobHttpHeaders { ContentType = mime } }, annulla);
 
-    public async Task<Stream?> Leggi(string percorso, CancellationToken annulla) => (await Apri(percorso, annulla))?.Contenuto;
+    public async Task<Stream?> Leggi(string percorso, CancellationToken annulla)
+    {
+        try
+        {
+            return await contenitore.GetBlobClient(percorso).OpenReadAsync(new BlobOpenReadOptions(allowModifications: false), annulla);
+        }
+        catch (RequestFailedException e) when (e.Status == 404)
+        {
+            return null;
+        }
+    }
 
-    public async Task<FileAperto?> Apri(string percorso, CancellationToken annulla)
+    public async Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla)
     {
         try
         {
@@ -32,41 +43,37 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
 
             // Legge a blocchi, tutti della stessa versione: se il file cambia a metà la lettura fallisce.
             var opzioni = new BlobOpenReadOptions(allowModifications: false) { Conditions = new BlobRequestConditions { IfMatch = proprieta.ETag } };
-            return new FileAperto(await blob.OpenReadAsync(opzioni, annulla), proprieta.ContentLength, proprieta.ETag.ToString());
+            await using var contenuto = await blob.OpenReadAsync(opzioni, annulla);
+            return await esame(new FileAperto(contenuto, proprieta.ContentLength, proprieta.ETag.ToString()));
         }
-        catch (RequestFailedException e) when (e.Status == 404)
+        catch (RequestFailedException e) when (e.Status is 404 or 412)
         {
-            return null;
+            throw new FileCambiato(mancante: e.Status == 404);
         }
     }
 
-    public async Task<bool> Copia(string origine, string versione, string destinazione, CancellationToken annulla)
+    /// <summary>
+    /// "Copy Blob From URL", che è sincrona fino a 256 MiB. "Copy Blob" non promette tempi, nemmeno
+    /// per file piccoli, e intanto lascia una destinazione vuota.
+    /// </summary>
+    public async Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla)
     {
         try
         {
-            // Nello stesso account l'origine si legge con le stesse credenziali: non serve firmarla.
             var nuovo = contenitore.GetBlobClient(destinazione);
-            await nuovo.StartCopyFromUriAsync(
-                contenitore.GetBlobClient(origine).Uri,
-                new BlobCopyFromUriOptions { SourceConditions = new BlobRequestConditions { IfMatch = new ETag(versione) } },
-                annulla);
-
-            // Di solito è già finita. Si guarda la destinazione, e non questa copia: due richieste
-            // uguali insieme si sovrascrivono a vicenda, con lo stesso contenuto.
-            while (true)
+            var firmata = await Firma(new BlobSasBuilder(BlobSasPermissions.Read, orologio.GetUtcNow() + DurataCopia), origine, annulla);
+            await nuovo.SyncCopyFromUriAsync(new Uri(firmata), new BlobCopyFromUriOptions
             {
-                BlobProperties proprieta = await nuovo.GetPropertiesAsync(cancellationToken: annulla);
-                if (proprieta.BlobCopyStatus != CopyStatus.Pending)
-                {
-                    return proprieta.BlobCopyStatus == CopyStatus.Success;
-                }
+                SourceConditions = new BlobRequestConditions { IfMatch = new ETag(versione) },
+                DestinationConditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
+            }, annulla);
 
-                await Task.Delay(250, annulla);
-            }
+            BlobProperties proprieta = await nuovo.GetPropertiesAsync(cancellationToken: annulla);
+            return proprieta.BlobCopyStatus == CopyStatus.Success ? proprieta.ContentLength : throw new IOException("Copia non conclusa");
         }
         catch (RequestFailedException e) when (e.Status is 404 or 409 or 412)
         {
-            return false;
+            throw new FileCambiato(mancante: e.Status == 404);
         }
     }
 
@@ -91,10 +98,21 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
 
     public async Task EliminaCartella(string cartella, CancellationToken annulla)
     {
-        await foreach (var blob in contenitore.GetBlobsAsync(new GetBlobsOptions { Prefix = cartella }, annulla))
+        foreach (var percorso in await Elenca(cartella, annulla))
         {
-            await Elimina(blob.Name, annulla);
+            await Elimina(percorso, annulla);
         }
+    }
+
+    public async Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla)
+    {
+        var percorsi = new List<string>();
+        await foreach (var blob in contenitore.GetBlobsAsync(new GetBlobsOptions { Prefix = inizio }, annulla))
+        {
+            percorsi.Add(blob.Name);
+        }
+
+        return percorsi;
     }
 
     public void Dispose() => rinnovo.Dispose();

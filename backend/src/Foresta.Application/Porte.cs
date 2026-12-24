@@ -41,9 +41,12 @@ public interface IDeposito
 }
 
 /// <param name="Versione">Cambia se il file viene riscritto.</param>
-public sealed record FileAperto(Stream Contenuto, long Byte, string Versione) : IAsyncDisposable
+public sealed record FileAperto(Stream Contenuto, long Byte, string Versione);
+
+/// <summary>Il file non c'è, non c'è più o è stato riscritto mentre lo si usava.</summary>
+public sealed class FileCambiato(bool mancante) : Exception
 {
-    public ValueTask DisposeAsync() => Contenuto.DisposeAsync();
+    public bool Mancante { get; } = mancante;
 }
 
 /// <summary>Dove e come inviare un file. L'URL non va mai nei log.</summary>
@@ -57,10 +60,16 @@ public interface IArchivioFile
 
     Task<Stream?> Leggi(string percorso, CancellationToken annulla);
 
-    Task<FileAperto?> Apri(string percorso, CancellationToken annulla);
+    /// <summary>Legge una sola versione del file, dall'inizio alla fine di `esame`.</summary>
+    /// <exception cref="FileCambiato" />
+    Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla);
 
-    /// <summary>Falso se l'origine non è più alla versione indicata, o non c'è.</summary>
-    Task<bool> Copia(string origine, string versione, string destinazione, CancellationToken annulla);
+    /// <summary>
+    /// Copia quella versione dell'origine su un nome nuovo. Torna a copia conclusa, con la dimensione
+    /// della destinazione; se non si conclude lancia un'eccezione.
+    /// </summary>
+    /// <exception cref="FileCambiato">Anche se la destinazione esiste già.</exception>
+    Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla);
 
     /// <summary>URL che permette di scrivere quel solo file.</summary>
     Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla);
@@ -73,6 +82,9 @@ public interface IArchivioFile
 
     /// <summary>Elimina tutti i file il cui percorso inizia con `cartella`.</summary>
     Task EliminaCartella(string cartella, CancellationToken annulla);
+
+    /// <summary>Percorsi dei file che iniziano così.</summary>
+    Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla);
 }
 
 /// <summary>

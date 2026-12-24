@@ -60,6 +60,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(s => new DepositoFragile(
                     new DepositoCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database))));
                 servizi.AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
+                servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
+                    new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>())));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(
                     new CodaAzure(s.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>().GetQueueClient(CodaAzure.Nome))));
             }
@@ -69,7 +71,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(new DepositoFragile(deposito));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(null));
-                servizi.AddSingleton<IArchivioFile, ArchivioInMemoria>();
+                servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
         });
     }
@@ -93,13 +95,16 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
 
-    internal IArchivioFile Archivio => Services.GetRequiredService<IArchivioFile>();
+    internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
+
+    /// <summary>Nullo sugli emulatori.</summary>
+    internal ArchivioInMemoria? Memoria => Archivio.Vero as ArchivioInMemoria;
 
     /// <summary>Invia il file come farebbe l'app: all'URL firmato e con le sole intestazioni ricevute.</summary>
     public async Task<bool> Carica(JsonNode caricamento, byte[] dati)
     {
         var url = (string)caricamento["url"]!;
-        if (Archivio is ArchivioInMemoria memoria)
+        if (Memoria is { } memoria)
         {
             memoria.File[url["memoria:".Length..]] = dati;
             return true;
@@ -118,7 +123,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task<byte[]> Scarica(JsonNode lettura)
     {
         var url = (string)lettura["url"]!;
-        if (Archivio is ArchivioInMemoria memoria)
+        if (Memoria is { } memoria)
         {
             return memoria.File[url["memoria:".Length..]];
         }

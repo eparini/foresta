@@ -92,10 +92,13 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
             new QueryDefinition($"SELECT VALUE COUNT(1) {condizioni}"), new PartitionKey(famigliaId), Intero, annulla)).Sum();
     }
 
-    public async Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, CancellationToken annulla) =>
+    public async Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla) =>
         (await Contenitore.Cerca(
-            new QueryDefinition($"SELECT c.id {Attivi} AND c.file.sha256 = @sha256 AND c.id != @escluso AND (c.stato != 'in_caricamento' OR c.creatoDa = @lettore)")
-                .WithParameter("@sha256", sha256).WithParameter("@lettore", lettore).WithParameter("@escluso", escluso),
+            new QueryDefinition($"""
+                SELECT c.id {Attivi} AND c.file.sha256 = @sha256 AND c.id != @escluso
+                AND (c.stato != 'in_caricamento' OR (c.creatoDa = @lettore AND c.caricamentoScadeIl > @adesso))
+                """)
+                .WithParameter("@sha256", sha256).WithParameter("@lettore", lettore).WithParameter("@escluso", escluso).WithParameter("@adesso", Testo(adesso)),
             new PartitionKey(famigliaId), Id, annulla)).Order(StringComparer.Ordinal).FirstOrDefault();
 
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
@@ -121,13 +124,16 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
             """, istante, adesso, annulla);
 
     public Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
-        DiTutti("FROM c WHERE c.tipo = 'cancellazione' AND c.cancellatoIl <= @istante", istante, null, annulla);
+        DiTutti("FROM c WHERE c.tipo = 'cancellazione' AND c.fileCancellatiIl = null AND c.cancellatoIl <= @istante", istante, null, annulla);
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti("FROM c WHERE c.tipo = 'riordino' AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
 
     private Container Contenitore => database.GetContainer(SchemaDatabase.ContenitoreDi(typeof(Contenuto)));
 
-    private Task<IReadOnlyList<RiferimentoContenuto>> DiTutti(string condizioni, DateTimeOffset istante, DateTimeOffset? adesso, CancellationToken annulla)
+    private Task<IReadOnlyList<RiferimentoContenuto>> DiTutti(string condizioni, DateTimeOffset istante, DateTimeOffset? adesso, CancellationToken annulla, string id = "id")
     {
-        var query = new QueryDefinition($"SELECT c.famigliaId, c.id {condizioni}").WithParameter("@istante", Testo(istante));
+        var query = new QueryDefinition($"SELECT c.famigliaId, c.{id} AS id {condizioni}").WithParameter("@istante", Testo(istante));
         if (adesso is { } ora)
         {
             query.WithParameter("@adesso", Testo(ora));

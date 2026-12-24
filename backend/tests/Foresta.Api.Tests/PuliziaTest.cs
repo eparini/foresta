@@ -69,20 +69,86 @@ public class PuliziaTest
 
         // Un invio arrivato a cancellazione avvenuta: i file si cancellano quando nessun URL vale più.
         await ambiente.Carica(inSospeso, [1, 2, 3]);
-        var originale = $"{famigliaId}/{vecchio}/originale.bin";
-        Assert.NotNull(await ambiente.Archivio.Apri(originale, Annulla).ContinueWith(a => Chiudi(a.Result)));
+        Assert.Single(await ambiente.Archivio.Elenca($"{famigliaId}/{vecchio}/originale-", Annulla));
         ambiente.Orologio.Avanza(CancellazioneContenuto.Attesa);
         Assert.Empty((await Esegui(ambiente)).Falliti);
-        Assert.Null(await ambiente.Archivio.Apri(originale, Annulla));
-        Assert.Null(await ambiente.Archivio.Apri($"{famigliaId}/{incompleto}/caricamento", Annulla));
-        Assert.Null(await ambiente.Deposito.Leggi<CancellazioneContenuto>(famigliaId, vecchio, Annulla));
+        Assert.Empty(await ambiente.Archivio.Elenca($"{famigliaId}/", Annulla));
+        Assert.True((await ambiente.Deposito.Leggi<CancellazioneContenuto>(famigliaId, vecchio, Annulla))!.Valore.Ttl > 24 * 60 * 60);
         Assert.Equal(0, (await Esegui(ambiente)).CartelleCancellate);
+    }
 
-        static string? Chiudi(FileAperto? file)
+    [Fact] // SPEC 7.2: la chiave di idempotenza vale 24 ore
+    public async Task Un_contenuto_cancellato_non_rinasce_ripetendo_la_richiesta()
+    {
+        await using var ambiente = await Prepara();
+        VaiAlle(ambiente, 12);
+        var (anna, _) = await ambiente.EntraConFamiglia();
+        var chiave = Persona.NuovaChiave();
+        var nota = new { origine = "scritta", nota = new { testo = "da dimenticare" } };
+        var id = (string)(await anna.Ok(HttpMethod.Post, "/v1/contenuti", nota, chiave))["contenuto"]!["id"]!;
+        await anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+        await anna.Ok(HttpMethod.Delete, "/v1/cestino");
+        for (var ore = 0; ore < 23; ore += 11)
         {
-            file?.Contenuto.Dispose();
-            return file?.Versione;
+            ambiente.Orologio.Avanza(TimeSpan.FromHours(11));
+            Assert.Empty((await Esegui(ambiente)).Falliti);
+            await anna.Accedi();
+            await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, "/v1/contenuti", nota, chiave);
         }
+    }
+
+    [Fact] // SPEC 7.1
+    public async Task I_resti_di_un_caricamento_accettato_si_cancellano_e_l_originale_resta()
+    {
+        await using var ambiente = await Prepara();
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        var cartella = $"{famiglia["id"]}/";
+        var dati = RandomNumberGenerator.GetBytes(100);
+        var (id, caricamento) = await Crea(anna, dati);
+        await ambiente.Carica(caricamento, dati);
+        await anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/completa");
+        var originale = Assert.Single(await ambiente.Archivio.Elenca(cartella, Annulla));
+
+        // Un invio tardivo e la copia di una `completa` interrotta.
+        await ambiente.Carica(caricamento, [1, 2, 3]);
+        await ambiente.Archivio.Salva($"{cartella}{id}/originale-{Identificativo.Nuovo(DateTimeOffset.UtcNow)}.bin", [4], "application/x-prova", Annulla);
+        await ambiente.Archivio.Salva($"{cartella}{id}/testo.json", [5], "application/json", Annulla);
+        Assert.Empty((await Esegui(ambiente)).Falliti);
+        Assert.Equal(4, (await ambiente.Archivio.Elenca(cartella, Annulla)).Count);
+
+        ambiente.Orologio.Avanza(RiordinoFile.Attesa);
+        var esito = await Esegui(ambiente);
+        Assert.Empty(esito.Falliti);
+        Assert.True(esito.Riordinati >= 1);
+        Assert.Equal([originale, $"{cartella}{id}/testo.json"], (await ambiente.Archivio.Elenca(cartella, Annulla)).Order(StringComparer.Ordinal));
+        await anna.Accedi();
+        Assert.Equal(dati, await ambiente.Scarica(await anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}/file")));
+        Assert.Equal(0, (await Esegui(ambiente)).Riordinati);
+    }
+
+    [Fact] // F-ACQ-10
+    public async Task Un_invio_abbandonato_smette_di_contare_come_doppione_quando_scade_il_suo_url()
+    {
+        await using var ambiente = await Prepara();
+        var (anna, _) = await ambiente.EntraConFamiglia();
+        var dati = RandomNumberGenerator.GetBytes(100);
+        var (id, _) = await Crea(anna, dati);
+        var corpo = new
+        {
+            origine = "file",
+            file = new { nomeOriginale = "x.bin", mime = "application/x-prova", @byte = dati.Length, sha256 = Convert.ToHexStringLower(SHA256.HashData(dati)) },
+        };
+        Task Rifiutato() => anna.Rifiutata(HttpStatusCode.Conflict, "file_gia_presente", HttpMethod.Post, "/v1/contenuti", corpo, Persona.NuovaChiave());
+
+        ambiente.Orologio.Avanza(TimeSpan.FromMinutes(14));
+        await Rifiutato();
+        await anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/caricamento");
+        ambiente.Orologio.Avanza(TimeSpan.FromMinutes(14));
+        await anna.Accedi();
+        await Rifiutato();
+        ambiente.Orologio.Avanza(TimeSpan.FromMinutes(2));
+        await Crea(anna, dati);
+        await Rifiutato();
     }
 
     [Fact]

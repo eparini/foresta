@@ -102,8 +102,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
             tutti.Count - attivi.Count);
     }
 
-    public async Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, CancellationToken annulla) =>
-        (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Id != escluso && c.File?.Sha256 == sha256 && Visibile(c, lettore)))
+    public async Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla) =>
+        (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Id != escluso && c.File?.Sha256 == sha256
+            && (c.Stato != StatoContenuto.InCaricamento || (c.CreatoDa == lettore && c.CaricamentoScadeIl > adesso))))
             .Select(d => d.Valore.Id).Order(StringComparer.Ordinal).FirstOrDefault();
 
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
@@ -125,7 +126,10 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
             c => c.FamigliaId);
 
     public Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
-        DiTutti<CancellazioneContenuto>(c => c.CancellatoIl <= istante, c => c.FamigliaId);
+        DiTutti<CancellazioneContenuto>(c => c.FileCancellatiIl is null && c.CancellatoIl <= istante, c => c.FamigliaId);
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
     private static bool Visibile(Contenuto c, string lettore) => c.Stato != StatoContenuto.InCaricamento || c.CreatoDa == lettore;
 
@@ -162,19 +166,15 @@ internal sealed class ArchivioInMemoria : IArchivioFile
     public Task<Stream?> Leggi(string percorso, CancellationToken annulla) =>
         Task.FromResult<Stream?>(File.TryGetValue(percorso, out var dati) ? new MemoryStream(dati) : null);
 
-    public Task<FileAperto?> Apri(string percorso, CancellationToken annulla) =>
-        Task.FromResult(File.TryGetValue(percorso, out var dati) ? new FileAperto(new MemoryStream(dati), dati.Length, Versione(dati)) : null);
+    public Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla) =>
+        File.TryGetValue(percorso, out var dati)
+            ? esame(new FileAperto(new MemoryStream(dati), dati.Length, Versione(dati)))
+            : throw new FileCambiato(mancante: true);
 
-    public Task<bool> Copia(string origine, string versione, string destinazione, CancellationToken annulla)
-    {
-        var valida = File.TryGetValue(origine, out var dati) && Versione(dati) == versione;
-        if (valida)
-        {
-            File[destinazione] = dati!;
-        }
-
-        return Task.FromResult(valida);
-    }
+    public Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla) =>
+        !File.TryGetValue(origine, out var dati) ? throw new FileCambiato(mancante: true)
+        : Versione(dati) != versione || !File.TryAdd(destinazione, dati) ? throw new FileCambiato(mancante: false)
+        : Task.FromResult((long)dati.Length);
 
     public Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
         Task.FromResult(new Caricamento($"memoria:{percorso}", new Dictionary<string, string> { ["Content-Type"] = mime }, scadeIl));
@@ -192,6 +192,53 @@ internal sealed class ArchivioInMemoria : IArchivioFile
 
     public Task EliminaCartella(string cartella, CancellationToken annulla) =>
         Task.WhenAll(File.Keys.Where(p => p.StartsWith(cartella, StringComparison.Ordinal)).Select(p => Elimina(p, annulla)));
+
+    public Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<string>>([.. File.Keys.Where(p => p.StartsWith(inizio, StringComparison.Ordinal))]);
+}
+
+/// <summary>Permette di fermare una lettura e di cambiare l'esito di una copia, per simularle lente o fallite.</summary>
+internal sealed class ArchivioFragile(IArchivioFile vero) : IArchivioFile
+{
+    private Func<Func<Task<long>>, Task<long>>? prossimaCopia;
+    private Func<Task>? prossimoEsame;
+
+    public IArchivioFile Vero => vero;
+
+    /// <summary>Vale per una sola copia. Riceve la copia vera, da eseguire quando e se serve.</summary>
+    public Func<Func<Task<long>>, Task<long>> ProssimaCopia { set => prossimaCopia = value; }
+
+    /// <summary>Vale per un solo esame, tra l'apertura del file e la sua lettura.</summary>
+    public Func<Task> ProssimoEsame { set => prossimoEsame = value; }
+
+    public Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla)
+    {
+        Task<long> Vera() => vero.Copia(origine, versione, destinazione, annulla);
+        return Interlocked.Exchange(ref prossimaCopia, null) is { } finta ? finta(Vera) : Vera();
+    }
+
+    public Task Salva(string percorso, byte[] dati, string mime, CancellationToken annulla) => vero.Salva(percorso, dati, mime, annulla);
+
+    public Task<Stream?> Leggi(string percorso, CancellationToken annulla) => vero.Leggi(percorso, annulla);
+
+    public Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla) =>
+        vero.Esamina(percorso, async aperto =>
+        {
+            await (Interlocked.Exchange(ref prossimoEsame, null)?.Invoke() ?? Task.CompletedTask);
+            return await esame(aperto);
+        }, annulla);
+
+    public Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        vero.FirmaScrittura(percorso, mime, scadeIl, annulla);
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        vero.FirmaLettura(percorso, mime, scadeIl, annulla);
+
+    public Task Elimina(string percorso, CancellationToken annulla) => vero.Elimina(percorso, annulla);
+
+    public Task EliminaCartella(string cartella, CancellationToken annulla) => vero.EliminaCartella(cartella, annulla);
+
+    public Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla) => vero.Elenca(inizio, annulla);
 }
 
 /// <summary>Il token di prova è l'email: chi la scrive è quella persona.</summary>

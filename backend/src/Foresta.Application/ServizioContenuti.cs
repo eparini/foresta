@@ -16,6 +16,10 @@ public sealed class FileGiaPresente(string contenutoId) : Exception("file_gia_pr
 /// <param name="Caricamento">Nullo quando non c'è un file da inviare.</param>
 public sealed record ContenutoCreato(Documento<Contenuto> Contenuto, Caricamento? Caricamento);
 
+/// <param name="Nomi">Di tutti i membri, anche di chi è stato rimosso (F-NUC-08).</param>
+/// <param name="NonAttivi">Membri rimossi e aree archiviate, da non proporre in una domanda (F-CAT-03).</param>
+public sealed record Riferimenti(IReadOnlyDictionary<string, string> Nomi, IReadOnlySet<string> NonAttivi);
+
 public sealed record PaginaContenuti(IReadOnlyList<Documento<Contenuto>> Voci, string? CursoreSuccessivo);
 
 /// <summary>Acquisizione, consultazione e correzione dei contenuti (SPEC 4.2, 4.3, 4.9, 8.1).</summary>
@@ -38,7 +42,7 @@ public sealed class ServizioContenuti(
         {
             if (await deposito.Leggi<Contenuto>(famigliaId, id, annulla) is { } esistente)
             {
-                return esistente;
+                return esistente.Valore.Stato == StatoContenuto.InCaricamento ? await Rinnova(esistente, annulla) : esistente;
             }
 
             if (await deposito.Leggi<CancellazioneContenuto>(famigliaId, id, annulla) is not null)
@@ -54,7 +58,7 @@ public sealed class ServizioContenuti(
                 var impronta = await deposito.Leggi<ImprontaFile>(famigliaId, sha256, annulla);
                 // Si esclude questo stesso contenuto, che una richiesta uguale può aver appena creato.
                 if (!nuovo.File!.ConsentiDoppione
-                    && await ricerca.Doppione(famigliaId, contenuto.CreatoDa, sha256, id, annulla) is { } altro)
+                    && await ricerca.Doppione(famigliaId, contenuto.CreatoDa, sha256, id, adesso, annulla) is { } altro)
                 {
                     throw new FileGiaPresente(altro);
                 }
@@ -81,10 +85,14 @@ public sealed class ServizioContenuti(
     /// <summary>F-ACQ-08.</summary>
     public async Task<Caricamento> RinnovaCaricamento(Chiamante chi, string contenutoId, CancellationToken annulla)
     {
-        var contenuto = (await deposito.Trova(chi, contenutoId, annulla)).Valore;
-        return contenuto.Stato == StatoContenuto.InCaricamento
-            ? await Firma(contenuto, annulla)
-            : throw RegolaViolata.StatoNonCompatibile();
+        var rinnovato = await Ripetizioni.SuConflitto(async () =>
+        {
+            var letto = await deposito.Trova(chi, contenutoId, annulla);
+            return letto.Valore.Stato == StatoContenuto.InCaricamento
+                ? await Rinnova(letto, annulla)
+                : throw RegolaViolata.StatoNonCompatibile();
+        });
+        return await Firma(rinnovato.Valore, annulla);
     }
 
     /// <summary>SPEC 8.1, passo 4. Ripeterla dopo un successo rimette in coda, se il worker non ha ancora iniziato.</summary>
@@ -93,17 +101,11 @@ public sealed class ServizioContenuti(
         var completato = await Ripetizioni.SuConflitto(async () =>
         {
             var letto = await deposito.Trova(chi, contenutoId, annulla);
-            if (letto.Valore.Stato != StatoContenuto.InCaricamento)
-            {
-                return letto;
-            }
-
-            var verificato = await Verifica(letto.Valore, annulla);
-            return await Salva(letto, verificato.AvviaElaborazione(orologio.GetUtcNow()), annulla);
+            return letto.Valore.Stato == StatoContenuto.InCaricamento ? await Accetta(chi, letto, annulla) : letto;
         });
 
         await AccodaSeInCoda(completato.Valore);
-        await file.Elimina(PercorsiFile.Caricamento(completato.Valore), CancellationToken.None);
+        await EliminaSePossibile(PercorsiFile.Caricamento(completato.Valore));
         return completato;
     }
 
@@ -123,9 +125,16 @@ public sealed class ServizioContenuti(
 
     public Task<Conteggi> Conta(Chiamante chi, CancellationToken annulla) => ricerca.Conta(chi.FamigliaId, annulla);
 
-    /// <summary>Nomi degli autori, anche di chi è stato rimosso (F-NUC-08).</summary>
-    public async Task<IReadOnlyDictionary<string, string>> Nomi(Chiamante chi, CancellationToken annulla) =>
-        (await deposito.Elenca<Membro>(chi.FamigliaId, annulla)).ToDictionary(m => m.Valore.Id, m => m.Valore.Nome);
+    /// <summary>Ciò che serve per mostrare quei contenuti.</summary>
+    public async Task<Riferimenti> Riferimenti(Chiamante chi, IEnumerable<Documento<Contenuto>> contenuti, CancellationToken annulla)
+    {
+        var membri = await deposito.Elenca<Membro>(chi.FamigliaId, annulla);
+        var aree = contenuti.Any(c => c.Valore.DomandaVerifica?.Campo == "areeIds") ? await deposito.Elenca<Area>(chi.FamigliaId, annulla) : [];
+        return new Riferimenti(
+            membri.ToDictionary(m => m.Valore.Id, m => m.Valore.Nome),
+            membri.Where(m => m.Valore.RimossoIl is not null).Select(m => m.Valore.Id)
+                .Concat(aree.Where(a => a.Valore.Archiviata).Select(a => a.Valore.Id)).ToHashSet());
+    }
 
     /// <summary>F-CAT-05, F-CAT-03.</summary>
     public async Task<Documento<Contenuto>> Modifica(
@@ -169,8 +178,8 @@ public sealed class ServizioContenuti(
     }
 
     /// <summary>
-    /// F-CAT-06. Ammessa anche per un contenuto già in coda: se l'accodamento di prima è fallito,
-    /// ripeterla è il modo di rimediare.
+    /// F-CAT-06. Per un contenuto ancora in coda rimanda solo il messaggio: è il modo di rimediare a
+    /// un accodamento fallito.
     /// </summary>
     public async Task<Documento<Contenuto>> Riprova(Chiamante chi, string contenutoId, CancellationToken annulla)
     {
@@ -222,6 +231,7 @@ public sealed class ServizioContenuti(
             Titolo = dati?.NomeOriginale ?? InizioDi(testo!),
             Testo = testo,
             File = dati,
+            CaricamentoScadeIl = dati is null ? null : adesso + DurataScrittura,
             PersoneIds = persone,
             AreeIds = aree,
 
@@ -236,30 +246,88 @@ public sealed class ServizioContenuti(
     }
 
     /// <summary>
-    /// Confronta il file ricevuto con quello dichiarato e ne fa l'originale. La copia riguarda la
-    /// versione appena verificata: se intanto è cambiata si ricomincia.
+    /// Verifica, copia e salva. Più `completa` possono sovrapporsi: ognuna lavora su una propria
+    /// copia e vale quella della prima che salva il contenuto.
     /// </summary>
+    private async Task<Documento<Contenuto>> Accetta(Chiamante chi, Documento<Contenuto> letto, CancellationToken annulla)
+    {
+        Contenuto verificato;
+        try
+        {
+            verificato = await Verifica(letto.Valore, annulla);
+        }
+        catch (Exception e) when (e is FileCambiato or RegolaViolata)
+        {
+            // Chi arriva primo elimina il caricamento, e l'app può riscriverlo: prima di dare torto
+            // al file si guarda se il contenuto è già stato accettato.
+            var attuale = await deposito.Trova(chi, letto.Valore.Id, annulla);
+            if (attuale.Valore.Stato != StatoContenuto.InCaricamento)
+            {
+                return attuale;
+            }
+
+            if (e is not FileCambiato cambiato)
+            {
+                throw;
+            }
+
+            throw cambiato.Mancante ? new RegolaViolata("file_mancante") : new ConflittoScrittura();
+        }
+
+        var adesso = orologio.GetUtcNow();
+        var nuovo = verificato.AvviaElaborazione(adesso) with { CaricamentoScadeIl = null };
+        try
+        {
+            var etag = await deposito.Scrivi(
+                nuovo.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag), new Scrittura.Crea(RiordinoFile.Di(nuovo, adesso))], annulla);
+            return new Documento<Contenuto>(nuovo, etag[0]);
+        }
+        catch (ConflittoScrittura)
+        {
+            // Un conflitto può nascondere una scrittura riuscita con la risposta persa: la propria copia
+            // si elimina solo se il contenuto ne indica un'altra. Nel dubbio ci pensa il job.
+            if ((await deposito.Leggi<Contenuto>(nuovo.FamigliaId, nuovo.Id, annulla))?.Valore.File?.Versione is { } accettata
+                && accettata != nuovo.File!.Versione)
+            {
+                await EliminaSePossibile(PercorsiFile.Originale(nuovo));
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Confronta il file ricevuto con quello dichiarato e ne fa una copia che nessun URL può toccare.</summary>
     private async Task<Contenuto> Verifica(Contenuto contenuto, CancellationToken annulla)
     {
         var dichiarato = contenuto.File!;
         var origine = PercorsiFile.Caricamento(contenuto);
-        await using var ricevuto = await file.Apri(origine, annulla) ?? throw new RegolaViolata("file_mancante");
-        if (ricevuto.Byte != dichiarato.Byte)
+        var (versione, sha256, inizio) = await file.Esamina(origine, async ricevuto =>
         {
-            throw NonCorrispondente();
-        }
-
-        var (sha256, inizio) = await Impronta(ricevuto.Contenuto, annulla);
+            var (impronta, primi) = ricevuto.Byte == dichiarato.Byte ? await Impronta(ricevuto.Contenuto, annulla) : throw NonCorrispondente();
+            return (ricevuto.Versione, impronta, primi);
+        }, annulla);
         var mime = FormatoFile.Riconosci(inizio, dichiarato.Mime, dichiarato.NomeOriginale);
         if (sha256 != dichiarato.Sha256 || mime is null || dichiarato.Byte > FormatoFile.ByteMassimi(FormatoFile.CategoriaDi(mime)))
         {
             throw NonCorrispondente();
         }
 
-        var verificato = contenuto with { Categoria = FormatoFile.CategoriaDi(mime), File = dichiarato with { Mime = mime } };
-        return await file.Copia(origine, ricevuto.Versione, PercorsiFile.Originale(verificato), annulla)
-            ? verificato
-            : throw new ConflittoScrittura();
+        var verificato = contenuto with
+        {
+            Categoria = FormatoFile.CategoriaDi(mime),
+            File = dichiarato with { Mime = mime, Versione = Identificativo.Nuovo(orologio.GetUtcNow()) },
+        };
+        var copia = PercorsiFile.Originale(verificato);
+        try
+        {
+            var copiati = await file.Copia(origine, versione, copia, annulla);
+            return copiati == dichiarato.Byte ? verificato : throw new IOException("Copia incompleta");
+        }
+        catch
+        {
+            await EliminaSePossibile(copia);
+            throw;
+        }
 
         static RegolaViolata NonCorrispondente() => new("file_non_corrispondente");
     }
@@ -286,8 +354,25 @@ public sealed class ServizioContenuti(
         }
     }
 
+    /// <summary>Un file avanzato lo elimina il job: non è un motivo per far fallire la richiesta.</summary>
+    private async Task EliminaSePossibile(string percorso)
+    {
+        try
+        {
+            await file.Elimina(percorso, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Vedi Pulizia.
+        }
+    }
+
+    /// <summary>La scadenza si salva prima di firmare: chi cerca doppioni sa se l'invio è ancora possibile.</summary>
+    private Task<Documento<Contenuto>> Rinnova(Documento<Contenuto> letto, CancellationToken annulla) =>
+        Salva(letto, letto.Valore with { CaricamentoScadeIl = orologio.GetUtcNow() + DurataScrittura }, annulla);
+
     private Task<Caricamento> Firma(Contenuto contenuto, CancellationToken annulla) =>
-        file.FirmaScrittura(PercorsiFile.Caricamento(contenuto), contenuto.File!.Mime, orologio.GetUtcNow() + DurataScrittura, annulla);
+        file.FirmaScrittura(PercorsiFile.Caricamento(contenuto), contenuto.File!.Mime, contenuto.CaricamentoScadeIl!.Value, annulla);
 
     private async Task<Documento<Contenuto>> Salva(Documento<Contenuto> letto, Contenuto nuovo, CancellationToken annulla) =>
         new(nuovo, (await deposito.Scrivi(nuovo.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag)], annulla))[0]);

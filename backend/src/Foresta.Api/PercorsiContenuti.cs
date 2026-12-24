@@ -26,8 +26,8 @@ internal static class PercorsiContenuti
         {
             var chi = http.Chiamante();
             var pagina = await servizio.Elenca(chi, filtri.Convalida(chi), filtri.Cursore, annulla);
-            var nomi = await servizio.Nomi(chi, annulla);
-            return new VistaPagina(pagina.Voci.Select(v => VistaSintesi.Di(v, nomi)), pagina.CursoreSuccessivo);
+            var riferimenti = await servizio.Riferimenti(chi, pagina.Voci, annulla);
+            return new VistaPagina(pagina.Voci.Select(v => VistaSintesi.Di(v, riferimenti)), pagina.CursoreSuccessivo);
         }).WithName("elencaContenuti");
 
         contenuti.MapPost("", async (NuovoContenuto corpo, HttpContext http, ServizioContenuti servizio, CancellationToken annulla) =>
@@ -71,7 +71,7 @@ internal static class PercorsiContenuti
     }
 
     private static async Task<VistaContenuto> Vista(ServizioContenuti servizio, HttpContext http, Documento<Contenuto> contenuto, CancellationToken annulla) =>
-        VistaContenuto.Di(contenuto, await servizio.Nomi(http.Chiamante(), annulla));
+        VistaContenuto.Di(contenuto, await servizio.Riferimenti(http.Chiamante(), [contenuto], annulla));
 
     private static IResult Accettato(VistaContenuto contenuto) => Results.Json(contenuto, statusCode: StatusCodes.Status202Accepted);
 }

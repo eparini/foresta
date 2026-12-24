@@ -87,11 +87,7 @@ public class ContenutiTest(Ambiente ambiente)
     [Fact] // SPEC 11: un URL firmato apre solo quel file e solo per quello scopo
     public async Task Un_url_firmato_vale_per_un_solo_file_e_un_solo_uso()
     {
-        if (ambiente.Archivio is ArchivioInMemoria)
-        {
-            return;
-        }
-
+        Assert.SkipWhen(ambiente.Memoria is not null, "In memoria non ci sono firme: serve FORESTA_EMULATORI=1");
         var (anna, _) = await ambiente.EntraConFamiglia();
         var dati = Pdf();
         var primo = await anna.Crea(Contenuti, File(dati));
@@ -115,6 +111,174 @@ public class ContenutiTest(Ambiente ambiente)
         Assert.False(await ambiente.Carica(lettura, dati));
     }
 
+    private async Task<string[]> FileDi(JsonObject famiglia, string id) =>
+        [.. await ambiente.Archivio.Elenca($"{famiglia["id"]}/{id}/", TestContext.Current.CancellationToken)];
+
+    [Fact] // SPEC 8.1
+    public async Task Piu_completa_sovrapposte_riescono_tutte()
+    {
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        var annulla = TestContext.Current.CancellationToken;
+        foreach (var attesa in new[] { 0, 30, 60, 120 })
+        {
+            byte[] dati = [.. Pdf(), .. RandomNumberGenerator.GetBytes(20 * 1024 * 1024)];
+            var creato = await anna.Crea(Contenuti, File(dati));
+            var id = Id(creato["contenuto"]!);
+            Assert.True(await ambiente.Carica(creato["caricamento"]!, dati));
+            var esiti = await Task.WhenAll(Enumerable.Range(0, 6).Select(async i =>
+            {
+                await Task.Delay(i * attesa, annulla);
+                return await anna.Ok(HttpMethod.Post, $"{Contenuti}/{id}/completa");
+            }));
+            Assert.Single(esiti.Select(e => e.ToJsonString()).Distinct());
+            Assert.Equal(dati, await ambiente.Scarica(await anna.Ok(HttpMethod.Get, $"{Contenuti}/{id}/file")));
+            Assert.Single(await FileDi(famiglia, id));
+        }
+    }
+
+    [Theory] // SPEC 8.1
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_lettura_superata_da_un_altra_completa_restituisce_il_contenuto_accettato(bool riscritto)
+    {
+        await using var separato = new Ambiente();
+        var (anna, famiglia) = await separato.EntraConFamiglia();
+        byte[] dati = [.. Pdf(), .. RandomNumberGenerator.GetBytes(20 * 1024 * 1024)];
+        var creato = await anna.Crea(Contenuti, File(dati));
+        var percorso = $"{Contenuti}/{Id(creato["contenuto"]!)}";
+        await separato.Carica(creato["caricamento"]!, dati);
+
+        // La prima ha aperto il file; la seconda finisce e lo elimina, e magari l'app lo invia di nuovo.
+        var (aperto, libera) = (new TaskCompletionSource(), new TaskCompletionSource());
+        separato.Archivio.ProssimoEsame = () =>
+        {
+            aperto.SetResult();
+            return libera.Task;
+        };
+        var lenta = anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        await aperto.Task;
+        var svelta = await anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        if (riscritto)
+        {
+            await separato.Carica(creato["caricamento"]!, Pdf("altro"));
+        }
+
+        libera.SetResult();
+        Assert.Equal(svelta.ToJsonString(), (await lenta).ToJsonString());
+        Assert.Equal(dati, await separato.Scarica(await anna.Ok(HttpMethod.Get, $"{percorso}/file")));
+        Assert.Single(await separato.Archivio.Elenca($"{famiglia["id"]}/", TestContext.Current.CancellationToken));
+    }
+
+    [Fact] // SPEC 7.1
+    public async Task Una_copia_lenta_non_tocca_l_originale_gia_accettato()
+    {
+        await using var separato = new Ambiente();
+        var (anna, famiglia) = await separato.EntraConFamiglia();
+        var dati = Pdf();
+        var creato = await anna.Crea(Contenuti, File(dati));
+        var percorso = $"{Contenuti}/{Id(creato["contenuto"]!)}";
+        await separato.Carica(creato["caricamento"]!, dati);
+
+        // La prima ha già copiato, ma se ne accorge solo dopo che la seconda ha finito.
+        var (arrivata, libera) = (new TaskCompletionSource(), new TaskCompletionSource());
+        separato.Archivio.ProssimaCopia = async copia =>
+        {
+            var byteCopiati = await copia();
+            arrivata.SetResult();
+            await libera.Task;
+            return byteCopiati;
+        };
+        var lenta = anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        await arrivata.Task;
+        var svelta = await anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        libera.SetResult();
+        Assert.Equal(svelta.ToJsonString(), (await lenta).ToJsonString());
+        Assert.Equal(dati, await separato.Scarica(await anna.Ok(HttpMethod.Get, $"{percorso}/file")));
+        Assert.Single(await separato.Archivio.Elenca($"{famiglia["id"]}/", TestContext.Current.CancellationToken));
+    }
+
+    [Theory] // SPEC 7.1
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_copia_fallita_non_viene_accettata(bool vuota)
+    {
+        await using var separato = new Ambiente();
+        var (anna, famiglia) = await separato.EntraConFamiglia();
+        var dati = Pdf();
+        var creato = await anna.Crea(Contenuti, File(dati));
+        var percorso = $"{Contenuti}/{Id(creato["contenuto"]!)}";
+        await separato.Carica(creato["caricamento"]!, dati);
+
+        separato.Archivio.ProssimaCopia = async copia =>
+        {
+            await copia();
+            return vuota ? 0 : throw new IOException("Interrotta");
+        };
+        await anna.Rifiutata(HttpStatusCode.InternalServerError, "errore_interno", HttpMethod.Post, $"{percorso}/completa");
+        Assert.Equal("in_caricamento", (string)(await anna.Ok(HttpMethod.Get, percorso))["stato"]!);
+        Assert.EndsWith("/caricamento", Assert.Single(await separato.Archivio.Elenca($"{famiglia["id"]}/", TestContext.Current.CancellationToken)));
+        await anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        Assert.Equal(dati, await separato.Scarica(await anna.Ok(HttpMethod.Get, $"{percorso}/file")));
+    }
+
+    [Fact] // SPEC 7.1: il database ha salvato, ma chi ha scritto vede un conflitto
+    public async Task Una_risposta_persa_dal_database_non_fa_eliminare_l_originale()
+    {
+        await using var separato = new Ambiente();
+        var (anna, _) = await separato.EntraConFamiglia();
+        var dati = Pdf();
+        var creato = await anna.Crea(Contenuti, File(dati));
+        var percorso = $"{Contenuti}/{Id(creato["contenuto"]!)}";
+        await separato.Carica(creato["caricamento"]!, dati);
+        separato.Deposito.DopoScrittura = (typeof(Contenuto), () => throw new ConflittoScrittura());
+        await anna.Ok(HttpMethod.Post, $"{percorso}/completa");
+        Assert.Equal(dati, await separato.Scarica(await anna.Ok(HttpMethod.Get, $"{percorso}/file")));
+    }
+
+    [Fact] // F-CAT-06
+    public async Task Riprova_vale_dopo_un_errore_o_se_e_ancora_in_coda()
+    {
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        var nota = await AggiungiNota(anna, "ciao");
+        var percorso = $"{Contenuti}/{Id(nota)}";
+        Assert.Equal((string)nota["etag"]!, (string)(await anna.Ok(HttpMethod.Post, $"{percorso}/riprova"))["etag"]!);
+        Assert.Equal(2, ambiente.Coda.Volte(Id(nota)));
+
+        await ambiente.Cambia((string)famiglia["id"]!, Id(nota), c => c with { Elaborazione = c.Elaborazione with { Passo = PassoElaborazione.LetturaTesto } });
+        await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{percorso}/riprova");
+        await Cataloga(famiglia, nota);
+        await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{percorso}/riprova");
+        Assert.Equal(2, ambiente.Coda.Volte(Id(nota)));
+    }
+
+    [Fact] // F-CAT-03
+    public async Task Una_domanda_non_propone_membri_rimossi_o_aree_archiviate()
+    {
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        var annaId = (string)famiglia["membri"]![0]!["id"]!;
+        var lia = Id(await anna.Crea("/v1/famiglia/membri", new { nome = "Lia", colore = "sole" }));
+        var persone = await Aggiungi(anna, Pdf());
+        await Cataloga(famiglia, persone, new DomandaVerifica("d", "personeIds", "Per chi è?", [new("o1", "Anna", [annaId]), new("o2", "Lia", [lia]), new("o3", "Tutti", [])]));
+        var aree = await Aggiungi(anna, Pdf());
+        await Cataloga(famiglia, aree, new DomandaVerifica("d", "areeIds", "Dove va?", [new("o1", "Auto", ["area-auto"]), new("o2", "Casa e auto", ["area-casa", "area-auto"]), new("o3", "Casa", ["area-casa"])]));
+
+        static IEnumerable<string> Opzioni(JsonNode contenuto) => contenuto["domandaVerifica"]!["opzioni"]!.AsArray().Select(o => Id(o!));
+        Assert.Equal(["o1", "o2", "o3"], Opzioni(await anna.Ok(HttpMethod.Get, $"{Contenuti}/{Id(persone)}")));
+        Assert.Equal(["o1", "o2", "o3"], Opzioni(await anna.Ok(HttpMethod.Get, $"{Contenuti}/{Id(aree)}")));
+
+        await anna.Ok(HttpMethod.Delete, $"/v1/famiglia/membri/{lia}");
+        var auto = famiglia["aree"]!.AsArray().Single(a => Id(a!) == "area-auto")!;
+        await anna.Ok(HttpMethod.Patch, "/v1/famiglia/aree/area-auto", new { archiviata = true }, etag: (string)auto["etag"]!);
+        var letto = await anna.Ok(HttpMethod.Get, $"{Contenuti}/{Id(persone)}");
+        Assert.Equal(["o1", "o3"], Opzioni(letto));
+        Assert.Equal(["o3"], Opzioni(await anna.Ok(HttpMethod.Get, $"{Contenuti}/{Id(aree)}")));
+        var elenco = (await anna.Ok(HttpMethod.Get, Contenuti))["voci"]!.AsArray().ToDictionary(v => Id(v!), v => Opzioni(v!));
+        Assert.Equal(["o1", "o3"], elenco[Id(persone)]);
+        Assert.Equal(["o3"], elenco[Id(aree)]);
+        await anna.Rifiutata(HttpStatusCode.BadRequest, "dati_non_validi", HttpMethod.Patch, $"{Contenuti}/{Id(persone)}",
+            new { rispostaVerifica = new { domandaId = "d", opzioneId = "o2" } }, etag: (string)letto["etag"]!);
+    }
+
     [Fact] // F-ACQ-02
     public async Task Conta_il_tipo_reale_del_file()
     {
@@ -125,6 +289,10 @@ public class ContenutiTest(Ambiente ambiente)
 
         var ignoto = await Aggiungi(anna, Guid.NewGuid().ToByteArray(), "disegno.dwg", "application/octet-stream");
         Assert.False((bool)ignoto["file"]!["testoRicercabile"]!);
+
+        // Protetto da password: per Office è un contenitore diverso, lo giudica il worker.
+        byte[] protetto = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, .. Guid.NewGuid().ToByteArray()];
+        Assert.Equal(FormatoFile.Docx, (string)(await Aggiungi(anna, protetto, "contratto.docx", FormatoFile.Docx))["file"]!["mime"]!);
 
         byte[] altra = [.. png, 1];
         var finto = await anna.Crea(Contenuti, File(altra, "nota.mp3", "audio/mpeg"));

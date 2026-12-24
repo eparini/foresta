@@ -13,8 +13,12 @@ public static class PercorsiFile
     /// </summary>
     public static string Caricamento(Contenuto contenuto) => $"{Cartella(contenuto.FamigliaId, contenuto.Id)}caricamento";
 
+    /// <summary>Ogni verifica usa un nome nuovo, che non si sovrascrive mai: vale quello indicato nel contenuto.</summary>
     public static string Originale(Contenuto contenuto) =>
-        $"{Cartella(contenuto.FamigliaId, contenuto.Id)}originale.{FormatoFile.EstensioneDi(contenuto.File!.Mime, contenuto.File.NomeOriginale)}";
+        $"{Originali(contenuto)}{contenuto.File!.Versione ?? throw new InvalidOperationException("File non ancora verificato")}.{FormatoFile.EstensioneDi(contenuto.File.Mime, contenuto.File.NomeOriginale)}";
+
+    /// <summary>Inizio comune a tutte le copie, comprese quelle non accettate.</summary>
+    public static string Originali(Contenuto contenuto) => $"{Cartella(contenuto.FamigliaId, contenuto.Id)}originale-";
 
     public static string Testo(Contenuto contenuto) => $"{Cartella(contenuto.FamigliaId, contenuto.Id)}testo.json";
 

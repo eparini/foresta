@@ -4,7 +4,7 @@ namespace Foresta.Application;
 
 /// <param name="Falliti">Contenuti saltati per un errore: li riprende l'esecuzione successiva.</param>
 public sealed record EsitoPulizia(
-    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
+    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
 
 /// <summary>
 /// Lavori di SPEC 10 sui contenuti, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
@@ -45,11 +45,40 @@ public sealed class Pulizia(
         var cartelle = await PerOgni(await ricerca.CancellatiEntro(adesso - CancellazioneContenuto.Attesa, annulla), async c =>
         {
             await file.EliminaCartella(PercorsiFile.Cartella(c.FamigliaId, c.Id), annulla);
-            await deposito.Elimina<CancellazioneContenuto>(c.FamigliaId, c.Id, annulla);
+            return await Ripetizioni.SuConflitto(async () =>
+            {
+                if (await deposito.Leggi<CancellazioneContenuto>(c.FamigliaId, c.Id, annulla) is not { Valore.FileCancellatiIl: null } letta)
+                {
+                    return false;
+                }
+
+                await deposito.Scrivi(c.FamigliaId, [new Scrittura.Sostituisci(letta.Valore.SenzaFile(adesso), letta.Etag)], annulla);
+                return true;
+            });
+        });
+
+        var riordinati = await PerOgni(await ricerca.DaRiordinare(adesso - RiordinoFile.Attesa, annulla), async c =>
+        {
+            // Se il contenuto è stato cancellato nel frattempo, ai file pensa il passo precedente.
+            if (await deposito.Leggi<Contenuto>(c.FamigliaId, c.Id, annulla) is { Valore: var contenuto })
+            {
+                var accettato = PercorsiFile.Originale(contenuto);
+                foreach (var percorso in await file.Elenca(PercorsiFile.Originali(contenuto), annulla))
+                {
+                    if (percorso != accettato)
+                    {
+                        await file.Elimina(percorso, annulla);
+                    }
+                }
+
+                await file.Elimina(PercorsiFile.Caricamento(contenuto), annulla);
+            }
+
+            await deposito.Elimina<RiordinoFile>(c.FamigliaId, RiordinoFile.IdDi(c.Id), annulla);
             return true;
         });
 
-        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, falliti);
+        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, falliti);
 
         async Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione)
         {

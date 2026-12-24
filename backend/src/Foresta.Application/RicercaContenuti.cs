@@ -35,7 +35,7 @@ public sealed record Conteggi(
 
 public sealed record RiferimentoContenuto(string FamigliaId, string Id);
 
-/// <summary>Query sul contenitore `contenuti`. Le ultime quattro riguardano tutti i nuclei: solo per il job.</summary>
+/// <summary>Query sul contenitore `contenuti`. Le ultime cinque riguardano tutti i nuclei: solo per il job.</summary>
 public interface IRicercaContenuti
 {
     /// <summary>Dal più recente, a parità di istante per identificativo decrescente.</summary>
@@ -45,9 +45,10 @@ public interface IRicercaContenuti
 
     /// <summary>
     /// Un file attivo con quello SHA-256, diverso da `escluso`. Tra quelli `in_caricamento` contano solo i file di
-    /// `lettore`: segnalarne altri offrirebbe di aprire un contenuto che non può vedere.
+    /// `lettore`: segnalarne altri offrirebbe di aprire un contenuto che non può vedere. E solo se il
+    /// loro URL vale ancora in `adesso`: un invio abbandonato non ne blocca uno nuovo.
     /// </summary>
-    Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, CancellationToken annulla);
+    Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla);
 
     /// <summary>Contenuti con l'etichetta di quel membro, cestino compreso.</summary>
     Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla);
@@ -61,5 +62,9 @@ public interface IRicercaContenuti
     /// <summary>In coda e non modificati dopo `istante`, tranne quelli rinviati oltre `adesso`.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla);
 
+    /// <summary>Cancellati in modo definitivo, con i file ancora da cancellare.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un <see cref="RiordinoFile"/> nato entro `istante`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla);
 }

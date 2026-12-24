@@ -15,8 +15,8 @@ using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILogger<Pulizia>>();
 var esito = await host.Services.GetRequiredService<Pulizia>().Esegui(CancellationToken.None);
 log.LogInformation(
-    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate",
-    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate);
+    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati",
+    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati);
 foreach (var (contenutoId, errore) in esito.Falliti)
 {
     log.LogError("Pulizia non riuscita per {ContenutoId}: {Errore}", contenutoId, errore);
