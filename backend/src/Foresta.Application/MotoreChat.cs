@@ -214,6 +214,7 @@ public sealed class MotoreChat(
                 continue;
             }
 
+            var giaLetti = Visti(lavoro).Count;
             foreach (var letto in esiti.SelectMany(e => e.Letti))
             {
                 lavoro.Letti.Add(letto);
@@ -226,6 +227,12 @@ public sealed class MotoreChat(
                 {
                     pagine.Add(pagina);
                 }
+            }
+
+            // Prima di richiamare il modello: da qui il testo che si mostra può venire da questi contenuti.
+            if (Visti(lavoro) is var letti && letti.Count > giaLetti && !await conversazioni.SegnaVisti(accolta.Risposta, letti, annulla))
+            {
+                throw new RegolaViolata("non_trovato");
             }
         }
     }

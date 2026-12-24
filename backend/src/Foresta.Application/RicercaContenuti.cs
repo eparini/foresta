@@ -58,6 +58,9 @@ public interface IRicercaContenuti
     /// <summary>Quelli che esistono, senza ordine, in qualunque stato e cestino compreso.</summary>
     Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla);
 
+    /// <summary>Quali di questi si possono aprire adesso, come <see cref="Contenuto.Consultabile"/>. Senza leggerne il testo.</summary>
+    Task<IReadOnlyList<string>> Consultabili(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla);
+
     /// <summary>Contenuti con l'etichetta di quel membro, cestino compreso.</summary>
     Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla);
 
