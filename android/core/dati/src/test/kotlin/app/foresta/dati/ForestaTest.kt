@@ -37,6 +37,8 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 private class DepositoInMemoria(@Volatile var token: String? = null) : DepositoToken {
     override fun leggi() = token
+    override fun leggiUtente(): String? = null
+    override fun scriviUtente(utente: String?) = Unit
     override fun scrivi(token: String) {
         this.token = token
     }
@@ -345,6 +347,8 @@ class ForestaTest {
         val guasto = object : DepositoToken {
             var cancellato = false
             override fun leggi() = "refresh-$generazione"
+            override fun leggiUtente(): String? = null
+            override fun scriviUtente(utente: String?) = Unit
             override fun scrivi(token: String) = throw ProviderException("inventato")
             override fun cancella() {
                 cancellato = true
@@ -367,6 +371,8 @@ class ForestaTest {
             server.url("/v1/").toString(),
             object : DepositoToken {
                 override fun leggi() = throw ProviderException("inventato")
+                override fun leggiUtente(): String? = null
+                override fun scriviUtente(utente: String?) = Unit
                 override fun scrivi(token: String) = Unit
                 override fun cancella() = throw ProviderException("inventato")
             },

@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.first
 import okhttp3.HttpUrl
 
 /** Come `RegolaViolata` e `DatiNonValidi` del backend. */
-class Rifiuto(val stato: Int, val codice: String) : Exception(codice)
+class Rifiuto(val stato: Int, val codice: String, val esistenteId: String? = null) : Exception(codice)
 
 class OpzioneFinta(val etichetta: String, val valori: List<String>)
 
@@ -283,6 +283,11 @@ class ContenutiFinti(private val backend: BackendFinto) {
         val voce = trova(id)
         if (voce.contenuto.eliminatoIl == null) return voce.contenuto
         return salva(id, voce.domande) { copy(eliminatoDa = null, eliminatoIl = null, cancellazioneIl = null) }
+    }
+
+    /** Il server l'ha tolto da solo. */
+    fun dimentica(id: String) {
+        voci -= id
     }
 
     fun svuota() {

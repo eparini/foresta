@@ -21,8 +21,12 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()
 
-    /** Risposta di errore dell'API. */
-    class Rifiutato(val stato: Int, override val codice: CodiceErrore) : ErroreForesta()
+    /**
+     * Risposta di errore dell'API.
+     *
+     * @property esistenteId il contenuto che c'è già, solo per `file_gia_presente`.
+     */
+    class Rifiutato(val stato: Int, override val codice: CodiceErrore, val esistenteId: String? = null) : ErroreForesta()
 
     /** Risposta che non rispetta il contratto. */
     class Imprevisto(causa: Throwable) : ErroreForesta(causa)
@@ -61,15 +65,18 @@ internal suspend fun <T> esito(chiamata: suspend () -> Response<T>): T {
     } catch (e: IllegalArgumentException) { // SerializationException ne è un caso.
         throw ErroreForesta.Imprevisto(e)
     }
-    if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code(), codiceDi(risposta))
+    if (!risposta.isSuccessful) {
+        val problema = problemaDi(risposta)
+        throw ErroreForesta.Rifiutato(risposta.code(), problema?.codice ?: CodiceErrore.errore_interno, problema?.contenutoEsistenteId)
+    }
     @Suppress("UNCHECKED_CAST")
     return risposta.body() ?: Unit as T // 204: il contratto lo prevede solo dove T è Unit.
 }
 
-private fun codiceDi(risposta: Response<*>): CodiceErrore = try {
-    risposta.errorBody()?.use { FormatoJson.decodeFromString(Problema.serializer(), it.string()).codice }
+private fun problemaDi(risposta: Response<*>): Problema? = try {
+    risposta.errorBody()?.use { FormatoJson.decodeFromString(Problema.serializer(), it.string()) }
 } catch (_: SerializationException) {
     null // Per esempio la pagina di errore di un proxy.
 } catch (_: IOException) {
     null
-} ?: CodiceErrore.errore_interno
+}

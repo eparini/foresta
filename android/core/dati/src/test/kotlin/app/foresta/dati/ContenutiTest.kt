@@ -72,6 +72,8 @@ class ContenutiTest {
             server.url("/v1/").toString(),
             object : DepositoToken {
                 override fun leggi(): String? = null
+                override fun leggiUtente(): String? = null
+                override fun scriviUtente(utente: String?) = Unit
                 override fun scrivi(token: String) = Unit
                 override fun cancella() = Unit
             },

@@ -3,6 +3,7 @@ package app.foresta.famiglia
 import android.content.Context
 import app.foresta.contratto.models.AccessoGoogle as CorpoGoogle
 import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.Caricamento
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
@@ -64,9 +65,13 @@ class BackendFinto : AutoCloseable {
     var io = Io(ulid('U'), "ema@example.com", null, null, emptyList(), puoCreareFamiglia = true)
     var famiglia: Famiglia? = null
 
+    /** Gli errori con cui il server risponde alle prossime creazioni. */
+    val guasti = ArrayDeque<Int>()
+
     /** Al posto di quelli veri, per provare numeri più grandi. */
     var conteggi: Conteggi? = null
     val contenuti = ContenutiFinti(this)
+    val caricamenti = CaricamentiFinti(this)
 
     /** Ciò che risponde l'archivio dei file. */
     var file: () -> MockResponse = { MockResponse.Builder().body("contenuto inventato").build() }
@@ -223,10 +228,13 @@ class BackendFinto : AutoCloseable {
     private fun rispondi(r: RecordedRequest): MockResponse = try {
         eseguita(r)
     } catch (e: Rifiuto) {
-        problema(e.stato, e.codice)
+        problema(e.stato, e.codice, e.esistenteId)
     }
 
     private fun eseguita(r: RecordedRequest): MockResponse {
+        if (r.url.encodedPath.startsWith("/carico/")) {
+            return caricamenti.scrivi(r)?.let { MockResponse.Builder().code(it).build() } ?: caduta
+        }
         if (r.url.encodedPath.startsWith("/file/")) {
             // L'archivio dei file non è l'API: il token non gli deve arrivare.
             return if (r.headers["Authorization"] == null) file() else MockResponse.Builder().code(400).build()
@@ -257,7 +265,13 @@ class BackendFinto : AutoCloseable {
         if (chiamata == "GET io") return json(Io.serializer(), io)
         if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
         r.headers["Idempotency-Key"]?.let { chiave ->
+            guasti.removeFirstOrNull()?.let { return problema(it, "errore_interno") }
             val corpo = r.body?.utf8().orEmpty()
+            if (chiamata == "POST contenuti") {
+                if (famiglia == null || io.membroId == null) return problema(404, "non_trovato")
+                val nuovo = leggi(NuovoContenuto.serializer(), r)
+                if (nuovo.file != null) return json(ContenutoCreato.serializer(), caricamenti.crea(chiave, nuovo), 201)
+            }
             creazioni[chiave]?.let { (prima, risposta) ->
                 return if (prima == corpo) risposta else problema(409, "chiave_riutilizzata")
             }
@@ -367,6 +381,8 @@ class BackendFinto : AutoCloseable {
                 UrlLettura.serializer(),
                 UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
             )
+            "POST contenuti/id/completa" -> json(Contenuto.serializer(), caricamenti.completa(id!!), 202)
+            "POST contenuti/id/caricamento" -> json(Caricamento.serializer(), caricamenti.rinnova(id!!))
             "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)
             "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!))
             "DELETE cestino" -> MockResponse.Builder().code(202).build().also { contenuti.svuota() }
@@ -468,9 +484,11 @@ class BackendFinto : AutoCloseable {
         private fun <T> json(tipo: KSerializer<T>, valore: T, stato: Int = 200) = MockResponse.Builder().code(stato)
             .addHeader("Content-Type", "application/json").body(FormatoJson.encodeToString(tipo, valore)).build()
 
-        private fun problema(stato: Int, codice: String) = MockResponse.Builder().code(stato)
+        private fun problema(stato: Int, codice: String, esistenteId: String? = null) = MockResponse.Builder().code(stato)
             .addHeader("Content-Type", "application/problem+json")
-            .body("""{"title":"Errore","status":$stato,"codice":"$codice"}""").build()
+            .body(
+                """{"title":"Errore","status":$stato,"codice":"$codice"${esistenteId?.let { ",\"contenutoEsistenteId\":\"$it\"" }.orEmpty()}}""",
+            ).build()
     }
 }
 
@@ -490,8 +508,14 @@ class DepositoFinto(private var token: String? = null) : DepositoToken {
     override fun scrivi(token: String) {
         this.token = token
     }
+    private var utente: String? = null
+    override fun leggiUtente() = utente
+    override fun scriviUtente(utente: String?) {
+        this.utente = utente
+    }
     override fun cancella() {
         token = null
+        utente = null
     }
 }
 

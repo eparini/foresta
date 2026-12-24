@@ -70,7 +70,7 @@ class Foresta(
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
 
     // Il server può impiegare 10 secondi ad avviarsi (SPEC 12).
-    private val clientBase = client.newBuilder()
+    internal val client = client.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -79,7 +79,7 @@ class Foresta(
     private fun retrofit(client: Call.Factory) =
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
-    private val sessione = GestoreSessione(clientBase, ::retrofit, deposito) { _lettura.value = Lettura() }
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { _lettura.value = Lettura() }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
     val turno: Turno get() = sessione.corrente
@@ -87,9 +87,12 @@ class Foresta(
     /** Ciò che nessuno aspetta: riletture dopo una modifica e sessioni da chiudere sul server dopo l'uscita. */
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val contenuti = Contenuti(this, clientBase)
+    val contenuti = Contenuti(this, client)
 
     val statoSessione: StateFlow<StatoSessione> get() = sessione.stato
+
+    /** Chi è dentro, e in quale nucleo. Resta noto anche senza rete e dopo un riavvio. */
+    val utente: StateFlow<Utente?> get() = sessione.utente
 
     suspend fun avvia() = withContext(Dispatchers.IO) { sessione.leggiDeposito() }
 
@@ -111,7 +114,7 @@ class Foresta(
 
     /** Il client di una sessione già chiusa. */
     private fun con(accesso: String): AccessoApi = retrofit(
-        clientBase.newBuilder().addInterceptor {
+        client.newBuilder().addInterceptor {
             it.proceed(it.request().newBuilder().header("Authorization", "Bearer $accesso").build())
         }.build(),
     ).create()
@@ -285,7 +288,8 @@ class Foresta(
         }
     }
 
-    private fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
+    /** Non fa aspettare chi chiama. */
+    internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
         ambito.launch {
             try {
                 rileggi(mio, conConteggi)
@@ -326,10 +330,16 @@ class Foresta(
         }
     }
 
+    /** Per sapere di chi è la sessione quando non lo si è potuto conservare. */
+    internal suspend fun impara(mio: Turno) {
+        val _ = leggi(mio, conConteggi = false)
+    }
+
     private suspend fun leggi(mio: Turno, conConteggi: Boolean): Dati {
         val io = mio.chiama { accesso.leggiIo() }
         val famiglia = if (io.membroId == null) null else mio.chiama { famiglie.leggiFamiglia() }
         val conteggi = if (conConteggi && famiglia != null) leggiConteggi(mio) else _lettura.value.dati?.conteggi
+        withContext(Dispatchers.IO) { sessione.impara(mio, famiglia?.let { Utente(io.utenteId, it.id) }) }
         return Dati(io, famiglia, conteggi, orologio.instant())
     }
 

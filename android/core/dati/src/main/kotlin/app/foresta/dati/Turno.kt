@@ -10,9 +10,14 @@ import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Membro
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.create
+
+/** Di chi è un file da caricare: anche la stessa persona, in un altro nucleo, non è la stessa cosa. */
+@Serializable
+data class Utente(val utenteId: String, val famigliaId: String)
 
 internal class Versione(val id: String, val etag: String)
 
@@ -38,6 +43,10 @@ class Turno internal constructor(
     @Volatile internal var refresh: String? = null,
     @Volatile internal var accesso: String? = null,
 ) {
+    /** Nullo finché non si sa, e per chi non ha un nucleo. */
+    @Volatile
+    internal var utente: Utente? = null
+
     private val api by lazy { apiDi(this) }
 
     internal suspend fun <T> chiama(chiamata: suspend Api.() -> Response<T>): T = esito { api.chiamata() }

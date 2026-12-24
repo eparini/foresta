@@ -9,6 +9,12 @@ import androidx.core.content.edit
 interface DepositoToken {
     fun leggi(): String?
     fun scrivi(token: String)
+
+    /** Di chi è il token: serve ad accettare file anche senza rete. */
+    fun leggiUtente(): String?
+    fun scriviUtente(utente: String?)
+
+    /** Toglie tutto. */
     fun cancella()
 }
 
@@ -35,9 +41,14 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
         preferenze.edit(commit = true) { putString(VOCE, dati) }
     }
 
+    override fun leggiUtente(): String? = preferenze.getString(UTENTE, null)
+
+    override fun scriviUtente(utente: String?) = preferenze.edit(commit = true) { putString(UTENTE, utente) }
+
     override fun cancella() = preferenze.edit(commit = true) { clear() }
 
     private companion object {
         const val VOCE = "refresh"
+        const val UTENTE = "utente"
     }
 }

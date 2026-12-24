@@ -1,0 +1,606 @@
+package app.foresta.famiglia
+
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Origine
+import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoContenuto
+import app.foresta.dati.Caricamenti
+import app.foresta.dati.CausaCaricamento
+import app.foresta.dati.ErroreForesta
+import app.foresta.dati.EsitoCopia
+import app.foresta.dati.Fermo
+import app.foresta.dati.FileInCarico
+import app.foresta.dati.Foresta
+import app.foresta.dati.FormatoFile
+import app.foresta.dati.Sorgente
+import app.foresta.dati.StatoCaricamento
+import app.foresta.dati.StatoSessione
+import app.foresta.dati.nuovoUlid
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** F-ACQ-08, F-ACQ-09, F-ACQ-10, F-ACQ-15. Un "riavvio" è un'altra coda sulla stessa cartella e sullo stesso deposito. */
+class CaricamentiTest {
+    @get:Rule
+    val temporanea = TemporaryFolder()
+
+    private val finto = BackendFinto().conFamiglia(BackendFinto.membro('S', "Sara", Colore.sole, Ruolo.membro))
+    private val deposito = DepositoFinto("refresh")
+    private var adesso = Instant.parse("2026-12-24T10:00:00Z")
+    private val orologio = object : Clock() {
+        override fun instant() = adesso
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zona: java.time.ZoneId?) = this
+    }
+    private val cartella get() = File(temporanea.root, "caricamenti")
+    private var pianificati = 0
+    private val ambito = CoroutineScope(Dispatchers.IO)
+    private lateinit var foresta: Foresta
+    private lateinit var coda: Caricamenti
+
+    @After
+    fun chiudi() = finto.close()
+
+    private suspend fun avvia() {
+        foresta = finto.foresta(deposito)
+        coda = Caricamenti(cartella, foresta, orologio) { pianificati++ }
+        foresta.avvia()
+        coda.riprendi()
+    }
+
+    private fun prova(blocco: suspend () -> Unit) = runBlocking {
+        withTimeout(60_000) {
+            avvia()
+            foresta.aggiorna()
+            blocco()
+        }
+    }
+
+    private suspend fun tutti() = coda.file.first()
+    private suspend fun solo() = tutti().single()
+    private suspend fun stati() = tutti().map { it.stato }
+
+    private fun file(testo: String = "contenuto inventato", nome: String = "Circolare.pdf", mime: String? = "application/pdf") =
+        Sorgente(nome, mime) { testo.byteInputStream() }
+
+    private suspend fun aggiungi(vararg file: Sorgente, lotto: String = nuovoUlid(orologio)): List<EsitoCopia> {
+        val esiti = file.map { coda.copia(foresta.turno, lotto, Origine.condivisione, it) }
+        coda.conferma(foresta.turno, lotto)
+        return esiti
+    }
+
+    private fun suDisco() = cartella.walk().filter { it.isFile }.toList()
+
+    private fun creazioni() = finto.richieste.filter { it.method == "POST" && it.url.encodedPath == "/v1/contenuti" }
+
+    private fun arrivato(testo: String = "contenuto inventato") {
+        val contenuto = finto.contenuti.tutti.single()
+        assertEquals(StatoContenuto.in_elaborazione, contenuto.stato)
+        assertEquals(testo, String(finto.caricamenti.archivio.getValue(contenuto.id).byte))
+        assertEquals(listOf(contenuto.id), finto.caricamenti.accettati)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-08 un file arriva, e la copia non resta`() = prova {
+        aggiungi(file())
+        assertEquals(1, pianificati)
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        assertFalse(coda.carica())
+        assertEquals(StatoCaricamento.CARICATO, solo().stato)
+        arrivato()
+        assertEquals(1, creazioni().size)
+        assertTrue(finto.richieste.none { "/carico/" in it.url.encodedPath && it.headers["Authorization"] != null })
+    }
+
+    @Test
+    fun `F-ACQ-09 i file dello stesso invio condividono il lotto`() = prova {
+        aggiungi(file("uno"), file("due"))
+        coda.carica()
+        assertEquals(2, finto.contenuti.tutti.size)
+        assertEquals(1, finto.contenuti.tutti.map { it.lottoId }.toSet().size)
+    }
+
+    @Test
+    fun `F-ACQ-15 senza conferma non parte nulla, e chi rinuncia non lascia copie`() = prova {
+        val lotto = nuovoUlid(orologio)
+        coda.copia(foresta.turno, lotto, Origine.condivisione, file())
+        assertFalse(coda.carica())
+        assertEquals(0, creazioni().size)
+        coda.rinuncia(lotto)
+        assertEquals(emptyList<File>(), suDisco())
+        assertEquals(0, tutti().size)
+    }
+
+    /** Ferma il lavoro dopo ogni richiesta possibile, riavvia e finisce. */
+    @Test
+    fun `F-ACQ-08 l'app uccisa in qualunque punto riprende senza doppioni`() = prova {
+        val passi = listOf("/v1/contenuti", "/carico/", "/completa")
+        for (passo in passi) for (persa in listOf(false, true)) {
+            val quante = finto.contenuti.tutti.size
+            val accettati = finto.caricamenti.accettati.size
+            aggiungi(file("caso $passo $persa"))
+            // `persa`: il server ha eseguito la richiesta, ma l'app è morta prima di saperlo.
+            finto.modifiche = CountDownLatch(1)
+            var arrivate = finto.inAttesa
+            val lavoro = ambito.launch { coda.carica() }
+            for (p in passi) {
+                while (finto.inAttesa == arrivate) delay(5)
+                arrivate = finto.inAttesa
+                if (p == passo) break
+                finto.modifiche.let { finto.modifiche = CountDownLatch(1); it.countDown() }
+            }
+            if (!persa) finto.offline = true
+            val prima = finto.modifiche
+            lavoro.cancel()
+            finto.modifiche = CountDownLatch(0)
+            prima.countDown()
+            lavoro.join()
+            delay(100)
+            finto.offline = false
+            avvia()
+            assertFalse("$passo $persa", coda.carica())
+            assertEquals("$passo $persa", quante + 1, finto.contenuti.tutti.size)
+            assertEquals("$passo $persa", accettati + 1, finto.caricamenti.accettati.size)
+            assertEquals("$passo $persa", emptyList<File>(), suDisco())
+        }
+    }
+
+    @Test
+    fun `F-ACQ-08 senza rete resta tutto, anche dopo un riavvio`() = prova {
+        aggiungi(file("uno"), file("due"))
+        finto.offline = true
+        repeat(10) { assertTrue(coda.carica()) } // La rete assente non consuma i tentativi.
+        assertEquals(Fermo.RETE, coda.coda.value.fermo)
+        avvia()
+        assertEquals(List(2) { StatoCaricamento.IN_ATTESA }, stati()) // Di chi sono si sa anche senza rete.
+        assertTrue(coda.carica())
+        finto.offline = false
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-08 un URL scaduto si rinnova`() = prova {
+        finto.caricamenti.scaduti = 1
+        aggiungi(file())
+        assertFalse(coda.carica())
+        arrivato()
+    }
+
+    @Test
+    fun `F-ACQ-08 un record scaduto si ricrea dalla copia, con un'altra chiave`() = prova {
+        aggiungi(file())
+        finto.caricamenti.interrotti = setOf("Circolare.pdf")
+        assertTrue(coda.carica())
+        assertEquals(StatoContenuto.in_caricamento, finto.contenuti.tutti.single().stato)
+        finto.caricamenti.togliIncompleti()
+        finto.caricamenti.interrotti = emptySet()
+        avvia()
+        assertFalse(coda.carica())
+        arrivato()
+        assertEquals(2, creazioni().map { it.headers["Idempotency-Key"] }.toSet().size)
+    }
+
+    @Test
+    fun `F-ACQ-08 una creazione con la risposta persa e il record scaduto si rifa`() = prova {
+        aggiungi(file())
+        finto.rispostePerse = 100
+        assertTrue(coda.carica())
+        finto.rispostePerse = 0
+        finto.caricamenti.togliIncompleti()
+        assertFalse(coda.carica())
+        arrivato()
+    }
+
+    @Test
+    fun `una scrittura interrotta non ferma gli altri file`() = prova {
+        aggiungi(file("uno", "uno"), file("due", "due"))
+        finto.caricamenti.interrotti = setOf("uno")
+        assertTrue(coda.carica())
+        assertEquals(listOf(StatoCaricamento.IN_ATTESA, StatoCaricamento.CARICATO), stati())
+        finto.caricamenti.interrotti = emptySet()
+        assertFalse(coda.carica())
+    }
+
+    @Test
+    fun `un altro giro non rimanda cio che e arrivato`() = prova {
+        aggiungi(file())
+        assertFalse(coda.carica())
+        val id = finto.contenuti.tutti.single().id
+        assertEquals(id, solo().contenutoId)
+        assertFalse(coda.carica())
+        assertEquals(1, finto.caricamenti.scritture)
+        assertEquals(listOf(id), finto.caricamenti.accettati)
+    }
+
+    @Test
+    fun `due lavori insieme caricano ogni file una volta`() = prova {
+        aggiungi(*Array(6) { file("file $it") })
+        List(4) { ambito.async { coda.carica() } }.awaitAll()
+        assertEquals(6, creazioni().size)
+        assertEquals(6, finto.caricamenti.scritture)
+        assertEquals(6, finto.caricamenti.accettati.toSet().size)
+    }
+
+    @Test
+    fun `un file aggiunto mentre il lavoro gira parte senza pianificarne un altro`() = prova {
+        aggiungi(file("uno"))
+        finto.modifiche = CountDownLatch(1)
+        val lavoro = ambito.async { coda.carica() }
+        while (finto.inAttesa == 0) delay(5)
+        aggiungi(file("due"))
+        assertEquals(1, pianificati)
+        finto.modifiche.countDown()
+        assertFalse(lavoro.await())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        aggiungi(file("tre"))
+        assertEquals(2, pianificati)
+    }
+
+    @Test
+    fun `F-ACQ-10 un doppione aspetta la scelta, che resta dopo un riavvio`() = prova {
+        aggiungi(file())
+        coda.carica()
+        val esistente = finto.contenuti.tutti.single().id
+        aggiungi(file(nome = "Altro nome.pdf"))
+        assertFalse(coda.carica())
+        avvia()
+        assertEquals(StatoCaricamento.DOPPIONE, solo().stato)
+        assertEquals(esistente, solo().esistenteId)
+        coda.aggiungiComunque(foresta.turno, solo().id)
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        assertEquals(creazioni().size, creazioni().map { it.headers["Idempotency-Key"] }.toSet().size)
+    }
+
+    @Test
+    fun `F-ACQ-10 un file nel cestino non conta`() = prova {
+        aggiungi(file())
+        coda.carica()
+        foresta.contenuti.elimina(foresta.turno, finto.contenuti.tutti.single().id)
+        aggiungi(file())
+        coda.carica()
+        assertEquals(StatoCaricamento.CARICATO, solo().stato)
+        assertEquals(2, finto.caricamenti.accettati.size)
+    }
+
+    @Test
+    fun `F-ACQ-13 dopo i tentativi automatici si chiede alla persona`() = prova {
+        aggiungi(file())
+        finto.guasti += List(Caricamenti.TENTATIVI) { 503 }
+        repeat(Caricamenti.TENTATIVI - 1) { assertTrue(coda.carica()) }
+        assertEquals(Fermo.SERVIZIO, coda.coda.value.fermo)
+        assertFalse(coda.carica())
+        avvia()
+        assertEquals(StatoCaricamento.FALLITO, solo().stato)
+        assertEquals(CausaCaricamento.SERVIZIO, solo().causa)
+        coda.riprova(foresta.turno)
+        assertFalse(coda.carica())
+        arrivato()
+    }
+
+    @Test
+    fun `troppe richieste non consumano tentativi`() = prova {
+        aggiungi(file())
+        finto.guasti += List(Caricamenti.TENTATIVI + 1) { 429 }
+        repeat(Caricamenti.TENTATIVI + 1) { assertTrue(coda.carica()) }
+        assertFalse(coda.carica())
+        arrivato()
+    }
+
+    @Test
+    fun `un file arrivato rovinato si riscrive`() = prova {
+        aggiungi(file())
+        finto.caricamenti.rovinati = 1
+        assertTrue(coda.carica())
+        assertFalse(coda.carica())
+        arrivato()
+        assertEquals(1, creazioni().size)
+    }
+
+    @Test
+    fun `una copia rovinata sul telefono non si spaccia per buona`() = prova {
+        aggiungi(file("buona"), file("corta"))
+        val (buona, corta) = tutti().map { File(File(cartella, it.id), "dati") }
+        buona.writeText("cativ")
+        corta.writeText("")
+        assertFalse(coda.carica())
+        assertEquals(List(2) { CausaCaricamento.COPIA_ROVINATA }, tutti().map { it.causa })
+        assertEquals(0, finto.caricamenti.accettati.size)
+        coda.riprova(foresta.turno) // Riprovare non serve.
+        assertEquals(List(2) { StatoCaricamento.FALLITO }, stati())
+        tutti().forEach { coda.togli(foresta.turno, it.id) }
+        assertEquals(emptyList<File>(), suDisco())
+        assertEquals(0, finto.contenuti.tutti.size)
+    }
+
+    /** A esce ed entra B in ogni punto del caricamento di A. */
+    @Test
+    fun `F-NUC-08 i file di A non partono mai per B, e riprendono quando A rientra`() {
+        for (punto in 0..3) {
+            val finto = BackendFinto().conFamiglia(BackendFinto.membro('S', "Sara", Colore.sole, Ruolo.membro))
+            val deposito = DepositoFinto("refresh")
+            val dove = temporanea.newFolder()
+            runBlocking {
+                withTimeout(30_000) {
+                    val foresta = finto.foresta(deposito)
+                    val coda = Caricamenti(dove, foresta, orologio) {}
+                    foresta.avvia()
+                    foresta.aggiorna()
+                    val a = finto.io
+                    val b = a.copy(utenteId = BackendFinto.ulid('V'), email = "sara@example.com", membroId = BackendFinto.ulid('S'), ruolo = Ruolo.membro)
+                    val diA = foresta.turno
+                    val lotto = nuovoUlid()
+                    coda.copia(diA, lotto, Origine.condivisione, file("di A"))
+                    coda.conferma(diA, lotto)
+                    // Il punto 0 è prima di cominciare.
+                    if (punto > 0) finto.modifiche = CountDownLatch(1)
+                    val lavoro = async(Dispatchers.IO) { if (punto > 0) coda.carica() }
+                    var arrivate = 0
+                    repeat(punto) {
+                        if (it > 0) finto.modifiche.let { prima -> finto.modifiche = CountDownLatch(1); prima.countDown() }
+                        while (finto.inAttesa == arrivate) delay(5)
+                        arrivate = finto.inAttesa
+                    }
+                    foresta.esci(diA)
+                    finto.io = b
+                    foresta.accedi("token-inventato")
+                    val richiesteDiA = finto.richieste.size
+                    finto.modifiche.countDown()
+                    lavoro.await()
+                    foresta.aggiorna()
+                    coda.riprendi()
+                    coda.carica()
+                    assertEquals("punto $punto", emptyList<FileInCarico>(), coda.file.first())
+                    assertTrue(finto.contenuti.tutti.all { it.creatoDa.membroId == a.membroId })
+                    assertTrue(
+                        "punto $punto",
+                        finto.richieste.drop(richiesteDiA).none { r -> r.method == "POST" && r.url.encodedPath.startsWith("/v1/contenuti") && punto == 0 },
+                    )
+                    val errore = runCatching { coda.togli(diA, "qualunque") }.exceptionOrNull()
+                    assertTrue("$errore", errore is ErroreForesta.SessioneFinita)
+
+                    foresta.esci(foresta.turno)
+                    finto.io = a
+                    foresta.accedi("token-inventato")
+                    foresta.aggiorna()
+                    coda.riprendi()
+                    assertFalse(coda.carica())
+                    val contenuto = finto.contenuti.tutti.single()
+                    assertEquals(a.membroId, contenuto.creatoDa.membroId)
+                    assertEquals(listOf(contenuto.id), finto.caricamenti.accettati)
+                    assertEquals(0, dove.walk().count { it.isFile })
+                }
+            }
+            finto.close()
+        }
+    }
+
+    @Test
+    fun `F-NUC-08 la stessa persona in un altro nucleo non ritrova i file del primo`() = prova {
+        aggiungi(file())
+        foresta.esci(foresta.turno)
+        finto.famiglia = finto.famiglia!!.copy(id = BackendFinto.ulid('G'))
+        foresta.accedi("token-inventato")
+        foresta.aggiorna()
+        coda.riprendi()
+        assertFalse(coda.carica())
+        assertEquals(0, tutti().size)
+        assertEquals(0, finto.contenuti.tutti.size)
+    }
+
+    @Test
+    fun `i file di chi non rientra si eliminano dopo 30 giorni`() = prova {
+        aggiungi(file())
+        adesso += Duration.ofDays(60) // Offline per due mesi, ma sempre dentro.
+        avvia()
+        assertEquals(1, tutti().size)
+        foresta.esci(foresta.turno)
+        assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
+        coda.riprendi()
+        adesso += Duration.ofDays(29)
+        avvia()
+        assertEquals(2, suDisco().size)
+        adesso += Duration.ofDays(2)
+        avvia()
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `una copia a meta o mai confermata si elimina`() = prova {
+        File(cartella, "a-meta").mkdirs()
+        File(cartella, "a-meta/dati").writeText("mezzo")
+        avvia()
+        assertEquals(0, tutti().size)
+        assertEquals(emptyList<File>(), suDisco())
+        coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, file())
+        avvia()
+        assertEquals(1, tutti().size) // L'app è stata chiusa col pannello aperto: si ritrova.
+        adesso += Duration.ofHours(2)
+        avvia()
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `chi elimina il contenuto non lo vede tornare`() = prova {
+        aggiungi(file())
+        finto.caricamenti.interrotti = setOf("Circolare.pdf")
+        coda.carica()
+        foresta.contenuti.elimina(foresta.turno, finto.contenuti.tutti.single().id)
+        assertEquals(0, tutti().size)
+        assertFalse(coda.carica())
+        assertEquals(0, finto.contenuti.tutti.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `chi toglie un file mentre parte lo ferma`() = prova {
+        aggiungi(file())
+        finto.modifiche = CountDownLatch(1)
+        val lavoro = ambito.async { coda.carica() }
+        while (finto.inAttesa == 0) delay(5)
+        val prima = finto.modifiche
+        finto.modifiche = CountDownLatch(0)
+        coda.togli(foresta.turno, solo().id)
+        prima.countDown()
+        assertFalse(lavoro.await())
+        assertEquals(0, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+        assertNull(coda.coda.value.fermo)
+    }
+
+    @Test
+    fun `F-ACQ-01 un testo condiviso diventa una nota, una volta sola`() = prova {
+        val lotto = nuovoUlid(orologio)
+        coda.copiaTesto(foresta.turno, lotto, "Riunione giovedì alle 17")
+        coda.conferma(foresta.turno, lotto)
+        finto.rispostePerse = 100
+        assertTrue(coda.carica())
+        finto.rispostePerse = 0
+        avvia()
+        assertFalse(coda.carica())
+        val nota = finto.contenuti.tutti.single()
+        assertEquals("Riunione giovedì alle 17", nota.testo)
+        assertEquals(Origine.condivisione, nota.origine)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-03 un flusso infinito si ferma al limite, un blocco alla volta`() = prova {
+        var letti = 0L
+        var massimo = 0
+        val infinito = object : InputStream() {
+            override fun read() = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                massimo = maxOf(massimo, len)
+                letti += len
+                return len
+            }
+        }
+        val esito = coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("Infinito.mp3", "audio/mpeg") { infinito })
+        assertEquals(EsitoCopia.TroppoGrande, esito)
+        assertTrue(letti <= FormatoFile.MASSIMO_AUDIO + 64 * 1024)
+        assertEquals(64 * 1024, massimo)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-03 cento mega di audio passano, un documento si ferma a cinquanta`() = prova {
+        fun grande(byte: Long) = object : InputStream() {
+            var restano = byte
+            override fun read() = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (restano == 0L) return -1
+                return minOf(len.toLong(), restano).toInt().also { restano -= it }
+            }
+        }
+        suspend fun copia(nome: String, mime: String, byte: Long) =
+            coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente(nome, mime) { grande(byte) })
+        assertTrue(copia("Lezione.mp3", "audio/mpeg", FormatoFile.MASSIMO_AUDIO) is EsitoCopia.Riuscita)
+        assertEquals(FormatoFile.MASSIMO_AUDIO, solo().byte)
+        assertEquals(EsitoCopia.TroppoGrande, copia("Atti.pdf", "application/pdf", FormatoFile.MASSIMO_DOCUMENTO + 1))
+        assertTrue(copia("Atti.pdf", "application/pdf", FormatoFile.MASSIMO_DOCUMENTO) is EsitoCopia.Riuscita)
+        assertEquals(EsitoCopia.Vuoto, copia("Vuoto.pdf", "application/pdf", 0))
+    }
+
+    @Test
+    fun `una sorgente che sparisce o si guasta a meta non lascia nulla`() = prova {
+        suspend fun copia(apri: () -> InputStream) =
+            coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("x", null, apri))
+        assertEquals(EsitoCopia.NonLeggibile, copia { throw IOException("sparito") })
+        assertEquals(EsitoCopia.NonLeggibile, copia { throw SecurityException("permesso finito") })
+        assertEquals(
+            EsitoCopia.NonLeggibile,
+            copia {
+                object : InputStream() {
+                    var volte = 0
+                    override fun read() = throw UnsupportedOperationException()
+                    override fun read(b: ByteArray, off: Int, len: Int) = if (volte++ < 3) len else throw IllegalStateException("a metà")
+                }
+            },
+        )
+        assertEquals(emptyList<File>(), suDisco())
+        assertEquals(0, tutti().size)
+    }
+
+    @Test
+    fun `se il telefono non riesce a scrivere lo si dice`() = prova {
+        cartella.deleteRecursively()
+        cartella.writeText("al posto della cartella")
+        assertEquals(EsitoCopia.SenzaSpazio, coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, file()))
+        assertEquals(0, tutti().size)
+    }
+
+    @Test
+    fun `una sorgente che non risponde si puo abbandonare`() = prova {
+        val fermo = CountDownLatch(1)
+        val lenta = object : InputStream() {
+            override fun read() = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                fermo.await()
+                throw IOException("chiuso")
+            }
+            override fun close() = fermo.countDown()
+        }
+        val lavoro = ambito.launch {
+            coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("x", null) { lenta })
+        }
+        delay(100)
+        withTimeout(5_000) { lavoro.cancelAndJoin() }
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `sul disco e negli errori non c'e l'URL firmato`() = prova {
+        aggiungi(file())
+        finto.caricamenti.interrotti = setOf("Circolare.pdf")
+        coda.carica()
+        suDisco().forEach { assertFalse(it.name, "firma" in it.readText()) }
+        assertFalse("firma" in tutti().toString())
+    }
+
+    @Test
+    fun `il tipo si riconosce dai byte, non da cio che si dice`() {
+        fun tipo(testa: String, detto: String?, nome: String) = FormatoFile.riconosci(testa.toByteArray(Charsets.ISO_8859_1), detto, nome)
+        val docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        assertEquals("application/pdf", tipo("%PDF-1.7", "image/jpeg", "foto.jpg"))
+        assertEquals("application/pdf", tipo("xx%PDF-1.7", "application/pdf", "a.pdf"))
+        assertEquals("image/jpeg", tipo("\u00FF\u00D8\u00FF\u00E0", "*/*", "senza"))
+        assertEquals("image/heic", tipo("0000ftypheic", null, "IMG"))
+        assertEquals("audio/mp4", tipo("0000ftypisom", "audio/x-m4a", "a.m4a"))
+        assertEquals("video/mp4", tipo("0000ftypisom", "video/mp4", "a.mp4"))
+        assertEquals("audio/ogg", tipo("OggS", "application/octet-stream", "PTT.opus"))
+        assertEquals(docx, tipo("PK\u0003\u0004", "application/zip", "Lettera.docx"))
+        assertEquals("application/octet-stream", tipo("PK\u0003\u0004", "image/png", "foto.png"))
+        assertEquals("application/zip", tipo("PK\u0003\u0004", "application/zip", "a.zip"))
+        assertEquals("text/plain", tipo("ciao", null, "note.txt"))
+        assertEquals("application/octet-stream", tipo("ciao", "non un tipo\r\nX: y", "x"))
+        assertEquals("application/pdf", tipo("", "Application/PDF; name=x", "x"))
+    }
+}

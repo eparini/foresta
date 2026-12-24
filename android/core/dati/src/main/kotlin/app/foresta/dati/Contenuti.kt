@@ -21,8 +21,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response as RispostaHttp
 import retrofit2.Response
 
 /** F-SEZ-03. I filtri si sommano. */
@@ -99,7 +101,11 @@ class Contenuti internal constructor(
     suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
 
     /** F-ELI-02. */
-    suspend fun elimina(mio: Turno, id: String): Unit = cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id) }
+    suspend fun elimina(mio: Turno, id: String): Unit =
+        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id) } }
+
+    /** [Caricamenti] non deve ricreare ciò che si sta togliendo. */
+    internal var eliminando: suspend (id: String, elimina: suspend () -> Unit) -> Unit = { _, elimina -> elimina() }
 
     suspend fun ripristina(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { cestino.ripristinaContenuto(id) }
 
@@ -119,20 +125,9 @@ class Contenuti internal constructor(
         val indirizzo = foresta.leggiInSessione(mio) { contenuti.leggiUrlFile(id, variante) }.url
         return withContext(Dispatchers.IO) {
             try {
-                val chiamata = client.newCall(Request.Builder().url(indirizzo.toString()).build())
-                coroutineScope {
-                    // Chi se ne va non continua a scaricare.
-                    val guardia = launch {
-                        try {
-                            awaitCancellation()
-                        } finally {
-                            chiamata.cancel()
-                        }
-                    }
-                    chiamata.execute().use { risposta ->
-                        if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code, CodiceErrore.errore_interno)
-                        leggi(risposta.body.byteStream())
-                    }.also { guardia.cancel() }
+                client.newCall(Request.Builder().url(indirizzo.toString()).build()).annullabile { risposta ->
+                    if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code, CodiceErrore.errore_interno)
+                    leggi(risposta.body.byteStream())
                 }
             } catch (e: IOException) {
                 throw ErroreForesta.ReteAssente(e)
@@ -153,7 +148,7 @@ class Contenuti internal constructor(
     }
 
     /** Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima. */
-    private fun annuncia(mio: Turno, cambiamento: Cambiamento) {
+    internal fun annuncia(mio: Turno, cambiamento: Cambiamento) {
         foresta.richiedi(mio)
         _cambiamenti.tryEmit(cambiamento)
     }
@@ -165,4 +160,16 @@ class Contenuti internal constructor(
         if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null))
         throw e
     }
+}
+
+/** Bloccante, ma chi se ne va non continua a trasferire. */
+internal suspend fun <T> Call.annullabile(leggi: (RispostaHttp) -> T): T = coroutineScope {
+    val guardia = launch {
+        try {
+            awaitCancellation()
+        } finally {
+            this@annullabile.cancel()
+        }
+    }
+    execute().use(leggi).also { guardia.cancel() }
 }

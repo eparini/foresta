@@ -66,11 +66,34 @@ internal class GestoreSessione(
     private val _stato = MutableStateFlow<StatoSessione>(StatoSessione.DaLeggere)
     val stato: StateFlow<StatoSessione> = _stato.asStateFlow()
 
+    private val _utente = MutableStateFlow<Utente?>(null)
+
+    /** Quello di [corrente]. */
+    val utente: StateFlow<Utente?> = _utente.asStateFlow()
+
+    private fun inizia(turno: Turno, utente: Utente? = null) {
+        turno.utente = utente
+        corrente = turno
+        _utente.value = utente
+    }
+
+    /** Ciò che il server ha appena detto di chi è dentro. Bloccante. */
+    fun impara(mio: Turno, utente: Utente?): Unit = synchronized(serratura) {
+        if (corrente !== mio || mio.utente == utente) return
+        mio.utente = utente
+        _utente.value = utente
+        colDeposito { scriviUtente(utente?.let { FormatoJson.encodeToString(Utente.serializer(), it) }) }
+    }
+
+    private fun utenteSalvato(): Utente? = colDeposito {
+        leggiUtente()?.let { FormatoJson.decodeFromString(Utente.serializer(), it) }
+    }
+
     /** Bloccante. */
     fun leggiDeposito() = synchronized(serratura) {
         if (_stato.value == StatoSessione.DaLeggere) {
             val salvato = colDeposito { leggi() }
-            if (salvato != null) corrente = Turno(apiDi, salvato)
+            if (salvato != null) inizia(Turno(apiDi, salvato), utenteSalvato())
             _stato.value = if (salvato == null) StatoSessione.Assente(scaduta = false) else StatoSessione.Aperta
         }
     }
@@ -78,8 +101,9 @@ internal class GestoreSessione(
     suspend fun accedi(idToken: String) {
         val sessione = esito { api.accediConGoogle(AccessoGoogle(idToken)) }
         synchronized(serratura) {
-            corrente = Turno(apiDi, sessione.refreshToken, sessione.tokenAccesso)
+            inizia(Turno(apiDi, sessione.refreshToken, sessione.tokenAccesso))
             alCambio()
+            colDeposito { cancella() } // Chi c'era prima non deve passare per chi entra.
             conserva(sessione.refreshToken)
             _stato.value = StatoSessione.Aperta
         }
@@ -92,7 +116,7 @@ internal class GestoreSessione(
     fun chiudi(scaduta: Boolean, quale: Turno): Turno? = synchronized(serratura) {
         val chiuso = corrente
         if (quale !== chiuso) return null
-        corrente = Turno(apiDi)
+        inizia(Turno(apiDi))
         colDeposito { cancella() }
         _stato.value = StatoSessione.Assente(scaduta)
         alCambio()

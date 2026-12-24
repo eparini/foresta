@@ -66,6 +66,8 @@ class TurnoTest {
 
     private class Token(@Volatile var token: String?) : DepositoToken {
         override fun leggi() = token
+        override fun leggiUtente(): String? = null
+        override fun scriviUtente(utente: String?) = Unit
         override fun scrivi(token: String) {
             this.token = token
         }
