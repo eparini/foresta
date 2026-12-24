@@ -353,7 +353,8 @@ public class ValutazioneTest
         var persone = Valuta(r => r["personeIds"] = new JsonArray([.. troppi.Select(p => (JsonNode)p)]), richiesta: Richiesta(altri: 50));
         Assert.Equal((true, 0), (persone.Incompleta, persone.PersoneIds.Count));
         Assert.Contains(persone.Domande, d => d.Campo == "personeIds");
-        var aree = Valuta(r => r["areeIds"] = new JsonArray([.. troppi.Select(p => (JsonNode)p)]));
+        var conAree = Richiesta() with { Aree = [new("area-bollette", "Bollette"), .. troppi[..50].Select(a => new AreaNota(a, a))] };
+        var aree = Valuta(r => r["areeIds"] = new JsonArray([.. troppi.Select(p => (JsonNode)p)]), richiesta: conAree);
         Assert.True(aree.Incompleta);
         Assert.Contains(aree.Domande, d => d.Campo == "areeIds");
 
