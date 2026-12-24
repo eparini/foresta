@@ -1,15 +1,72 @@
 using System.Text.Json;
+using Azure;
 using Azure.Storage.Queues;
+using Azure.Storage.Queues.Models;
 using Foresta.Application;
 using Foresta.Infrastructure.Cosmos;
 
 namespace Foresta.Infrastructure;
 
 /// <summary>Azure Storage Queue. Messaggi in chiaro, senza Base64.</summary>
-public sealed class CodaAzure(QueueClient coda) : ICodaElaborazione
+public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaLavori
 {
     public const string Nome = "elaborazione";
 
+    private readonly QueueClient coda = servizio.GetQueueClient(nome);
+    private readonly QueueClient errori = servizio.GetQueueClient(Errori(nome));
+
+    /// <summary>Coda separata dei messaggi falliti (SPEC 8.1). La crea il deploy, come la principale.</summary>
+    public static string Errori(string nome) => $"{nome}-errori";
+
     public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) =>
         coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
+
+    public async Task<MessaggioLavoro?> Ricevi(TimeSpan nascosto, CancellationToken annulla)
+    {
+        QueueMessage? messaggio = await coda.ReceiveMessageAsync(nascosto, annulla);
+        return messaggio is null
+            ? null
+            : new MessaggioLavoro(messaggio.MessageId, messaggio.PopReceipt, messaggio.DequeueCount, messaggio.Body.ToString(), Leggi(messaggio.Body));
+    }
+
+    public Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla) =>
+        SeAncoraNostro(() => coda.DeleteMessageAsync(messaggio.Id, messaggio.Ricevuta, annulla));
+
+    public Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla) =>
+        SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: fra, cancellationToken: annulla));
+
+    /// <summary>Prima si copia e poi si elimina: interrotto a metà lascia un doppione, non una perdita.</summary>
+    public async Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla)
+    {
+        await errori.SendMessageAsync(messaggio.Testo, annulla);
+        await Elimina(messaggio, annulla);
+    }
+
+    private static LavoroContenuto? Leggi(BinaryData corpo)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<LavoroContenuto>(corpo, FormatoJson.Opzioni) is { } lavoro
+                && Domain.Identificativo.Valido(lavoro.FamigliaId) && Domain.Identificativo.Valido(lavoro.ContenutoId)
+                ? lavoro
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Tornato visibile, il messaggio può essere già di un altro worker: se ne occupa lui.</summary>
+    private static async Task SeAncoraNostro(Func<Task> azione)
+    {
+        try
+        {
+            await azione();
+        }
+        catch (RequestFailedException e) when (e.Status == 404 || e.ErrorCode == QueueErrorCode.PopReceiptMismatch)
+        {
+            // Vedi sopra.
+        }
+    }
 }
