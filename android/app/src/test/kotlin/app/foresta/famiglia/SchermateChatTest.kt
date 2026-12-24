@@ -127,6 +127,14 @@ class SchermateChatTest(private val scala: Float) {
     }
 
     @Test
+    fun `con una domanda non presa si riprova solo quella`() {
+        val fallita = chat.risposta("", stato = StatoMessaggio.errore).copy(codiceErrore = CodiceErrore.errore_interno)
+        verifica { Mostra(conMessaggi(domanda, fallita).copy(arrivo = InArrivo("E poi?", ferma = true))) }
+        compose.onNodeWithText("Riprova").performClick() // Fallisce se ce n'è più di uno.
+        assertEquals(listOf("riprova"), toccate)
+    }
+
+    @Test
     fun `F-CHA-03 le domande in sospeso si ritrovano nella cronologia`() {
         val sospese = listOf(DomandaSospesa("chiave", null, "Quando scade il passaporto?"))
         verifica {

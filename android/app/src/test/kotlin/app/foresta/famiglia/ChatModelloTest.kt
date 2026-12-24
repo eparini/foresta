@@ -279,6 +279,30 @@ class ChatModelloTest {
     }
 
     @Test
+    fun `una domanda scaduta che era arrivata non si propone di nuovo`() {
+        incerta(entra())
+        finche("salvata") { deposito.scritte.values.any { "E dove?" in it } }
+        magazzino.clear()
+        backend.chat.tutte.single().messaggi.replaceAll { it.copy(creatoIl = ora.atOffset(ZoneOffset.UTC)) }
+        ora += Duration.ofHours(24)
+        val inviate = invii().size
+        val dopo = entra()
+        finche("ritrovata") { dopo.stato.value.arrivo == null && dopo.testi.size == 4 }
+        assertTrue(dopo.sospese.value.isEmpty())
+        assertEquals(inviate, invii().size)
+    }
+
+    @Test
+    fun `F-CHA-03 eliminando la conversazione sparisce anche la domanda in sospeso`() {
+        val modello = entra()
+        val id = incerta(modello)
+        assertEquals(1, modello.sospese.value.size)
+        runBlocking { foresta.conversazioni.elimina(foresta.turno, id) }
+        finche("sparita") { modello.sospese.value.isEmpty() }
+        finche("bozza eliminata") { deposito.scritte.isEmpty() }
+    }
+
+    @Test
     fun `F-CHA-03 si ritrova o si scarta una domanda senza conversazione`() {
         val modello = entra()
         backend.offline = true
