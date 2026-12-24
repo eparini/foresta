@@ -172,6 +172,8 @@ private fun Moduli() {
     }
     CampoTesto("Nome", rememberTextFieldState("Paola"))
     CampoTesto("Email Google", rememberTextFieldState("paola@"), errore = "Controlla l’indirizzo")
+    CampoTesto("Soprannomi", rememberTextFieldState(), esempio = "Giuli, la piccola")
+    Pulsante("Aggiungi un membro", {}, Modifier.fillMaxWidth(), StilePulsante.AZIONE, icona = Icone.aggiungi)
     var colore by remember { mutableStateOf(ColorePersona.GERMOGLIO) }
     SceltaColore(colore, { colore = it })
     AzioneDistruttiva("Rimuovi dalla famiglia", {})

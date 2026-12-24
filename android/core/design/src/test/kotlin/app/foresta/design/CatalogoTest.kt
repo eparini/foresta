@@ -9,12 +9,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,22 @@ class CatalogoTest(private val scala: Float) {
             .fetchSemanticsNode().config
         assertTrue(campo[SemanticsProperties.EditableText].text == "Paola")
         assertTrue(SemanticsProperties.ContentDescription !in campo)
+    }
+
+    @Test
+    fun `l'esempio sparisce appena si scrive`() {
+        mostra()
+        val campo = compose.onNode(hasText("Soprannomi") and hasSetTextAction())
+        campo.assert(hasText("Giuli, la piccola")).performScrollTo().performTextInput("Giu")
+        compose.onNodeWithText("Giuli, la piccola", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `l'icona di un pulsante non si legge`() {
+        mostra()
+        compose.onNodeWithText("Aggiungi un membro")
+            .assert(hasClickAction())
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
     }
 
     @Test

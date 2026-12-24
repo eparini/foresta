@@ -29,7 +29,7 @@ import app.foresta.design.Forme
 import app.foresta.design.Icone
 import app.foresta.design.Stili
 
-/** Etichetta sempre visibile sopra il campo. [errore] prende il posto di [aiuto]. */
+/** Etichetta sempre visibile sopra il campo. [esempio] si vede finché è vuoto, [errore] prende il posto di [aiuto]. */
 @Composable
 fun CampoTesto(
     etichetta: String,
@@ -39,6 +39,7 @@ fun CampoTesto(
     errore: String? = null,
     unaRiga: Boolean = true,
     tastiera: KeyboardOptions = KeyboardOptions.Default,
+    esempio: String? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicTextField(
@@ -51,7 +52,7 @@ fun CampoTesto(
             decorator = { interno ->
                 // L'etichetta sta nel campo: TalkBack legge insieme etichetta e testo scritto.
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(etichetta, style = Stili.voce)
+                    Text(etichetta, Modifier.padding(horizontal = 4.dp), style = Stili.voce)
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -60,13 +61,23 @@ fun CampoTesto(
                             .heightIn(min = 52.dp)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         contentAlignment = Alignment.CenterStart,
-                    ) { interno() }
+                    ) {
+                        if (esempio != null && stato.text.isEmpty()) {
+                            Text(esempio, style = Stili.testo, color = Colori.muschio)
+                        }
+                        interno()
+                    }
                 }
             },
         )
         val nota = errore ?: aiuto
         if (nota != null) {
-            Text(nota, style = Stili.dettaglio, color = if (errore != null) Colori.bacca else Colori.muschio)
+            Text(
+                nota,
+                Modifier.padding(horizontal = 4.dp),
+                style = Stili.dettaglio,
+                color = if (errore != null) Colori.bacca else Colori.muschio,
+            )
         }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,8 +53,10 @@ fun Pulsante(
     modifier: Modifier = Modifier,
     stile: StilePulsante = StilePulsante.PRINCIPALE,
     abilitato: Boolean = true,
+    icona: ImageVector? = null,
 ) {
-    Box(
+    val colore = if (abilitato) stile.testo else Colori.muschio
+    Row(
         modifier
             .minimumInteractiveComponentSize()
             .clip(Pillola)
@@ -61,14 +64,12 @@ fun Pulsante(
             .clickable(enabled = abilitato, role = Role.Button, onClick = premi)
             .heightIn(min = 44.dp)
             .padding(horizontal = 18.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            testo,
-            style = Stili.voce,
-            color = if (abilitato) stile.testo else Colori.muschio,
-            textAlign = TextAlign.Center,
-        )
+        // Il testo dice già tutto: l'icona non si legge.
+        if (icona != null) Icon(icona, null, Modifier.size(22.dp), tint = colore)
+        Text(testo, style = Stili.voce, color = colore, textAlign = TextAlign.Center)
     }
 }
 
