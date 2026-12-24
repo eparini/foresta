@@ -222,8 +222,9 @@ public sealed class Elaboratore(
         {
             esito = Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.Json), richiesta, cercabile, presa);
         }
-        catch (Exception e) when (e is not RispostaNonValida)
+        catch (Exception e)
         {
+            // Anche una risposta fuori schema: è già pagata.
             throw new ErroreDefinitivo(e);
         }
 
@@ -443,7 +444,7 @@ public sealed class Elaboratore(
             var applicato = esito?.Applica(c) ?? c;
             return (applicato with
             {
-                Elaborazione = applicato.Elaborazione with { Modello = risposta?.Modello, VersionePrompt = risposta?.VersionePrompt },
+                Elaborazione = applicato.Elaborazione with { Modello = risposta?.Modello, VersionePrompt = risposta?.VersionePrompt, Incompleta = esito?.Incompleta ?? false },
             }).ConcludiElaborazione(esito?.Domande ?? [], Adesso);
         });
 

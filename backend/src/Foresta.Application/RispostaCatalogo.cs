@@ -22,6 +22,9 @@ public sealed record RispostaCatalogo(
     private const int MassimoCaratteri = 100_000;
     private const int MassimoVoci = 50;
 
+    /// <summary>Qualche elenco superava `MassimoVoci`. Non è pubblica: così il modello non può dirlo da sé.</summary>
+    internal bool Incompleta { get; init; }
+
     /// <summary>I nomi del contratto.</summary>
     public static IReadOnlyDictionary<string, TipoDocumento> Tipi { get; } =
         Enum.GetValues<TipoDocumento>().ToDictionary(t => JsonNamingPolicy.SnakeCaseLower.ConvertName(t.ToString()));
@@ -61,9 +64,39 @@ public sealed record RispostaCatalogo(
             && Tipi.ContainsKey(risposta.TipoDocumento)
             && Piena(risposta.PersoneIds) && Piena(risposta.AreeIds) && Piena(risposta.Eventi) && Piena(risposta.Dubbi)
             && risposta.Dubbi.All(d => Piena(d.Opzioni));
-        return valida ? risposta! : throw new RispostaNonValida("Valori fuori dallo schema");
+        return valida ? risposta!.Tagliata() : throw new RispostaNonValida("Valori fuori dallo schema");
 
-        static bool Piena<T>(IReadOnlyList<T> elenco) => elenco.Count <= MassimoVoci && elenco.All(v => v is not null);
+        static bool Piena<T>(IReadOnlyList<T> elenco) => elenco.All(v => v is not null);
+    }
+
+    /// <summary>
+    /// Troppe voci non sono un errore: si tengono le prime. Ciò che si perde non deve però rendere certo
+    /// un campo: ogni dubbio tagliato resta come dubbio senza opzioni, e un elenco di persone o aree tagliato si chiede.
+    /// </summary>
+    private RispostaCatalogo Tagliata()
+    {
+        var (persone, aree) = (PersoneIds.Distinct().ToList(), AreeIds.Distinct().ToList());
+        var dubbi = Dubbi.Take(MassimoVoci).Select(d => d.Opzioni.Count > MassimoVoci ? d with { Opzioni = [.. d.Opzioni.Take(MassimoVoci)] } : d)
+            .Concat(Dubbi.Skip(MassimoVoci).DistinctBy(d => d.Campo).Select(d => d with { Opzioni = [] })).ToList();
+        if (persone.Count > MassimoVoci)
+        {
+            dubbi.Add(new RispostaDubbio("personeIds", "", []));
+        }
+
+        if (aree.Count > MassimoVoci)
+        {
+            dubbi.Add(new RispostaDubbio("areeIds", "", []));
+        }
+
+        return this with
+        {
+            PersoneIds = [.. persone.Take(MassimoVoci)],
+            AreeIds = [.. aree.Take(MassimoVoci)],
+            Eventi = [.. Eventi.Take(MassimoVoci)],
+            Dubbi = dubbi,
+            Incompleta = persone.Count > MassimoVoci || aree.Count > MassimoVoci || Eventi.Count > MassimoVoci
+                || Dubbi.Count > MassimoVoci || Dubbi.Any(d => d.Opzioni.Count > MassimoVoci),
+        };
     }
 }
 

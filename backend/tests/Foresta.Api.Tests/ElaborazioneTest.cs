@@ -571,20 +571,48 @@ public class ElaborazioneTest
         Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
     }
 
+    [Theory] // SPEC 8.1, 8.3, 11: è già pagata, quindi non si ripete da sola
+    [InlineData("fuori schema")]
+    [InlineData("troppo lunga")]
+    public async Task Una_risposta_da_buttare_si_paga_una_volta_e_non_entra_nei_dati(string caso)
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Bolletta inventata di prova della luce", "Totale 84,30 euro"), "scansione.jpg", "image/jpeg");
+        scena.Ambiente.Modello.Cambia = risposta => caso == "fuori schema" ? risposta.Replace("\"bolletta\"", "\"multa\"") : risposta + new string(' ', 100_000);
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Fallito, nameof(RispostaNonValida)), (esito.Tipo, esito.Causa));
+        Assert.True(esito.Costo > scena.Ambiente.Ocr.Stima(1), "Le risposte da buttare si pagano lo stesso");
+        Assert.Equal(esito.Costo, await Spesi(scena));
+        Assert.Equal(TipoEsito.Superato, (await scena.Elabora(id)).Tipo);
+        Assert.Equal(1, scena.Ambiente.Modello.Chiamate);
+
+        var contenuto = await scena.Leggi(id);
+        Assert.Equal((StatoContenuto.Errore, "scansione.jpg", null, new DatiEstratti()), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento, contenuto.DatiEstratti));
+        Assert.Equal("scansione.jpg", (string)(await scena.Vedi(id))["file"]!["nomeOriginale"]!);
+
+        // "Riprova" chiede di nuovo al modello, ma il testo dell'OCR c'è già.
+        scena.Ambiente.Modello.Cambia = null;
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Equal((1, 2), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Modello.Chiamate));
+    }
+
     [Fact] // SPEC 8.3
-    public async Task Una_risposta_fuori_schema_si_riprova_e_non_entra_nei_dati()
+    public async Task Con_troppi_eventi_il_documento_e_pronto_e_l_estrazione_incompleta()
     {
         await using var scena = await Prepara();
         var id = await scena.Bolletta();
-        scena.Ambiente.Modello.Cambia = risposta => risposta.Replace("\"bolletta\"", "\"multa\"");
-        for (var i = 0; i < 3; i++)
-        {
-            Assert.Equal(nameof(RispostaNonValida), (await scena.Elabora(id)).Causa);
-        }
-
+        var eventi = string.Join(',', Enumerable.Repeat("""{"titolo":"Prova","inizio":"2027-01-15","interaGiornata":true,"citazione":"x"}""", 51));
+        scena.Ambiente.Modello.Cambia = risposta => risposta.Replace("\"eventi\":[]", $"\"eventi\":[{eventi}]");
+        Assert.Equal(StatoContenuto.Pronto, (await scena.Elabora(id)).Stato);
         var contenuto = await scena.Leggi(id);
-        Assert.Equal((StatoContenuto.Errore, "scansione.pdf", null, new DatiEstratti()), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento, contenuto.DatiEstratti));
-        Assert.True(await Spesi(scena) > 0, "Le risposte da buttare si pagano lo stesso");
+        Assert.Equal((true, 8430), (contenuto.Elaborazione.Incompleta, contenuto.DatiEstratti.ImportoCentesimi));
+
+        // Vale per quell'estrazione, non per la successiva.
+        scena.Ambiente.Modello.Cambia = null;
+        await scena.Ambiente.Cambia(scena.FamigliaId, id, c => c with { Stato = StatoContenuto.InElaborazione });
+        await scena.Elabora(id);
+        Assert.False((await scena.Leggi(id)).Elaborazione.Incompleta);
     }
 
     /// <summary>Testi legittimi che facevano cadere l'analisi dopo che il modello era già stato pagato.</summary>
