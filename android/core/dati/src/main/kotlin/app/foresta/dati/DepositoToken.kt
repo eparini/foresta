@@ -6,14 +6,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
-import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Dove sta il refresh token tra un avvio e l'altro. Le chiamate sono bloccanti. */
+/** Dove sta il refresh token tra un avvio e l'altro. Le chiamate sono bloccanti e, se il telefono è guasto, falliscono. */
 interface DepositoToken {
     fun leggi(): String?
     fun scrivi(token: String)
@@ -31,20 +30,23 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
             val cifrario = Cipher.getInstance(TRASFORMAZIONE)
             cifrario.init(Cipher.DECRYPT_MODE, chiave(), GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
             cifrario.doFinal(dati, BYTE_VETTORE, dati.size - BYTE_VETTORE).decodeToString()
-        } catch (_: GeneralSecurityException) {
-            illeggibile()
-        } catch (_: IllegalArgumentException) {
-            illeggibile()
+        } catch (_: Exception) { // Il tipo cambia da un telefono all'altro: ProviderException, KeyStoreException…
+            // Chiave persa o dato rovinato: non si recupera, si torna all'accesso.
+            cancella()
+            eliminaChiave()
+            null
         }
     }
 
-    /** Chiave persa o dato rovinato: non si recupera, si torna all'accesso. */
-    private fun illeggibile(): String? {
-        cancella()
-        return null
+    override fun scrivi(token: String) = try {
+        cifra(token)
+    } catch (_: Exception) {
+        // Una chiave guasta non deve impedire anche gli accessi futuri: se ne crea un'altra.
+        eliminaChiave()
+        cifra(token)
     }
 
-    override fun scrivi(token: String) {
+    private fun cifra(token: String) {
         val cifrario = Cipher.getInstance(TRASFORMAZIONE)
         cifrario.init(Cipher.ENCRYPT_MODE, chiave())
         val dati = cifrario.iv + cifrario.doFinal(token.encodeToByteArray())
@@ -54,8 +56,16 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
 
     override fun cancella() = preferenze.edit(commit = true) { clear() }
 
+    private fun archivio() = KeyStore.getInstance(ARCHIVIO).apply { load(null) }
+
+    private fun eliminaChiave() = try {
+        archivio().deleteEntry(ALIAS)
+    } catch (_: Exception) {
+        // Non c'è altro da tentare: chi chiama prova comunque a crearne una nuova.
+    }
+
     private fun chiave(): SecretKey {
-        val archivio = KeyStore.getInstance(ARCHIVIO).apply { load(null) }
+        val archivio = archivio()
         (archivio.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val generatore = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ARCHIVIO)
         generatore.init(

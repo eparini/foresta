@@ -1,9 +1,12 @@
 package app.foresta.dati
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
+import javax.crypto.KeyGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -43,5 +46,26 @@ class DepositoCifratoTest {
         assertNull(suDisco())
         contesto.getSharedPreferences("sessione", Context.MODE_PRIVATE).edit().putString("refresh", "x").commit()
         assertNull(deposito.leggi())
+    }
+
+    /** Una chiave che c'è ma non funziona, come quelle che alcuni telefoni rovinano con un aggiornamento. */
+    @Test
+    fun unaChiaveGuastaSiRicrea() {
+        fun guasta() {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("foresta.sessione")
+            KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+                init(
+                    KeyGenParameterSpec.Builder("foresta.sessione", KeyProperties.PURPOSE_ENCRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_CBC).build(),
+                )
+            }.generateKey()
+        }
+        guasta()
+        deposito.scrivi("refresh-inventato")
+        assertEquals("refresh-inventato", deposito.leggi())
+        guasta()
+        assertNull(deposito.leggi())
+        deposito.scrivi("refresh-inventato-2")
+        assertEquals("refresh-inventato-2", DepositoCifrato(contesto).leggi())
     }
 }

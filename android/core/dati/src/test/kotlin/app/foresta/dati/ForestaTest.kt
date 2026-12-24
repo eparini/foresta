@@ -4,15 +4,19 @@ import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.ModificaMembro
 import app.foresta.contratto.models.NuovoMembro
+import java.security.ProviderException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -292,5 +296,158 @@ class ForestaTest {
         val dati = foresta.lettura.first { !it.inCorso }.dati!!
         assertNull(dati.conteggi)
         assertTrue(dati.unicoAmministratore(MEMBRO))
+    }
+
+    /** Un'eccezione sfuggita a un intercettore non arriva a chi chiama: chiude l'app. */
+    private fun senzaEccezioniSfuggite(blocco: suspend () -> Unit) {
+        val sfuggite = CopyOnWriteArrayList<Throwable>()
+        val prima = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> sfuggite += e }
+        try {
+            runBlocking { withTimeout(10_000) { blocco() } }
+            // OkHttp rilancia dal suo thread subito dopo aver avvisato chi chiama.
+            Thread.sleep(200)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(prima)
+        }
+        assertEquals(emptyList<Throwable>(), sfuggite)
+    }
+
+    @Test
+    fun `un rinnovo illeggibile e un errore, e la sessione resta`() {
+        listOf(
+            "<html>Accedi al Wi-Fi</html>",
+            sessione().replace("2026-12-24T10:30:00.1234567+00:00", "boh"),
+            "{}",
+        ).forEach { corpo ->
+            foresta = Foresta(server.url("/v1/").toString(), deposito)
+            altre["POST auth/rinnova"] = { json(corpo) }
+            senzaEccezioniSfuggite {
+                foresta.avvia()
+                foresta.aggiorna()
+                assertTrue(corpo, foresta.lettura.value.errore is ErroreForesta.Imprevisto)
+                assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+                altre.clear()
+                foresta.aggiorna()
+                assertNotNull(foresta.lettura.value.dati)
+            }
+        }
+    }
+
+    @Test
+    fun `anche l'accesso tratta una risposta illeggibile`() = senzaEccezioniSfuggite {
+        deposito.token = null
+        foresta.avvia()
+        altre["POST auth/google"] = { json(sessione().replace("2026-12-24T10:30:00.1234567+00:00", "boh")) }
+        assertTrue(errore { foresta.accedi("token-google") } is ErroreForesta.Imprevisto)
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+    }
+
+    @Test
+    fun `con il Keystore guasto si lavora fino alla chiusura dell'app`() {
+        val guasto = object : DepositoToken {
+            var cancellato = false
+            override fun leggi() = "refresh-$generazione"
+            override fun scrivi(token: String) = throw ProviderException("inventato")
+            override fun cancella() {
+                cancellato = true
+            }
+        }
+        foresta = Foresta(server.url("/v1/").toString(), guasto)
+        senzaEccezioniSfuggite {
+            foresta.avvia()
+            foresta.aggiorna()
+            assertNotNull(foresta.lettura.value.dati)
+            assertTrue("il token gia ruotato non deve restare", guasto.cancellato)
+            foresta.accedi("token-google")
+            assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        }
+    }
+
+    @Test
+    fun `un deposito che non si legge vale come vuoto`() = runBlocking {
+        foresta = Foresta(
+            server.url("/v1/").toString(),
+            object : DepositoToken {
+                override fun leggi() = throw ProviderException("inventato")
+                override fun scrivi(token: String) = Unit
+                override fun cancella() = throw ProviderException("inventato")
+            },
+        )
+        foresta.avvia()
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+        foresta.accedi("token-google")
+        foresta.esci()
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+    }
+
+    @Test
+    fun `F-IMP-08 si esce subito anche con un rinnovo fermo, e il server revoca il token nuovo`() = runBlocking {
+        foresta.avvia()
+        val arrivato = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        altre["POST auth/rinnova"] = {
+            arrivato.countDown()
+            libera.await(10, TimeUnit.SECONDS)
+            generazione++
+            json(sessione())
+        }
+        val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
+        assertTrue(arrivato.await(5, TimeUnit.SECONDS))
+        // Il rinnovo e ancora fermo: se l'uscita lo aspettasse, scadrebbe il tempo.
+        withTimeout(5_000) { foresta.esci() }
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+        assertNull(deposito.token)
+        assertEquals(1L, libera.count)
+        // Chi entra dopo non aspetta quello che e rimasto in corso.
+        withTimeout(5_000) {
+            foresta.accedi("token-google")
+            foresta.aggiorna()
+        }
+        assertNotNull(foresta.lettura.value.dati)
+        val scritto = deposito.token
+        libera.countDown()
+        lettura.join()
+        withTimeout(5_000) { while (quante("auth/esci") == 0) delay(10) }
+        assertEquals("""{"refreshToken":"refresh-2"}""", richieste.single { it.url.encodedPath.endsWith("esci") }.body?.utf8())
+        assertEquals("la sessione vecchia non tocca il deposito della nuova", scritto, deposito.token)
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+    }
+
+    @Test
+    fun `una modifica in coda non passa alla sessione di chi entra dopo`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val arrivata = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        altre["GET famiglia"] = {
+            arrivata.countDown()
+            libera.await(10, TimeUnit.SECONDS)
+            json(famiglia())
+        }
+        val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
+        assertTrue(arrivata.await(5, TimeUnit.SECONDS))
+        val inCoda = async(start = CoroutineStart.UNDISPATCHED) {
+            errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
+        }
+        foresta.esci()
+        foresta.accedi("token-google")
+        libera.countDown()
+        lettura.join()
+        assertTrue(inCoda.await() is ErroreForesta.SessioneFinita)
+        assertTrue(richieste.none { it.method == "PATCH" })
+    }
+
+    @Test
+    fun `F-IMP-05 chi rimuove se stesso esce senza che la sessione risulti scaduta`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        altre["DELETE famiglia/membri/$MEMBRO"] = {
+            generazione += 10 // Il server ha revocato tutto.
+            MockResponse.Builder().code(204).build()
+        }
+        foresta.rimuoviMembro(MEMBRO)
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+        assertNull(deposito.token)
     }
 }

@@ -20,21 +20,23 @@ import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.OrdineAree
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -81,12 +83,20 @@ class Foresta(
     private fun retrofit(client: OkHttpClient) =
         Retrofit.Builder().baseUrl(indirizzo).client(client).addConverterFactory(formato).build()
 
-    /** Cambia a ogni chiusura: una risposta arrivata tardi non deve comparire nella sessione seguente. */
-    private val sessioniChiuse = AtomicInteger()
+    /**
+     * Una operazione alla volta: una lettura lenta non deve cancellare una modifica più recente.
+     * Cambia a ogni chiusura della sessione: ciò che era in corso non deve toccare la seguente né
+     * farla aspettare.
+     */
+    @Volatile
+    private var turno = Mutex()
     private val sessione = GestoreSessione(retrofit(clientBase).create(), deposito) {
-        sessioniChiuse.incrementAndGet()
+        turno = Mutex()
         _lettura.value = Lettura()
     }
+
+    /** Le sessioni da chiudere sul server dopo l'uscita da questo telefono. */
+    private val congedi = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Una coda propria: le richieste ferme ad aspettare un rinnovo non devono togliergli il posto.
     private val autenticato = retrofit(
@@ -98,27 +108,32 @@ class Foresta(
     private val aree = autenticato.create<AreeApi>()
     private val contenuti = autenticato.create<ContenutiApi>()
 
-    /** Una operazione alla volta: una lettura lenta non deve cancellare una modifica più recente. */
-    private val operazioni = Mutex()
-
     val statoSessione: StateFlow<StatoSessione> get() = sessione.stato
 
     suspend fun avvia() = withContext(Dispatchers.IO) { sessione.leggiDeposito() }
 
     suspend fun accedi(idToken: String) = withContext(Dispatchers.IO) { sessione.accedi(idToken) }
 
-    /** Riesce sempre: senza rete si esce comunque da questo telefono. */
-    suspend fun esci() = withContext(NonCancellable + Dispatchers.IO) {
-        val refresh = sessione.refreshAttuale()
-        if (refresh != null) {
+    /** Immediato: la sessione sul server si chiude dopo e, senza rete, scadrà da sola. */
+    suspend fun esci() {
+        val tolte = withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) } ?: return
+        congedi.launch {
             try {
-                withTimeoutOrNull(5_000) { chiama { accesso.esci(RefreshToken(refresh)) } }
-            } catch (_: ErroreForesta) {
-                // La sessione sul server scadrà da sola.
+                sessione.congeda(tolte) { accesso, refresh -> con(accesso).esci(RefreshToken(refresh)).code() }
+            } catch (_: IOException) {
+                // Vedi sopra.
+            } catch (_: IllegalArgumentException) {
+                // Risposta illeggibile: come senza rete.
             }
         }
-        sessione.chiudi(scaduta = false)
     }
+
+    /** Il client di una sessione già tolta da [sessione]. */
+    private fun con(accesso: String): AccessoApi = retrofit(
+        clientBase.newBuilder().addInterceptor {
+            it.proceed(it.request().newBuilder().header("Authorization", "Bearer $accesso").build())
+        }.build(),
+    ).create()
 
     /**
      * L'esito, anche negativo, è in [lettura].
@@ -131,25 +146,25 @@ class Foresta(
             attuale.dati?.lettiAlle?.isAfter(orologio.instant() - Duration.ofSeconds(30)) == true
         if (seVecchi && recenti) return
         try {
-            operazioni.withLock { rileggi(conConteggi = true) }
+            aTurno { rileggi(it, conConteggi = true) }
         } catch (_: ErroreForesta) {
             // Già in `lettura`.
         }
     }
 
-    suspend fun creaFamiglia(chiave: String, corpo: NuovaFamiglia) = operazioni.withLock {
-        chiamaERileggi { famiglie.creaFamiglia(chiave, corpo) }
-        rileggi(conConteggi = true) // Serve il proprio profilo aggiornato. Se manca la rete, ripetere con la stessa chiave è sicuro.
+    suspend fun creaFamiglia(chiave: String, corpo: NuovaFamiglia) = aTurno {
+        chiamaERileggi(it) { famiglie.creaFamiglia(chiave, corpo) }
+        rileggi(it, conConteggi = true) // Serve il proprio profilo aggiornato. Se manca la rete, ripetere con la stessa chiave è sicuro.
     }
 
-    suspend fun accettaInvito(id: String) = operazioni.withLock {
-        chiamaERileggi { inviti.accettaInvito(id) }
-        rileggi(conConteggi = true)
+    suspend fun accettaInvito(id: String) = aTurno {
+        chiamaERileggi(it) { inviti.accettaInvito(id) }
+        rileggi(it, conConteggi = true)
     }
 
-    suspend fun rifiutaInvito(id: String) = operazioni.withLock {
-        chiamaERileggi { inviti.rifiutaInvito(id) }
-        rileggi()
+    suspend fun rifiutaInvito(id: String) = aTurno {
+        chiamaERileggi(it) { inviti.rifiutaInvito(id) }
+        rileggi(it)
     }
 
     suspend fun creaMembro(chiave: String, corpo: NuovoMembro): Membro =
@@ -158,8 +173,17 @@ class Foresta(
     suspend fun modificaMembro(id: String, etag: String, corpo: ModificaMembro): Membro =
         cambia({ famiglie.modificaMembro(id, etag, corpo) }) { copy(membri = membri.con(it, Membro::id)) }
 
-    suspend fun rimuoviMembro(id: String): Unit =
-        cambia({ famiglie.rimuoviMembro(id) }) { copy(membri = membri.filter { m -> m.id != id }) }
+    /** Chi rimuove sé stesso esce anche dall'app: il server ha già revocato la sessione. */
+    suspend fun rimuoviMembro(id: String) {
+        if (id == lettura.value.dati?.io?.membroId) {
+            aTurno {
+                chiamaERileggi(it) { famiglie.rimuoviMembro(id) }
+                withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) }
+            }
+        } else {
+            cambia({ famiglie.rimuoviMembro(id) }) { copy(membri = membri.filter { m -> m.id != id }) }
+        }
+    }
 
     suspend fun creaInvito(chiave: String, corpo: NuovoInvito): Invito =
         cambia({ inviti.creaInvito(chiave, corpo) }) { copy(inviti = inviti.con(it, Invito::id)) }
@@ -182,24 +206,40 @@ class Foresta(
      * risorse, e i loro etag. Se la rilettura fallisce la modifica è comunque riuscita.
      */
     private suspend fun <T> cambia(chiamata: suspend () -> Response<T>, applica: Famiglia.(T) -> Famiglia): T =
-        operazioni.withLock {
-            val esito = chiamaERileggi(chiamata)
-            _lettura.update { l -> l.copy(dati = l.dati?.copy(famiglia = l.dati.famiglia?.applica(esito))) }
+        aTurno { mio ->
+            val esito = chiamaERileggi(mio, chiamata)
+            pubblica(mio) { copy(dati = dati?.copy(famiglia = dati.famiglia?.applica(esito))) }
             try {
-                rileggi()
+                rileggi(mio)
             } catch (_: ErroreForesta) {
                 // Già in `lettura`.
             }
             esito
         }
 
+    /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
+    private suspend fun <T> aTurno(operazione: suspend (Mutex) -> T): T {
+        val mio = turno
+        return mio.withLock {
+            richiedi(mio)
+            operazione(mio)
+        }
+    }
+
+    private fun richiedi(mio: Mutex) {
+        if (turno !== mio) throw ErroreForesta.SessioneFinita()
+    }
+
+    private fun pubblica(mio: Mutex, cambia: Lettura.() -> Lettura) =
+        _lettura.update { if (turno === mio) it.cambia() else it }
+
     /** Un rifiuto dice spesso che la copia locale è vecchia (412, 404, 409, 410): si rilegge subito. */
-    private suspend fun <T> chiamaERileggi(chiamata: suspend () -> Response<T>): T = try {
+    private suspend fun <T> chiamaERileggi(mio: Mutex, chiamata: suspend () -> Response<T>): T = try {
         chiama(chiamata)
     } catch (e: ErroreForesta.Rifiutato) {
         if (e.stato in 403..412) {
             try {
-                rileggi()
+                rileggi(mio)
             } catch (_: ErroreForesta) {
                 // Conta l'errore di partenza.
             }
@@ -207,22 +247,20 @@ class Foresta(
         throw e
     }
 
-    private suspend fun rileggi(conConteggi: Boolean = false) {
-        val inizio = sessioniChiuse.get()
-        fun pubblica(cambia: Lettura.() -> Lettura) =
-            _lettura.update { if (sessioniChiuse.get() == inizio) it.cambia() else it }
+    private suspend fun rileggi(mio: Mutex, conConteggi: Boolean = false) {
+        richiedi(mio)
         // Senza dati un nuovo tentativo mostra il caricamento; con i dati resta l'avviso di prima.
-        pubblica { copy(inCorso = true, errore = errore.takeIf { dati != null }) }
+        pubblica(mio) { copy(inCorso = true, errore = errore.takeIf { dati != null }) }
         try {
             val io = chiama { accesso.leggiIo() }
             val famiglia = if (io.membroId == null) null else chiama { famiglie.leggiFamiglia() }
             val conteggi = if (conConteggi && famiglia != null) leggiConteggi() else _lettura.value.dati?.conteggi
-            pubblica { Lettura(Dati(io, famiglia, conteggi, orologio.instant())) }
+            pubblica(mio) { Lettura(Dati(io, famiglia, conteggi, orologio.instant())) }
         } catch (e: ErroreForesta) {
-            pubblica { copy(errore = e) }
+            pubblica(mio) { copy(errore = e) }
             throw e
         } finally {
-            pubblica { copy(inCorso = false) }
+            pubblica(mio) { copy(inCorso = false) }
         }
     }
 

@@ -21,10 +21,16 @@ sealed interface StatoSessione {
     data object Aperta : StatoSessione
 }
 
+/** I token di una sessione. Ogni richiesta resta legata ai suoi, anche se intanto è entrato qualcun altro. */
+internal class Credenziali(@Volatile var refresh: String, @Volatile var accesso: String? = null)
+
 /**
  * Token di accesso solo in memoria, refresh token nel deposito cifrato. Aggiunge il primo a ogni
  * richiesta e su un 401 lo rinnova: chi arriva mentre un rinnovo è in corso ne aspetta l'esito e lo
  * riusa, perché ripresentare un refresh token già ruotato revoca la sessione.
+ *
+ * Il rinnovo tiene fermo solo chi usa le stesse [Credenziali]; [serratura] non aspetta mai la rete,
+ * così uscire è immediato.
  *
  * @param api client senza questo gestore: le sue chiamate non devono chiedere altri rinnovi.
  */
@@ -34,8 +40,7 @@ internal class GestoreSessione(
     private val allaChiusura: () -> Unit,
 ) : Interceptor, Authenticator {
     private val serratura = Any()
-    private var tokenAccesso: String? = null
-    private var refresh: String? = null
+    private var corrente: Credenziali? = null
 
     private val _stato = MutableStateFlow<StatoSessione>(StatoSessione.DaLeggere)
     val stato: StateFlow<StatoSessione> = _stato.asStateFlow()
@@ -43,77 +48,112 @@ internal class GestoreSessione(
     /** Bloccante. */
     fun leggiDeposito() = synchronized(serratura) {
         if (_stato.value == StatoSessione.DaLeggere) {
-            refresh = deposito.leggi()
-            _stato.value = if (refresh == null) StatoSessione.Assente(scaduta = false) else StatoSessione.Aperta
+            corrente = colDeposito { leggi() }?.let(::Credenziali)
+            _stato.value = if (corrente == null) StatoSessione.Assente(scaduta = false) else StatoSessione.Aperta
         }
     }
 
     suspend fun accedi(idToken: String) {
         val sessione = chiama { api.accediConGoogle(AccessoGoogle(idToken)) }
         synchronized(serratura) {
-            conserva(sessione)
+            corrente = Credenziali(sessione.refreshToken, sessione.tokenAccesso)
+            conserva(sessione.refreshToken)
             _stato.value = StatoSessione.Aperta
         }
     }
 
-    fun refreshAttuale(): String? = synchronized(serratura) { refresh }
-
-    fun chiudi(scaduta: Boolean) = synchronized(serratura) {
-        tokenAccesso = null
-        refresh = null
-        deposito.cancella()
+    /**
+     * @param quali se non sono più quelle correnti non succede nulla.
+     * @return le credenziali tolte, per [congeda].
+     */
+    fun chiudi(scaduta: Boolean, quali: Credenziali? = null): Credenziali? = synchronized(serratura) {
+        val tolte = corrente
+        if (quali != null && quali !== tolte) return null
+        corrente = null
+        colDeposito { cancella() }
         _stato.value = StatoSessione.Assente(scaduta)
         allaChiusura()
+        tolte
+    }
+
+    /**
+     * Chiude sul server una sessione già tolta da qui. Bloccante: se un rinnovo è in corso lo
+     * aspetta, perché il token da revocare è quello che ne esce.
+     */
+    fun congeda(tolte: Credenziali, esci: suspend (accesso: String, refresh: String) -> Int) = synchronized(tolte) {
+        runBlocking {
+            val stato = tolte.accesso?.let { esci(it, tolte.refresh) }
+            if (stato == null || stato == 401) {
+                val nuova = api.rinnovaSessione(RefreshToken(tolte.refresh)).body() ?: return@runBlocking
+                val _ = esci(nuova.tokenAccesso, nuova.refreshToken)
+            }
+        }
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
+        val mie = synchronized(serratura) { corrente } ?: throw SessioneFinitaIO()
         // Dopo un riavvio c'è solo il refresh token: si rinnova prima di una richiesta destinata al 401.
-        val token = synchronized(serratura) { tokenAccesso ?: rinnova() }
-        return chain.proceed(chain.request().con(token))
+        val token = mie.accesso ?: rinnova(mie, rifiutato = null)
+        return chain.proceed(chain.request().con(token).newBuilder().tag(Credenziali::class.java, mie).build())
     }
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        val usato = response.request.header(AUTORIZZAZIONE)?.removePrefix(PREFISSO) ?: return null
-        val token = synchronized(serratura) {
-            val attuale = tokenAccesso
-            when {
-                attuale != null && attuale != usato -> attuale
-                // Rifiutato anche appena rinnovato: insistere non serve.
-                response.priorResponse != null -> {
-                    chiudi(scaduta = true)
-                    throw SessioneFinitaIO()
-                }
-                else -> rinnova()
-            }
+        val mie = response.request.tag(Credenziali::class.java) ?: return null
+        val rifiutato = response.request.header(AUTORIZZAZIONE)?.removePrefix(PREFISSO)
+        // Rifiutato anche appena rinnovato: insistere non serve.
+        if (response.priorResponse != null && mie.accesso == rifiutato) {
+            chiudi(scaduta = true, mie)
+            throw SessioneFinitaIO()
         }
-        return response.request.con(token)
+        return response.request.con(rinnova(mie, rifiutato))
     }
 
     private fun Request.con(token: String) = newBuilder().header(AUTORIZZAZIONE, PREFISSO + token).build()
 
-    /** Da chiamare con [serratura]. */
-    private fun rinnova(): String {
-        val attuale = refresh ?: throw SessioneFinitaIO()
-        val risposta = runBlocking { api.rinnovaSessione(RefreshToken(attuale)) }
+    /** @param rifiutato il token di accesso che ha avuto un 401: se intanto è cambiato non serve rinnovare. */
+    private fun rinnova(mie: Credenziali, rifiutato: String?): String = synchronized(mie) {
+        richiediCorrenti(mie)
+        mie.accesso?.let { if (it != rifiutato) return it }
+        val risposta = try {
+            runBlocking { api.rinnovaSessione(RefreshToken(mie.refresh)) }
+        } catch (e: IllegalArgumentException) {
+            throw RispostaIllegibileIO(e) // Per esempio la pagina di accesso di un Wi-Fi pubblico.
+        }
         val sessione = risposta.body()
-        return when {
+        when {
             risposta.isSuccessful && sessione != null -> {
-                conserva(sessione)
+                val ruotato = sessione.refreshToken != mie.refresh
+                mie.refresh = sessione.refreshToken
+                mie.accesso = sessione.tokenAccesso
+                synchronized(serratura) {
+                    richiediCorrenti(mie)
+                    if (ruotato) conserva(sessione.refreshToken)
+                }
                 sessione.tokenAccesso
             }
             // 400: il token salvato non ha nemmeno la forma giusta.
             risposta.code() == 401 || risposta.code() == 400 -> {
-                chiudi(scaduta = true)
+                chiudi(scaduta = true, mie)
                 throw SessioneFinitaIO()
             }
             else -> throw RinnovoNonRiuscitoIO(risposta.code())
         }
     }
 
-    private fun conserva(sessione: Sessione) {
-        if (sessione.refreshToken != refresh) deposito.scrivi(sessione.refreshToken)
-        refresh = sessione.refreshToken
-        tokenAccesso = sessione.tokenAccesso
+    private fun richiediCorrenti(mie: Credenziali) {
+        if (synchronized(serratura) { corrente } !== mie) throw SessioneFinitaIO()
+    }
+
+    /** Se il deposito è guasto la sessione vale fino alla chiusura dell'app; il token vecchio non serve più. */
+    private fun conserva(refresh: String) {
+        colDeposito { scrivi(refresh) } ?: colDeposito { cancella() }
+    }
+
+    /** I Keystore dei telefoni lanciano eccezioni di ogni tipo, che da un intercettore chiuderebbero l'app. */
+    private fun <T> colDeposito(blocco: DepositoToken.() -> T): T? = try {
+        deposito.blocco()
+    } catch (_: Exception) {
+        null
     }
 
     private companion object {

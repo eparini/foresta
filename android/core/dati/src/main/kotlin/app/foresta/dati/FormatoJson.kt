@@ -4,8 +4,10 @@ import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.IconaArea
 import app.foresta.contratto.models.Ruolo
+import java.time.DateTimeException
 import java.time.OffsetDateTime
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -18,7 +20,11 @@ private class DaTesto<T : Any>(nome: String, private val scrivi: (T) -> String, 
     KSerializer<T> {
     override val descriptor = PrimitiveSerialDescriptor("app.foresta.$nome", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: T) = encoder.encodeString(scrivi(value))
-    override fun deserialize(decoder: Decoder): T = leggi(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): T = try {
+        leggi(decoder.decodeString())
+    } catch (e: DateTimeException) {
+        throw SerializationException(e) // Così ogni risposta illeggibile si tratta nello stesso modo.
+    }
 }
 
 /**

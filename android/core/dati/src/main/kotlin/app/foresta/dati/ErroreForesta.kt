@@ -27,6 +27,8 @@ internal class SessioneFinitaIO : IOException()
 
 internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
 
+internal class RispostaIllegibileIO(causa: IllegalArgumentException) : IOException(causa)
+
 /** Esegue una chiamata del client generato e traduce ogni esito negativo in [ErroreForesta]. */
 internal suspend fun <T> chiama(chiamata: suspend () -> Response<T>): T {
     val risposta = try {
@@ -35,9 +37,11 @@ internal suspend fun <T> chiama(chiamata: suspend () -> Response<T>): T {
         throw ErroreForesta.SessioneFinita()
     } catch (e: RinnovoNonRiuscitoIO) {
         throw ErroreForesta.Rifiutato(e.stato, CodiceErrore.errore_interno)
+    } catch (e: RispostaIllegibileIO) {
+        throw ErroreForesta.Imprevisto(e)
     } catch (e: IOException) {
         throw ErroreForesta.ReteAssente(e)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) { // SerializationException ne è un caso.
         throw ErroreForesta.Imprevisto(e)
     }
     if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code(), codiceDi(risposta))
