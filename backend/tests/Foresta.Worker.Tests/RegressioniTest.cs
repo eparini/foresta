@@ -7,7 +7,7 @@ namespace Foresta.Worker.Tests;
 /// <summary>SPEC 8.3 su testi inventati in cui numeri, date e valute si leggono male. Un valore falso confermato è un difetto grave, una domanda no.</summary>
 public class RegressioniTest
 {
-    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null, Categoria categoria = Categoria.Documento)
+    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null, Categoria categoria = Categoria.Documento, string? descritto = null)
     {
         var risposta = new JsonObject
         {
@@ -34,7 +34,7 @@ public class RegressioniTest
         };
         var richiesta = new RichiestaCatalogo(
             categoria, "f.pdf", new DateTimeOffset(2026, 12, 23, 21, 10, 0, TimeSpan.Zero), [], [new("area-casa", "Casa")], [new PaginaTesto(1, testo)], false);
-        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento)), "P");
+        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento), descritto), "P");
     }
 
     private static string[] Proposte(Catalogazione esito, string campo) =>
@@ -197,6 +197,26 @@ public class RegressioniTest
         Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
     }
 
+    [Theory] // SPEC 8.2, 8.3: ciò che un modello dice di vedere si propone, ma non è mai certo
+    [InlineData("", "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Saldo 84,30", "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Totale da pagare 84,30", "euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Un foglio con scritto 84,30 euro", true)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Una nota di credito", false)]
+    public void Una_descrizione_non_rende_certo_nulla(string letto, string descritto, bool certo)
+    {
+        var esito = Valuta(letto, "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", 8430, "2027-01-15", "2027-01-15", descritto: descritto);
+        Assert.Equal(certo ? 8430 : null, esito.DatiEstratti.ImportoCentesimi);
+        Assert.Equal(certo, !esito.Domande.Any(d => d.Campo == "importoCentesimi"));
+        if (!letto.StartsWith("Totale", StringComparison.Ordinal))
+        {
+            Assert.Null(esito.DatiEstratti.Scadenza);
+            Assert.Null(esito.DataDocumento);
+            Assert.Contains("8430", Proposte(esito, "importoCentesimi"));
+            Assert.Contains("2027-01-15", Proposte(esito, "scadenza"));
+        }
+    }
+
     /// <summary>F-PAG-01: soldi da ricevere, anche accanto a una frase di rito.</summary>
     public static TheoryData<string> CreditiVeri =>
     [
@@ -233,13 +253,28 @@ public class RegressioniTest
         "Accredito per rimborsi\nTotale € 84,30",
         "Totale € 84,30\nL'importo a credito non è stato ancora rimborsato",
         "Totale € 84,30\nSe non si presenta in banca il rimborso arriverà per posta",
+        "Rimborso spese bancarie\nImporto accreditato € 84,30",
+        "Oggetto: rimborso spese di istruttoria non dovute\nImporto € 84,30",
+        "Rimborso spese di spedizione per reso\nTotale € 84,30",
+        "Bolletta di chiusura\nIl deposito cauzionale verrà rimborsato entro 30 giorni\nImporto € 84,30",
+        "Il rimborso del deposito cauzionale avverrà il 10/01/2027\nImporto € 84,30",
+        "Può richiedere il rimborso presso ogni ufficio postale\nImporto € 84,30",
+        "Per chiedere il rimborso presenti questo avviso allo sportello\nImporto € 84,30",
+        "Totale € 84,30\nMorosità: nessuna eventuale\nRimborso",
+        "Accredito per resi e rimborsi\nImporto € 84,30",
+        "Per informazioni sui rimborsi già disposti chiami il numero verde\nImporto € 84,30",
+        "In caso di recesso il rimborso avviene entro 14 giorni\nImporto accreditato € 84,30",
+        "Importo € 84,30\nSe non risulta alcun rimborso entro il 10/01/2027 ci scriva",
+        "Importo € 84,30\nQualora entro trenta giorni non risultino accrediti e non risulta alcun rimborso ci chiami",
+        "Importo € 84,30\nNon è previsto alcun rimborso oltre a questo",
+        "Importo € 84,30\nNon sono previsti rimborsi ulteriori",
     ];
 
     [Theory]
     [MemberData(nameof(CreditiVeri))]
     public void Un_credito_vero_si_chiede_anche_accanto_a_una_frase_di_rito(string testo)
     {
-        var esito = Valuta(testo, "Totale € 84,30", 8430, null);
+        var esito = Valuta(testo, "€ 84,30", 8430, null);
         Assert.Null(esito.DatiEstratti.ImportoCentesimi);
         Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
     }
@@ -252,34 +287,17 @@ public class RegressioniTest
         "Ogni eventuale importo a Suo credito sarà compensato",
         "Un eventuale saldo a credito verrà compensato in bolletta",
         "Eventuali somme a credito verranno accreditate",
-        "In caso di rimborso si usa lo stesso metodo di pagamento",
-        "In caso di importo a credito si procede alla compensazione",
-        "In caso di recesso il rimborso avviene entro quattordici giorni",
         "In caso di annullamento non è previsto alcun rimborso",
         "Il biglietto non è rimborsabile",
         "Non è previsto alcun rimborso",
         "Non sono previsti rimborsi",
         "Non si effettuano rimborsi",
-        "La quota versata non sarà rimborsata",
         "Eventuali richieste di rimborso vanno inviate per posta",
         "Nessun rimborso è dovuto in caso di ritardo",
         "Non si rimborsano i biglietti usati",
         "Non risultano importi a credito",
         "Non risultano rimborsi in corso",
         "Non risulta alcun rimborso",
-        "Deposito cauzionale rimborsabile",
-        "Il deposito sarà rimborsato alla fine del contratto",
-        "Il deposito cauzionale verrà rimborsato alla cessazione",
-        "Il rimborso del deposito avviene alla cessazione del contratto",
-        "Per reclami e rimborsi scrivere a prova@example.com",
-        "Per informazioni sui rimborsi chiamare il numero verde",
-        "Per richieste di rimborso usare il modulo",
-        "Per chiedere il rimborso compilare il modulo",
-        "Può richiedere il rimborso entro un anno",
-        "Il cliente può chiedere il rimborso della quota non goduta",
-        "Rimborso spese di incasso compreso",
-        "Rimborso spese postali incluso",
-        "Contributo a titolo di rimborso spese",
     ];
 
     [Theory]

@@ -57,8 +57,16 @@ public sealed partial class TestoCercabile
     /// <summary>Le date del testo, contando anche mesi con anno e anni: servono solo a fare proposte.</summary>
     private readonly SortedSet<DateOnly> basi = [];
 
-    public TestoCercabile(string testo, DateOnly riferimento)
+    /// <summary>
+    /// Le parole con cui un modello ha descritto un'immagine (SPEC 8.2): si analizzano a parte, così non
+    /// possono completare né confermare ciò che si è letto davvero.
+    /// </summary>
+    private readonly TestoCercabile? descritto;
+
+    /// <param name="descrizione">Importi e date che contiene si propongono, ma non sono mai certi (SPEC 8.3).</param>
+    public TestoCercabile(string testo, DateOnly riferimento, string? descrizione = null)
     {
+        descritto = descrizione is null ? null : new TestoCercabile(descrizione, riferimento);
         (this.testo, spazi) = TestoNormale.Di(testo);
         Riferimento = riferimento;
         for (var i = 0; i < this.testo.Length;)
@@ -66,7 +74,7 @@ public sealed partial class TestoCercabile
             i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
         }
 
-        if (ImportiDaChiedere().IsMatch(FraseDiRito().Replace(this.testo, " . ")))
+        if (DaChiedere() || descritto?.DaChiedere() == true)
         {
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
@@ -74,19 +82,30 @@ public sealed partial class TestoCercabile
         var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
         senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
         date = [.. date.Concat(dedotte.SelectMany(Proposte)).OrderBy(d => d.Inizio)];
+        Importi = descritto is null ? importi : [.. importi, .. descritto.Importi.Select(Incerto)];
+        Date = descritto is null ? date : [.. date, .. descritto.Date.Select(Incerta)];
     }
 
     public DateOnly Riferimento { get; }
 
-    public IReadOnlyList<ImportoTrovato> Importi => importi;
+    public IReadOnlyList<ImportoTrovato> Importi { get; }
 
-    public IReadOnlyList<DataTrovata> Date => date;
+    public IReadOnlyList<DataTrovata> Date { get; }
 
     /// <summary>
     /// Nullo se la citazione non si ritrova nel testo. Può essere fatta di più pezzi uniti da "…". Se un
     /// pezzo si trova in più punti con valori diversi, non si sa quale intendesse e nessuno è certo.
     /// </summary>
-    public Riscontro? Cerca(string citazione)
+    public Riscontro? Cerca(string citazione) =>
+        CercaQui(citazione) ?? (descritto?.CercaQui(citazione) is { } riscontro
+            ? new Riscontro([.. riscontro.Importi.Select(Incerto)], [.. riscontro.Date.Select(Incerta)])
+            : null);
+
+    private static ImportoTrovato Incerto(ImportoTrovato importo) => importo with { Certo = false };
+
+    private static DataTrovata Incerta(DataTrovata data) => data with { Certa = false };
+
+    private Riscontro? CercaQui(string citazione)
     {
         // I puntini di sospensione normalizzati sono tre punti, come quelli che riempiono una riga: conta prima la citazione intera.
         var normale = citazione.Length > MassimoCitazione ? "" : Riscontri.Normalizza(citazione);
@@ -105,13 +124,20 @@ public sealed partial class TestoCercabile
             if (punti.Count <= MassimoRipetizioni)
             {
                 riscontro = new Riscontro(
-                    [.. riscontro.Importi, .. Toccati(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => i.Centesimi, i => i with { Certo = false })],
-                    [.. riscontro.Date, .. Toccati(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => d.Valore, d => d with { Certa = false })]);
+                    [.. riscontro.Importi, .. Toccati(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => i.Centesimi, Incerto)],
+                    [.. riscontro.Date, .. Toccati(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => d.Valore, Incerta)]);
             }
         }
 
         return pezzi.Count == 0 ? null : riscontro;
     }
+
+    /// <summary>
+    /// Le frasi di rito si tolgono solo se stanno su una riga: la fine di una riga e l'inizio della
+    /// successiva possono essere due voci diverse, come "eventuale" e "Rimborso".
+    /// </summary>
+    private bool DaChiedere() => ImportiDaChiedere().IsMatch(FraseDiRito().Replace(
+        testo, m => Enumerable.Range(m.Index, m.Length).Any(i => spazi[i] > Spazio.Spazi) ? m.Value : " . "));
 
     private List<int> Punti(string pezzo)
     {
@@ -642,24 +668,19 @@ public sealed partial class TestoCercabile
     private const string Molti = $"(?:(?:importi|somme|saldi|conguagli) a (?:{Credito})|rimborsi)";
 
     /// <summary>
-    /// "Eventuali rimborsi", "non è rimborsabile", "per chiedere il rimborso": condizioni generali, non soldi da ricevere.
-    /// Si toglie solo la frase riconosciuta, così un credito vero lì accanto resta. Con un importo subito dopo non è di rito.
-    /// Le righe qui sono unite: singolare e plurale devono concordare, perché la fine di una riga non si leghi all'inizio di un'altra.
-    /// "Rimborso spese" da solo si chiede: su una nota spese sono soldi da ricevere.
+    /// "Eventuali rimborsi", "non è rimborsabile", "non risultano importi a credito": condizioni generali, non
+    /// soldi da ricevere. Si toglie solo la frase riconosciuta, così un credito vero lì accanto resta. Non è di
+    /// rito se segue un importo o "oltre a", né in un periodo ipotetico: "se non risulta alcun rimborso entro…"
+    /// si scrive a chi lo aspetta. Le altre frasi sui rimborsi si trovano anche negli avvisi di rimborso, quindi si chiede.
     /// </summary>
     [GeneratedRegex(
-        @"\b(?:"
+        @"\b(?=eventual|non |nessun )(?<!\b(?:se|qualora|finche|quando|ove|laddove)\b[^.;:€]{0,80})(?:"
         + $"eventuale {Uno}(?: (?:sara|verra) rimborsat[oa])?|eventuali (?:{Molti}|crediti|richieste di rimborso)(?: (?:saranno|verranno) rimborsat[ie])?"
-        + $"|in caso di (?:(?:recesso|annullamento|disdetta|reso|cancellazione|cessazione) il )?{Uno}"
         + $"|non e (?:(?:previst|dovut|ammess)[oa] |possibile )?(?:alcun[oa]? |il |un[oa]? ){Uno}|non e (?:previsto|dovuto|ammesso) rimborso"
-        + "|non (?:e|sono) (?:a credito|rimborsabil[ei])|non si rimborsano?|non (?:sara|saranno|verra|verranno) rimborsat[oaie]|nessun rimborso"
+        + "|non (?:e|sono) (?:a credito|rimborsabil[ei])|non si rimborsano?|nessun rimborso"
         + $"|non (?:sono|si) (?:(?:previst|dovut|ammess)[ie]|effettuano|accettano|riconoscono) {Molti}"
         + $"|non risultano {Molti}|non risulta alcun[oa]? {Uno}"
-        + "|deposito (?:cauzionale )?(?:(?:e )?rimborsabile|(?:sara|verra) rimborsato(?! con\\b))|rimborso del deposito (?:cauzionale )?(?:avviene|avverra)"
-        + "|per (?:informazioni|reclami|richieste|cambi|resi) (?:e|o|su|sui|di) rimborsi|per richieste di rimborso"
-        + @"|(?<!\bnon [a-z ]{0,20})(?:ri)?chiedere (?:il |un )?rimborso"
-        + "|contributo a titolo di rimborso spese|rimborso spese (?:di )?(?:incasso|postali|spedizione|invio|bollo|bancarie|notifica|sollecito|riscossione|istruttoria)"
-        + @")\b(?! ?:? ?(?:di |pari a )?(?:€|eur|[0-9]+,[0-9]{2}))",
+        + @")\b(?! ?:? ?(?:di |pari a )?(?:€|eur|[0-9]+,[0-9]{2})| (?:oltre|ulterior[ei]|divers[oi]|superior[ei]|maggior[ei]|aggiuntiv[oi])\b)",
         RegexOptions.CultureInvariant)]
     private static partial Regex FraseDiRito();
 }
