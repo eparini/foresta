@@ -91,7 +91,7 @@ class PercorsoArchivioTest {
         }
         c.aggiungi("Ricetta del pediatra", stato = StatoContenuto.in_elaborazione, aree = setOf("area-salute"), quando = adesso().minusHours(8))
         c.aggiungi("Foto scontrino", Categoria.immagine, StatoContenuto.errore, quando = adesso().minusHours(7)) {
-            copy(elaborazione = Elaborazione(null, null, ErroreElaborazione.file_illeggibile))
+            copy(elaborazione = Elaborazione(false, null, null, ErroreElaborazione.file_illeggibile))
         }
         c.aggiungi(
             "Circolare gita scolastica",

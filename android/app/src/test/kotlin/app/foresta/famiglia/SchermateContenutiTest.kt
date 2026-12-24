@@ -156,7 +156,7 @@ class SchermateContenutiTest(private val scala: Float) {
     private val inLettura = finto.contenuti.aggiungi("Pagella", stato = StatoContenuto.in_elaborazione)
     private val inArrivo = finto.contenuti.aggiungi("Contratto", stato = StatoContenuto.in_caricamento)
     private val fallito = finto.contenuti.aggiungi("Foto mossa", stato = StatoContenuto.errore) {
-        copy(elaborazione = Elaborazione(null, null, ErroreElaborazione.file_illeggibile))
+        copy(elaborazione = Elaborazione(false, null, null, ErroreElaborazione.file_illeggibile))
     }
     private val eliminato = finto.contenuti.aggiungi("Volantino") {
         copy(
@@ -274,7 +274,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-14 Dettaglio di una lettura rinviata`() = verifica(
-        dettaglio(inLettura.copy(elaborazione = Elaborazione(null, OffsetDateTime.now(ZoneOffset.UTC).plusHours(9), null))),
+        dettaglio(inLettura.copy(elaborazione = Elaborazione(false, null, OffsetDateTime.now(ZoneOffset.UTC).plusHours(9), null))),
     )
 
     @Test
