@@ -3,10 +3,12 @@ using Foresta.Domain;
 namespace Foresta.Application;
 
 /// <summary>Eliminazione, ripristino e cancellazione definitiva (SPEC 4.11).</summary>
-public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, TimeProvider orologio)
+public sealed class ServizioCestino(
+    IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, Collegati collegati, TimeProvider orologio)
 {
     /// <summary>F-ELI-01, F-ELI-02. Eliminare un file che si sta ancora caricando annulla l'invio.</summary>
-    public async Task Elimina(Chiamante chi, string contenutoId, CancellationToken annulla)
+    /// <param name="eliminaCollegati">F-ELI-04: anche gli eventi e i pagamenti confermati. Vale quando il contenuto viene eliminato, non se lo è già.</param>
+    public async Task Elimina(Chiamante chi, string contenutoId, bool eliminaCollegati, CancellationToken annulla)
     {
         var eliminato = await Ripetizioni.SuConflitto(async () =>
         {
@@ -23,7 +25,7 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
             }
             else if (letto.Valore.EliminatoIl is null)
             {
-                await Sostituisci(letto, letto.Valore.Elimina(chi.Membro!.Id, adesso), annulla);
+                await Sostituisci(letto, letto.Valore.Elimina(chi.Membro!.Id, adesso), annulla, await collegati.Segna(chi.FamigliaId, contenutoId, eliminaCollegati, annulla));
             }
 
             return letto.Valore;
@@ -32,6 +34,9 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
         {
             await coda.ChiediAllineamento(eliminato);
         }
+
+        // Anche quando si ripete: la volta prima può essersi interrotta qui.
+        await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
     }
 
     /// <summary>Recupera lo stato precedente. Un'elaborazione che si era fermata nel cestino riparte.</summary>
@@ -46,7 +51,7 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
             }
 
             var attivo = letto.Valore.Ripristina(orologio.GetUtcNow());
-            return new Documento<Contenuto>(attivo, await Sostituisci(letto, attivo, annulla));
+            return new Documento<Contenuto>(attivo, await Sostituisci(letto, attivo, annulla, await collegati.Segna(chi.FamigliaId, contenutoId, false, annulla)));
         });
         if (ripristinato.Valore.Stato == StatoContenuto.InElaborazione)
         {
@@ -54,7 +59,7 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
         }
 
         await coda.ChiediAllineamento(ripristinato.Valore);
-
+        await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
         return ripristinato;
     }
 
@@ -79,13 +84,14 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
                 return false;
             }
 
-            await Sostituisci(letto, Cancellazione(letto.Valore, orologio.GetUtcNow()), annulla);
+            await Sostituisci(letto, Cancellazione(letto.Valore, orologio.GetUtcNow()), annulla, await collegati.Segna(famigliaId, contenutoId, false, annulla));
             return true;
         });
         if (cancellato)
         {
             // I frammenti sono testo del documento: il worker li toglie subito, il job ricontrolla insieme ai file.
             await coda.ChiediAllineamento(famigliaId, contenutoId);
+            await collegati.Completa(famigliaId, contenutoId, annulla);
         }
 
         return cancellato;
@@ -94,6 +100,6 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
     private static CancellazioneContenuto Cancellazione(Contenuto contenuto, DateTimeOffset adesso) =>
         new() { Id = contenuto.Id, FamigliaId = contenuto.FamigliaId, CancellatoIl = adesso };
 
-    private async Task<string> Sostituisci(Documento<Contenuto> letto, IDocumento nuovo, CancellationToken annulla) =>
-        (await deposito.Scrivi(letto.Valore.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag)], annulla))[0];
+    private async Task<string> Sostituisci(Documento<Contenuto> letto, IDocumento nuovo, CancellationToken annulla, params Scrittura[] insieme) =>
+        (await deposito.Scrivi(letto.Valore.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag), .. insieme], annulla))[0];
 }

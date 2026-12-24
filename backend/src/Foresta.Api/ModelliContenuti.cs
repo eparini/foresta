@@ -32,7 +32,7 @@ internal record VistaSintesi
         DomandaVerifica = c.DomandaVerifica is { } d
             ? new VistaDomanda(d.Id, d.Campo, d.Domanda, d.Opzioni.Where(o => !o.Valori.Any(riferimenti.NonAttivi.Contains)).Select(o => new VistaOpzione(o.Id, o.Etichetta)))
             : null;
-        Elaborazione = new VistaElaborazione(c.Elaborazione.Passo, c.Elaborazione.RinviataAl, c.Elaborazione.Errore);
+        Elaborazione = new VistaElaborazione(c.Elaborazione.Passo, c.Elaborazione.RinviataAl, c.Elaborazione.Errore, c.Elaborazione.Incompleta);
         LottoId = c.LottoId;
         CreatoDa = VistaAutore.Di(c.CreatoDa, riferimenti.Nomi);
         CreatoIl = c.CreatoIl;
@@ -66,7 +66,7 @@ internal record VistaSintesi
 
 internal sealed record VistaContenuto : VistaSintesi
 {
-    private VistaContenuto(Documento<Contenuto> documento, Riferimenti riferimenti) : base(documento, riferimenti)
+    private VistaContenuto(Documento<Contenuto> documento, Riferimenti riferimenti, VistaCollegati collegati) : base(documento, riferimenti)
     {
         var c = documento.Valore;
         Origine = c.Origine;
@@ -79,9 +79,10 @@ internal sealed record VistaContenuto : VistaSintesi
             ? new VistaFile(f.NomeOriginale, f.Mime, f.Byte, f.Pagine, FormatoFile.TestoRicercabile(f.Mime))
             : null;
         AggiornatoIl = c.AggiornatoIl;
+        Collegati = collegati;
     }
 
-    public static new VistaContenuto Di(Documento<Contenuto> documento, Riferimenti riferimenti) => new(documento, riferimenti);
+    public static VistaContenuto Di(Documento<Contenuto> documento, Riferimenti riferimenti, VistaCollegati collegati) => new(documento, riferimenti, collegati);
 
     public Origine Origine { get; }
     public string? Riassunto { get; }
@@ -91,6 +92,7 @@ internal sealed record VistaContenuto : VistaSintesi
     public string? Testo { get; }
     public VistaFile? File { get; }
     public DateTimeOffset AggiornatoIl { get; }
+    public VistaCollegati Collegati { get; }
 }
 
 internal sealed record VistaAutore(string MembroId, string Nome)
@@ -100,7 +102,7 @@ internal sealed record VistaAutore(string MembroId, string Nome)
 
 internal sealed record VistaFile(string NomeOriginale, string Mime, long Byte, int? Pagine, bool TestoRicercabile);
 
-internal sealed record VistaElaborazione(PassoElaborazione? Passo, DateTimeOffset? RinviataAl, ErroreElaborazione? Errore);
+internal sealed record VistaElaborazione(PassoElaborazione? Passo, DateTimeOffset? RinviataAl, ErroreElaborazione? Errore, bool Incompleta);
 
 /// <summary>Senza i valori da applicare: li conosce solo il server.</summary>
 internal sealed record VistaDomanda(string Id, string Campo, string Domanda, IEnumerable<VistaOpzione> Opzioni);

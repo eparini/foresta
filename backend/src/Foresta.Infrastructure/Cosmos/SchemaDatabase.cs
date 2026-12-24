@@ -31,7 +31,7 @@ public static class SchemaDatabase
         CreaContenuti(),
         CreaFrammenti(testoItaliano, indiceVettori),
         new("eventi", "/famigliaId"),
-        new("pagamenti", "/famigliaId"),
+        CreaPagamenti(),
         new("liste", "/famigliaId"),
         new("conversazioni", "/membroId"),
         new("notifiche", "/famigliaId") { DefaultTimeToLive = 60 * Giorno },
@@ -45,7 +45,10 @@ public static class SchemaDatabase
         nameof(RichiestaEseguita) => "richieste",
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
-        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto) => "contenuti",
+        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto)
+            or nameof(CollegatiDaAllineare) => "contenuti",
+        nameof(Evento) => "eventi",
+        nameof(Pagamento) => "pagamenti",
         nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
@@ -66,27 +69,41 @@ public static class SchemaDatabase
         nameof(RiordinoFile) => "riordino",
         nameof(SpesaAi) => "spesa",
         nameof(IndiceContenuto) => "indice",
+        nameof(CollegatiDaAllineare) => "collegati",
         nameof(Conversazione) => "conversazione",
         nameof(MessaggioChat) => "messaggio",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),
         _ => null,
     };
 
-    /// <summary>Senza indici composti Cosmos DB rifiuta l'ordinamento per istante e identificativo.</summary>
+    /// <summary>Senza indici composti Cosmos DB rifiuta un ordinamento su due campi.</summary>
     private static ContainerProperties CreaContenuti()
     {
         var contenitore = new ContainerProperties("contenuti", "/famigliaId") { DefaultTimeToLive = SoloSeIndicatoNelDocumento };
-        contenitore.IndexingPolicy.IncludedPaths.Add(new IncludedPath { Path = "/*" });
-        foreach (var istante in new[] { "/creatoIl", "/eliminatoIl" })
+        Ordina(contenitore, "/creatoIl", CompositePathSortOrder.Descending);
+        Ordina(contenitore, "/eliminatoIl", CompositePathSortOrder.Descending);
+        return contenitore;
+    }
+
+    /// <summary>Un ordine per ogni stato: da pagare per scadenza, pagati per giorno, proposte dalla più recente.</summary>
+    private static ContainerProperties CreaPagamenti()
+    {
+        var contenitore = new ContainerProperties("pagamenti", "/famigliaId");
+        Ordina(contenitore, "/scadenza", CompositePathSortOrder.Ascending);
+        Ordina(contenitore, "/pagatoIl", CompositePathSortOrder.Descending);
+        Ordina(contenitore, "/creatoIl", CompositePathSortOrder.Descending);
+        return contenitore;
+    }
+
+    /// <summary>Per quel campo e, a parità, per identificativo.</summary>
+    private static void Ordina(ContainerProperties contenitore, string campo, CompositePathSortOrder verso)
+    {
+        if (contenitore.IndexingPolicy.IncludedPaths.Count == 0)
         {
-            contenitore.IndexingPolicy.CompositeIndexes.Add(
-            [
-                new CompositePath { Path = istante, Order = CompositePathSortOrder.Descending },
-                new CompositePath { Path = "/id", Order = CompositePathSortOrder.Descending },
-            ]);
+            contenitore.IndexingPolicy.IncludedPaths.Add(new IncludedPath { Path = "/*" });
         }
 
-        return contenitore;
+        contenitore.IndexingPolicy.CompositeIndexes.Add([new CompositePath { Path = campo, Order = verso }, new CompositePath { Path = "/id", Order = verso }]);
     }
 
     private static ContainerProperties CreaFrammenti(bool testoItaliano, VectorIndexType indiceVettori)

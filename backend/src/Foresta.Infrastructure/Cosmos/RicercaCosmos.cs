@@ -149,6 +149,9 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
     public Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         DiTutti("FROM c WHERE c.tipo = 'riordino' AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
 
+    public Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti("FROM c WHERE c.tipo = 'collegati' AND c.fatto = false AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
+
     public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.aggiornatoIl, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),

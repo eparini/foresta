@@ -40,7 +40,7 @@ public sealed record RiferimentoContenuto(string FamigliaId, string Id);
 
 public sealed record ContenutoIndicizzabile(string FamigliaId, string Id, string Etag, bool NelCestino, DateTimeOffset AggiornatoIl);
 
-/// <summary>Query sul contenitore `contenuti`. Le ultime sette riguardano tutti i nuclei: solo per il job.</summary>
+/// <summary>Query sul contenitore `contenuti`. Le ultime otto riguardano tutti i nuclei: solo per il job.</summary>
 public interface IRicercaContenuti
 {
     /// <summary>Dal più recente, a parità di istante per identificativo decrescente.</summary>
@@ -78,6 +78,9 @@ public interface IRicercaContenuti
 
     /// <summary>Contenuti con un <see cref="RiordinoFile"/> nato entro `istante`.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un <see cref="CollegatiDaAllineare"/> non concluso, nato entro `istante`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla);
 
     /// <summary>Tutti i contenuti già elaborati, anche con un errore, cestino compreso.</summary>
     Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla);

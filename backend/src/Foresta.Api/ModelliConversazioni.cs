@@ -30,8 +30,11 @@ internal sealed record VistaFonte(
     string ContenutoId, string? Titolo, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Categoria? Categoria,
     string? Estensione, int? Pagina, bool Disponibile)
 {
-    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) =>
-        new(citata.ContenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, citata.Pagina, contenuto is not null);
+    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) => Di(citata.ContenutoId, contenuto, citata.Pagina);
+
+    /// <param name="contenuto">Nullo se non si può aprire.</param>
+    public static VistaFonte Di(string contenutoId, Contenuto? contenuto, int? pagina = null) =>
+        new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, contenuto is not null);
 }
 
 /// <summary>`EventoChat` nel contratto: ci sono solo i campi del suo tipo.</summary>

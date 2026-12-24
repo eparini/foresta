@@ -309,4 +309,8 @@ public static class Versione
             throw new RegolaViolata("versione_superata");
         }
     }
+
+    /// <summary>Come <see cref="Verifica"/>, per le richieste che guardano `If-Match` solo dopo altri controlli.</summary>
+    public static void Richiedi(string? richiesta, string attuale) =>
+        Verifica(richiesta ?? throw new RegolaViolata("versione_mancante"), attuale);
 }
