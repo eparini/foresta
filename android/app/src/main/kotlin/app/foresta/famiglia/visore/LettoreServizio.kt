@@ -12,8 +12,11 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Size
 import androidx.core.graphics.createBitmap
+import app.foresta.dati.FormatoFile
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -28,12 +31,12 @@ import kotlin.math.sqrt
  * Un processo per ogni documento aperto: vedi [Isolato].
  */
 open class LettoreServizio : Service() {
-    override fun onBind(intent: Intent?): IBinder = Lettore()
+    override fun onBind(intent: Intent?): IBinder = Lettore { file, foto -> if (foto) Foto(file) else Pdf(file) }
 
     /** Il lettore può essere fermo dentro una pagina: solo così smette di certo, e libera la memoria. */
     override fun onDestroy() = Process.killProcess(Process.myPid())
 
-    private class Lettore : ILettore.Stub() {
+    protected class Lettore internal constructor(private val leggi: (ParcelFileDescriptor, Boolean) -> Documento) : ILettore.Stub() {
         private var documento: Documento? = null
 
         /** L'ultima immagine data. Quando si chiede la prossima è già arrivata: aspettare il garbage collector, scorrendo veloce, riempirebbe la memoria. */
@@ -42,7 +45,7 @@ open class LettoreServizio : Service() {
         @Synchronized
         override fun apri(file: ParcelFileDescriptor, foto: Boolean): Int = sorvegliato {
             try {
-                val aperto = if (foto) Foto(file) else Pdf(file)
+                val aperto = leggi(file, foto)
                 documento = aperto
                 aperto.quante
             } catch (_: SecurityException) {
@@ -88,11 +91,23 @@ open class LettoreServizio : Service() {
 
 /**
  * Le foto HEIC le legge un servizio di Android che un processo isolato non può chiamare. Qui c'è comunque
- * un processo a parte, con la stessa scadenza e gli stessi limiti: se cade, l'app resta.
+ * un processo a parte, con la stessa scadenza e gli stessi limiti: se cade, l'app resta. Ma ha i file e la
+ * rete dell'app: legge solo ciò che i primi byte dicono HEIC, qualunque cosa sia stata dichiarata.
  */
-class LettoreHeic : LettoreServizio()
+class LettoreHeic : LettoreServizio() {
+    override fun onBind(intent: Intent?): IBinder = Lettore { file, _ ->
+        val inizio = ByteArray(FormatoFile.BYTE_INIZIALI)
+        val letti = try {
+            Os.pread(file.fileDescriptor, inizio, 0, inizio.size, 0).coerceAtLeast(0)
+        } catch (e: ErrnoException) {
+            throw IOException(e)
+        }
+        if (!FormatoFile.heic(FormatoFile.riconosci(inizio.copyOf(letti), null, ""))) throw IOException()
+        Foto(file)
+    }
+}
 
-private interface Documento {
+internal interface Documento {
     val quante: Int
     fun pagina(indice: Int, larghezza: Int): Bitmap
     fun testo(indice: Int): String?
