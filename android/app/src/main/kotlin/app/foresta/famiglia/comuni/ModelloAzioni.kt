@@ -114,6 +114,7 @@ fun statoDi(modello: ModelloAzioni): State<StatoAzione> {
 @StringRes
 fun testoDi(errore: ErroreForesta): Int? = when (errore) {
     is ErroreForesta.ReteAssente -> R.string.errore_rete
+    is ErroreForesta.CopiaNonScritta -> R.string.errore_copia
     is ErroreForesta.SessioneFinita -> null // Si torna all'accesso, che lo spiega.
     is ErroreForesta.Imprevisto -> R.string.errore_server
     is ErroreForesta.EsitoIncerto -> R.string.errore_esito_incerto

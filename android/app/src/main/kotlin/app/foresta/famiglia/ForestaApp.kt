@@ -22,8 +22,8 @@ class Dipendenze(val foresta: Foresta, val google: AccessoGoogle, deposito: Depo
     val file = FileAperti(contesto)
 
     init {
-        // Lo stato di partenza conta come una sessione finita: all'avvio si toglie ciò che era rimasto.
         operazioni.ambito.launch(Dispatchers.IO) {
+            file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }
         }
     }
