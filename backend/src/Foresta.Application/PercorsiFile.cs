@@ -14,8 +14,9 @@ public static class PercorsiFile
     public static string Caricamento(Contenuto contenuto) => $"{Cartella(contenuto.FamigliaId, contenuto.Id)}caricamento";
 
     /// <summary>Ogni verifica usa un nome nuovo, che non si sovrascrive mai: vale quello indicato nel contenuto.</summary>
-    public static string Originale(Contenuto contenuto) =>
-        $"{Originali(contenuto)}{contenuto.File!.Versione ?? throw new InvalidOperationException("File non ancora verificato")}.{FormatoFile.EstensioneDi(contenuto.File.Mime, contenuto.File.NomeOriginale)}";
+    public static string Originale(Contenuto contenuto) => contenuto.File is { Versione: { } versione, Estensione: { } estensione }
+        ? $"{Originali(contenuto)}{versione}.{estensione}"
+        : throw new InvalidOperationException("File non ancora verificato");
 
     /// <summary>Inizio comune a tutte le copie, comprese quelle non accettate.</summary>
     public static string Originali(Contenuto contenuto) => $"{Cartella(contenuto.FamigliaId, contenuto.Id)}originale-";

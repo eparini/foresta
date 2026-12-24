@@ -234,6 +234,9 @@ public sealed record FileContenuto
 
     /// <summary>Quale copia verificata è l'originale. Nullo finché il file non è stato accettato.</summary>
     public string? Versione { get; init; }
+
+    /// <summary>Estensione con cui è stata salvata la copia accettata: non segue le correzioni di nome o tipo.</summary>
+    public string? Estensione { get; init; }
     public int? Pagine { get; init; }
 }
 

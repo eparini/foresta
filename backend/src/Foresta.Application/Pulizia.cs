@@ -63,7 +63,14 @@ public sealed class Pulizia(
             if (await deposito.Leggi<Contenuto>(c.FamigliaId, c.Id, annulla) is { Valore: var contenuto })
             {
                 var accettato = PercorsiFile.Originale(contenuto);
-                foreach (var percorso in await file.Elenca(PercorsiFile.Originali(contenuto), annulla))
+                var copie = await file.Elenca(PercorsiFile.Originali(contenuto), annulla);
+                if (!copie.Contains(accettato))
+                {
+                    // Una delle altre copie potrebbe essere l'unica rimasta: meglio segnalare che eliminare.
+                    throw new FileNotFoundException("Originale accettato assente");
+                }
+
+                foreach (var percorso in copie)
                 {
                     if (percorso != accettato)
                     {

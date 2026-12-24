@@ -62,14 +62,19 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
         {
             var nuovo = contenitore.GetBlobClient(destinazione);
             var firmata = await Firma(new BlobSasBuilder(BlobSasPermissions.Read, orologio.GetUtcNow() + DurataCopia), origine, annulla);
-            await nuovo.SyncCopyFromUriAsync(new Uri(firmata), new BlobCopyFromUriOptions
+            BlobCopyInfo esito = await nuovo.SyncCopyFromUriAsync(new Uri(firmata), new BlobCopyFromUriOptions
             {
                 SourceConditions = new BlobRequestConditions { IfMatch = new ETag(versione) },
                 DestinationConditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
             }, annulla);
 
+            if (esito.CopyStatus != CopyStatus.Success)
+            {
+                throw new IOException("Copia non conclusa");
+            }
+
             BlobProperties proprieta = await nuovo.GetPropertiesAsync(cancellationToken: annulla);
-            return proprieta.BlobCopyStatus == CopyStatus.Success ? proprieta.ContentLength : throw new IOException("Copia non conclusa");
+            return proprieta.ContentLength;
         }
         catch (RequestFailedException e) when (e.Status is 404 or 409 or 412)
         {

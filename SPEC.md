@@ -294,7 +294,7 @@ Contenitore privato `contenuti`:
 {famigliaId}/membri/{membroId}/{fotoVersione}.jpg
 ```
 
-L'app può scrivere solo `caricamento`. Dopo la verifica il server ne fa una copia con un nome nuovo, mai sovrascritta, e la indica nel contenuto: un URL ancora valido non può cambiare un file già accettato.
+L'app può scrivere solo `caricamento`. Dopo la verifica il server ne fa una copia con un nome nuovo, mai sovrascritta, e ne salva versione ed estensione nel contenuto, dove non seguono le correzioni di nome o tipo: un URL ancora valido non può cambiare un file già accettato.
 
 Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome originale del file è un metadato, mai parte del percorso. Contenitore separato `esportazioni`, con eliminazione automatica dopo 2 giorni.
 
@@ -351,6 +351,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "file": {
     "nomeOriginale": "bolletta.pdf",
     "versione": "01JFRV…",
+    "estensione": "pdf",
     "mime": "application/pdf",
     "byte": 182340,
     "sha256": "…",
@@ -647,7 +648,8 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 |---|---|
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
-| 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti, rimette in coda i contenuti fermi da oltre 1 ora |
+| 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, elimina i file dei contenuti cancellati e i resti dei caricamenti |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.

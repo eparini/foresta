@@ -109,6 +109,9 @@ public class PuliziaTest
         await anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/completa");
         var originale = Assert.Single(await ambiente.Archivio.Elenca(cartella, Annulla));
 
+        // Tipo e nome corretti dopo l'accettazione: il file salvato resta quello.
+        await ambiente.Cambia((string)famiglia["id"]!, id, c => c with { File = c.File! with { Mime = "application/pdf", NomeOriginale = "nuovo.pdf" } });
+
         // Un invio tardivo e la copia di una `completa` interrotta.
         await ambiente.Carica(caricamento, [1, 2, 3]);
         await ambiente.Archivio.Salva($"{cartella}{id}/originale-{Identificativo.Nuovo(DateTimeOffset.UtcNow)}.bin", [4], "application/x-prova", Annulla);
@@ -124,6 +127,31 @@ public class PuliziaTest
         await anna.Accedi();
         Assert.Equal(dati, await ambiente.Scarica(await anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}/file")));
         Assert.Equal(0, (await Esegui(ambiente)).Riordinati);
+    }
+
+    [Fact] // SPEC 7.1
+    public async Task Se_l_originale_accettato_manca_il_riordino_non_elimina_nulla()
+    {
+        await using var ambiente = await Prepara();
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        var dati = RandomNumberGenerator.GetBytes(100);
+        var (id, caricamento) = await Crea(anna, dati);
+        await ambiente.Carica(caricamento, dati);
+        await anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/completa");
+        var cartella = $"{famiglia["id"]}/{id}/";
+        var originale = Assert.Single(await ambiente.Archivio.Elenca(cartella, Annulla));
+        var altra = $"{cartella}originale-{Identificativo.Nuovo(DateTimeOffset.UtcNow)}.bin";
+        await ambiente.Archivio.Salva(altra, dati, "application/x-prova", Annulla);
+        await ambiente.Archivio.Elimina(originale, Annulla);
+
+        ambiente.Orologio.Avanza(RiordinoFile.Attesa);
+        Assert.Equal((id, nameof(FileNotFoundException)), Assert.Single((await Esegui(ambiente)).Falliti));
+        Assert.Equal([altra], await ambiente.Archivio.Elenca(cartella, Annulla));
+
+        // Tornato l'originale, il riordino si conclude.
+        await ambiente.Archivio.Salva(originale, dati, "application/x-prova", Annulla);
+        Assert.Empty((await Esegui(ambiente)).Falliti);
+        Assert.Equal([originale], await ambiente.Archivio.Elenca(cartella, Annulla));
     }
 
     [Fact] // F-ACQ-10

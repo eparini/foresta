@@ -315,7 +315,12 @@ public sealed class ServizioContenuti(
         var verificato = contenuto with
         {
             Categoria = FormatoFile.CategoriaDi(mime),
-            File = dichiarato with { Mime = mime, Versione = Identificativo.Nuovo(orologio.GetUtcNow()) },
+            File = dichiarato with
+            {
+                Mime = mime,
+                Versione = Identificativo.Nuovo(orologio.GetUtcNow()),
+                Estensione = FormatoFile.EstensioneDi(mime, dichiarato.NomeOriginale),
+            },
         };
         var copia = PercorsiFile.Originale(verificato);
         try
