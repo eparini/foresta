@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "foresta"
-include(":app", ":core:contratto", ":core:design")
+include(":app", ":core:contratto", ":core:dati", ":core:design")

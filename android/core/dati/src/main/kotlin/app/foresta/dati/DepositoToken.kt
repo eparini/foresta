@@ -1,0 +1,79 @@
+package app.foresta.dati
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.edit
+import java.security.GeneralSecurityException
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Dove sta il refresh token tra un avvio e l'altro. Le chiamate sono bloccanti. */
+interface DepositoToken {
+    fun leggi(): String?
+    fun scrivi(token: String)
+    fun cancella()
+}
+
+/** SPEC 11: su disco c'è solo il testo cifrato, la chiave non esce da Android Keystore. */
+class DepositoCifrato(contesto: Context) : DepositoToken {
+    private val preferenze: SharedPreferences = contesto.getSharedPreferences("sessione", Context.MODE_PRIVATE)
+
+    override fun leggi(): String? {
+        val salvato = preferenze.getString(VOCE, null) ?: return null
+        return try {
+            val dati = Base64.decode(salvato, Base64.NO_WRAP)
+            val cifrario = Cipher.getInstance(TRASFORMAZIONE)
+            cifrario.init(Cipher.DECRYPT_MODE, chiave(), GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
+            cifrario.doFinal(dati, BYTE_VETTORE, dati.size - BYTE_VETTORE).decodeToString()
+        } catch (_: GeneralSecurityException) {
+            illeggibile()
+        } catch (_: IllegalArgumentException) {
+            illeggibile()
+        }
+    }
+
+    /** Chiave persa o dato rovinato: non si recupera, si torna all'accesso. */
+    private fun illeggibile(): String? {
+        cancella()
+        return null
+    }
+
+    override fun scrivi(token: String) {
+        val cifrario = Cipher.getInstance(TRASFORMAZIONE)
+        cifrario.init(Cipher.ENCRYPT_MODE, chiave())
+        val dati = cifrario.iv + cifrario.doFinal(token.encodeToByteArray())
+        // Subito su disco: il token precedente vale solo altri 60 secondi.
+        preferenze.edit(commit = true) { putString(VOCE, Base64.encodeToString(dati, Base64.NO_WRAP)) }
+    }
+
+    override fun cancella() = preferenze.edit(commit = true) { clear() }
+
+    private fun chiave(): SecretKey {
+        val archivio = KeyStore.getInstance(ARCHIVIO).apply { load(null) }
+        (archivio.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generatore = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ARCHIVIO)
+        generatore.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return generatore.generateKey()
+    }
+
+    private companion object {
+        const val ARCHIVIO = "AndroidKeyStore"
+        const val ALIAS = "foresta.sessione"
+        const val VOCE = "refresh"
+        const val TRASFORMAZIONE = "AES/GCM/NoPadding"
+        const val BIT_ETICHETTA = 128
+        const val BYTE_VETTORE = 12
+    }
+}

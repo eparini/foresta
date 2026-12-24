@@ -1,0 +1,54 @@
+package app.foresta.dati
+
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Problema
+import java.io.IOException
+import kotlinx.serialization.SerializationException
+import retrofit2.Response
+
+/** Ciò che può andare storto. I testi per le persone li sceglie l'interfaccia, da [codice]. */
+sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
+    open val codice: CodiceErrore? get() = null
+
+    class ReteAssente(causa: IOException) : ErroreForesta(causa)
+
+    /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
+    class SessioneFinita : ErroreForesta()
+
+    /** Risposta di errore dell'API. */
+    class Rifiutato(val stato: Int, override val codice: CodiceErrore) : ErroreForesta()
+
+    /** Risposta che non rispetta il contratto. */
+    class Imprevisto(causa: Throwable) : ErroreForesta(causa)
+}
+
+// OkHttp lascia passare dagli intercettori solo le IOException.
+internal class SessioneFinitaIO : IOException()
+
+internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
+
+/** Esegue una chiamata del client generato e traduce ogni esito negativo in [ErroreForesta]. */
+internal suspend fun <T> chiama(chiamata: suspend () -> Response<T>): T {
+    val risposta = try {
+        chiamata()
+    } catch (_: SessioneFinitaIO) {
+        throw ErroreForesta.SessioneFinita()
+    } catch (e: RinnovoNonRiuscitoIO) {
+        throw ErroreForesta.Rifiutato(e.stato, CodiceErrore.errore_interno)
+    } catch (e: IOException) {
+        throw ErroreForesta.ReteAssente(e)
+    } catch (e: SerializationException) {
+        throw ErroreForesta.Imprevisto(e)
+    }
+    if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code(), codiceDi(risposta))
+    @Suppress("UNCHECKED_CAST")
+    return risposta.body() ?: Unit as T // 204: il contratto lo prevede solo dove T è Unit.
+}
+
+private fun codiceDi(risposta: Response<*>): CodiceErrore = try {
+    risposta.errorBody()?.use { FormatoJson.decodeFromString(Problema.serializer(), it.string()).codice }
+} catch (_: SerializationException) {
+    null // Per esempio la pagina di errore di un proxy.
+} catch (_: IOException) {
+    null
+} ?: CodiceErrore.errore_interno

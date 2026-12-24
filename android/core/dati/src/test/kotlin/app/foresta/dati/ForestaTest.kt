@@ -1,0 +1,296 @@
+package app.foresta.dati
+
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.ModificaMembro
+import app.foresta.contratto.models.NuovoMembro
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import retrofit2.create
+
+private class DepositoInMemoria(@Volatile var token: String? = null) : DepositoToken {
+    override fun leggi() = token
+    override fun scrivi(token: String) {
+        this.token = token
+    }
+    override fun cancella() {
+        token = null
+    }
+}
+
+private const val MEMBRO = "01JFRX0000000000000000000B"
+private const val IO =
+    """{"utenteId":"01JFRX0000000000000000000A","email":"ema@example.com","membroId":"$MEMBRO","ruolo":"amministratore","invitiRicevuti":[],"puoCreareFamiglia":false}"""
+
+private fun membro(nome: String, etag: Int) =
+    """{"id":"$MEMBRO","nome":"$nome","soprannomi":[],"colore":"bosco","haAccount":true,"ruolo":"amministratore","fotoVersione":null,"etag":"\"$etag\""}"""
+
+private fun famiglia(nome: String = "Ema", etag: Int = 1) =
+    """{"id":"01JFRX0000000000000000000F","nome":"Casa nostra","membri":[${membro(nome, etag)}],"inviti":[],"aree":[]}"""
+
+private fun json(corpo: String, stato: Int = 200) =
+    MockResponse.Builder().code(stato).addHeader("Content-Type", "application/json").body(corpo).build()
+
+private fun problema(stato: Int, codice: String) = MockResponse.Builder().code(stato)
+    .addHeader("Content-Type", "application/problem+json")
+    .body("""{"title":"x","status":$stato,"codice":"$codice"}""").build()
+
+/** Server con la rotazione vera: ogni token vale una volta sola. */
+class ForestaTest {
+    private val server = MockWebServer()
+    private val richieste = CopyOnWriteArrayList<RecordedRequest>()
+    private val deposito = DepositoInMemoria("refresh-1")
+
+    @Volatile
+    private var generazione = 1
+
+    /** Risposte al posto di quelle normali, per percorso. */
+    private val altre = mutableMapOf<String, (RecordedRequest) -> MockResponse>()
+    private lateinit var foresta: Foresta
+
+    private fun sessione() =
+        """{"tokenAccesso":"accesso-$generazione","scadeIl":"2026-12-24T10:30:00.1234567+00:00","refreshToken":"refresh-$generazione","refreshScadeIl":"2027-02-22T10:00:00+00:00"}"""
+
+    @Before
+    fun prepara() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                richieste += request
+                val chiave = "${request.method} ${request.url.encodedPath.removePrefix("/v1/")}"
+                altre[chiave]?.let { return it(request) }
+                if (chiave == "POST auth/google") return json(sessione())
+                if (chiave == "POST auth/rinnova") {
+                    Thread.sleep(100) // Lascia arrivare le altre richieste mentre il rinnovo è in corso.
+                    synchronized(this@ForestaTest) {
+                        if (request.body?.utf8()?.contains("refresh-$generazione\"") != true) return problema(401, "sessione_non_valida")
+                        generazione++
+                        return json(sessione())
+                    }
+                }
+                if (request.headers["Authorization"] != "Bearer accesso-$generazione") return problema(401, "sessione_non_valida")
+                return when (chiave) {
+                    "GET io" -> json(IO)
+                    "GET famiglia" -> json(famiglia())
+                    "POST auth/esci" -> MockResponse.Builder().code(204).build()
+                    else -> problema(404, "non_trovato")
+                }
+            }
+        }
+        server.start()
+        foresta = Foresta(server.url("/v1/").toString(), deposito)
+    }
+
+    @After
+    fun chiudi() = server.close()
+
+    private fun quante(percorso: String) = richieste.count { it.url.encodedPath == "/v1/$percorso" }
+
+    private suspend fun errore(blocco: suspend () -> Unit): ErroreForesta {
+        try {
+            blocco()
+        } catch (e: ErroreForesta) {
+            return e
+        }
+        throw AssertionError("nessun errore")
+    }
+
+    @Test
+    fun `F-NUC-01 l'accesso apre la sessione e conserva solo il refresh token`() = runBlocking {
+        deposito.token = null
+        foresta.avvia()
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+        foresta.accedi("token-google")
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        assertEquals("refresh-1", deposito.token)
+        assertNull(richieste.single().headers["Authorization"])
+        foresta.aggiorna()
+        assertEquals("Casa nostra", foresta.lettura.value.dati?.famiglia?.nome)
+        assertEquals(0, quante("auth/rinnova"))
+    }
+
+    @Test
+    fun `dopo un riavvio si rinnova prima della prima richiesta`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        assertEquals("auth/rinnova", richieste.first().url.encodedPath.removePrefix("/v1/"))
+        assertEquals("refresh-2", deposito.token)
+        assertNotNull(foresta.lettura.value.dati)
+        assertTrue(richieste.none { it.headers["Authorization"] == "Bearer accesso-1" })
+    }
+
+    @Test
+    fun `molte richieste con il token scaduto fanno un solo rinnovo`() = runBlocking {
+        val gestore = GestoreSessione(
+            Retrofit.Builder().baseUrl(server.url("/v1/"))
+                .addConverterFactory(FormatoJson.asConverterFactory("application/json".toMediaType()))
+                .build().create(),
+            deposito,
+        ) {}
+        gestore.leggiDeposito()
+        val client = OkHttpClient.Builder().addInterceptor(gestore).authenticator(gestore).build()
+        fun leggi() = client.newCall(Request.Builder().url(server.url("/v1/io")).build()).execute().use { it.code }
+        assertEquals(200, leggi())
+        assertEquals("refresh-2", deposito.token)
+        richieste.clear()
+        // Il token di accesso 2 scade: da qui serve il 3.
+        altre["GET io"] = { r ->
+            if (r.headers["Authorization"] == "Bearer accesso-3") json(IO) else problema(401, "sessione_non_valida")
+        }
+        val esiti = (1..12).map { async(Dispatchers.IO) { leggi() } }.awaitAll()
+        assertEquals(List(12) { 200 }, esiti)
+        assertEquals(1, quante("auth/rinnova"))
+        assertEquals("refresh-3", deposito.token)
+    }
+
+    @Test
+    fun `se il rinnovo e rifiutato si torna all'accesso`() = runBlocking {
+        foresta.avvia()
+        altre["POST auth/rinnova"] = { problema(401, "sessione_non_valida") }
+        foresta.aggiorna()
+        assertEquals(StatoSessione.Assente(scaduta = true), foresta.statoSessione.value)
+        assertNull(deposito.token)
+        assertEquals(Lettura(), foresta.lettura.value)
+    }
+
+    @Test
+    fun `se il server non risponde al rinnovo la sessione resta`() = runBlocking {
+        foresta.avvia()
+        altre["POST auth/rinnova"] = { MockResponse.Builder().code(503).body("<html>").build() }
+        foresta.aggiorna()
+        assertTrue(foresta.lettura.value.errore is ErroreForesta.Rifiutato)
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        assertEquals("refresh-1", deposito.token)
+        altre.clear()
+        foresta.aggiorna()
+        assertNotNull(foresta.lettura.value.dati)
+    }
+
+    @Test
+    fun `F-NUC-08 un token rifiutato anche appena rinnovato chiude la sessione senza insistere`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        richieste.clear()
+        altre["GET io"] = { problema(401, "sessione_non_valida") }
+        foresta.aggiorna()
+        assertEquals(StatoSessione.Assente(scaduta = true), foresta.statoSessione.value)
+        assertEquals(1, quante("auth/rinnova"))
+        assertEquals(2, quante("io"))
+    }
+
+    @Test
+    fun `senza rete restano i dati letti prima`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val letti = foresta.lettura.value.dati
+        server.close()
+        foresta.aggiorna()
+        assertTrue(foresta.lettura.value.errore is ErroreForesta.ReteAssente)
+        assertEquals(letti, foresta.lettura.value.dati)
+        assertFalse(foresta.lettura.value.inCorso)
+    }
+
+    @Test
+    fun `si esce anche senza rete`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        server.close()
+        foresta.esci()
+        assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
+        assertNull(deposito.token)
+        assertNull(foresta.lettura.value.dati)
+    }
+
+    @Test
+    fun `una risposta arrivata dopo l'uscita non riporta i dati`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val arrivata = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        altre["GET famiglia"] = {
+            arrivata.countDown()
+            libera.await(5, TimeUnit.SECONDS)
+            json(famiglia())
+        }
+        val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
+        assertTrue(arrivata.await(5, TimeUnit.SECONDS))
+        foresta.esci()
+        libera.countDown()
+        lettura.join()
+        assertEquals(Lettura(), foresta.lettura.value)
+    }
+
+    @Test
+    fun `una modifica porta If-Match e aggiorna l'etag`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        altre["PATCH famiglia/membri/$MEMBRO"] = { json(membro("Emanuela", 2)) }
+        altre["GET famiglia"] = { problema(500, "errore_interno") } // Anche se la rilettura fallisce.
+        foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela"))
+        val richiesta = richieste.single { it.method == "PATCH" }
+        assertEquals("\"1\"", richiesta.headers["If-Match"])
+        assertEquals("""{"nome":"Emanuela"}""", richiesta.body?.utf8())
+        assertEquals("\"2\"", foresta.lettura.value.dati?.mioMembro?.etag)
+    }
+
+    @Test
+    fun `un 412 fa rileggere e poi avvisa`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        altre["PATCH famiglia/membri/$MEMBRO"] = { problema(412, "versione_superata") }
+        altre["GET famiglia"] = { json(famiglia("Emma", 5)) }
+        val errore = errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
+        assertEquals(CodiceErrore.versione_superata, errore.codice)
+        assertEquals("Emma", foresta.lettura.value.dati?.mioMembro?.nome)
+        assertEquals("\"5\"", foresta.lettura.value.dati?.mioMembro?.etag)
+    }
+
+    @Test
+    fun `una creazione porta la chiave ricevuta`() = runBlocking {
+        foresta.avvia()
+        altre["POST famiglia/membri"] = { json(membro("Giulia", 1), 201) }
+        foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
+        assertEquals("chiave-di-prova-0001", richieste.single { it.url.encodedPath.endsWith("membri") }.headers["Idempotency-Key"])
+    }
+
+    @Test
+    fun `una pagina di errore che non e un problema diventa un errore del server`() = runBlocking {
+        foresta.avvia()
+        altre["POST famiglia/membri"] = { MockResponse.Builder().code(502).body("<html>").build() }
+        val errore = errore { foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo)) }
+        assertEquals(CodiceErrore.errore_interno, errore.codice)
+        assertEquals(502, (errore as ErroreForesta.Rifiutato).stato)
+    }
+
+    @Test
+    fun `senza conteggi il resto si legge lo stesso`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val dati = foresta.lettura.first { !it.inCorso }.dati!!
+        assertNull(dati.conteggi)
+        assertTrue(dati.unicoAmministratore(MEMBRO))
+    }
+}
