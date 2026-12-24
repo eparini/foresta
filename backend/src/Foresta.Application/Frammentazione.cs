@@ -9,7 +9,7 @@ namespace Foresta.Application;
 public static class Frammentazione
 {
     /// <summary>Da cambiare insieme alle regole di questa classe: il job rifà tutti i frammenti, un po' per volta.</summary>
-    public const string Versione = "frammenti-1";
+    public const string Versione = "frammenti-2";
 
     /// <summary>
     /// [A] Circa 500 token e 80 di sovrapposizione: in italiano un token è in media poco più di 3 caratteri e mezzo.
@@ -36,6 +36,18 @@ public static class Frammentazione
 
         return pezzi;
     }
+
+    /// <summary>
+    /// Ciò che si sa di un contenuto senza testo, per esempio un audio o una fotografia: è il suo solo frammento, così
+    /// la chat lo trova.
+    /// </summary>
+    public static Pezzo Scheda(Contenuto contenuto) => new(0, null, string.Join('\n', new[]
+    {
+        Riscontri.Riga(contenuto.Titolo, 255),
+        contenuto.TipoDocumento?.ToString().ToLowerInvariant(),
+        contenuto.DataDocumento?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        contenuto.Riassunto is { } riassunto ? Riscontri.Riga(riassunto, Caratteri / 2) : null,
+    }.Where(r => !string.IsNullOrEmpty(r))), null);
 
     private static IEnumerable<string> Dividi(string testo)
     {

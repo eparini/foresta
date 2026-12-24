@@ -399,6 +399,10 @@ public sealed record Frammento : IDocumento
     public double? InizioSecondi { get; init; }
     public required string Testo { get; init; }
 
+    /// <summary>Il contenuto non ha testo: `Testo` dice solo titolo, tipo, data e riassunto.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Scheda { get; init; }
+
     /// <summary>Assente finché non è stato calcolato: nel frattempo il frammento si trova per testo.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<float>? Vettore { get; init; }

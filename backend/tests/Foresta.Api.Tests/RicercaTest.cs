@@ -182,6 +182,28 @@ public class RicercaTest
             scena.Ambiente.Services.GetRequiredService<Ricerca>().Cerca(scena.Chi with { Membro = null }, new Domanda("papavero"), Annulla));
     }
 
+    [Fact] // F-CHA-01, SPEC 7.4: un audio non trascritto o una fotografia senza scritte
+    public async Task Un_contenuto_senza_testo_si_trova_per_cio_che_se_ne_sa()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Pronto("Fotografia della caldaia", [" ", "🙂"], c => c with { Riassunto = "Targhetta con la matricola", TipoDocumento = TipoDocumento.Garanzia, DataDocumento = new DateOnly(2026, 3, 4) });
+        Assert.Equal((TipoIndice.Allineato, 1, 1), ((await scena.Allinea(id)) is var e ? (e.Tipo, e.Frammenti, e.Vettori) : default));
+        var scheda = Assert.Single(await scena.Frammenti(id));
+        Assert.Equal((true, null, "Fotografia della caldaia\ngaranzia\n2026-03-04\nTarghetta con la matricola"), (scheda.Scheda, scheda.Pagina, scheda.Testo));
+        Assert.Equal([id], await scena.Trovati("dov'è la garanzia della caldaia?"));
+
+        // Non è testo del file: l'elenco cerca titolo e riassunto per conto suo.
+        Assert.Empty(await scena.Ambiente.Frammenti.ConParola(scena.FamigliaId, "targhetta", Annulla));
+        Assert.Equal([id], await scena.Elenco("testo=targhetta"));
+
+        // Quando il testo arriva la scheda lascia il posto.
+        await scena.ScriviTesto(await scena.Leggi(id), "V1", ["Matricola QX12"]);
+        await scena.Correggi(id, new { titolo = "Caldaia" });
+        await scena.Allinea(id);
+        Assert.Equal((false, "Matricola QX12"), (await scena.Frammenti(id)) is [var solo] ? (solo.Scheda, solo.Testo) : default);
+        Assert.Equal([id], await scena.Elenco("testo=qx12"));
+    }
+
     [Fact] // F-ELI-01, F-ELI-02
     public async Task Nel_cestino_non_si_trova_subito_ripristinato_torna_e_cancellato_sparisce()
     {

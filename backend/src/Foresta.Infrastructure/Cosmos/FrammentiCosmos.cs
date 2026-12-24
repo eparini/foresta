@@ -48,7 +48,7 @@ public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IAr
 
     public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
         Contenitore.Cerca(
-            new QueryDefinition("SELECT DISTINCT VALUE c.contenutoId FROM c WHERE CONTAINS(c.testo, @parola, true)").WithParameter("@parola", parola),
+            new QueryDefinition("SELECT DISTINCT VALUE c.contenutoId FROM c WHERE CONTAINS(c.testo, @parola, true) AND NOT IS_DEFINED(c.scheda)").WithParameter("@parola", parola),
             new PartitionKey(famigliaId), r => r.GetString()!, annulla);
 
     public async Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti filtro, CancellationToken annulla)

@@ -212,7 +212,7 @@ internal sealed class FrammentiInMemoria : IArchivioFrammenti
 
     public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
         Task.FromResult<IReadOnlyList<string>>(
-            [.. Tutti(famigliaId).Where(f => f.Testo.Contains(parola, StringComparison.OrdinalIgnoreCase)).Select(f => f.ContenutoId).Distinct()]);
+            [.. Tutti(famigliaId).Where(f => !f.Scheda && f.Testo.Contains(parola, StringComparison.OrdinalIgnoreCase)).Select(f => f.ContenutoId).Distinct()]);
 
     private IEnumerable<Frammento> Tutti(string famigliaId) =>
         dati.Where(d => d.Key.FamigliaId == famigliaId).Select(d => JsonSerializer.Deserialize<Frammento>(d.Value, FormatoJson.Opzioni)!);

@@ -56,8 +56,8 @@ public interface IArchivioFrammenti
     Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti filtro, CancellationToken annulla);
 
     /// <summary>
-    /// Contenuti che hanno quella parola nel testo, maiuscole escluse, anche se nel cestino. È una
-    /// ricerca letterale come quella sui titoli: nessun carattere ha un significato speciale.
+    /// Contenuti che hanno quella parola nel testo, maiuscole escluse, anche se nel cestino. Le schede non
+    /// contano: non sono testo del file. È una ricerca letterale come quella sui titoli: nessun carattere ha un significato speciale.
     /// </summary>
     Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla);
 }

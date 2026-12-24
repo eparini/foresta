@@ -183,8 +183,14 @@ public sealed class Indicizzatore(
     {
         var contenuto = letto.Valore;
         var pezzi = await testi.Leggi(contenuto, annulla) is { } testo ? Frammentazione.Dividi(testo) : [];
+        var scheda = pezzi.Count == 0;
+        if (scheda)
+        {
+            pezzi = [Frammentazione.Scheda(contenuto)];
+        }
+
         var presenti = await archivio.Di(lavoro.FamigliaId, lavoro.ContenutoId, annulla);
-        var (nuovi, attesi) = Componi(contenuto, pezzi, presenti);
+        var (nuovi, attesi) = Componi(contenuto, pezzi, scheda, presenti);
         conto.Frammenti = nuovi.Count;
 
         var perId = presenti.ToDictionary(f => f.Id);
@@ -248,7 +254,7 @@ public sealed class Indicizzatore(
     /// </summary>
     /// <returns>Anche i testi di cui servono i vettori, per ordine.</returns>
     private (List<Frammento> Nuovi, List<string> Attesi) Componi(
-        Contenuto contenuto, IReadOnlyList<Frammentazione.Pezzo> pezzi, IReadOnlyList<Frammento> presenti)
+        Contenuto contenuto, IReadOnlyList<Frammentazione.Pezzo> pezzi, bool scheda, IReadOnlyList<Frammento> presenti)
     {
         var conVettore = presenti.Where(f => f.Vettore is { Count: > 0 } && f.Impronta is not null && f.ModelloVettore == vettori.Modello).ToList();
         var perImpronta = conVettore.DistinctBy(f => f.Impronta).ToDictionary(f => f.Impronta!);
@@ -265,6 +271,7 @@ public sealed class Indicizzatore(
                 Ordine = p.Ordine,
                 Pagina = p.Pagina,
                 Testo = p.Testo,
+                Scheda = scheda,
                 Vettore = usabile?.Vettore,
                 ModelloVettore = usabile?.ModelloVettore,
                 Impronta = usabile?.Impronta,
