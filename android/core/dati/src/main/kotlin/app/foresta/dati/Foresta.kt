@@ -105,7 +105,9 @@ class Foresta(
     private val famiglie = autenticato.create<FamigliaApi>()
     private val inviti = autenticato.create<InvitiApi>()
     private val aree = autenticato.create<AreeApi>()
-    private val contenuti = autenticato.create<ContenutiApi>()
+    private val contenutiApi = autenticato.create<ContenutiApi>()
+
+    val contenuti = Contenuti(this, contenutiApi, autenticato.create(), clientBase)
 
     val statoSessione: StateFlow<StatoSessione> get() = sessione.stato
 
@@ -236,10 +238,23 @@ class Foresta(
      * Chi modifica applica la risposta alla copia locale. Poi si rilegge, senza farlo aspettare: una
      * modifica può cambiare anche altre risorse, e i loro etag.
      */
-    private suspend fun <T> cambia(modifica: suspend (Turno) -> T): T {
+    internal suspend fun <T> cambia(conConteggi: Boolean = false, modifica: suspend (Turno) -> T): T {
         val mio = turno
-        return aTurno(mio, modifica).also { rileggiDopo(mio) }
+        return aTurno(mio, modifica).also { rileggiDopo(mio, conConteggi) }
     }
+
+    /** Una risposta che arriva dopo la fine della sessione non è di chi è entrato dopo. */
+    internal suspend fun <T> leggiInSessione(chiamata: suspend () -> Response<T>): T {
+        val mio = turno
+        return try {
+            chiama(chiamata).also { richiedi(mio) }
+        } catch (e: ErroreForesta) {
+            richiedi(mio)
+            throw e
+        }
+    }
+
+    internal fun valido(mio: Turno) = turno === mio
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
     private suspend fun <T> aTurno(mio: Turno = turno, operazione: suspend (Turno) -> T): T = mio.modifiche.withLock {
@@ -266,7 +281,7 @@ class Foresta(
     }
 
     /** Un rifiuto dice spesso che la copia locale è vecchia (412, 404, 409, 410): si rilegge subito. */
-    private suspend fun <T> chiamaERileggi(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
+    internal suspend fun <T> chiamaERileggi(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
         chiama(chiamata)
     } catch (e: ErroreForesta.Rifiutato) {
         if (e.stato in 403..412) {
@@ -280,7 +295,7 @@ class Foresta(
     }
 
     /** Se l'esito è ignoto riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
-    private suspend fun <T> crea(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
+    internal suspend fun <T> crea(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
         chiamaERileggi(mio, chiamata)
     } catch (prima: ErroreForesta) {
         if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente) throw prima
@@ -298,10 +313,10 @@ class Foresta(
         }
     }
 
-    private fun rileggiDopo(mio: Turno) {
+    private fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
         ambito.launch {
             try {
-                rileggi(mio)
+                rileggi(mio, conConteggi)
             } catch (_: ErroreForesta) {
                 // Già in `lettura`: si riprova alla prossima schermata.
             }
@@ -352,7 +367,7 @@ class Foresta(
     }
 
     private suspend fun leggiConteggi(): Conteggi? = try {
-        chiama { contenuti.leggiConteggi() }
+        chiama { contenutiApi.leggiConteggi() }
     } catch (_: ErroreForesta) {
         null
     }
@@ -360,10 +375,10 @@ class Foresta(
 
 private const val PAUSA = 1_000L
 
-private class Versione(val id: String, val etag: String)
+internal class Versione(val id: String, val etag: String)
 
 /** Il lavoro di una sessione. Tranne [versione] in lettura, si usa solo con [modifiche]. */
-private class Turno {
+internal class Turno {
     /** Una modifica alla volta. */
     val modifiche = Mutex()
 

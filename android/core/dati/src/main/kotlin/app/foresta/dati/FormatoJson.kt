@@ -1,10 +1,19 @@
 package app.foresta.dati
 
+import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.ErroreElaborazione
+import app.foresta.contratto.models.FileContenuto
 import app.foresta.contratto.models.IconaArea
+import app.foresta.contratto.models.Origine
+import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.TipoDocumento
+import java.net.URI
 import java.time.DateTimeException
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -29,8 +38,7 @@ private class DaTesto<T : Any>(nome: String, private val scrivi: (T) -> String, 
 
 /**
  * Il contratto chiede di tollerare campi e valori sconosciuti. Il codice generato non ha un valore
- * "sconosciuto": qui ogni enumerazione dichiara quello prudente. Le enumerazioni dei contenuti si
- * aggiungono insieme alle schermate che le usano.
+ * "sconosciuto": qui ogni enumerazione dichiara quello prudente.
  */
 val FormatoJson = Json {
     ignoreUnknownKeys = true
@@ -46,5 +54,33 @@ val FormatoJson = Json {
             CodiceErrore::class,
             DaTesto("CodiceErrore", CodiceErrore::value) { CodiceErrore.decode(it) ?: CodiceErrore.errore_interno },
         )
+        contextual(LocalDate::class, DaTesto("Giorno", LocalDate::toString, LocalDate::parse))
+        contextual(URI::class, DaTesto("Indirizzo", URI::toString, URI::create))
+        contextual(Categoria::class, DaTesto("Categoria", Categoria::value) { Categoria.decode(it) ?: Categoria.documento })
+        contextual(Origine::class, DaTesto("Origine", Origine::value) { Origine.decode(it) ?: Origine.file })
+        contextual(
+            StatoContenuto::class,
+            DaTesto("StatoContenuto", StatoContenuto::value) { StatoContenuto.decode(it) ?: StatoContenuto.pronto },
+        )
+        contextual(
+            TipoDocumento::class,
+            DaTesto("TipoDocumento", TipoDocumento::value) { TipoDocumento.decode(it) ?: TipoDocumento.altro },
+        )
+        contextual(
+            PassoElaborazione::class,
+            DaTesto("PassoElaborazione", PassoElaborazione::value) {
+                PassoElaborazione.decode(it) ?: PassoElaborazione.catalogazione
+            },
+        )
+        contextual(
+            ErroreElaborazione::class,
+            DaTesto("ErroreElaborazione", ErroreElaborazione::value) {
+                ErroreElaborazione.decode(it) ?: ErroreElaborazione.sconosciuto
+            },
+        )
+        // `Contenuto.file` è annullabile e descritto con `allOf`: il generatore lo dichiara `Any?`.
+        // È l'unico campo con quel tipo; si legge con `Contenuto.documento`.
+        @Suppress("UNCHECKED_CAST")
+        contextual(Any::class, FileContenuto.serializer() as KSerializer<Any>)
     }
 }

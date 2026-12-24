@@ -2,12 +2,15 @@ package app.foresta.dati
 
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.IconaArea
 import app.foresta.contratto.models.Io
 import app.foresta.contratto.models.ModificaMembro
 import app.foresta.contratto.models.Problema
 import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoContenuto
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -51,5 +54,20 @@ class FormatoJsonTest {
     fun `una modifica contiene solo i campi cambiati`() {
         val corpo = FormatoJson.encodeToString(ModificaMembro.serializer(), ModificaMembro(colore = Colore.lilla))
         assertEquals("""{"colore":"lilla"}""", corpo)
+    }
+
+    @Test
+    fun `F-SEZ-04 un contenuto con file e valori sconosciuti si legge`() {
+        val contenuto = FormatoJson.decodeFromString(
+            Contenuto.serializer(),
+            nota()
+                .replace("\"stato\":\"pronto\"", "\"stato\":\"in_viaggio\"")
+                .replace("\"scadenza\":null", "\"scadenza\":\"2027-01-15\"")
+                .replace("\"file\":null", """"file":{"nomeOriginale":"bolletta.pdf","mime":"application/pdf","byte":1200,"pagine":2,"testoRicercabile":true}"""),
+        )
+        assertEquals("bolletta.pdf", contenuto.documento?.nomeOriginale)
+        // Uno stato nuovo non deve far girare per sempre l'indicatore di elaborazione.
+        assertEquals(StatoContenuto.pronto, contenuto.stato)
+        assertEquals(LocalDate.of(2027, 1, 15), contenuto.datiEstratti.scadenza)
     }
 }

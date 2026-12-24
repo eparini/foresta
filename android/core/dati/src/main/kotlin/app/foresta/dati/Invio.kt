@@ -12,7 +12,10 @@ internal class Invio {
     private var partita = false
 
     companion object {
-        /** Dopo gli altri intercettori: un errore del rinnovo non passa di qui. */
+        /**
+         * Dopo gli altri intercettori: un errore del rinnovo che precede la richiesta non passa di
+         * qui. Quello di un rinnovo dopo un 401 sì, ma allora la richiesta era già partita.
+         */
         val controlla = Interceptor { catena ->
             val invio = Invio()
             try {
