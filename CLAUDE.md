@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino, catalogazione e anteprime dei file. L'AI è simulata: gli adattatori Azure sono scritti e provati solo con un server finto, mai con servizi veri. Android: accesso, famiglia, archivio, note, cestino e invio di file, anche dal menu Condividi. Mancano lo scanner, le prove su un telefono vero e le risorse Azure, da autorizzare. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino, catalogazione e anteprime dei file. L'AI è simulata: gli adattatori Azure sono scritti e provati solo con un server finto, mai con servizi veri. Android: accesso, famiglia, archivio, note, cestino, invio di file, anche dal menu Condividi, e scanner. Mancano le prove su un telefono vero (accesso con Google, scansione, bolletta condivisa) e le risorse Azure, da autorizzare. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
