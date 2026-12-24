@@ -1,0 +1,168 @@
+package app.foresta.dati
+
+import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
+import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Contenuto
+import app.foresta.contratto.models.FileContenuto
+import app.foresta.contratto.models.ModificaContenuto
+import app.foresta.contratto.models.NuovoContenuto
+import app.foresta.contratto.models.PaginaContenuti
+import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.TipoDocumento
+import java.io.IOException
+import java.io.InputStream
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import retrofit2.Response
+
+/** F-SEZ-03. I filtri si sommano. */
+data class FiltroContenuti(
+    val testo: String? = null,
+    val categoria: Categoria? = null,
+    val tipoDocumento: TipoDocumento? = null,
+    val membroId: String? = null,
+    val areaId: String? = null,
+    val stati: List<StatoContenuto> = emptyList(),
+    val dal: LocalDate? = null,
+    val al: LocalDate? = null,
+    val cestino: Boolean = false,
+)
+
+/**
+ * Qualcosa è cambiato da questo telefono: chi mostra contenuti rilegge.
+ *
+ * @property id nullo se può essere cambiato qualunque contenuto.
+ * @property dopo il contenuto aggiornato. Nullo se è stato tolto, o se non si sa.
+ */
+class Cambiamento(val id: String?, val dopo: Contenuto? = null)
+
+/** Il generatore non riconosce il tipo di questo campo: vedi [FormatoJson]. */
+val Contenuto.documento: FileContenuto? get() = file as FileContenuto?
+
+/**
+ * I contenuti del nucleo. Non ne tiene copia: li conserva chi li mostra, finché dura la sessione.
+ * Le modifiche passano dal turno di [Foresta], con le stesse regole su conflitti ed esiti incerti.
+ */
+class Contenuti internal constructor(
+    private val foresta: Foresta,
+    /** Senza il token di accesso: gli URL dei file sono già firmati e non sono dell'API. */
+    private val client: OkHttpClient,
+) {
+    private val _cambiamenti = MutableSharedFlow<Cambiamento>(extraBufferCapacity = 64)
+    val cambiamenti: SharedFlow<Cambiamento> = _cambiamenti.asSharedFlow()
+
+    suspend fun elenca(
+        mio: Turno,
+        filtro: FiltroContenuti,
+        cursore: String? = null,
+        limite: Int = 30,
+    ): PaginaContenuti = foresta.leggiInSessione(mio) {
+        contenuti.elencaContenuti(
+            testo = filtro.testo,
+            categoria = filtro.categoria,
+            tipoDocumento = filtro.tipoDocumento,
+            membroId = filtro.membroId,
+            areaId = filtro.areaId,
+            stato = filtro.stati,
+            dal = filtro.dal,
+            al = filtro.al,
+            cestino = filtro.cestino,
+            cursore = cursore,
+            limite = limite,
+        )
+    }
+
+    suspend fun leggi(mio: Turno, id: String): Contenuto = foresta.leggiInSessione(mio) { contenuti.leggiContenuto(id) }
+
+    /** F-ACQ-04, F-ACQ-05. A parità di [chiave] il corpo deve essere identico, `dataRiferimento` compresa. */
+    suspend fun creaNota(mio: Turno, chiave: String, corpo: NuovoContenuto): Contenuto = avvisando(mio) {
+        foresta.cambia(mio, conConteggi = true) {
+            foresta.crea(mio) { contenuti.creaContenuto(chiave, corpo) }.contenuto.also { annuncia(mio, Cambiamento(it.id, it)) }
+        }
+    }
+
+    /** F-CAT-05, F-CAT-03. */
+    suspend fun modifica(mio: Turno, id: String, etag: String, corpo: ModificaContenuto): Contenuto =
+        cambia(mio, { Cambiamento(id, it) }) { contenuti.modificaContenuto(id, etag, corpo) }
+
+    /** F-CAT-06. */
+    suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
+
+    /** F-ELI-02. */
+    suspend fun elimina(mio: Turno, id: String): Unit = cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id) }
+
+    suspend fun ripristina(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { cestino.ripristinaContenuto(id) }
+
+    /** F-ELI-05. */
+    suspend fun svuotaCestino(mio: Turno): Unit = cambia(mio, { Cambiamento(null) }) { cestino.svuotaCestino() }
+
+    /**
+     * Legge un file dal suo indirizzo firmato, che vale pochi minuti: se ne chiede uno ogni volta e
+     * non esce da qui.
+     */
+    suspend fun <T> scarica(
+        mio: Turno,
+        id: String,
+        variante: VarianteLeggiUrlFile = VarianteLeggiUrlFile.originale,
+        leggi: (InputStream) -> T,
+    ): T {
+        val indirizzo = foresta.leggiInSessione(mio) { contenuti.leggiUrlFile(id, variante) }.url
+        return withContext(Dispatchers.IO) {
+            try {
+                val chiamata = client.newCall(Request.Builder().url(indirizzo.toString()).build())
+                coroutineScope {
+                    // Chi se ne va non continua a scaricare.
+                    val guardia = launch {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            chiamata.cancel()
+                        }
+                    }
+                    chiamata.execute().use { risposta ->
+                        if (!risposta.isSuccessful) throw ErroreForesta.Rifiutato(risposta.code, CodiceErrore.errore_interno)
+                        leggi(risposta.body.byteStream())
+                    }.also { guardia.cancel() }
+                }
+            } catch (e: IOException) {
+                throw ErroreForesta.ReteAssente(e)
+            } catch (e: IllegalArgumentException) {
+                throw ErroreForesta.Imprevisto(e)
+            }
+        }
+    }
+
+    private suspend fun <T> cambia(
+        mio: Turno,
+        cambiamento: (T) -> Cambiamento,
+        chiamata: suspend Api.() -> Response<T>,
+    ): T = avvisando(mio) {
+        foresta.cambia(mio, conConteggi = true) {
+            foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
+        }
+    }
+
+    /** Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima. */
+    private fun annuncia(mio: Turno, cambiamento: Cambiamento) {
+        foresta.richiedi(mio)
+        _cambiamenti.tryEmit(cambiamento)
+    }
+
+    /** Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. */
+    private suspend fun <T> avvisando(mio: Turno, blocco: suspend () -> T): T = try {
+        blocco()
+    } catch (e: ErroreForesta) {
+        if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null))
+        throw e
+    }
+}

@@ -32,7 +32,11 @@ import app.foresta.design.Stili
 
 class Azione(val testo: String, val premi: () -> Unit)
 
-/** Una decisione da prendere. Una alla volta per schermata: DESIGN.md, regola 3. */
+/**
+ * Una decisione da prendere. Una alla volta per schermata: DESIGN.md, regola 3.
+ *
+ * @param abilitato falso mentre la scelta, o un'altra azione, è in corso.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PannelloDecisione(
@@ -41,6 +45,7 @@ fun PannelloDecisione(
     azione: Azione,
     modifier: Modifier = Modifier,
     alternative: List<Azione> = emptyList(),
+    abilitato: Boolean = true,
 ) {
     Column(
         modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.bosco).padding(16.dp),
@@ -50,9 +55,9 @@ fun PannelloDecisione(
             Text(origine, style = Stili.dettaglio, color = Colori.nebbia)
             Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione, color = Colori.carta)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE)
-            alternative.forEach { Pulsante(it.testo, it.premi, stile = StilePulsante.SU_SCURO) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE, abilitato)
+            alternative.forEach { Pulsante(it.testo, it.premi, stile = StilePulsante.SU_SCURO, abilitato = abilitato) }
         }
     }
 }

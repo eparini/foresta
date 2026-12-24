@@ -1,6 +1,9 @@
 package app.foresta.design
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,6 +25,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.foresta.design.componenti.Azione
+import app.foresta.design.componenti.Filtri
+import app.foresta.design.componenti.PannelloDecisione
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +63,30 @@ class CatalogoTest(private val scala: Float) {
             assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
             assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
         }
+    }
+
+    @Test
+    fun `le pillole che vanno a capo non si toccano e il pannello si spegne`() {
+        val nomi = listOf("Per tutta la famiglia", "Solo per chi va a scuola", "Non lo so ancora")
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
+                TemaForesta {
+                    Column(Modifier.width(100.dp)) {
+                        PannelloDecisione("Circolare", "Per chi è?", Azione(nomi[0]) {}, alternative = nomi.drop(1).map { Azione(it) {} }, abilitato = false)
+                        Filtri(nomi.map { "$it?" }, 0, {})
+                    }
+                }
+            }
+        }
+        val spazio = with(compose.density) { 8.dp.toPx() } - 1
+        listOf(nomi, nomi.map { "$it?" }).forEach { gruppo ->
+            val righe = gruppo.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }.groupBy { it.top }.toSortedMap()
+            assertTrue("$righe", righe.size > 1)
+            righe.values.map { riga -> riga.maxOf { it.bottom } }.zip(righe.keys.drop(1)).forEach { (sopra, sotto) ->
+                assertTrue("$righe", sotto - sopra >= spazio)
+            }
+        }
+        nomi.forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
     }
 
     @Test

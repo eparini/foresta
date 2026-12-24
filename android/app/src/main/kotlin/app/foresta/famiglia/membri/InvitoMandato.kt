@@ -47,8 +47,8 @@ class InvitoMandatoModello(private val foresta: Foresta, operazioni: Operazioni,
     fun revoca() = esegui(
         // Già revocato, magari da questo telefono con la risposta persa: è ciò che si voleva.
         rimedio = { e -> (e.codice == CodiceErrore.non_trovato).also { if (it) _revocato.value = true } },
-    ) {
-        foresta.revocaInvito(id)
+    ) { mio ->
+        foresta.revocaInvito(mio, id)
         _revocato.value = true
     }
 }

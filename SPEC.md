@@ -96,7 +96,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-CAT-02** Un contenuto può avere più persone e più aree, oppure nessuna. Nessuna persona significa tutta la famiglia.
 - **F-CAT-03** Se il risultato è certo, il contenuto diventa `pronto` senza chiedere nulla. Se è incerto diventa `da_verificare`, con una domanda precisa: "È per Giulia o per Marco?".
 - **F-CAT-04** Le regole di incertezza sono nella sezione 8.3.
-- **F-CAT-05** Ogni campo è correggibile in qualsiasi momento. Una correzione umana non viene mai sovrascritta da una rielaborazione.
+- **F-CAT-05** Ogni campo è correggibile in qualsiasi momento. Una correzione umana non viene mai sovrascritta da una rielaborazione. Correggere un campo non conferma gli altri: un campo in dubbio resta in dubbio finché una persona non lo tocca o non risponde alla domanda.
 - **F-CAT-06** Se l'elaborazione fallisce, il file resta consultabile e si può premere "Riprova".
 
 ### 4.4 Home: briefing e chat

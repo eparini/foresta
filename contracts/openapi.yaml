@@ -1307,9 +1307,7 @@ components:
       required: [id, campo, domanda, opzioni]
       properties:
         id: { type: string }
-        campo:
-          type: string
-          enum: [personeIds, areeIds, dataDocumento, importoCentesimi, scadenza]
+        campo: { $ref: '#/components/schemas/CampoVerifica' }
         domanda: { type: string, example: 'Per chi è?' }
         opzioni:
           type: array
@@ -1321,6 +1319,12 @@ components:
             properties:
               id: { type: string }
               etichetta: { type: string, example: Giulia }
+    CampoVerifica:
+      type: string
+      enum: [personeIds, areeIds, dataDocumento, importoCentesimi, scadenza]
+    CampoAzzerabile:
+      type: string
+      enum: [riassunto, dataDocumento, fornitore, importoCentesimi, scadenza, periodoDa, periodoA]
     ModificaContenuto:
       type: object
       minProperties: 1
@@ -1344,9 +1348,7 @@ components:
         campiDaAzzerare:
           type: array
           uniqueItems: true
-          items:
-            type: string
-            enum: [riassunto, dataDocumento, fornitore, importoCentesimi, scadenza, periodoDa, periodoA]
+          items: { $ref: '#/components/schemas/CampoAzzerabile' }
         rispostaVerifica:
           type: object
           required: [domandaId, opzioneId]

@@ -49,7 +49,7 @@ class ModelliTest {
     private val backend = BackendFinto()
     private val google = GoogleFinto()
     private lateinit var foresta: Foresta
-    private val operazioni by lazy { Operazioni(foresta.statoSessione) }
+    private val operazioni by lazy { Operazioni(foresta) }
     private val contesto get() = RuntimeEnvironment.getApplication()
 
     @After
@@ -413,12 +413,12 @@ class ModelliTest {
         for (rilegge in listOf(false, true)) {
             entra()
             val etag = foresta.lettura.value.dati!!.famiglia!!.membri.last().etag
-            runBlocking { foresta.modificaMembro(ulid('G'), etag, ModificaMembro(soprannomi = listOf("Giuli $rilegge"))) }
+            runBlocking { foresta.modificaMembro(foresta.turno, ulid('G'), etag, ModificaMembro(soprannomi = listOf("Giuli $rilegge"))) }
             backend.cambiaAltrove(ulid('G')) { copy(nome = "Giulia $rilegge") }
             if (rilegge) runBlocking { foresta.aggiorna() }
             val errore = runBlocking {
                 try {
-                    foresta.modificaMembro(ulid('G'), etag, ModificaMembro(nome = "Giulietta"))
+                    foresta.modificaMembro(foresta.turno, ulid('G'), etag, ModificaMembro(nome = "Giulietta"))
                     null
                 } catch (e: ErroreForesta) {
                     e

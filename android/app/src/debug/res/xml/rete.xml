@@ -3,5 +3,7 @@
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- I file di Azurite, dall'emulatore: `adb reverse tcp:11000 tcp:11000`. -->
+        <domain includeSubdomains="false">localhost</domain>
     </domain-config>
 </network-security-config>

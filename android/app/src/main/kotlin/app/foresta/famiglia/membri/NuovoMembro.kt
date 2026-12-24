@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.NuovoInvito
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
+import app.foresta.dati.Turno
 import app.foresta.design.ColorePersona
 import app.foresta.design.componenti.CampoTesto
 import app.foresta.design.componenti.RiquadroScelta
@@ -105,24 +106,24 @@ class NuovoMembroModello(
         )
         _modulo.value = modulo
         if (!modulo.valido) return
-        esegui {
-            _esito.value = if (invita) invita(indirizzo) else aggiungi(altriNomi)
+        esegui { mio ->
+            _esito.value = if (invita) invita(mio, indirizzo) else aggiungi(mio, altriNomi)
             chiave.usata()
         }
     }
 
-    private suspend fun invita(indirizzo: String): EsitoMembro {
+    private suspend fun invita(mio: Turno, indirizzo: String): EsitoMembro {
         val corpo = if (membroId != null) {
             NuovoInvito(email = indirizzo, membroId = membroId)
         } else {
             NuovoInvito(email = indirizzo, nome = nomeScritto, colore = _modulo.value.colore.contratto)
         }
-        return EsitoMembro.Invitato(foresta.creaInvito(chiave.per(corpo), corpo).id)
+        return EsitoMembro.Invitato(foresta.creaInvito(mio, chiave.per(corpo), corpo).id)
     }
 
-    private suspend fun aggiungi(altriNomi: List<String>): EsitoMembro {
+    private suspend fun aggiungi(mio: Turno, altriNomi: List<String>): EsitoMembro {
         val corpo = app.foresta.contratto.models.NuovoMembro(nomeScritto, _modulo.value.colore.contratto, altriNomi)
-        foresta.creaMembro(chiave.per(corpo), corpo)
+        foresta.creaMembro(mio, chiave.per(corpo), corpo)
         return EsitoMembro.Aggiunto
     }
 

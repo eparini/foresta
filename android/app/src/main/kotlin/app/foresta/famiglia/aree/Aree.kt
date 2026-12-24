@@ -94,11 +94,11 @@ class AreeModello(private val foresta: Foresta, operazioni: Operazioni) : Modell
     fun ordina(mossa: String, ids: List<String>) {
         if (azione.value.inCorso) return
         _provvisorio.value = ids
-        esegui {
+        esegui { mio ->
             try {
                 val precedente = ids.getOrNull(ids.indexOf(mossa) - 1)
                 // Se l'elenco non è più quello che si vedeva, il server rifiuta `ids` e lo spiega.
-                foresta.ordinaAree { aree -> aree.attive().messaDopo(mossa, precedente)?.map { it.id } ?: ids }
+                foresta.ordinaAree(mio) { aree -> aree.attive().messaDopo(mossa, precedente)?.map { it.id } ?: ids }
             } finally {
                 _provvisorio.value = null
             }

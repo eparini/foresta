@@ -24,7 +24,6 @@ import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +34,6 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import retrofit2.create
 
 private class DepositoInMemoria(@Volatile var token: String? = null) : DepositoToken {
     override fun leggi() = token
@@ -151,24 +149,20 @@ class ForestaTest {
 
     @Test
     fun `molte richieste con il token scaduto fanno un solo rinnovo`() = runBlocking {
-        val gestore = GestoreSessione(
-            Retrofit.Builder().baseUrl(server.url("/v1/"))
-                .addConverterFactory(FormatoJson.asConverterFactory("application/json".toMediaType()))
-                .build().create(),
-            deposito,
-        ) {}
+        val gestore = GestoreSessione(OkHttpClient(), { client ->
+            Retrofit.Builder().baseUrl(server.url("/v1/")).callFactory(client)
+                .addConverterFactory(FormatoJson.asConverterFactory("application/json".toMediaType())).build()
+        }, deposito) {}
         gestore.leggiDeposito()
-        val client = OkHttpClient.Builder().addInterceptor(gestore).authenticator(gestore).build()
-        fun leggi() = client.newCall(Request.Builder().url(server.url("/v1/io")).build()).execute().use { it.code }
-        assertEquals(200, leggi())
+        suspend fun leggi() = gestore.corrente.chiama { accesso.leggiIo() }
+        leggi()
         assertEquals("refresh-2", deposito.token)
         richieste.clear()
         // Il token di accesso 2 scade: da qui serve il 3.
         altre["GET io"] = { r ->
             if (r.headers["Authorization"] == "Bearer accesso-3") json(IO) else problema(401, "sessione_non_valida")
         }
-        val esiti = (1..12).map { async(Dispatchers.IO) { leggi() } }.awaitAll()
-        assertEquals(List(12) { 200 }, esiti)
+        assertEquals(12, (1..12).map { async(Dispatchers.IO) { leggi() } }.awaitAll().size)
         assertEquals(1, quante("auth/rinnova"))
         assertEquals("refresh-3", deposito.token)
     }
@@ -256,7 +250,7 @@ class ForestaTest {
         foresta.aggiorna()
         altre["PATCH famiglia/membri/$MEMBRO"] = { json(membro("Emanuela", 2)) }
         altre["GET famiglia"] = { problema(500, "errore_interno") } // Anche se la rilettura fallisce.
-        foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela"))
+        foresta.modificaMembro(foresta.turno, MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela"))
         val richiesta = richieste.single { it.method == "PATCH" }
         assertEquals("\"1\"", richiesta.headers["If-Match"])
         assertEquals("""{"nome":"Emanuela"}""", richiesta.body?.utf8())
@@ -269,7 +263,7 @@ class ForestaTest {
         foresta.aggiorna()
         altre["PATCH famiglia/membri/$MEMBRO"] = { problema(412, "versione_superata") }
         altre["GET famiglia"] = { json(famiglia("Emma", 5)) }
-        val errore = errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
+        val errore = errore { foresta.modificaMembro(foresta.turno, MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
         assertEquals(CodiceErrore.versione_superata, errore.codice)
         assertEquals("Emma", foresta.lettura.value.dati?.mioMembro?.nome)
         assertEquals("\"5\"", foresta.lettura.value.dati?.mioMembro?.etag)
@@ -279,7 +273,7 @@ class ForestaTest {
     fun `una creazione porta la chiave ricevuta`() = runBlocking {
         foresta.avvia()
         altre["POST famiglia/membri"] = { json(membro("Giulia", 1), 201) }
-        foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
+        foresta.creaMembro(foresta.turno, "chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
         assertEquals("chiave-di-prova-0001", richieste.single { it.url.encodedPath.endsWith("membri") }.headers["Idempotency-Key"])
     }
 
@@ -287,7 +281,7 @@ class ForestaTest {
     fun `una pagina di errore che non e un problema diventa un errore del server`() = runBlocking {
         foresta.avvia()
         altre["PATCH famiglia/membri/$MEMBRO"] = { MockResponse.Builder().code(502).body("<html>").build() }
-        val errore = errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
+        val errore = errore { foresta.modificaMembro(foresta.turno, MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
         assertEquals(CodiceErrore.errore_interno, errore.codice)
         assertEquals(502, (errore as ErroreForesta.Rifiutato).stato)
     }
@@ -417,28 +411,88 @@ class ForestaTest {
         assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
     }
 
+    /** Una modifica ferma sul server, che poi riesce. */
+    private inner class ModificaFerma {
+        private val arrivata = CountDownLatch(1)
+        private val libera = CountDownLatch(1)
+
+        init {
+            altre["PATCH famiglia/membri/$MEMBRO"] = {
+                arrivata.countDown()
+                libera.await(10, TimeUnit.SECONDS)
+                json(membro("Emanuela", 2))
+            }
+        }
+
+        fun aspetta() = assertTrue(arrivata.await(5, TimeUnit.SECONDS))
+        fun lascia() = libera.countDown()
+    }
+
+    private suspend fun modifica(nome: String) = foresta.modificaMembro(foresta.turno, MEMBRO, "\"1\"", ModificaMembro(nome = nome))
+
+    /** Esce chi c'era ed entra un altro, con un token diverso. */
+    private suspend fun cambiaUtente() {
+        altre["POST auth/google"] = {
+            generazione++
+            json(sessione())
+        }
+        foresta.esci()
+        foresta.accedi("token-google")
+    }
+
+    private fun modifiche() = richieste.filter { it.method == "PATCH" }
+
     @Test
     fun `una modifica in coda non passa alla sessione di chi entra dopo`() = runBlocking {
         foresta.avvia()
         foresta.aggiorna()
-        val arrivata = CountDownLatch(1)
-        val libera = CountDownLatch(1)
-        altre["GET famiglia"] = {
-            arrivata.countDown()
-            libera.await(10, TimeUnit.SECONDS)
-            json(famiglia())
-        }
-        val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
-        assertTrue(arrivata.await(5, TimeUnit.SECONDS))
-        val inCoda = async(start = CoroutineStart.UNDISPATCHED) {
-            errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
-        }
-        foresta.esci()
-        foresta.accedi("token-google")
-        libera.countDown()
-        lettura.join()
+        val ferma = ModificaFerma()
+        val prima = launch(Dispatchers.IO) { modifica("Emanuela") }
+        ferma.aspetta()
+        val inCoda = async(start = CoroutineStart.UNDISPATCHED) { errore { modifica("Ema") } }
+        cambiaUtente()
+        ferma.lascia()
+        prima.join()
         assertTrue(inCoda.await() is ErroreForesta.SessioneFinita)
-        assertTrue(richieste.none { it.method == "PATCH" })
+        assertEquals("""{"nome":"Emanuela"}""", modifiche().single().body?.utf8())
+    }
+
+    @Test
+    fun `una modifica gia partita resta di chi l'ha chiesta`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val ferma = ModificaFerma()
+        val partita = launch(Dispatchers.IO) { modifica("Emanuela") }
+        ferma.aspetta()
+        cambiaUtente()
+        ferma.lascia()
+        partita.join()
+        assertEquals("Bearer accesso-2", modifiche().single().headers["Authorization"])
+        assertNull("i dati di prima non tornano", foresta.lettura.value.dati)
+    }
+
+    @Test
+    fun `una modifica chiesta e non ancora partita non prende il token di chi entra dopo`() = runBlocking {
+        val chiesta = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        // Il client impiega un po' a farla partire: succede con il telefono sotto carico.
+        val lento = OkHttpClient.Builder().addInterceptor {
+            if (it.request().method == "PATCH") {
+                chiesta.countDown()
+                libera.await(10, TimeUnit.SECONDS)
+            }
+            it.proceed(it.request())
+        }.build()
+        foresta = Foresta(server.url("/v1/").toString(), deposito, client = lento)
+        foresta.avvia()
+        foresta.aggiorna()
+        val esito = async(Dispatchers.IO) { errore { modifica("Emanuela") } }
+        assertTrue(chiesta.await(5, TimeUnit.SECONDS))
+        cambiaUtente()
+        libera.countDown()
+        assertTrue(esito.await() is ErroreForesta.SessioneFinita)
+        assertTrue(modifiche().isEmpty())
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
     }
 
     @Test
@@ -449,7 +503,7 @@ class ForestaTest {
             generazione += 10 // Il server ha revocato tutto.
             MockResponse.Builder().code(204).build()
         }
-        foresta.rimuoviMembro(MEMBRO)
+        foresta.rimuoviMembro(foresta.turno, MEMBRO)
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
         assertNull(deposito.token)
     }
@@ -459,7 +513,7 @@ class ForestaTest {
         val restanti = ArrayDeque(risposte.toList())
         altre["POST famiglia/membri"] = { synchronized(restanti) { if (restanti.size > 1) restanti.removeFirst() else restanti.first() } }
         try {
-            foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
+            foresta.creaMembro(foresta.turno, "chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
             null
         } catch (e: ErroreForesta) {
             e
@@ -493,7 +547,7 @@ class ForestaTest {
         assertTrue(errore() is ErroreForesta.EsitoIncerto)
     }
 
-    private fun errore() = runBlocking { errore { foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo)) } }
+    private fun errore() = runBlocking { errore { foresta.creaMembro(foresta.turno, "chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo)) } }
 
     @Test
     fun `senza rete la creazione non e partita`() {
@@ -510,9 +564,9 @@ class ForestaTest {
         foresta.aggiorna()
         generazione++ // Il server ha ruotato, ma l'app non lo sapra.
         altre["POST auth/rinnova"] = { caduta }
-        assertTrue(errore { foresta.rimuoviMembro(MEMBRO) } is ErroreForesta.ReteAssente)
+        assertTrue(errore { foresta.rimuoviMembro(foresta.turno, MEMBRO) } is ErroreForesta.ReteAssente)
         altre.clear()
-        assertTrue(errore { foresta.rimuoviMembro(MEMBRO) } is ErroreForesta.SessioneFinita)
+        assertTrue(errore { foresta.rimuoviMembro(foresta.turno, MEMBRO) } is ErroreForesta.SessioneFinita)
         assertEquals(StatoSessione.Assente(scaduta = true), foresta.statoSessione.value)
     }
 
@@ -527,7 +581,7 @@ class ForestaTest {
             libera.await(10, TimeUnit.SECONDS)
             MockResponse.Builder().code(204).build()
         }
-        val rimozione = async(Dispatchers.IO) { errore { foresta.rimuoviMembro(MEMBRO) } }
+        val rimozione = async(Dispatchers.IO) { errore { foresta.rimuoviMembro(foresta.turno, MEMBRO) } }
         assertTrue(arrivata.await(5, TimeUnit.SECONDS))
         foresta.esci()
         foresta.accedi("token-google")

@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +61,7 @@ import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Icone
 import app.foresta.design.Stili
+import app.foresta.design.componenti.Azione
 import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.FasciaSuperiore
 import app.foresta.design.componenti.Pulsante
@@ -65,6 +71,7 @@ import app.foresta.design.componenti.RigheInCaricamento
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
+import java.time.Instant
 
 /** Schermata con fascia, contenuto che scorre e comandi fermi in basso. */
 @Composable
@@ -73,8 +80,47 @@ fun Pagina(
     indietro: (() -> Unit)?,
     modifier: Modifier = Modifier,
     lettura: Lettura? = null,
+    avviso: @Composable () -> Unit = { if (lettura != null) DatiNonAggiornati(lettura) },
     piede: @Composable (ColumnScope.() -> Unit)? = null,
     contenuto: @Composable ColumnScope.() -> Unit,
+) = Cornice(titolo, indietro, modifier, avviso = avviso, piede = piede) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = contenuto,
+    )
+}
+
+/** Come [Pagina], per un elenco che può essere lungo. Ogni blocco distanzia da sé il seguente: vedi [blocco]. */
+@Composable
+fun PaginaElenco(
+    titolo: String,
+    indietro: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    azioni: @Composable RowScope.() -> Unit = {},
+    avviso: @Composable () -> Unit = {},
+    piede: @Composable (ColumnScope.() -> Unit)? = null,
+    contenuto: LazyListScope.() -> Unit,
+) = Cornice(titolo, indietro, modifier, azioni, avviso, piede) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = MargineElenco, content = contenuto)
+}
+
+/** Gli elementi hanno già sotto 12 dp. */
+val MargineElenco = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)
+
+/** Un elemento di [PaginaElenco] diverso dalle righe. */
+fun LazyListScope.blocco(chiave: String, contenuto: @Composable () -> Unit) =
+    item(chiave) { Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) { contenuto() } }
+
+@Composable
+private fun Cornice(
+    titolo: String,
+    indietro: (() -> Unit)?,
+    modifier: Modifier,
+    azioni: @Composable RowScope.() -> Unit = {},
+    avviso: @Composable () -> Unit,
+    piede: @Composable (ColumnScope.() -> Unit)?,
+    corpo: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier
@@ -82,14 +128,12 @@ fun Pagina(
             .background(Colori.radura)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
-        Box(Modifier.background(Colori.alba).lontanoDaiBordi()) { FasciaSuperiore(titolo, indietro = indietro) }
+        Box(Modifier.background(Colori.alba).lontanoDaiBordi()) {
+            FasciaSuperiore(titolo, indietro = indietro, azioni = azioni)
+        }
         Column(Modifier.weight(1f).lontanoDaiBordi()) {
-            if (lettura != null) DatiNonAggiornati(lettura)
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = contenuto,
-            )
+            avviso()
+            corpo()
             if (piede != null) Piede(contenuto = piede)
         }
     }
@@ -110,17 +154,24 @@ fun Piede(modifier: Modifier = Modifier, contenuto: @Composable ColumnScope.() -
 /** Sotto la fascia, quando si vedono dati letti prima. */
 @Composable
 fun DatiNonAggiornati(lettura: Lettura) {
-    val dati = lettura.dati ?: return
-    val errore = lettura.errore ?: return
+    NonAggiornati(lettura.errore, lettura.dati?.lettiAlle)
+}
+
+@Composable
+fun NonAggiornati(errore: ErroreForesta?, lettiAlle: Instant?) {
+    if (errore == null || lettiAlle == null) return
     val testo = if (errore is ErroreForesta.ReteAssente) R.string.offline else R.string.non_aggiornati
-    RigaOffline(stringResource(testo, orario(dati.lettiAlle)))
+    RigaOffline(stringResource(testo, orario(lettiAlle)))
 }
 
 /** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */
 @Composable
-fun DatiMancanti(lettura: Lettura, riprova: () -> Unit, righe: Int = 4) {
-    val errore = lettura.errore
-    if (errore == null || lettura.inCorso) {
+fun DatiMancanti(lettura: Lettura, riprova: () -> Unit, righe: Int = 4) =
+    DatiMancanti(lettura.errore, lettura.inCorso, riprova, righe)
+
+@Composable
+fun DatiMancanti(errore: ErroreForesta?, inCorso: Boolean, riprova: () -> Unit, righe: Int = 4) {
+    if (errore == null || inCorso) {
         RigheInCaricamento(righe)
     } else {
         SchedaElenco {
@@ -171,6 +222,28 @@ fun TitoloSezione(testo: String, modifier: Modifier = Modifier) = Text(
     modifier.padding(start = 4.dp, top = 4.dp, end = 4.dp).semantics { heading() },
     style = Stili.titoloSezione,
 )
+
+/** Titolo di sezione con un comando a destra: "Persone", "Gestisci". */
+@Composable
+fun TitoloConAzione(testo: String, azione: Azione?) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    TitoloSezione(testo, Modifier.weight(1f))
+    if (azione != null) {
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .clip(Forme.casella)
+                .clickable(role = Role.Button, onClick = azione.premi)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(azione.testo, style = Stili.dettaglio, textDecoration = TextDecoration.Underline)
+        }
+    }
+}
+
+/** Oltre questa scala del testo ciò che sta di fianco va sotto: DESIGN 8. */
+const val SCALA_A_CAPO = 1.5f
 
 @Composable
 fun Etichetta(testo: String) = Text(testo, Modifier.padding(horizontal = 4.dp), style = Stili.voce)
@@ -249,15 +322,15 @@ class Pillola(val testo: String, val scelta: Boolean, val cambia: (Boolean) -> U
 /** Come `Filtri`, ma se ne può scegliere più di una. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier) =
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier, abilitate: Boolean = true) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         voci.forEach { voce ->
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(if (voce.scelta) Colori.bosco else Colori.carta)
-                    .toggleable(voce.scelta, role = Role.Checkbox, onValueChange = voce.cambia)
+                    .toggleable(voce.scelta, abilitate, Role.Checkbox, onValueChange = voce.cambia)
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,

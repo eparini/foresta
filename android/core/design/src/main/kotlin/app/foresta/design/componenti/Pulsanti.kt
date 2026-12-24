@@ -111,7 +111,11 @@ fun PulsanteIcona(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Filtri(voci: List<String>, scelta: Int, scegli: (Int) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         voci.forEachIndexed { indice, voce ->
             val attiva = indice == scelta
             Box(

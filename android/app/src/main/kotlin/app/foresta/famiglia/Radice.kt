@@ -1,13 +1,27 @@
 package app.foresta.famiglia
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
@@ -18,15 +32,20 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.foresta.contratto.models.InvitoRicevuto
+import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.StatoSessione
+import app.foresta.design.Colori
 import app.foresta.famiglia.accesso.Accesso
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.AccessoModello
@@ -36,28 +55,54 @@ import app.foresta.famiglia.accesso.CreaFamigliaModello
 import app.foresta.famiglia.accesso.Invito
 import app.foresta.famiglia.accesso.InvitoModello
 import app.foresta.famiglia.accesso.esciDaForesta
+import app.foresta.famiglia.archivio.Archivio
+import app.foresta.famiglia.archivio.Raccolta
+import app.foresta.famiglia.archivio.Ricerca
+import app.foresta.famiglia.archivio.RicercaModello
+import app.foresta.famiglia.archivio.Sezione
+import app.foresta.famiglia.archivio.VersoArchivio
+import app.foresta.famiglia.archivio.filtroDi
 import app.foresta.famiglia.aree.Area
 import app.foresta.famiglia.aree.AreaModello
 import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeModello
+import app.foresta.famiglia.comuni.AnnullaEliminazione
 import app.foresta.famiglia.comuni.AzioneTesto
+import app.foresta.famiglia.comuni.Barra
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.FinestraAvviso
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
+import app.foresta.famiglia.comuni.Scheda
+import app.foresta.famiglia.comuni.lontanoDaiBordi
+import app.foresta.famiglia.contenuti.Cestino
+import app.foresta.famiglia.contenuti.CestinoModello
+import app.foresta.famiglia.contenuti.Correggi
+import app.foresta.famiglia.contenuti.CorreggiModello
+import app.foresta.famiglia.contenuti.Dettaglio
+import app.foresta.famiglia.contenuti.DettaglioModello
+import app.foresta.famiglia.contenuti.ElencoModello
+import app.foresta.famiglia.contenuti.FilePronto
+import app.foresta.famiglia.contenuti.NotaModello
+import app.foresta.famiglia.contenuti.ScriviNota
+import app.foresta.famiglia.contenuti.Uso
+import app.foresta.famiglia.contenuti.VerificaModello
 import app.foresta.famiglia.membri.InvitoMandato
 import app.foresta.famiglia.membri.InvitoMandatoModello
 import app.foresta.famiglia.membri.Membro
 import app.foresta.famiglia.membri.MembroModello
 import app.foresta.famiglia.membri.NuovoMembro
 import app.foresta.famiglia.membri.NuovoMembroModello
+import app.foresta.famiglia.nucleo.Aggiungi
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
+import app.foresta.famiglia.nucleo.VersoHome
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -191,6 +236,43 @@ internal data object RottaAree
 @Serializable
 internal data class RottaArea(val id: String? = null)
 
+@Serializable
+internal data object RottaArchivio
+
+@Serializable
+internal data object RottaRicerca
+
+/** Una sola delle quattro: vedi [Raccolta]. */
+@Serializable
+internal data class RottaSezione(
+    val membroId: String? = null,
+    val areaId: String? = null,
+    val note: Boolean = false,
+    val daVerificare: Boolean = false,
+) {
+    val raccolta get() = when {
+        membroId != null -> Raccolta.Persona(membroId)
+        areaId != null -> Raccolta.DiArea(areaId)
+        note -> Raccolta.Note
+        else -> Raccolta.DaVerificare
+    }
+}
+
+@Serializable
+internal data class RottaContenuto(val id: String)
+
+@Serializable
+internal data class RottaCorreggi(val id: String)
+
+@Serializable
+internal data object RottaAggiungi
+
+@Serializable
+internal data class RottaNota(val incolla: Boolean = false)
+
+@Serializable
+internal data object RottaCestino
+
 private const val DURATA = 200
 
 @Composable
@@ -207,68 +289,231 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     // Due tocchi veloci non devono togliere anche la home né aprire due volte la stessa schermata.
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
     fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
+    fun apriContenuto(id: String) = apri(RottaContenuto(id))
+    // Uno per sessione: vedi la sua descrizione.
+    val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
 
-    NavHost(
-        navigazione,
-        startDestination = RottaHome,
-        enterTransition = { fadeIn(tween(DURATA)) },
-        exitTransition = { fadeOut(tween(DURATA)) },
-    ) {
-        composable<RottaHome> {
-            Home(lettura, { apri(RottaImpostazioni) }, { apri(RottaNuovoMembro()) })
-        }
-        composable<RottaImpostazioni> {
-            Impostazioni(
-                viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google) },
-                lettura,
-                indietro = indietro,
-                apriMembro = { apri(RottaMembro(it)) },
-                apriInvito = { apri(RottaInvito(it)) },
-                aggiungi = { apri(RottaNuovoMembro()) },
-                apriAree = { apri(RottaAree) },
-            )
-        }
-        composable<RottaNuovoMembro> { voce ->
-            val membroId = voce.toRoute<RottaNuovoMembro>().membroId
-            NuovoMembro(
-                viewModel { NuovoMembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), membroId) },
-                lettura,
-                indietro,
-                invitato = {
-                    navigazione.navigate(RottaInvito(it)) { popUpTo<RottaNuovoMembro> { inclusive = true } }
-                },
-            )
-        }
-        composable<RottaMembro> { voce ->
-            val id = voce.toRoute<RottaMembro>().id
-            Membro(
-                viewModel { MembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) },
-                lettura,
-                id,
-                indietro,
-                collega = { apri(RottaNuovoMembro(id)) },
-                apriInvito = { apri(RottaInvito(it)) },
-            )
-        }
-        composable<RottaInvito> { voce ->
-            val id = voce.toRoute<RottaInvito>().id
-            InvitoMandato(viewModel { InvitoMandatoModello(foresta, dipendenze.operazioni, id) }, lettura, id, indietro) { testo ->
-                val invio = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, testo)
-                contesto.startActivity(Intent.createChooser(invio, null))
+    ConBarra(dipendenze, navigazione, voce?.destination) {
+        NavHost(
+            navigazione,
+            startDestination = RottaHome,
+            enterTransition = { fadeIn(tween(DURATA)) },
+            exitTransition = { fadeOut(tween(DURATA)) },
+        ) {
+            composable<RottaHome> {
+                Home(
+                    viewModel { VerificaModello(foresta, dipendenze.operazioni) },
+                    viewModel(key = "incerti") { ElencoModello(foresta, filtroDi(Raccolta.DaVerificare), pagina = 10) },
+                    viewModel(key = "ultimi") { ElencoModello(foresta, FiltroContenuti(), pagina = 10) },
+                    lettura,
+                    VersoHome(
+                        impostazioni = { apri(RottaImpostazioni) },
+                        aggiungiMembro = { apri(RottaNuovoMembro()) },
+                        aggiungi = { apri(RottaAggiungi) },
+                        contenuto = ::apriContenuto,
+                        correggi = { apri(RottaCorreggi(it)) },
+                        daVerificare = { apri(RottaSezione(daVerificare = true)) },
+                        archivio = { apri(RottaArchivio) },
+                    ),
+                )
+            }
+            composable<RottaArchivio> {
+                Archivio(
+                    viewModel { ElencoModello(foresta, FiltroContenuti()) },
+                    lettura,
+                    VersoArchivio(
+                        cerca = { apri(RottaRicerca) },
+                        gestisci = { apri(RottaImpostazioni) },
+                        persona = { apri(RottaSezione(membroId = it)) },
+                        area = { apri(RottaSezione(areaId = it)) },
+                        note = { apri(RottaSezione(note = true)) },
+                        contenuto = ::apriContenuto,
+                        aggiungi = { apri(RottaAggiungi) },
+                    ),
+                )
+            }
+            composable<RottaSezione> { voce ->
+                val rotta = voce.toRoute<RottaSezione>()
+                Sezione(
+                    rotta.raccolta,
+                    viewModel { ElencoModello(foresta, filtroDi(rotta.raccolta)) },
+                    lettura,
+                    indietro,
+                    ::apriContenuto,
+                    aggiungi = { apri(RottaAggiungi) },
+                    modifica = { apri(rotta.membroId?.let(::RottaMembro) ?: RottaArea(rotta.areaId)) },
+                )
+            }
+            composable<RottaRicerca> {
+                Ricerca(
+                    viewModel { RicercaModello(createSavedStateHandle()) },
+                    viewModel(key = "trovati") { ElencoModello(foresta, filtro = null) },
+                    lettura,
+                    indietro,
+                    ::apriContenuto,
+                )
+            }
+            composable<RottaContenuto> { voce ->
+                val id = voce.toRoute<RottaContenuto>().id
+                Dettaglio(
+                    viewModel { DettaglioModello(foresta, dipendenze.operazioni, dipendenze.file, id) },
+                    lettura,
+                    indietro,
+                    correggi = { apri(RottaCorreggi(id)) },
+                    passa = contesto::passa,
+                    condividiTesto = contesto::condividi,
+                )
+            }
+            composable<RottaCorreggi> { voce ->
+                val id = voce.toRoute<RottaCorreggi>().id
+                Correggi(viewModel { CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, id) }, lettura, indietro)
+            }
+            composable<RottaAggiungi> {
+                Aggiungi(
+                    viewModel { ElencoModello(foresta, FiltroContenuti()) },
+                    lettura,
+                    indietro,
+                    scrivi = { apri(RottaNota()) },
+                    incolla = { apri(RottaNota(incolla = true)) },
+                    apri = ::apriContenuto,
+                )
+            }
+            composable<RottaNota> { voce ->
+                ScriviNota(nota, lettura, voce.toRoute<RottaNota>().incolla, indietro)
+            }
+            composable<RottaCestino> {
+                Cestino(
+                    viewModel { CestinoModello(foresta, dipendenze.operazioni) },
+                    viewModel { ElencoModello(foresta, FiltroContenuti(cestino = true)) },
+                    lettura,
+                    indietro,
+                    ::apriContenuto,
+                )
+            }
+            composable<RottaImpostazioni> {
+                Impostazioni(
+                    viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google) },
+                    lettura,
+                    indietro = indietro,
+                    apriMembro = { apri(RottaMembro(it)) },
+                    apriInvito = { apri(RottaInvito(it)) },
+                    aggiungi = { apri(RottaNuovoMembro()) },
+                    apriAree = { apri(RottaAree) },
+                    apriCestino = { apri(RottaCestino) },
+                )
+            }
+            composable<RottaNuovoMembro> { voce ->
+                val membroId = voce.toRoute<RottaNuovoMembro>().membroId
+                NuovoMembro(
+                    viewModel { NuovoMembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), membroId) },
+                    lettura,
+                    indietro,
+                    invitato = {
+                        navigazione.navigate(RottaInvito(it)) { popUpTo<RottaNuovoMembro> { inclusive = true } }
+                    },
+                )
+            }
+            composable<RottaMembro> { voce ->
+                val id = voce.toRoute<RottaMembro>().id
+                Membro(
+                    viewModel { MembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) },
+                    lettura,
+                    id,
+                    indietro,
+                    collega = { apri(RottaNuovoMembro(id)) },
+                    apriInvito = { apri(RottaInvito(it)) },
+                )
+            }
+            composable<RottaInvito> { voce ->
+                val id = voce.toRoute<RottaInvito>().id
+                InvitoMandato(viewModel { InvitoMandatoModello(foresta, dipendenze.operazioni, id) }, lettura, id, indietro, contesto::condividi)
+            }
+            composable<RottaAree> {
+                Aree(
+                    viewModel { AreeModello(foresta, dipendenze.operazioni) },
+                    lettura,
+                    indietro,
+                    apri = { apri(RottaArea(it)) },
+                    aggiungi = { apri(RottaArea()) },
+                )
+            }
+            composable<RottaArea> { voce ->
+                val id = voce.toRoute<RottaArea>().id
+                Area(viewModel { AreaModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) }, lettura, indietro)
             }
         }
-        composable<RottaAree> {
-            Aree(
-                viewModel { AreeModello(foresta, dipendenze.operazioni) },
-                lettura,
-                indietro,
-                apri = { apri(RottaArea(it)) },
-                aggiungi = { apri(RottaArea()) },
-            )
+    }
+}
+
+/** Sotto le schermate principali c'è la barra; sotto tutte, per qualche secondo, "Annulla" dopo un'eliminazione. */
+@Composable
+private fun ConBarra(
+    dipendenze: Dipendenze,
+    navigazione: NavHostController,
+    attuale: NavDestination?,
+    schermata: @Composable () -> Unit,
+) {
+    val operazioni = dipendenze.operazioni
+    val eliminato by operazioni.eliminato.collectAsStateWithLifecycle()
+    // Non ha una schermata sua: un errore si vede in una finestra.
+    val annulla = viewModel(key = "annulla") { CestinoModello(dipendenze.foresta, operazioni).also { it.davanti(false) } }
+    val scheda = when {
+        attuale == null || attuale.hasRoute<RottaHome>() -> Scheda.HOME
+        attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
+        else -> null
+    }
+    val conBarra = scheda != null || attuale?.hasRoute<RottaAggiungi>() == true
+    val sotto = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+    Column(Modifier.fillMaxSize().background(Colori.radura)) {
+        Box(Modifier.weight(1f).then(if (conBarra || eliminato != null) Modifier.consumeWindowInsets(sotto) else Modifier)) {
+            schermata()
         }
-        composable<RottaArea> { voce ->
-            val id = voce.toRoute<RottaArea>().id
-            Area(viewModel { AreaModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) }, lettura, indietro)
+        if (conBarra || eliminato != null) {
+            Column(Modifier.lontanoDaiBordi().windowInsetsPadding(sotto)) {
+                AnnullaEliminazione(
+                    eliminato,
+                    annulla = {
+                        operazioni.eliminato(null)
+                        annulla.ripristina(it)
+                    },
+                    scaduto = { operazioni.eliminato(null) },
+                )
+                if (conBarra) {
+                    Barra(
+                        scheda,
+                        vai = {
+                            when (it) {
+                                Scheda.HOME -> navigazione.popBackStack<RottaHome>(inclusive = false)
+                                Scheda.ARCHIVIO -> navigazione.navigate(RottaArchivio) {
+                                    popUpTo<RottaHome>()
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        aggiungi = { navigazione.navigate(RottaAggiungi) { launchSingleTop = true } },
+                    )
+                }
+            }
         }
+    }
+}
+
+private fun Context.condividi(testo: String) {
+    val invio = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, testo)
+    startActivity(Intent.createChooser(invio, null))
+}
+
+/** @return falso se nessuna app sa aprire il file. Il permesso di leggerlo vale solo per quella scelta. */
+private fun Context.passa(file: FilePronto): Boolean {
+    val invio = when (file.uso) {
+        Uso.APRI -> Intent(Intent.ACTION_VIEW).setDataAndType(file.indirizzo, file.mime)
+        Uso.CONDIVIDI -> Intent(Intent.ACTION_SEND).setType(file.mime).putExtra(Intent.EXTRA_STREAM, file.indirizzo)
+            .apply { clipData = ClipData.newRawUri(null, file.indirizzo) }
+    }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return try {
+        startActivity(if (file.uso == Uso.CONDIVIDI) Intent.createChooser(invio, null) else invio)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 }

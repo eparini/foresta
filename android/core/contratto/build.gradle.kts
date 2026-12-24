@@ -14,6 +14,9 @@ openApiGenerate {
     outputDir = generato.map { it.asFile.path }
     packageName = "app.foresta.contratto"
     cleanupOutput = true
+    // Il campo di una domanda può essere uno che questa app non conosce ancora: un'enumerazione generata
+    // non lo saprebbe dire, e un valore di ripiego indicherebbe il campo sbagliato.
+    schemaMappings = mapOf("CampoVerifica" to "kotlin.String")
     configOptions = mapOf(
         "serializationLibrary" to "kotlinx_serialization",
         "useCoroutines" to "true",

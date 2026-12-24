@@ -48,3 +48,42 @@ fun scadenza(istante: OffsetDateTime, oggi: LocalDate = LocalDate.now()): String
         else -> stringResource(R.string.il_giorno, giornoBreve(giorno, oggi))
     }
 }
+
+fun OffsetDateTime.giorno(): LocalDate = atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
+
+/** "oggi", "domani", "ieri", "18 dicembre": da solo, non dopo un verbo. */
+@Composable
+fun giornoDetto(giorno: LocalDate, oggi: LocalDate = LocalDate.now()): String =
+    when (ChronoUnit.DAYS.between(oggi, giorno)) {
+        0L -> stringResource(R.string.oggi)
+        1L -> stringResource(R.string.domani)
+        -1L -> stringResource(R.string.ieri)
+        else -> data(giorno, oggi)
+    }
+
+/** "18 dicembre", con l'anno se non è quello di [oggi]. */
+fun data(giorno: LocalDate, oggi: LocalDate = LocalDate.now()): String =
+    giorno.format(DateTimeFormatter.ofPattern(if (giorno.year == oggi.year) "d MMMM" else "d MMMM yyyy", Locale.ITALIAN))
+
+/** "84,30 €". Lo spazio non va a capo. */
+fun importo(centesimi: Long, valuta: String?): String =
+    cifre(centesimi) + "\u00A0" + if (valuta == null || valuta == "EUR") "€" else valuta
+
+/** "1.234,50". */
+fun cifre(centesimi: Long): String = String.format(Locale.ITALIAN, "%,d,%02d", centesimi / 100, centesimi % 100)
+
+/** Per TalkBack: "84 euro e 30" (DESIGN 8). */
+fun importoLetto(centesimi: Long, valuta: String?): String {
+    val moneta = if (valuta == null || valuta == "EUR") "euro" else valuta
+    return "${centesimi / 100} $moneta" + if (centesimi % 100 == 0L) "" else " e ${centesimi % 100}"
+}
+
+private val Importo = Regex("""(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?|(\d+)\.(\d{1,2})""")
+
+/** Accetta "84,30", "84.30", "1.234,50" e "84 €". Nullo se non è un importo. */
+fun centesimiDa(testo: String): Long? {
+    val (intero, decimali, interoPunto, decimaliPunto) =
+        Importo.matchEntire(testo.filterNot { it.isWhitespace() || it == '\u00A0' || it == '€' })?.destructured ?: return null
+    val euro = (intero + interoPunto).replace(".", "").takeIf { it.length <= 12 } ?: return null
+    return euro.toLong() * 100 + (decimali + decimaliPunto).padEnd(2, '0').toLong()
+}

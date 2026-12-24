@@ -15,6 +15,9 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     /** Creazione di cui non si conosce l'esito, nemmeno dopo il secondo tentativo: può esserci oppure no. */
     class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
 
+    /** Un file è arrivato, ma il telefono non riesce a scriverlo: di solito manca lo spazio. */
+    class CopiaNonScritta(causa: IOException) : ErroreForesta(causa)
+
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()
 
@@ -30,7 +33,7 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
             is ReteAssente -> cause is NonPartitaIO
             is Rifiutato -> stato < 500 && stato != 408
             is SessioneFinita -> true
-            is EsitoIncerto, is Imprevisto -> false
+            is EsitoIncerto, is Imprevisto, is CopiaNonScritta -> false
         }
 }
 
@@ -44,7 +47,7 @@ internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
 internal class RispostaIllegibileIO(causa: IllegalArgumentException) : IOException(causa)
 
 /** Esegue una chiamata del client generato e traduce ogni esito negativo in [ErroreForesta]. */
-internal suspend fun <T> chiama(chiamata: suspend () -> Response<T>): T {
+internal suspend fun <T> esito(chiamata: suspend () -> Response<T>): T {
     val risposta = try {
         chiamata()
     } catch (_: SessioneFinitaIO) {

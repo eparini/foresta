@@ -5,6 +5,8 @@ import app.foresta.contratto.models.AccessoGoogle as CorpoGoogle
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
+import app.foresta.contratto.models.Contenuto
+import app.foresta.contratto.models.ContenutoCreato
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.IconaArea
 import app.foresta.contratto.models.Invito
@@ -13,15 +15,19 @@ import app.foresta.contratto.models.InvitoRicevutoMembriInner
 import app.foresta.contratto.models.Io
 import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.ModificaArea
+import app.foresta.contratto.models.ModificaContenuto
 import app.foresta.contratto.models.ModificaMembro
 import app.foresta.contratto.models.NuovaArea
 import app.foresta.contratto.models.NuovaFamiglia
+import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.NuovoInvito
 import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.OrdineAree
+import app.foresta.contratto.models.PaginaContenuti
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Sessione
+import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.DepositoToken
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
@@ -31,6 +37,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.URI
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
@@ -56,7 +63,13 @@ class BackendFinto : AutoCloseable {
 
     var io = Io(ulid('U'), "ema@example.com", null, null, emptyList(), puoCreareFamiglia = true)
     var famiglia: Famiglia? = null
+
+    /** Al posto di quelli veri, per provare numeri più grandi. */
     var conteggi: Conteggi? = null
+    val contenuti = ContenutiFinti(this)
+
+    /** Ciò che risponde l'archivio dei file. */
+    var file: () -> MockResponse = { MockResponse.Builder().body("contenuto inventato").build() }
 
     /** Le connessioni cadono, come senza rete. */
     @Volatile
@@ -77,19 +90,34 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var modifiche = CountDownLatch(0)
 
+    /** Lo stesso per l'archivio dei file. */
+    @Volatile
+    var archivio = CountDownLatch(0)
+
+    /** I file chiesti, anche se non ancora dati. */
+    @Volatile
+    var fileChiesti = 0
+        private set
+
     /** Le modifiche ricevute, anche se non ancora eseguite. */
     @Volatile
     var inAttesa = 0
         private set
 
     /** La sessione vera: ogni refresh token vale una volta, l'ultimo ruotato si può ripresentare. */
-    private class SessioneFinta(var refresh: String, var precedente: String? = null, var accesso: String? = null)
+    private class SessioneFinta(var refresh: String, var precedente: String? = null, var accesso: String? = null) {
+        val passati = mutableSetOf<String>()
+    }
 
     private var sessione: SessioneFinta? = SessioneFinta("refresh")
     private var token = 0
     val sessioneAperta @Synchronized get() = sessione != null
 
     private val creazioni = mutableMapOf<String, Pair<String, MockResponse>>()
+
+    /** Come dopo 24 ore. */
+    @Synchronized
+    fun dimenticaChiavi() = creazioni.clear()
     private var contatore = 0
     private var versione = 0
 
@@ -98,6 +126,10 @@ class BackendFinto : AutoCloseable {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "GET") {
                     letture.await()
+                    if (request.url.encodedPath.startsWith("/file/")) {
+                        fileChiesti++
+                        archivio.await()
+                    }
                 } else if ("auth/" !in request.url.encodedPath) {
                     inAttesa++
                     modifiche.await()
@@ -122,6 +154,7 @@ class BackendFinto : AutoCloseable {
     override fun close() {
         letture.countDown()
         modifiche.countDown()
+        archivio.countDown()
         server.close()
     }
 
@@ -187,7 +220,17 @@ class BackendFinto : AutoCloseable {
         sessione = null
     }
 
-    private fun rispondi(r: RecordedRequest): MockResponse {
+    private fun rispondi(r: RecordedRequest): MockResponse = try {
+        eseguita(r)
+    } catch (e: Rifiuto) {
+        problema(e.stato, e.codice)
+    }
+
+    private fun eseguita(r: RecordedRequest): MockResponse {
+        if (r.url.encodedPath.startsWith("/file/")) {
+            // L'archivio dei file non è l'API: il token non gli deve arrivare.
+            return if (r.headers["Authorization"] == null) file() else MockResponse.Builder().code(400).build()
+        }
         val percorso = r.url.encodedPath.removePrefix("/v1/").split('/')
         val chiamata = "${r.method} ${percorso.joinToString("/")}"
         when (chiamata) {
@@ -201,7 +244,8 @@ class BackendFinto : AutoCloseable {
                 val attuale = sessione ?: return problema(401, "sessione_non_valida")
                 if (presentato == attuale.precedente) return json(attuale)
                 if (presentato == attuale.refresh) return ruota()
-                sessione = null // Un riuso revoca tutto.
+                // Un riuso revoca la sessione di quel token, non quella di chi è entrato dopo.
+                if (presentato in attuale.passati) sessione = null
                 return problema(401, "sessione_non_valida")
             }
         }
@@ -221,10 +265,11 @@ class BackendFinto : AutoCloseable {
         }
         if (percorso[0] == "inviti") return rispostaInvito(percorso[1], percorso[2])
         val nucleo = famiglia ?: return problema(404, "non_trovato")
+        if (percorso[0] == "contenuti" || percorso[0] == "cestino") return suiContenuti(r, percorso)
         val id = percorso.getOrNull(2)
         return when ("${r.method} ${percorso.take(2).joinToString("/")}") {
             "GET famiglia" -> json(Famiglia.serializer(), nucleo)
-            "GET archivio/conteggi" -> conteggi?.let { json(Conteggi.serializer(), it) } ?: problema(404, "non_trovato")
+            "GET archivio/conteggi" -> json(Conteggi.serializer(), conteggi ?: contenuti.conta())
             "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
             "DELETE famiglia/membri" -> {
                 if (nucleo.senzaAmministratori { filter { it.id != id } }) return problema(409, "ultimo_amministratore")
@@ -255,6 +300,8 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun crea(chiamata: String, r: RecordedRequest): MockResponse = when (chiamata) {
+        "POST contenuti" ->
+            json(ContenutoCreato.serializer(), ContenutoCreato(contenuti.crea(leggi(NuovoContenuto.serializer(), r)), null), 201)
         "POST famiglia" -> {
             val corpo = leggi(NuovaFamiglia.serializer(), r)
             conFamiglia()
@@ -304,6 +351,27 @@ class BackendFinto : AutoCloseable {
             }
         }
         else -> problema(404, "non_trovato")
+    }
+
+    private fun suiContenuti(r: RecordedRequest, percorso: List<String>): MockResponse {
+        val id = percorso.getOrNull(1)
+        return when ("${r.method} ${listOfNotNull(percorso[0], id?.let { "id" }, percorso.getOrNull(2)).joinToString("/")}") {
+            "GET contenuti" -> json(PaginaContenuti.serializer(), contenuti.elenca(r.url))
+            "GET contenuti/id" -> json(Contenuto.serializer(), contenuti.leggi(id!!))
+            "PATCH contenuti/id" -> json(
+                Contenuto.serializer(),
+                contenuti.modifica(id!!, r.headers["If-Match"], leggi(ModificaContenuto.serializer(), r)),
+            )
+            "DELETE contenuti/id" -> VUOTA.also { contenuti.elimina(id!!) }
+            "GET contenuti/id/file" -> json(
+                UrlLettura.serializer(),
+                UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
+            )
+            "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)
+            "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!))
+            "DELETE cestino" -> MockResponse.Builder().code(202).build().also { contenuti.svuota() }
+            else -> problema(404, "non_trovato")
+        }
     }
 
     private fun rispostaInvito(id: String, azione: String): MockResponse {
@@ -359,11 +427,12 @@ class BackendFinto : AutoCloseable {
         famiglia = famiglia!!.cambia()
     }
 
-    private fun etag() = "\"v${++versione}\""
-    private fun nuovoId() = "01JFRX" + (++contatore).toString().padStart(20, '0')
+    internal fun etag() = "\"v${++versione}\""
+    internal fun nuovoId() = "01JFRX" + (++contatore).toString().padStart(20, '0')
 
     private fun ruota(): MockResponse {
         val attuale = sessione!!
+        attuale.precedente?.let(attuale.passati::add)
         attuale.precedente = attuale.refresh
         attuale.refresh = "refresh-${++token}"
         attuale.accesso = "accesso-$token"
