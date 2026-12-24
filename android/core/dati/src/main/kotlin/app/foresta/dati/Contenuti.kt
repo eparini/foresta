@@ -38,6 +38,8 @@ data class FiltroContenuti(
     val dal: LocalDate? = null,
     val al: LocalDate? = null,
     val cestino: Boolean = false,
+    /** Solo quelli di una notifica ricevuta (F-NOT-03). */
+    val notificaId: String? = null,
 )
 
 /**
@@ -79,6 +81,7 @@ class Contenuti internal constructor(
             dal = filtro.dal,
             al = filtro.al,
             cestino = filtro.cestino,
+            notificaId = filtro.notificaId,
             cursore = cursore,
             limite = limite,
         )

@@ -12,8 +12,13 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoMessaggio
+import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.contratto.models.TipoEvento
+import app.foresta.contratto.models.TipoNotifica
+import app.foresta.contratto.models.TipoVoce
 import java.net.URI
 import java.time.DateTimeException
 import java.time.LocalDate
@@ -91,6 +96,18 @@ val FormatoJson = Json {
         contextual(
             StatoMessaggio::class,
             DaTesto("StatoMessaggio", StatoMessaggio::value) { StatoMessaggio.decode(it) ?: StatoMessaggio.completo },
+        )
+        // Su ciò che non si riconosce non si propone di decidere, né di pagare.
+        contextual(TipoVoce::class, DaTesto("TipoVoce", TipoVoce::value) { TipoVoce.decode(it) ?: TipoVoce.evento })
+        contextual(StatoEvento::class, DaTesto("StatoEvento", StatoEvento::value) { StatoEvento.decode(it) ?: StatoEvento.scartato })
+        contextual(TipoEvento::class, DaTesto("TipoEvento", TipoEvento::value) { TipoEvento.decode(it) ?: TipoEvento.evento })
+        contextual(
+            StatoPagamento::class,
+            DaTesto("StatoPagamento", StatoPagamento::value) { StatoPagamento.decode(it) ?: StatoPagamento.scartato },
+        )
+        contextual(
+            TipoNotifica::class,
+            DaTesto("TipoNotifica", TipoNotifica::value) { TipoNotifica.decode(it) ?: TipoNotifica.nuovi_contenuti },
         )
         // `Contenuto.file` è annullabile e descritto con `allOf`: il generatore lo dichiara `Any?`.
         // È l'unico campo con quel tipo; si legge con `Contenuto.documento`.
