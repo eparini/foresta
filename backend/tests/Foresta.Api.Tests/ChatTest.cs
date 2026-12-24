@@ -470,11 +470,33 @@ public class ChatTest
         Assert.DoesNotContain(eventi, e => e.Nome == "fonte");
         Assert.Equal((0, null), (eventi[^1].Dati["messaggio"]!["fonti"]!.AsArray().Count, (string?)eventi[^1].Dati["messaggio"]!["evidenza"]));
 
+        // Già visto in questa conversazione, ma dal cestino non si rilegge.
+        scena.Ambiente.Chat.Durante = null;
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Non lo trovo.", null, (bolletta, 1)), Leggi(bolletta));
+        Assert.DoesNotContain(await Chiedi(scena.Anna, conversazione, "Rileggila"), e => e.Nome == "fonte");
+        Assert.Contains(scena.Ambiente.Log.Righe, r => r.Contains("1 strumenti (1 rifiutati)", StringComparison.Ordinal));
+
         // La citazione di prima resta, ma non dice più nulla del contenuto.
-        var vecchia = (await Messaggi(scena.Anna, conversazione))[2]!["fonti"]![0]!;
+        var vecchia = (await Messaggi(scena.Anna, conversazione))[4]!["fonti"]![0]!;
         Assert.Equal($$"""{"contenutoId":"{{bolletta}}","titolo":null,"estensione":null,"pagina":1,"disponibile":false}""", vecchia.ToJsonString());
 
         static JsonNode Fonte(JsonArray messaggi) => Assert.Single(messaggi[0]!["fonti"]!.AsArray())!;
+    }
+
+    [Fact] // F-CHA-03: eliminata per la persona, ma con i messaggi ancora da cancellare
+    public async Task Una_conversazione_in_eliminazione_non_riceve_la_risposta()
+    {
+        await using var scena = await Prepara();
+        var id = await Apri(scena.Anna);
+        var membroId = scena.Chi.Membro!.Id;
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Ecco."));
+        scena.Ambiente.Chat.Durante = async (_, _) =>
+        {
+            var letta = (await scena.Ambiente.Deposito.Leggi<Conversazione>(membroId, id, Annulla))!;
+            await scena.Ambiente.Deposito.Scrivi(membroId, [new Scrittura.Sostituisci(letta.Valore with { Eliminata = true }, letta.Etag)], Annulla);
+        };
+        var eventi = await Chiedi(scena.Anna, id, "Quando scade?");
+        Assert.Equal(("errore", "non_trovato"), (eventi[^1].Nome, (string)eventi[^1].Dati["codice"]!));
     }
 
     [Fact] // F-CHA-02, SPEC 1: le somme non le fa il modello
