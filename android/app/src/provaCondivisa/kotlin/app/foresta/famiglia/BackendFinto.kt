@@ -114,6 +114,10 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var archivio = CountDownLatch(0)
 
+    /** Mentre la chat aspetta di ricontrollare: per esempio Android ferma l'app per un giorno. */
+    @Volatile
+    var durantePausa: () -> Unit = {}
+
     /** Dopo aver eseguito una richiesta, prima che la risposta parta. */
     @Volatile
     var primaDiRispondere: (RecordedRequest) -> Unit = {}
@@ -200,7 +204,10 @@ class BackendFinto : AutoCloseable {
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).build(),
-        pausa = { pause += it },
+        pausa = {
+            pause += it
+            durantePausa()
+        },
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {

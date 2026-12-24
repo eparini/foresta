@@ -14,6 +14,7 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
 import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.chat.ChatModello
 import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.chat.EsitoVoce
@@ -44,6 +45,7 @@ class ChatModelloTest {
     private val deposito = BozzeFinte()
     private lateinit var foresta: Foresta
     private lateinit var dipendenze: Dipendenze
+    @Volatile
     private var ora = Instant.parse("2026-12-24T09:00:00Z")
     private val orologio = object : Clock() {
         override fun getZone() = ZoneOffset.UTC
@@ -439,6 +441,114 @@ class ChatModelloTest {
         assertEquals("Non trovo niente.", modello.testi.last())
     }
 
+    /** Con una conversazione già aperta, l'app resta ferma un giorno durante la prima attesa. */
+    private fun congelata(prepara: () -> Unit): ChatModello {
+        val modello = entra()
+        modello.chiedi("Prima?")
+        modello.fino()
+        prepara()
+        modello.chiedi("Quando?")
+        finche("un giorno dopo") { backend.pause.isNotEmpty() }
+        return modello
+    }
+
+    @Test
+    fun `F-CHA-02 ferma un giorno a meta di un'attesa non manda la domanda due volte`() {
+        val modello = congelata {
+            backend.chat.cadeDopo = 0
+            backend.primaDiRispondere = {
+                if (it.url.encodedPath.endsWith("/messaggi")) {
+                    backend.chat.tutte.single().messaggi.replaceAll { m -> m.copy(creatoIl = ora.atOffset(ZoneOffset.UTC)) }
+                }
+            }
+            backend.durantePausa = {
+                ora += Duration.ofHours(24)
+                backend.chat.dimenticaChiavi()
+            }
+        }
+        finche("ritrovata") { modello.stato.value.arrivo == null && modello.testi.size == 4 }
+        mai("non riparte") { modello.stato.value.arrivo != null }
+        assertEquals(listOf("Prima?", "Quando?"), backend.chat.domande)
+        assertEquals(1, backend.pause.size)
+    }
+
+    @Test
+    fun `F-CHA-02 ferma un giorno, se la domanda non era arrivata decide la persona`() {
+        val modello = congelata {
+            backend.offline = true
+            backend.durantePausa = {
+                ora += Duration.ofHours(24)
+                backend.offline = false
+            }
+        }
+        finche("riletta") { modello.stato.value.arrivo?.scaduta == true && modello.stato.value.letta && !modello.stato.value.leggo }
+        mai("non riparte da sola") { backend.chat.domande.size > 1 }
+        backend.durantePausa = {}
+        modello.riprova()
+        modello.fino()
+        assertEquals(listOf("Prima?", "Quando?"), backend.chat.domande)
+    }
+
+    @Test
+    fun `F-CHA-02 una vecchia domanda senza conversazione non resta bloccata`() {
+        deposito.scritte["chat-" + backend.io.utenteId] = """[{"testo":"Quando?","chiave":"chiave-inventata-1",
+            "chiaveConversazione":"chiave-inventata-2","quando":"2026-12-22T09:00:00Z"}]"""
+        val modello = entra()
+        finche("chiede") { modello.stato.value.arrivo?.scaduta == true }
+        assertTrue(modello.stato.value.letta)
+        assertTrue("si può chiedere altro", modello.stato.value.puoChiedere)
+        mai("non parte da sola") { invii().isNotEmpty() }
+        modello.riprova()
+        modello.fino()
+        assertEquals(listOf("Quando?"), backend.chat.domande)
+    }
+
+    @Test
+    fun `F-CHA-03 una domanda ferma in una conversazione eliminata altrove si riprova in un modo solo`() {
+        val prima = entra()
+        prima.chiedi("Prima?")
+        prima.fino()
+        backend.chat.rifiuti += 429 to "tetto_ai_raggiunto"
+        prima.chiedi("Quando?")
+        prima.fermo()
+        magazzino.clear()
+        finche("salvata") { deposito.scritte.values.any { "Quando?" in it && "\"inviata\":false" in it } }
+        backend.chat.tutte.clear()
+        val dopo = entra()
+        finche("eliminata") { dopo.stato.value.arrivo?.errore?.codice == CodiceErrore.non_trovato }
+        assertTrue(dopo.stato.value.arrivo!!.ferma)
+        assertNull("niente secondo riquadro", dopo.stato.value.errore)
+        assertTrue(dopo.stato.value.letta)
+        dopo.riprova()
+        dopo.fino()
+        assertEquals(listOf("Quando?"), backend.chat.domande)
+    }
+
+    @Test
+    fun `F-CHA-03 chi esce senza aver mai aperto la chat non lascia cio che aveva scritto`() {
+        backend.conFamiglia()
+        val cassaforte = DepositoFinto("refresh")
+        val prima = backend.foresta(cassaforte)
+        runBlocking {
+            prima.avvia()
+            prima.aggiorna()
+        }
+        val mio = ChatModello.bozzaTesto(backend.io.utenteId)
+        val altrui = ChatModello.bozzaTesto(ulid('W'))
+        deposito.scritte += mapOf(mio to "Riservata", altrui to "Di un'altra persona")
+        // Si riapre senza rete: resta la schermata di avvio, da cui si può cambiare account.
+        backend.offline = true
+        val dopo = backend.foresta(cassaforte)
+        val google = GoogleFinto()
+        Dipendenze(dopo, google, deposito, RuntimeEnvironment.getApplication(), voce = VoceFinta())
+        runBlocking { dopo.avvia() }
+        gira()
+        assertNull(dopo.lettura.value.dati)
+        assertEquals(setOf(mio, altrui), deposito.scritte.keys.toSet())
+        runBlocking { esciDaForesta(dopo.turno, dopo, google) }
+        finche("tolta solo la sua") { deposito.scritte.keys.toSet() == setOf(altrui) }
+    }
+
     @Test
     fun `tornando alla chat una chiave scaduta non riparte da sola`() {
         val modello = entra()
@@ -549,6 +659,7 @@ class ChatModelloTest {
         prima.davanti(false)
         magazzino.clear()
         finche("salvato") { deposito.scritte.values.any { "Altro" in it } }
+        mai("non si toglie") { deposito.scritte.values.none { "Altro" in it } }
         assertEquals("Altro", entra().testo.text.toString())
     }
 

@@ -152,7 +152,7 @@ class ChatModello(
     private val mio = foresta.turno
     private val utenteId = foresta.lettura.value.dati?.io?.utenteId.orEmpty()
     private val nome = "chat-$utenteId"
-    private val nomeTesto = "chat-testo-$utenteId"
+    private val nomeTesto = bozzaTesto(utenteId)
 
     /** L'ultima è quella più recente. */
     private var tutte = emptyList<Sospesa>()
@@ -193,21 +193,24 @@ class ChatModello(
                     null // Scritta da una versione diversa dell'app.
                 }
             }
+            val scritto = bozze.leggi(nomeTesto) // Prima di mostrare qualcosa: da lì in poi si può scrivere e inviare.
             if (salvate != null) {
                 tutte = salvate
                 pubblicaSospese()
                 tutte.lastOrNull()?.let(::mostra)
             }
-            bozze.leggi(nomeTesto)?.let { testo.setTextAndPlaceCursorAtEnd(insieme(it, testo.text)) }
+            scritto?.let { testo.setTextAndPlaceCursorAtEnd(insieme(it, testo.text)) }
             pronta = true
             _stato.update { it.copy(pronta = true) }
             if (davanti) riprendi()
         }
     }
 
+    private fun chiaveValida(s: Sospesa) = s.quando.toInstant() + SCADENZA_CHIAVE >= orologio.instant()
+
     /** Dopo un giorno il server ha dimenticato la chiave: rimandarla da soli potrebbe fare la domanda due volte. */
     private fun valida(s: Sospesa): Sospesa {
-        if (s.scaduta || s.rispostaId != null || s.quando.toInstant() + SCADENZA_CHIAVE >= orologio.instant()) return s
+        if (s.scaduta || s.rispostaId != null || chiaveValida(s)) return s
         return s.copy(
             chiave = nuovaChiave(),
             chiaveConversazione = nuovaChiave(),
@@ -222,7 +225,7 @@ class ChatModello(
         val valida = valida(s)
         if (!valida.scaduta) return manda(valida)
         annota(valida)
-        _stato.update { it.copy(letta = false, arrivo = InArrivo(valida.testo, ferma = true, scaduta = true)) }
+        _stato.update { it.copy(letta = it.conversazioneId == null, arrivo = InArrivo(valida.testo, ferma = true, scaduta = true)) }
         rileggi()
     }
 
@@ -251,12 +254,8 @@ class ChatModello(
         if (pronta && !uscito) bozze.scrivi(nomeTesto, testo.text.toString().ifBlank { null })
     }
 
-    /** La persona ha scelto di uscire: se la sessione è solo scaduta, al rientro ritrova tutto. */
+    /** La persona ha scelto di uscire, e la bozza l'ha già tolta `Dipendenze`. Se la sessione è solo scaduta, al rientro ritrova tutto. */
     private val uscito get() = (foresta.statoSessione.value as? StatoSessione.Assente)?.scaduta == false
-
-    override fun onCleared() {
-        if (uscito) bozze.scrivi(nomeTesto, null)
-    }
 
     private fun riprendi() {
         val attuale = _stato.value
@@ -300,7 +299,8 @@ class ChatModello(
 
     private fun manda(s: Sospesa) {
         lettura?.cancel()
-        annota(s.copy(scaduta = false, quando = if (s.scaduta) adesso() else s.quando))
+        val parte = s.copy(scaduta = false, quando = if (s.scaduta) adesso() else s.quando)
+        annota(parte)
         _stato.update {
             it.copy(leggo = false, arrivo = InArrivo(s.testo, s.domandaId, s.rispostaId), conclusa = null, avviso = null)
         }
@@ -313,7 +313,7 @@ class ChatModello(
             }
             annota(sospesa?.copy(inviata = true))
             salvataggio?.join()
-            foresta.conversazioni.chiedi(mio, Domanda(id, s.chiave, s.testo, s.rispostaId, incerta = s.inviata))
+            foresta.conversazioni.chiedi(mio, Domanda(id, s.chiave, s.testo, s.rispostaId, incerta = s.inviata)) { chiaveValida(parte) }
         }
     }
 
@@ -388,17 +388,23 @@ class ChatModello(
         val s = sospesa
         if (s != null) {
             if ((errore as? ErroreForesta.Rifiutato)?.codice == CodiceErrore.non_trovato) {
-                // La conversazione è stata eliminata da un altro telefono: riprovando se ne apre un'altra.
-                annota(Sospesa(s.testo, nuovaChiave(), nuovaChiave(), adesso(), inviata = false))
-                _stato.value = StatoChat(arrivo = InArrivo(s.testo))
+                senzaConversazione(s)
             } else {
                 val nonSiSa = errore is ErroreForesta.EsitoIncerto || errore is ErroreForesta.SessioneFinita
                 annota(s.copy(inviata = s.inviata && nonSiSa))
                 // C'è un'altra domanda, fatta da un altro telefono: la si fa vedere.
                 if (errore.radice.codice == CodiceErrore.risposta_in_corso) daRileggere = true
+                // Tra un tentativo e l'altro può essere passato un giorno.
+                sospesa?.let { if (!it.ferma && valida(it).scaduta) return prosegui(it) }
             }
         }
         arriva { copy(cerca = false, riprende = false, errore = errore, ferma = sospesa?.ferma == true) }
+    }
+
+    /** La conversazione è stata eliminata da un altro telefono: riprovando se ne apre un'altra. */
+    private fun senzaConversazione(s: Sospesa) {
+        annota(Sospesa(s.testo, nuovaChiave(), nuovaChiave(), adesso(), inviata = false))
+        _stato.value = StatoChat(arrivo = InArrivo(s.testo))
     }
 
     fun apri(conversazioneId: String) {
@@ -491,6 +497,13 @@ class ChatModello(
                 _stato.update { it.copy(arrivo = null) }
             }
         } catch (e: ErroreForesta) {
+            val s = sospesa
+            if (s != null && e.codice == CodiceErrore.non_trovato && lavoro?.isActive != true) {
+                // Rileggere non serve più: resta solo la domanda da rimandare.
+                senzaConversazione(s)
+                arriva { copy(errore = e, ferma = true) }
+                return
+            }
             daRileggere = true
             _stato.update { it.copy(leggo = false, errore = e) }
         }
@@ -581,6 +594,9 @@ class ChatModello(
         /** Android può aver chiuso l'app mentre si parlava: ciò che era scritto si ritrova prima di ciò che si è detto. */
         private fun insieme(prima: CharSequence, dopo: CharSequence) =
             listOf(prima.trim(), dopo.trim()).filter { it.isNotEmpty() }.joinToString(" ").take(MASSIMO)
+
+        /** Il nome della bozza con ciò che è scritto nel campo. */
+        fun bozzaTesto(utenteId: String) = "chat-testo-$utenteId"
 
         private fun nuovaChiave() = UUID.randomUUID().toString()
     }

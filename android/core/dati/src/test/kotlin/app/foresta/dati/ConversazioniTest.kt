@@ -276,6 +276,31 @@ class ConversazioniTest {
     }
 
     @Test
+    fun `F-CHA-02 se durante l'attesa la chiave scade non rimanda piu nulla`() = runBlocking {
+        invii += caduta
+        val prime = suspend {
+            val eventi = mutableListOf<EventoRisposta>()
+            try {
+                foresta.conversazioni.chiedi(foresta.turno, domanda) { pause.isEmpty() }.collect { eventi += it }
+                null
+            } catch (e: ErroreForesta) {
+                e
+            } to eventi
+        }
+        val (errore, _) = prime()
+        assertTrue(errore is ErroreForesta.EsitoIncerto)
+        assertEquals("un'attesa, poi si ferma", 1, pause.size)
+        // Se la risposta è già cominciata si rilegge soltanto: non serve la chiave.
+        pause.clear()
+        invii.clear()
+        invii += flusso(inizio)
+        letture += conversazione(messaggio("completo"))
+        val (nessuno, eventi) = prime()
+        assertEquals(null, nessuno)
+        assertTrue(eventi.last() is EventoRisposta.Fine)
+    }
+
+    @Test
     fun `una risposta gia presa si aspetta senza rimandare la domanda`() = runBlocking {
         letture += conversazione(messaggio("errore", "", "\"tetto_ai_raggiunto\""))
         val (eventi, _) = chiedi(domanda.copy(rispostaId = RISPOSTA))
