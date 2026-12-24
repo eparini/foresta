@@ -380,6 +380,50 @@ public class IndiceTest
         Assert.Equal((1, 0), (scena.Ambiente.Vettori.Chiamate, (await scena.Indice(id))!.VettoriMancanti));
     }
 
+    [Fact] // SPEC 8.1, 12
+    public async Task Uno_spegnimento_a_meta_non_e_un_guasto()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Pronto("Garanzia", ["Aspirapolvere Ciclone"]);
+        using var spegnimento = new CancellationTokenSource();
+        scena.Ambiente.Vettori.Durante = async annulla =>
+        {
+            await spegnimento.CancelAsync();
+            annulla.ThrowIfCancellationRequested();
+        };
+        var esito = await scena.Ambiente.Services.GetRequiredService<Indicizzatore>().Allinea(new(scena.FamigliaId, id), spegnimento.Token);
+        Assert.Equal((TipoIndice.DaRiprovare, TimeSpan.Zero, "Spegnimento"), (esito.Tipo, esito.Fra, esito.Causa));
+        var indice = (await scena.Indice(id))!;
+        Assert.Equal((0, null, null, true), (indice.Falliti, indice.RiprovaDopo, indice.Presa, indice.AccodatoIl is not null));
+
+        scena.Ambiente.Vettori.Durante = null;
+        Assert.Equal(TipoIndice.Allineato, (await scena.Allinea(id)).Tipo);
+    }
+
+    [Fact] // SPEC 8.1: a ogni esecuzione un pezzo, senza ripagare i precedenti
+    public async Task Un_documento_lungo_oltre_il_tempo_continua_da_dov_era()
+    {
+        await using var scena = await Prepara(("Elaborazione:TempoIndice", "00:00:08"));
+        var vettori = scena.Ambiente.Vettori;
+        var id = await scena.Pronto("Manuale", [Lungo(70)]);
+        vettori.Guasto = new ServizioNonDisponibile();
+        await scena.Allinea(id);
+        Assert.Equal(1, (await scena.Indice(id))!.Falliti);
+
+        vettori.Guasto = null;
+        await Avanza(scena, TimeSpan.FromMinutes(5));
+        vettori.Arrivata = () => Thread.Sleep(TimeSpan.FromSeconds(8.5));
+        var esito = await scena.Allinea(id);
+        Assert.Equal((TipoIndice.DaRiprovare, TimeSpan.Zero, "TempoScaduto", Indicizzatore.PerRichiesta), (esito.Tipo, esito.Fra, esito.Causa, esito.Vettori));
+        var indice = (await scena.Indice(id))!;
+        Assert.Equal((0, null, true), (indice.Falliti, indice.Presa, indice.AccodatoIl is not null));
+
+        vettori.Arrivata = null;
+        esito = await scena.Allinea(id);
+        Assert.Equal((TipoIndice.Allineato, esito.Frammenti - Indicizzatore.PerRichiesta), (esito.Tipo, esito.Vettori));
+        Assert.Equal(esito.Frammenti, vettori.Testi);
+    }
+
     [Fact] // F-SEZ-03
     public async Task Apostrofi_e_accenti_si_trovano_comunque_siano_scritti()
     {

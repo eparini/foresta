@@ -273,6 +273,74 @@ public class ChatTest
             ? (oltre["pagine"]!.AsArray().Count, zero.AsObject().ContainsKey("errore"), (string)Assert.Single(sola["pagine"]!.AsArray())!["testo"]!) : default);
     }
 
+    [Fact] // SPEC 8.5: ne resta almeno metà per rispondere
+    public async Task Le_risposte_precedenti_piu_vecchie_lasciano_il_posto()
+    {
+        const int Massimo = 40_000;
+        await using var scena = await Prepara(("Chat:TokenMassimi", $"{Massimo}"));
+        var conversazione = await Apri(scena.Anna);
+        for (var i = 0; i < 7; i++)
+        {
+            await Dialogo(scena, conversazione, $"Domanda {i}", $"Risposta {i} {new string('a', 12_000)}");
+        }
+
+        await Dialogo(scena, conversazione, "Ultima", "Ecco.");
+        var domande = Precedenti(scena).Where(p => p.StartsWith("Domanda", StringComparison.Ordinal)).ToList();
+        Assert.InRange(domande.Count, 1, 5);
+        Assert.Equal([.. Enumerable.Range(7 - domande.Count, domande.Count).Select(i => $"Domanda {i}")], domande);
+        Assert.InRange(2 * scena.Ambiente.Chat.Token(scena.Ambiente.Chat.Richieste.Last()), 1, Massimo);
+    }
+
+    [Fact] // F-CHA-02: il contratto ne ammette venti
+    public async Task Si_citano_al_massimo_venti_fonti()
+    {
+        await using var scena = await Prepara();
+        string[] parole = ["tulipano", "girasole", "ortensia"];
+        var ids = new List<string>();
+        for (var i = 0; i < 24; i++)
+        {
+            ids.Add(await Documento(scena, $"Foglio {i}", [$"Appunto {parole[i % 3]}"]));
+        }
+
+        scena.Ambiente.Vettori.Guasto = new ServizioNonDisponibile();
+        await Dialogo(scena, await Apri(scena.Anna), "Tutti?", Risposta("Ecco.", null, [.. ids.Select(i => (i, (int?)1))]), [.. parole.Select(p => Cerca(p))]);
+        Assert.Equal(24, Esiti(scena).Sum(e => e["trovati"]!.AsArray().Count));
+        Assert.Equal(ids[..20], (await Conclusa(scena.Anna, (string)(await scena.Anna.Ok(HttpMethod.Get, Conversazioni))["elementi"]![0]!["id"]!))["fonti"]!.AsArray().Select(f => (string)f!["contenutoId"]!));
+    }
+
+    [Theory] // SPEC 11: una risposta pagata non si perde per un errore passeggero
+    [InlineData(2, "fine", "completo")]
+    [InlineData(3, "errore", "in_corso")]
+    public async Task Il_salvataggio_della_risposta_si_riprova(int guasti, string ultimo, string stato)
+    {
+        await using var scena = await Prepara();
+        var conversazione = await Apri(scena.Anna);
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Ecco."));
+        scena.Ambiente.Chat.Durante = (_, _) =>
+        {
+            scena.Ambiente.Deposito.Guasto = (typeof(MessaggioChat), guasti);
+            return Task.CompletedTask;
+        };
+        Assert.Equal(ultimo, (await Chiedi(scena.Anna, conversazione, "Ciao?"))[^1].Nome);
+        Assert.Equal((stato, 1), ((string)(await Messaggi(scena.Anna, conversazione))[0]!["stato"]!, scena.Ambiente.Chat.Chiamate));
+    }
+
+    [Fact] // SPEC 9: chi l'ha letta come persa non la deve vedere cambiare
+    public async Task Una_risposta_arrivata_dopo_tre_minuti_non_si_salva()
+    {
+        await using var scena = await Prepara();
+        var conversazione = await Apri(scena.Anna);
+        var via = new TaskCompletionSource();
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Tardi."));
+        scena.Ambiente.Chat.Durante = (_, _) => via.Task;
+        using var persa = await Invia(scena.Anna, conversazione, "Ciao?");
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(3.1));
+        Assert.Equal("errore_interno", (string)(await Messaggi(scena.Anna, conversazione))[0]!["codiceErrore"]!);
+        via.SetResult();
+        Assert.Equal("errore", Eventi(await persa.Content.ReadAsStringAsync(Annulla))[^1].Nome);
+        Assert.Equal(("errore", "errore_interno"), (await Messaggi(scena.Anna, conversazione))[0] is { } m ? ((string)m["stato"]!, (string)m["codiceErrore"]!) : default);
+    }
+
     [Fact] // F-CHA-01, F-CHA-02
     public async Task Una_domanda_ha_una_risposta_a_pezzi_con_fonte_pagina_ed_evidenza_e_ripeterla_non_costa()
     {

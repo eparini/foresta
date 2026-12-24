@@ -265,7 +265,6 @@ public sealed class Indicizzatore(
                 Vettore = calcolati.Vettori[i],
                 ModelloVettore = vettori.Modello,
                 Impronta = Frammentazione.Impronta(vettori.Modello, ingressi[i]),
-                ImprontaRifiutata = null,
                 Rifiuti = 0,
             })], CancellationToken.None);
             if (await Aggiorna(lavoro, presa, i => i with
