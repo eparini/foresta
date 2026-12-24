@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockResponseBody
@@ -272,8 +273,12 @@ class ConversazioniTest {
         }
         chiusa.await()
         lavoro.cancel()
-        lavoro.join() // Senza l'interruzione aspetterebbe il server.
-        aspetta.countDown()
+        // Senza l'interruzione aspetterebbe il server fino al limite di lettura, che è di 30 secondi.
+        try {
+            withTimeout(15_000) { lavoro.join() }
+        } finally {
+            aspetta.countDown()
+        }
         assertEquals(emptyList<Long>(), pause)
     }
 

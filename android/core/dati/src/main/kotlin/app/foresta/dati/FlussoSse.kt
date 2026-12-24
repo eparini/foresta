@@ -50,7 +50,6 @@ internal class FlussoSse(private val fonte: BufferedSource, private val massimoE
             return null
         }
         restanti -= fine + 1
-        if (restanti < 0) throw IOException("Risposta troppo lunga")
         val riga = try {
             fonte.readUtf8LineStrict(limite + 1)
         } catch (e: EOFException) {
