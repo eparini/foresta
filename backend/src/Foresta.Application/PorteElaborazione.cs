@@ -48,11 +48,15 @@ public sealed record TestoEstratto
 
     /// <summary>Pagine del documento, che possono essere più di quelle lette. Nullo se il formato non ne ha.</summary>
     public int? PagineTotali { get; init; }
+
+    /// <summary>Un limite di lettura o di OCR ha lasciato fuori una parte del documento.</summary>
+    public bool Incompleto { get; init; }
     public required IReadOnlyList<PaginaTesto> Pagine { get; init; }
 }
 
 /// <param name="DaRiconoscere">Pagine che sono solo immagini: servono all'OCR.</param>
-public sealed record TestoLocale(int? PagineTotali, IReadOnlyList<PaginaTesto> Pagine, IReadOnlyList<int> DaRiconoscere);
+/// <param name="Incompleto">Il documento supera i limiti di lettura.</param>
+public sealed record TestoLocale(int? PagineTotali, IReadOnlyList<PaginaTesto> Pagine, IReadOnlyList<int> DaRiconoscere, bool Incompleto = false);
 
 /// <summary>Legge PDF, DOCX, XLSX e TXT senza servizi esterni.</summary>
 public interface ILetturaLocale

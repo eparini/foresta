@@ -33,11 +33,13 @@ internal static class LettorePdf
         var pagine = new List<PaginaTesto>();
         var daRiconoscere = new List<int>();
         var caratteri = 0;
+        var tagliato = false;
         for (var numero = 1; numero <= Math.Min(pdf.NumberOfPages, limiti.Pagine) && caratteri < limiti.Caratteri; numero++)
         {
             annulla.ThrowIfCancellationRequested();
             var (testo, scansione) = Pagina(pdf, numero);
-            testo = testo.Length <= limiti.Caratteri - caratteri ? testo : testo[..(limiti.Caratteri - caratteri)];
+            tagliato |= testo.Length > limiti.Caratteri - caratteri;
+            testo = testo[..Math.Min(testo.Length, limiti.Caratteri - caratteri)];
             caratteri += testo.Length;
             pagine.Add(new PaginaTesto(numero, testo));
             if (scansione)
@@ -48,7 +50,10 @@ internal static class LettorePdf
 
         // Nemmeno una lettera in tutto il documento: il testo può essere disegnato, senza immagini.
         return new TestoLocale(
-            pdf.NumberOfPages, pagine, pagine.All(p => Riscontri.CaratteriUtili(p.Testo) == 0) ? [.. pagine.Select(p => p.Numero)] : daRiconoscere);
+            pdf.NumberOfPages,
+            pagine,
+            pagine.All(p => Riscontri.CaratteriUtili(p.Testo) == 0) ? [.. pagine.Select(p => p.Numero)] : daRiconoscere,
+            tagliato || pagine.Count < pdf.NumberOfPages);
     }
 
     private static (string Testo, bool Scansione) Pagina(PdfDocument pdf, int numero)

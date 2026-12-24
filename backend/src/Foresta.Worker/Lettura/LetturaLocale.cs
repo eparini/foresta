@@ -24,7 +24,7 @@ public sealed class LetturaLocale(LimitiLettura limiti) : ILetturaLocale
                 FormatoFile.Pdf => LettorePdf.Leggi(dati, limiti, annulla),
                 FormatoFile.Docx => LettoreOffice.Documento(dati, limiti),
                 FormatoFile.Xlsx => LettoreOffice.Fogli(dati, limiti, annulla),
-                FormatoFile.Testo => new TestoLocale(null, [new PaginaTesto(1, Tronca(TestoSemplice(dati)))], []),
+                FormatoFile.Testo => Semplice(TestoSemplice(dati)),
                 _ => throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile),
             };
         }
@@ -35,7 +35,8 @@ public sealed class LetturaLocale(LimitiLettura limiti) : ILetturaLocale
         }
     }
 
-    private string Tronca(string testo) => testo.Length <= limiti.Caratteri ? testo : testo[..limiti.Caratteri];
+    private TestoLocale Semplice(string testo) =>
+        new(null, [new PaginaTesto(1, testo[..Math.Min(testo.Length, limiti.Caratteri)])], [], testo.Length > limiti.Caratteri);
 
     /// <summary>Unicode se lo è, altrimenti la codifica dei vecchi programmi Windows.</summary>
     private static string TestoSemplice(byte[] dati)

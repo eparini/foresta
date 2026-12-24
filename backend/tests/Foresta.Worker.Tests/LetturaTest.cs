@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -57,6 +59,13 @@ public class LetturaTest
     [Fact]
     public async Task Un_docx_conserva_intestazione_e_tabelle()
     {
+        var letto = await Leggi(FormatoFile.Docx, Word());
+        Assert.Equal("Scuola Inventata\nCircolare numero 12\nQuota\t25,00 euro\n", Assert.Single(letto.Pagine).Testo);
+        Assert.Null(letto.PagineTotali);
+    }
+
+    private static byte[] Word()
+    {
         using var dati = new MemoryStream();
         using (var word = WordprocessingDocument.Create(dati, WordprocessingDocumentType.Document))
         {
@@ -67,9 +76,7 @@ public class LetturaTest
             parte.AddNewPart<HeaderPart>().Header = new W.Header(Paragrafo("Scuola Inventata"));
         }
 
-        var letto = await Leggi(FormatoFile.Docx, dati.ToArray());
-        Assert.Equal("Scuola Inventata\nCircolare numero 12\nQuota\t25,00 euro\n", Assert.Single(letto.Pagine).Testo);
-        Assert.Null(letto.PagineTotali);
+        return dati.ToArray();
 
         static W.Paragraph Paragrafo(string testo) => new(new W.Run(new W.Text(testo)));
     }
@@ -77,11 +84,25 @@ public class LetturaTest
     [Fact]
     public async Task Un_xlsx_conserva_fogli_intestazioni_date_e_importi()
     {
+        var pagina = Assert.Single((await Leggi(FormatoFile.Xlsx, Foglio("46402"))).Pagine);
+        Assert.Equal("Rate 2027", pagina.Nome);
+        Assert.Equal("Spese condominio\nVoce\tScadenza\tImporto\nVoce: Pulizie\tScadenza: 15/01/2027\tImporto: 84,30\n", pagina.Testo);
+    }
+
+    [Fact] // Gli stessi giorni contati dal 1904, come faceva Excel per Mac
+    public async Task Un_xlsx_con_il_calendario_1904_ha_le_date_giuste()
+    {
+        Assert.Contains("Scadenza: 15/01/2027", Assert.Single((await Leggi(FormatoFile.Xlsx, Foglio("44940", dal1904: true))).Pagine).Testo);
+        Assert.Contains("Scadenza: 2958000", Assert.Single((await Leggi(FormatoFile.Xlsx, Foglio("2958000", dal1904: true))).Pagine).Testo);
+    }
+
+    private static byte[] Foglio(string scadenza, bool dal1904 = false)
+    {
         using var dati = new MemoryStream();
         using (var excel = SpreadsheetDocument.Create(dati, SpreadsheetDocumentType.Workbook))
         {
             var libro = excel.AddWorkbookPart();
-            libro.Workbook = new Workbook(new Sheets());
+            libro.Workbook = new Workbook(new WorkbookProperties { Date1904 = dal1904 }, new Sheets());
             libro.AddNewPart<WorkbookStylesPart>().Stylesheet = new Stylesheet(
                 new NumberingFormats(new NumberingFormat { NumberFormatId = 170, FormatCode = "#,##0.00 [$€-410]" }),
                 new CellFormats(new CellFormat(), new CellFormat { NumberFormatId = 14 }, new CellFormat { NumberFormatId = 170 }));
@@ -89,13 +110,11 @@ public class LetturaTest
             foglio.Worksheet = new Worksheet(new SheetData(
                 new Row(Testo("A1", "Spese condominio")),
                 new Row(Testo("A2", "Voce"), Testo("C2", "Scadenza"), Testo("D2", "Importo")),
-                new Row(Testo("A3", "Pulizie"), Numero("C3", "46402", 1), Numero("D3", "84.299999999999997", 2))));
+                new Row(Testo("A3", "Pulizie"), Numero("C3", scadenza, 1), Numero("D3", "84.299999999999997", 2))));
             libro.Workbook.Sheets!.Append(new Sheet { Name = "Rate 2027", SheetId = 1, Id = libro.GetIdOfPart(foglio) });
         }
 
-        var pagina = Assert.Single((await Leggi(FormatoFile.Xlsx, dati.ToArray())).Pagine);
-        Assert.Equal("Rate 2027", pagina.Nome);
-        Assert.Equal("Spese condominio\nVoce\tScadenza\tImporto\nVoce: Pulizie\tScadenza: 15/01/2027\tImporto: 84,30\n", pagina.Testo);
+        return dati.ToArray();
 
         static Cell Testo(string dove, string testo) => new(new InlineString(new Text(testo))) { CellReference = dove, DataType = CellValues.InlineString };
         static Cell Numero(string dove, string valore, uint stile) => new(new CellValue(valore)) { CellReference = dove, StyleIndex = stile };
@@ -168,8 +187,85 @@ public class LetturaTest
 
         var pochi = new LetturaLocale(new LimitiLettura { Caratteri = 30, Pagine = 2 });
         var letto = await Leggi(FormatoFile.Pdf, Documenti.Pdf(["Prima pagina di prova"], ["Seconda pagina di prova"], ["Terza"]), pochi);
-        Assert.Equal((3, 2, 30), (letto.PagineTotali, letto.Pagine.Count, letto.Pagine.Sum(p => p.Testo.Length)));
-        Assert.Equal(30, (await Leggi(FormatoFile.Testo, new byte[100].Select(_ => (byte)'a').ToArray(), pochi)).Pagine[0].Testo.Length);
+        Assert.Equal((3, 2, 30, true), (letto.PagineTotali, letto.Pagine.Count, letto.Pagine.Sum(p => p.Testo.Length), letto.Incompleto));
+        letto = await Leggi(FormatoFile.Testo, new byte[100].Select(_ => (byte)'a').ToArray(), pochi);
+        Assert.Equal((30, true), (letto.Pagine[0].Testo.Length, letto.Incompleto));
+    }
+
+    [Fact] // Il modello deve sapere che manca un pezzo, qualunque sia il formato
+    public async Task Un_documento_tagliato_risulta_incompleto()
+    {
+        (string Mime, byte[] Dati)[] documenti =
+        [
+            (FormatoFile.Pdf, Documenti.Pdf(Documenti.Bolletta)), (FormatoFile.Docx, Word()), (FormatoFile.Xlsx, Foglio("46402")), (FormatoFile.Testo, "Totale 84,30 euro"u8.ToArray()),
+        ];
+        foreach (var (mime, dati) in documenti)
+        {
+            Assert.False((await Leggi(mime, dati, new LetturaLocale(new LimitiLettura()))).Incompleto, mime);
+            Assert.True((await Leggi(mime, dati, new LetturaLocale(new LimitiLettura { Caratteri = 10 }))).Incompleto, mime);
+        }
+    }
+
+    [Fact]
+    public void Il_processo_di_lettura_non_riceve_segreti()
+    {
+        const string segreto = "FORESTA_PROVA_SEGRETO";
+        Environment.SetEnvironmentVariable(segreto, "inventato");
+        try
+        {
+            var ammesse = new[] { "PATH", "SystemRoot", "TEMP", "TMP", "HOME", "DOTNET_ROOT", "LANG", "LD_LIBRARY_PATH", "DOTNET_GCHeapHardLimit", "DOTNET_gcServer", "DOTNET_DbgEnableMiniDump" };
+            var avvio = Isolata.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromMinutes(1));
+            Assert.Empty(avvio.Environment.Keys.Except(ammesse, StringComparer.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(segreto, null);
+        }
+    }
+
+    [Fact]
+    public async Task Allo_scadere_del_tempo_il_processo_di_lettura_viene_fermato()
+    {
+        // Il file non arriva mai: il figlio resterebbe ad aspettarlo.
+        var lettura = new LetturaIsolata(new LimitiLettura { Tempo = TimeSpan.FromSeconds(1) });
+        var avvio = lettura.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromHours(1));
+        using var figlio = Process.Start(avvio)!;
+        using var mai = new AnonymousPipeServerStream(PipeDirection.In);
+        await Assert.ThrowsAsync<FileNonLeggibile>(() => lettura.Leggi(figlio, mai, TestContext.Current.CancellationToken));
+        await Finisce(figlio);
+    }
+
+    [Fact]
+    public async Task Senza_il_worker_il_processo_di_lettura_si_ferma_da_solo()
+    {
+        // Il padre finto è un altro processo di lettura, che si può fermare senza danni.
+        using var padre = Process.Start(Isolata.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromHours(1)))!;
+        using var orfano = Process.Start(Isolata.Avvio(FormatoFile.Pdf, padre.Id, TimeSpan.FromHours(1)))!;
+        Assert.Equal('>', await Task.Run(orfano.StandardOutput.Read, TestContext.Current.CancellationToken));
+
+        // Il tempo di mettersi a sorvegliare: se il padre morisse prima si proverebbe solo il caso più facile.
+        await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        Assert.False(orfano.HasExited);
+        padre.Kill();
+        await Finisce(orfano);
+
+        using var lento = Process.Start(Isolata.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromSeconds(1)))!;
+        await Finisce(lento);
+    }
+
+    /// <summary>Un minuto è solo per non aspettare all'infinito se la prova fallisce.</summary>
+    private static async Task Finisce(Process processo)
+    {
+        using var tempo = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        tempo.CancelAfter(TimeSpan.FromMinutes(1));
+        try
+        {
+            await processo.WaitForExitAsync(tempo.Token);
+        }
+        finally
+        {
+            processo.Kill();
+        }
     }
 
     [Fact]

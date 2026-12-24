@@ -41,14 +41,14 @@ internal static class LettoreOffice
 
                 if (testo.Length >= limiti.Caratteri)
                 {
-                    return Una(testo.ToString(0, limiti.Caratteri));
+                    return Una(testo.ToString(0, limiti.Caratteri), incompleto: true);
                 }
             }
         }
 
         return Una(testo.ToString());
 
-        static TestoLocale Una(string testo) => new(null, [new PaginaTesto(1, testo)], []);
+        static TestoLocale Una(string testo, bool incompleto = false) => new(null, [new PaginaTesto(1, testo)], [], incompleto);
 
         static string Riga(W.Paragraph paragrafo) => string.Concat(paragrafo.Descendants().Select(e => e switch
         {
@@ -69,7 +69,12 @@ internal static class LettoreOffice
         var formati = FormatiData(libro);
         var pagine = new List<PaginaTesto>();
         var caratteri = 0;
-        foreach (var foglio in libro.Workbook?.Descendants<Sheet>().Take(limiti.Pagine) ?? [])
+        var fogli = libro.Workbook?.Descendants<Sheet>().ToList() ?? [];
+
+        // Excel per Mac contava i giorni dal 1904, e i file di allora girano ancora.
+        var primoGiorno = libro.Workbook?.WorkbookProperties?.Date1904?.Value == true ? 1462 : 0;
+        var incompleto = fogli.Count > limiti.Pagine;
+        foreach (var foglio in fogli.Take(limiti.Pagine))
         {
             // I fogli che contengono solo un grafico non hanno celle.
             if (foglio.Id?.Value is not { } id || libro.GetPartById(id) is not WorksheetPart parte)
@@ -89,7 +94,7 @@ internal static class LettoreOffice
                 }
 
                 var celle = ((Row)lettore.LoadCurrentElement()!).Elements<Cell>()
-                    .Select((c, i) => (Colonna: Colonna(c.CellReference?.Value) ?? i, Valore: Valore(c, comuni, formati).Trim()))
+                    .Select((c, i) => (Colonna: Colonna(c.CellReference?.Value) ?? i, Valore: Valore(c, comuni, formati, primoGiorno).Trim()))
                     .Where(c => c.Valore.Length > 0).ToList();
                 if (celle.Count == 0)
                 {
@@ -109,12 +114,13 @@ internal static class LettoreOffice
                     intestazioni?.ElementAtOrDefault(c.Colonna) is { } nome ? $"{nome}: {c.Valore}" : c.Valore)).Append('\n');
             }
 
+            incompleto |= caratteri + testo.Length >= limiti.Caratteri;
             testo.Length = Math.Min(testo.Length, limiti.Caratteri - caratteri);
             caratteri += testo.Length;
             pagine.Add(new PaginaTesto(pagine.Count + 1, testo.ToString(), Nome: foglio.Name?.Value));
         }
 
-        return new TestoLocale(null, pagine, []);
+        return new TestoLocale(null, pagine, [], incompleto);
     }
 
     /// <summary>Un file protetto da password non è uno ZIP ma un contenitore OLE con dentro `EncryptedPackage`.</summary>
@@ -137,7 +143,7 @@ internal static class LettoreOffice
     /// <summary>La dimensione dichiarata nello ZIP può essere falsa: questo limite conta i caratteri letti davvero.</summary>
     private static OpenSettings Opzioni(LimitiLettura limiti) => new() { AutoSave = false, MaxCharactersInPart = limiti.ByteEspansi };
 
-    private static string Valore(Cell cella, List<string> comuni, HashSet<uint> formatiData)
+    private static string Valore(Cell cella, List<string> comuni, HashSet<uint> formatiData, int primoGiorno)
     {
         var grezzo = cella.CellValue?.Text ?? "";
         var tipo = cella.DataType?.Value;
@@ -157,8 +163,8 @@ internal static class LettoreOffice
         }
 
         // Una data è un numero di giorni: la distingue solo il formato della cella.
-        return formatiData.Contains(cella.StyleIndex?.Value ?? 0) && numero is >= 1 and < 2_958_466
-            ? DateTime.FromOADate(numero).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
+        return formatiData.Contains(cella.StyleIndex?.Value ?? 0) && numero + primoGiorno is >= 1 and < 2_958_466
+            ? DateTime.FromOADate(numero + primoGiorno).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
             : numero == Math.Truncate(numero) ? grezzo
             : Math.Abs(numero) < 1e15 ? Math.Round((decimal)numero, 6).ToString("0.00####", Italiano)
             : grezzo;

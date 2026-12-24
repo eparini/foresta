@@ -29,13 +29,22 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
     /// <summary>Quello che serve a .NET per partire, e nient'altro.</summary>
     private static readonly string[] VariabiliUtili = ["PATH", "SystemRoot", "TEMP", "TMP", "HOME", "DOTNET_ROOT", "LANG", "LD_LIBRARY_PATH"];
 
+    /// <summary>Quanto il figlio aspetta il padre oltre il limite: di norma è il padre a fermarlo.</summary>
+    private static readonly TimeSpan Margine = TimeSpan.FromSeconds(10);
+
     private static readonly TimeSpan MassimaPartenza = TimeSpan.FromSeconds(30);
 
     private static readonly JsonSerializerOptions Formato = JsonSerializerOptions.Web;
 
     public async Task<TestoLocale> Leggi(string mime, Stream file, CancellationToken annulla)
     {
-        using var figlio = Process.Start(Avvio(mime)) ?? throw new InvalidOperationException("Processo non avviato");
+        using var figlio = Process.Start(Avvio(mime, Environment.ProcessId, limiti.Tempo + Margine)) ?? throw new InvalidOperationException("Processo non avviato");
+        return await Leggi(figlio, file, annulla);
+    }
+
+    /// <summary>Comunque vada, al ritorno il figlio è stato fermato.</summary>
+    internal async Task<TestoLocale> Leggi(Process figlio, Stream file, CancellationToken annulla)
+    {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
         try
         {
@@ -70,8 +79,9 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
     }
 
     /// <summary>Lato figlio: file da standard input, testo in JSON su standard output.</summary>
-    internal static async Task<int> Figlio(string mime)
+    internal static async Task<int> Figlio(string mime, int padre, TimeSpan massimo)
     {
+        new Thread(() => Sorveglia(padre, massimo)) { IsBackground = true }.Start();
         await using var uscita = Console.OpenStandardOutput();
         uscita.WriteByte(Partito);
         await uscita.FlushAsync();
@@ -86,6 +96,31 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
         {
             return e.Errore == ErroreElaborazione.FileProtetto ? UscitaProtetto : UscitaIlleggibile;
         }
+    }
+
+    /// <summary>
+    /// Se il worker muore nessuno ferma più il figlio: si ferma da solo quando non c'è più il padre, e
+    /// comunque dopo `massimo`. Un'uscita normale aspetterebbe un lettore che può essere bloccato.
+    /// </summary>
+    private static void Sorveglia(int padre, TimeSpan massimo)
+    {
+        try
+        {
+            using var processo = Process.GetProcessById(padre);
+            processo.WaitForExit(massimo);
+        }
+        catch (ArgumentException)
+        {
+            // Il padre è già morto.
+        }
+        catch (Exception)
+        {
+            // Non si riesce a sorvegliarlo: resta il limite di tempo.
+            Thread.Sleep(massimo);
+        }
+
+        using var questo = Process.GetCurrentProcess();
+        questo.Kill();
     }
 
     private static async Task AttendiPartenza(Process figlio, CancellationToken annulla)
@@ -108,7 +143,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
         throw new InvalidOperationException("Il processo di lettura non parte");
     }
 
-    private ProcessStartInfo Avvio(string mime)
+    internal ProcessStartInfo Avvio(string mime, int padre, TimeSpan massimo)
     {
         // Il programma può essere avviato con il suo eseguibile o con `dotnet Foresta.Worker.dll`.
         var libreria = typeof(LetturaIsolata).Assembly.Location;
@@ -129,6 +164,8 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
 
         avvio.ArgumentList.Add(Comando);
         avvio.ArgumentList.Add(mime);
+        avvio.ArgumentList.Add(padre.ToString(CultureInfo.InvariantCulture));
+        avvio.ArgumentList.Add(((int)massimo.TotalMilliseconds).ToString(CultureInfo.InvariantCulture));
         foreach (var nome in avvio.Environment.Keys.Except(VariabiliUtili, StringComparer.OrdinalIgnoreCase).ToList())
         {
             avvio.Environment.Remove(nome);
