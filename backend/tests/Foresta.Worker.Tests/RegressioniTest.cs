@@ -197,6 +197,103 @@ public class RegressioniTest
         Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
     }
 
+    /// <summary>F-PAG-01: soldi da ricevere, anche accanto a una frase di rito.</summary>
+    public static TheoryData<string> CreditiVeri =>
+    [
+        "Totale € 84,30\nImporto a\ntuo credito",
+        "Totale bolletta € 84,30\nLa bolletta è a credito: non deve pagare nulla",
+        "Totale € 84,30\nNota di credito, eventuale rimborso su richiesta",
+        "Nota di credito a storno di eventuali importi a credito\nTotale € 84,30",
+        "Eventuale nota di credito\nTotale € 84,30",
+        "Totale € 84,30\nEventuali rimborsi seguono altre regole. Questo importo è a Suo credito",
+        "Totale € 84,30\nIn caso di rimborso ritardato chiami il numero verde: il rimborso è già disposto",
+        "Totale € 84,30\nNon è necessario chiedere il rimborso: lo riceverà a credito",
+        "Totale € 84,30\nNon deve chiedere il rimborso, sarà rimborsato in automatico",
+        "Totale € 84,30\nPer eventuali dubbi sul rimborso chiami il numero verde",
+        "Totale € 84,30\nIn caso di domande sul Suo rimborso scriva a prova@example.com",
+        "Totale € 84,30\nNon è un importo da pagare ma un rimborso",
+        "Totale € 84,30\nNon risultano fatture insolute\nSaldo a credito",
+        "Non risultano altri importi\nTotale a credito\nTotale € 84,30",
+        "Totale € 84,30\nIl rimborso non è ancora stato accreditato",
+        "Rimborso del deposito cauzionale\nTotale € 84,30",
+        "Totale € 84,30\nRestituzione deposito: importo a Suo credito",
+        "Totale € 84,30\nLe rimborseremo il deposito",
+        "Rimborso spese mediche\nTotale € 84,30",
+        "Rimborso spese\nNota spese di dicembre\nTotale € 84,30",
+        "Totale € 84,30\nIl deposito sarà rimborsato con questo importo",
+        "Totale € 84,30\nRate scadute: non risultano\nRimborso",
+        "Totale € 84,30\nRimborso delle spese sanitarie sostenute",
+        "Totale € 84,30\nPuò chiedere il rimborso di € 84,30 allo sportello",
+        "Eventuale rimborso: € 84,30\nTotale € 84,30",
+        "Totale € 84,30\nLa Sua richiesta di rimborso è stata accolta",
+        "Totale € 84,30\nPer il rimborso non deve fare nulla",
+        "Totale € 84,30\nSomma rimborsata sul conto",
+        "Conguaglio a vostro credito\nTotale € 84,30",
+        "Totale € 84,30\nSaldo a credito del cliente",
+        "Accredito per rimborsi\nTotale € 84,30",
+        "Totale € 84,30\nL'importo a credito non è stato ancora rimborsato",
+        "Totale € 84,30\nSe non si presenta in banca il rimborso arriverà per posta",
+    ];
+
+    [Theory]
+    [MemberData(nameof(CreditiVeri))]
+    public void Un_credito_vero_si_chiede_anche_accanto_a_una_frase_di_rito(string testo)
+    {
+        var esito = Valuta(testo, "Totale € 84,30", 8430, null);
+        Assert.Null(esito.DatiEstratti.ImportoCentesimi);
+        Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
+    }
+
+    /// <summary>F-PAG-01: condizioni generali che nominano i rimborsi in un documento da pagare.</summary>
+    public static TheoryData<string> FrasiDiRito =>
+    [
+        "Eventuali rimborsi saranno disposti entro trenta giorni",
+        "Eventuali importi a credito saranno rimborsati con la prossima bolletta",
+        "Ogni eventuale importo a Suo credito sarà compensato",
+        "Un eventuale saldo a credito verrà compensato in bolletta",
+        "Eventuali somme a credito verranno accreditate",
+        "In caso di rimborso si usa lo stesso metodo di pagamento",
+        "In caso di importo a credito si procede alla compensazione",
+        "In caso di recesso il rimborso avviene entro quattordici giorni",
+        "In caso di annullamento non è previsto alcun rimborso",
+        "Il biglietto non è rimborsabile",
+        "Non è previsto alcun rimborso",
+        "Non sono previsti rimborsi",
+        "Non si effettuano rimborsi",
+        "La quota versata non sarà rimborsata",
+        "Eventuali richieste di rimborso vanno inviate per posta",
+        "Nessun rimborso è dovuto in caso di ritardo",
+        "Non si rimborsano i biglietti usati",
+        "Non risultano importi a credito",
+        "Non risultano rimborsi in corso",
+        "Non risulta alcun rimborso",
+        "Deposito cauzionale rimborsabile",
+        "Il deposito sarà rimborsato alla fine del contratto",
+        "Il deposito cauzionale verrà rimborsato alla cessazione",
+        "Il rimborso del deposito avviene alla cessazione del contratto",
+        "Per reclami e rimborsi scrivere a prova@example.com",
+        "Per informazioni sui rimborsi chiamare il numero verde",
+        "Per richieste di rimborso usare il modulo",
+        "Per chiedere il rimborso compilare il modulo",
+        "Può richiedere il rimborso entro un anno",
+        "Il cliente può chiedere il rimborso della quota non goduta",
+        "Rimborso spese di incasso compreso",
+        "Rimborso spese postali incluso",
+        "Contributo a titolo di rimborso spese",
+    ];
+
+    [Theory]
+    [MemberData(nameof(FrasiDiRito))]
+    public void Una_frase_di_rito_sui_rimborsi_non_fa_domande(string frase)
+    {
+        foreach (var testo in new[] { $"Totale € 84,30\n{frase}", $"{frase}\nTotale € 84,30" })
+        {
+            var esito = Valuta(testo, "Totale € 84,30", 8430, null);
+            Assert.Empty(esito.Domande);
+            Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
+        }
+    }
+
     /// <summary>Testo dopo l'importo e scadenza letta dal modello.</summary>
     public static TheoryData<string, string> ScadenzeAmbigue => new()
     {

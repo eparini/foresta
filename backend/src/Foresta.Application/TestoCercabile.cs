@@ -66,7 +66,7 @@ public sealed partial class TestoCercabile
             i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
         }
 
-        if (ImportiDaChiedere().IsMatch(this.testo))
+        if (ImportiDaChiedere().IsMatch(FraseDiRito().Replace(this.testo, " . ")))
         {
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
@@ -633,7 +633,33 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"^[^.;!?]*\bcent(?:esim[oi])?\b", RegexOptions.CultureInvariant)]
     private static partial Regex CentesimiDopo();
 
-    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" non conta.</summary>
+    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" e le frasi di rito non contano.</summary>
     [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di credito\b|rimbors)", RegexOptions.CultureInvariant)]
     private static partial Regex ImportiDaChiedere();
+
+    private const string Credito = "credito|(?:suo|tuo|vostro) credito";
+    private const string Uno = $"(?:(?:importo|somma|saldo|conguaglio) a (?:{Credito})|rimborso)";
+    private const string Molti = $"(?:(?:importi|somme|saldi|conguagli) a (?:{Credito})|rimborsi)";
+
+    /// <summary>
+    /// "Eventuali rimborsi", "non è rimborsabile", "per chiedere il rimborso": condizioni generali, non soldi da ricevere.
+    /// Si toglie solo la frase riconosciuta, così un credito vero lì accanto resta. Con un importo subito dopo non è di rito.
+    /// Le righe qui sono unite: singolare e plurale devono concordare, perché la fine di una riga non si leghi all'inizio di un'altra.
+    /// "Rimborso spese" da solo si chiede: su una nota spese sono soldi da ricevere.
+    /// </summary>
+    [GeneratedRegex(
+        @"\b(?:"
+        + $"eventuale {Uno}(?: (?:sara|verra) rimborsat[oa])?|eventuali (?:{Molti}|crediti|richieste di rimborso)(?: (?:saranno|verranno) rimborsat[ie])?"
+        + $"|in caso di (?:(?:recesso|annullamento|disdetta|reso|cancellazione|cessazione) il )?{Uno}"
+        + $"|non e (?:(?:previst|dovut|ammess)[oa] |possibile )?(?:alcun[oa]? |il |un[oa]? ){Uno}|non e (?:previsto|dovuto|ammesso) rimborso"
+        + "|non (?:e|sono) (?:a credito|rimborsabil[ei])|non si rimborsano?|non (?:sara|saranno|verra|verranno) rimborsat[oaie]|nessun rimborso"
+        + $"|non (?:sono|si) (?:(?:previst|dovut|ammess)[ie]|effettuano|accettano|riconoscono) {Molti}"
+        + $"|non risultano {Molti}|non risulta alcun[oa]? {Uno}"
+        + "|deposito (?:cauzionale )?(?:(?:e )?rimborsabile|(?:sara|verra) rimborsato(?! con\\b))|rimborso del deposito (?:cauzionale )?(?:avviene|avverra)"
+        + "|per (?:informazioni|reclami|richieste|cambi|resi) (?:e|o|su|sui|di) rimborsi|per richieste di rimborso"
+        + @"|(?<!\bnon [a-z ]{0,20})(?:ri)?chiedere (?:il |un )?rimborso"
+        + "|contributo a titolo di rimborso spese|rimborso spese (?:di )?(?:incasso|postali|spedizione|invio|bollo|bancarie|notifica|sollecito|riscossione|istruttoria)"
+        + @")\b(?! ?:? ?(?:di |pari a )?(?:€|eur|[0-9]+,[0-9]{2}))",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex FraseDiRito();
 }
