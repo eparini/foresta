@@ -47,7 +47,7 @@
     { "testo": "Fammi risentire il messaggio della nonna", "attesi": ["audio-nonna"] },
     { "testo": "Quanto paghiamo per la TV?", "attesi": ["abbonamento-tv"] },
     { "testo": "Quanto è alto il canone di casa?", "tipo": "contratto", "attesi": ["affitto"] },
-    { "testo": "Come disdico il pacchetto dei film?", "vettoriVeri": true, "attesi": ["abbonamento-tv"] },
+    { "testo": "Come disdico i film a pagamento?", "vettoriVeri": true, "attesi": ["abbonamento-tv"] },
     { "testo": "Entro quando dobbiamo avvisare se andiamo via dall'appartamento?", "vettoriVeri": true, "attesi": ["affitto"], "pagina": 2 },
     { "testo": "Chi chiamo se resto in panne?", "vettoriVeri": true, "attesi": ["assicurazione"], "pagina": 3 },
     { "testo": "Quanto spendiamo per il riscaldamento?", "vettoriVeri": true, "attesi": ["gas"] },
