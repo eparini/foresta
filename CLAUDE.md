@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti e aree. Mancano contenuti, catalogazione, cestino e tutta la parte Android. Contratto della fase 1 e design approvati il 23 dicembre 2026. `Catalogo` in `MainActivity` è provvisorio: lascia il posto all'accesso. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti e cestino. Android: accesso e famiglia. Mancano la catalogazione (worker) e i contenuti nell'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -76,6 +76,7 @@ Android, dalla cartella `android/`:
 
 ```
 ./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew connectedDebugAndroidTest           # con un emulatore acceso
 ```
 
 Contratto, dalla radice:
