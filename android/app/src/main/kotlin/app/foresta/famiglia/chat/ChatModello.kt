@@ -89,8 +89,11 @@ data class StatoChat(
 ) {
     val vuota get() = conversazioneId == null && messaggi.isEmpty() && arrivo == null
 
+    /** Da un altro telefono: sono personali, quindi l'ha tolta chi la guarda. Rileggerla non serve. */
+    val eliminata get() = (errore as? ErroreForesta.Rifiutato)?.codice == CodiceErrore.non_trovato
+
     /** Una conversazione prepara una risposta per volta. Una domanda non presa si può lasciar perdere. */
-    val puoChiedere get() = pronta && letta && (arrivo == null || arrivo.ferma)
+    val puoChiedere get() = pronta && letta && !eliminata && (arrivo == null || arrivo.ferma)
 
     /** Senza la domanda e la risposta in corso, che si mostrano a parte. */
     val visibili: List<Messaggio>

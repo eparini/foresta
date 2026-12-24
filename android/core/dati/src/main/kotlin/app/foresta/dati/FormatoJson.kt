@@ -97,10 +97,10 @@ val FormatoJson = Json {
             StatoMessaggio::class,
             DaTesto("StatoMessaggio", StatoMessaggio::value) { StatoMessaggio.decode(it) ?: StatoMessaggio.completo },
         )
-        // Su ciò che non si riconosce non si propone di decidere, né di pagare.
         contextual(TipoVoce::class, DaTesto("TipoVoce", TipoVoce::value) { TipoVoce.decode(it) ?: TipoVoce.evento })
-        contextual(StatoEvento::class, DaTesto("StatoEvento", StatoEvento::value) { StatoEvento.decode(it) ?: StatoEvento.scartato })
         contextual(TipoEvento::class, DaTesto("TipoEvento", TipoEvento::value) { TipoEvento.decode(it) ?: TipoEvento.evento })
+        // Su ciò che non si riconosce non si propone di decidere, né di pagare.
+        contextual(StatoEvento::class, DaTesto("StatoEvento", StatoEvento::value) { StatoEvento.decode(it) ?: StatoEvento.scartato })
         contextual(
             StatoPagamento::class,
             DaTesto("StatoPagamento", StatoPagamento::value) { StatoPagamento.decode(it) ?: StatoPagamento.scartato },

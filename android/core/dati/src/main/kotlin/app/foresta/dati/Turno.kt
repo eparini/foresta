@@ -2,6 +2,7 @@ package app.foresta.dati
 
 import app.foresta.contratto.apis.AccessoApi
 import app.foresta.contratto.apis.AreeApi
+import app.foresta.contratto.apis.CalendarioApi
 import app.foresta.contratto.apis.CestinoApi
 import app.foresta.contratto.apis.ChatApi
 import app.foresta.contratto.apis.ContenutiApi
@@ -9,6 +10,7 @@ import app.foresta.contratto.apis.FamigliaApi
 import app.foresta.contratto.apis.HomeApi
 import app.foresta.contratto.apis.InvitiApi
 import app.foresta.contratto.apis.NotificheApi
+import app.foresta.contratto.apis.PagamentiApi
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Membro
@@ -33,6 +35,8 @@ internal class Api(retrofit: Retrofit) {
     val contenuti: ContenutiApi = retrofit.create()
     val cestino: CestinoApi = retrofit.create()
     val chat: ChatApi = retrofit.create()
+    val calendario: CalendarioApi = retrofit.create()
+    val pagamenti: PagamentiApi = retrofit.create()
     val flusso: FlussoApi = retrofit.create()
     val home: HomeApi = retrofit.create()
     val notifiche: NotificheApi = retrofit.create()

@@ -66,6 +66,7 @@ import app.foresta.design.Forme
 import app.foresta.design.IconaVoce
 import app.foresta.design.Icone
 import app.foresta.design.Stili
+import app.foresta.design.componenti.Azione
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.DomandaChat
 import app.foresta.design.componenti.IconaSuFondo
@@ -75,6 +76,7 @@ import app.foresta.design.componenti.Riga
 import app.foresta.design.componenti.RigaErrore
 import app.foresta.design.componenti.RispostaChat
 import app.foresta.design.componenti.SchedaElenco
+import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
@@ -102,6 +104,7 @@ class AzioniChat(
     val riprova: () -> Unit,
     val richiedi: (Messaggio) -> Unit,
     val rileggi: () -> Unit,
+    val nuova: () -> Unit,
     val altri: () -> Unit,
     val proponi: (String) -> Unit,
 )
@@ -168,6 +171,7 @@ fun Chat(
             riprova = modello::riprova,
             richiedi = modello::richiedi,
             rileggi = modello::rileggi,
+            nuova = modello::nuova,
             altri = modello::altri,
             proponi = modello::proponi,
         ),
@@ -188,7 +192,7 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     azioni.indietro,
     azioni = { PulsanteIcona(Icone.cronologia, stringResource(R.string.chat_cronologia), azioni.cronologia) },
     avviso = {
-        if (stato.errore != null && stato.lettiAlle != null) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
+        if (stato.errore != null && stato.lettiAlle != null && !stato.eliminata) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
     },
     // Dal basso: chi è in fondo ci resta mentre la risposta cresce, chi è risalito a rileggere non viene spostato.
     dalBasso = true,
@@ -199,6 +203,9 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     },
 ) {
     val visibili = stato.visibili
+    if (stato.eliminata) {
+        blocco("eliminata") { StatoVuoto(stringResource(R.string.chat_eliminata), azione = Azione(stringResource(R.string.cronologia_nuova), azioni.nuova)) }
+    }
     stato.arrivo?.let { arrivo ->
         if (arrivo.interrotta) blocco("interrotta") { Interrotta(arrivo, azioni.riprova) }
         if (!arrivo.interrotta || arrivo.testo.isNotEmpty()) blocco(RISPOSTA) { RispostaInArrivo(arrivo, azioni.fonte) }
@@ -219,7 +226,7 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
         }
     }
     when {
-        !stato.letta -> if (stato.arrivo?.interrotta != false)
+        !stato.letta -> if (stato.arrivo?.interrotta != false && !stato.eliminata)
             blocco("attesa") { DatiMancanti(stato.errore, stato.leggo, azioni.rileggi) }
         stato.cursore != null -> piuVecchi(stato, azioni.altri)
         stato.vuota -> blocco("vuota") { Esempi(azioni.proponi) }
@@ -283,6 +290,8 @@ private fun fase(arrivo: InArrivo): Int = when {
     arrivo.cerca -> when (arrivo.strumento) {
         StrumentoChat.leggi_contenuto -> R.string.chat_leggo
         StrumentoChat.cerca_contenuti -> R.string.chat_cerco
+        StrumentoChat.cerca_eventi -> R.string.chat_cerco_eventi
+        StrumentoChat.cerca_pagamenti, StrumentoChat.somma_pagamenti -> R.string.chat_cerco_pagamenti
         null -> R.string.chat_lavoro
     }
     arrivo.testo.isNotEmpty() -> R.string.chat_scrivo

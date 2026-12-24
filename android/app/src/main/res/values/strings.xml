@@ -496,6 +496,8 @@
     <string name="chat_esempio_3">La bolletta della luce è aumentata rispetto a un anno fa?</string>
     <string name="chat_lavoro">Ci sto lavorando…</string>
     <string name="chat_cerco">Cerco tra i contenuti…</string>
+    <string name="chat_cerco_eventi">Guardo il calendario…</string>
+    <string name="chat_cerco_pagamenti">Guardo i pagamenti…</string>
     <string name="chat_leggo">Leggo un contenuto…</string>
     <string name="chat_scrivo">Scrivo la risposta…</string>
     <string name="chat_riprendo">Aspetto la risposta…</string>
@@ -515,6 +517,7 @@
     <string name="chat_non_disponibile">Adesso non posso rispondere. Riprova tra poco</string>
     <string name="chat_domanda_non_valida">Non posso leggere questa domanda. Prova a scriverla in un altro modo</string>
     <string name="chat_sparita">Questa conversazione è stata eliminata. Riprova e ne apro un’altra</string>
+    <string name="chat_eliminata">Hai eliminato questa conversazione</string>
     <string name="cronologia_sospese">Domande in sospeso</string>
     <string name="cronologia_sospesa_testo">Non ha ancora una risposta</string>
     <string name="cronologia_sospesa_elimina">Eliminare la domanda?</string>

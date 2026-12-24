@@ -104,6 +104,7 @@ class Foresta(
     val conversazioni = Conversazioni(this, pausa)
     val giornata = Giornata(this, this.copia, orologio)
     val avvisi = Avvisi(this)
+    val voci = Voci(this)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -278,7 +279,7 @@ class Foresta(
     }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
-    private suspend fun <T> aTurno(mio: Turno, operazione: suspend () -> T): T = mio.modifiche.withLock {
+    internal suspend fun <T> aTurno(mio: Turno, operazione: suspend () -> T): T = mio.modifiche.withLock {
         richiedi(mio)
         try {
             operazione()

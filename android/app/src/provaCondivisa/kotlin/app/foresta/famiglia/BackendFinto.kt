@@ -78,6 +78,7 @@ class BackendFinto : AutoCloseable {
     val contenuti = ContenutiFinti(this)
     val caricamenti = CaricamentiFinti(this)
     val chat = ChatFinta(this)
+    val voci = VociFinte(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
@@ -332,6 +333,7 @@ class BackendFinto : AutoCloseable {
             }
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
+        if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
         if (percorso[0] == "inviti") return rispostaInvito(percorso[1], percorso[2])
         val nucleo = famiglia ?: return problema(404, "non_trovato")
         if (percorso[0] == "contenuti" || percorso[0] == "cestino") return suiContenuti(r, percorso)
@@ -369,6 +371,7 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun crea(chiamata: String, r: RecordedRequest): MockResponse = when (chiamata) {
+        "POST eventi", "POST pagamenti" -> voci.esegui(r, listOf(chiamata.removePrefix("POST ")))
         "POST contenuti" ->
             json(ContenutoCreato.serializer(), ContenutoCreato(contenuti.crea(leggi(NuovoContenuto.serializer(), r)), null), 201)
         "POST famiglia" -> {
@@ -431,7 +434,10 @@ class BackendFinto : AutoCloseable {
                 Contenuto.serializer(),
                 contenuti.modifica(id!!, r.headers["If-Match"], leggi(ModificaContenuto.serializer(), r)),
             )
-            "DELETE contenuti/id" -> VUOTA.also { contenuti.elimina(id!!) }
+            "DELETE contenuti/id" -> VUOTA.also {
+                contenuti.elimina(id!!)
+                if (r.url.queryParameter("eliminaCollegati") == "true") voci.eliminaCon(id)
+            }
             "GET contenuti/id/file" -> json(
                 UrlLettura.serializer(),
                 UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
@@ -439,7 +445,7 @@ class BackendFinto : AutoCloseable {
             "POST contenuti/id/completa" -> json(Contenuto.serializer(), caricamenti.completa(id!!), 202)
             "POST contenuti/id/caricamento" -> json(Caricamento.serializer(), caricamenti.rinnova(id!!))
             "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)
-            "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!))
+            "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!).also { voci.ripristinaCon(id) })
             "DELETE cestino" -> MockResponse.Builder().code(202).build().also { contenuti.svuota() }
             else -> problema(404, "non_trovato")
         }
