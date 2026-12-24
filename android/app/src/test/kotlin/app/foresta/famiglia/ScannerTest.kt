@@ -110,7 +110,7 @@ class ScannerTest {
     }
 
     private fun coda() = runBlocking { app.dipendenze.caricamenti.file.first() }
-    private fun copie() = File(app.noBackupFilesDir, "caricamenti").walk().filter { it.isFile }.toList()
+    private fun copie() = File(app.noBackupFilesDir, "caricamenti").fileDentro()
     private fun scansioni() = scanner.cartella.list().orEmpty().toList()
     private fun avvisato() = app.dipendenze.avvisoScanner.segnaLetto(app.dipendenze.foresta.utente.value!!.utenteId)
 

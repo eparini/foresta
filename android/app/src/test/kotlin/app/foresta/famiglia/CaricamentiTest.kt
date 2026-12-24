@@ -103,7 +103,7 @@ class CaricamentiTest {
         return esiti
     }
 
-    private fun suDisco() = cartella.walk().filter { it.isFile }.toList()
+    private fun suDisco() = cartella.fileDentro()
 
     private fun creazioni() = finto.richieste.filter { it.method == "POST" && it.url.encodedPath == "/v1/contenuti" }
 
@@ -125,6 +125,16 @@ class CaricamentiTest {
         arrivato()
         assertEquals(1, creazioni().size)
         assertTrue(finto.richieste.none { "/carico/" in it.url.encodedPath && it.headers["Authorization"] != null })
+    }
+
+    /** Riscriverla può non riuscire, e il file si direbbe rifiutato per mancanza di spazio. */
+    @Test
+    fun `F-ACQ-02 la conferma di un invio si scrive una volta sola`() = prova {
+        val lotto = nuovoUlid(orologio)
+        aggiungi(file("uno"), lotto = lotto)
+        File(cartella, "$lotto.confermato.nuova").mkdirs() // Da qui non si scrive più.
+        aggiungi(file("due"), lotto = lotto)
+        assertEquals(List(2) { StatoCaricamento.IN_ATTESA }, stati())
     }
 
     @Test
@@ -664,7 +674,7 @@ class CaricamentiTest {
                     val contenuto = finto.contenuti.tutti.single()
                     assertEquals(a.membroId, contenuto.creatoDa.membroId)
                     assertEquals(listOf(contenuto.id), finto.caricamenti.accettati)
-                    assertEquals(0, dove.walk().count { it.isFile })
+                    assertEquals(0, dove.fileDentro().size)
                 }
             }
             finto.close()

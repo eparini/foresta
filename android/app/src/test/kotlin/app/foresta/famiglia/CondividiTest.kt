@@ -201,8 +201,9 @@ class CondividiTest {
     }
 
     private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes(atLeastOneRootRequired = false).size
+    /** Il limite serve solo a non restare appesi: nessuna prova misura il tempo. */
     private fun finche(motivo: String, condizione: () -> Boolean) {
-        val limite = System.nanoTime() + 10_000_000_000
+        val limite = System.nanoTime() + 30_000_000_000
         while (!condizione()) {
             shadowOf(app.mainLooper).idle()
             check(System.nanoTime() < limite) { "Non è successo: $motivo" }
@@ -236,7 +237,12 @@ class CondividiTest {
         val lavori = WorkManager.getInstance(app)
         fun pronto() = lavori.getWorkInfosForUniqueWork(LAVORO_CARICAMENTI).get().singleOrNull { it.state == WorkInfo.State.ENQUEUED }
         finche("lavoro in attesa") { pronto() != null }
-        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(pronto()!!.id)
+        // Quando si impara chi è dentro la coda pianifica da sola, anche tardi: un altro lavoro può prendere il posto di questo.
+        finche("lavoro partito") {
+            val lavoro = pronto()?.takeIf { it.runAttemptCount == 0 } ?: return@finche true
+            WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(lavoro.id)
+            false
+        }
     }
 
     /** Il lavoro di WorkManager, con noi al posto di Android quando chiede il primo piano. */
@@ -264,7 +270,7 @@ class CondividiTest {
     }
 
     private fun coda() = runBlocking { app.dipendenze.caricamenti.file.first() }
-    private fun copie() = File(app.noBackupFilesDir, "caricamenti").walk().filter { it.isFile }.toList()
+    private fun copie() = File(app.noBackupFilesDir, "caricamenti").fileDentro()
     private fun notifiche() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
     private fun titoli() = notifiche().map { it.extras.getString(Notification.EXTRA_TITLE) }
 

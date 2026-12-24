@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -111,8 +110,8 @@ class PercorsoArchivioTest {
     }
 
     private fun apri(scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), bozze, compose.activity)
-        compose.setContent {
+        val dipendenze = Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), bozze, compose.activity.application)
+        compose.activity.mostraSempre {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }
             }
@@ -428,6 +427,18 @@ class PercorsoArchivioTest {
         tocca("Riprova")
         aspetta("In attesa di lettura")
         assertEquals(StatoContenuto.in_elaborazione, backend.contenuti.tutti.single { it.titolo == "Foto scontrino" }.stato)
+    }
+
+    /** Un emulatore appena acceso cambia configurazione, e Android ricrea l'activity di prova. */
+    @Test
+    fun seLActivityVieneRicreataSiRestaDovEravamo() {
+        archivio()
+        apri()
+        tocca("Archivio")
+        aspetta("Persone")
+        compose.activityRule.scenario.recreate()
+        tocca("Bolletta della luce")
+        aspetta("Sposta nel cestino")
     }
 
     @Test

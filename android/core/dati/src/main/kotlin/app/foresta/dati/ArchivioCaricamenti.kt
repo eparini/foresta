@@ -118,7 +118,10 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
         sostituisci(voce(voce.id), cifrata)
     }
 
-    fun scriviConferma(lottoId: String) = sostituisci(conferma(lottoId), ByteArray(0))
+    /** Una volta basta: i file scelti insieme confermano lo stesso invio uno a uno. */
+    fun scriviConferma(lottoId: String) {
+        if (!conferma(lottoId).exists()) sostituisci(conferma(lottoId), ByteArray(0))
+    }
 
     private fun sostituisci(file: File, dati: ByteArray) {
         val nuova = File(file.path + ".nuova")

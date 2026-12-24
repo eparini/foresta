@@ -2,7 +2,6 @@ package app.foresta.famiglia
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -66,8 +65,8 @@ class PercorsoCompletoTest {
     fun chiudi() = backend.close()
 
     private fun apri(token: String? = "refresh", scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto(token)), google, BozzeFinte(), compose.activity)
-        compose.setContent {
+        val dipendenze = Dipendenze(backend.foresta(DepositoFinto(token)), google, BozzeFinte(), compose.activity.application)
+        compose.activity.mostraSempre {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }
             }

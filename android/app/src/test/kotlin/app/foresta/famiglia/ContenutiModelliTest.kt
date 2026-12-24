@@ -688,7 +688,7 @@ class ContenutiModelliTest {
             assertFalse(pronto.indirizzo.toString().contains("firma"))
         }
         val cartella = File(contesto.cacheDir, "aperti")
-        val copia = cartella.walk().single { it.isFile }
+        val copia = cartella.fileDentro().single()
         assertEquals("_bolletta.pdf", copia.name)
         assertEquals("contenuto inventato", copia.readText())
         modello.passato(false)
@@ -742,7 +742,7 @@ class ContenutiModelliTest {
         lente.countDown()
         finche("copia finita") { lavoro.isCompleted }
         assertTrue(runBlocking { lavoro.await() } is ErroreForesta.SessioneFinita)
-        assertTrue(File(contesto.cacheDir, "aperti").walk().none { it.isFile })
+        assertTrue(File(contesto.cacheDir, "aperti").fileDentro().isEmpty())
     }
 
     @Test
@@ -755,7 +755,7 @@ class ContenutiModelliTest {
         modello.fino()
         assertEquals(R.string.errore_rete, modello.azione.value.avviso)
         assertNull(modello.stato.value.pronto)
-        assertTrue(File(contesto.cacheDir, "aperti").walk().none { it.isFile })
+        assertTrue(File(contesto.cacheDir, "aperti").fileDentro().isEmpty())
     }
 
     @Test

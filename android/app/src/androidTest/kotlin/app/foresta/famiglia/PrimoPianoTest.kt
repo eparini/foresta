@@ -154,7 +154,7 @@ class PrimoPianoTest {
         Intent(Intent.ACTION_SEND).setClass(app, CondividiActivity::class.java).setType("*/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://com.example.altra/$nome")),
     )
-    private fun copie() = File(app.noBackupFilesDir, "caricamenti").walk().filter { it.isFile }.count()
+    private fun copie() = File(app.noBackupFilesDir, "caricamenti").fileDentro().size
     private fun chiuso() = finche("pannello chiuso") { quanti(hasText("Aggiungi a Foresta")) == 0 }
 
     @Test
@@ -177,7 +177,7 @@ class PrimoPianoTest {
     fun annullaNonAspettaUnAppBloccata() { // F-ACQ-15
         repeat(6) { // Più dei thread che le altre app possono tenere occupati.
             condividi("Bloccato")
-            finche("copia iniziata") { File(app.noBackupFilesDir, "caricamenti").walk().any { it.name == "dati" } }
+            finche("copia iniziata") { File(app.noBackupFilesDir, "caricamenti").fileDentro().any { it.name == "dati" } }
             tocca("Annulla")
             chiuso()
             finche("niente copie") { copie() == 0 }
