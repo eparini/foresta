@@ -86,6 +86,10 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
         }
     }
 
+    /** Una schermata può dirlo con parole sue. */
+    @StringRes
+    protected open fun testo(errore: ErroreForesta): Int? = testoDi(errore)
+
     private fun spiega(
         errore: ErroreForesta,
         continua: Boolean,
@@ -94,7 +98,7 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
     ) {
         if (errore is ErroreForesta.SessioneFinita && interrotta) return operazioni.segnala(Operazioni.INTERROTTA)
         if (rimedio(errore)) return
-        val testo = testoDi(errore) ?: return
+        val testo = testo(errore) ?: return
         when {
             davanti || !continua -> avvisa(testo)
             errore is ErroreForesta.EsitoIncerto -> segnala(testo) // Non si sa se è riuscita.

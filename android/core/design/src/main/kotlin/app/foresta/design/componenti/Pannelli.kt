@@ -35,6 +35,7 @@ class Azione(val testo: String, val premi: () -> Unit)
 /**
  * Una decisione da prendere. Una alla volta per schermata: DESIGN.md, regola 3.
  *
+ * @param nota ciò che conviene controllare prima di decidere.
  * @param abilitato falso mentre la scelta, o un'altra azione, è in corso.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -46,6 +47,7 @@ fun PannelloDecisione(
     modifier: Modifier = Modifier,
     alternative: List<Azione> = emptyList(),
     abilitato: Boolean = true,
+    nota: String? = null,
 ) {
     Column(
         modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.bosco).padding(16.dp),
@@ -54,6 +56,7 @@ fun PannelloDecisione(
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(origine, style = Stili.dettaglio, color = Colori.nebbia)
             Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione, color = Colori.carta)
+            if (nota != null) Text(nota, style = Stili.dettaglio, color = Colori.carta)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE, abilitato)

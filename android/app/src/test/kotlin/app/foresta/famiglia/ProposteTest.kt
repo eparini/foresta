@@ -1,0 +1,140 @@
+package app.foresta.famiglia
+
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.StatoEvento
+import app.foresta.contratto.models.StatoPagamento
+import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.proposte.EsitoProposta
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.proposte.Scelta
+import app.foresta.famiglia.proposte.daMostrare
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ProposteTest {
+    @get:Rule
+    val banco = Banco()
+    private val voci get() = banco.backend.voci
+    private val sara = membro('S', "Sara", Colore.sole)
+    private val oggi = LocalDate.of(2026, 12, 25)
+    private val modello by lazy { ProposteModello(banco.foresta, banco.operazioni) }
+    private val esito get() = modello.stato.value.esito
+
+    private fun evento() = Proposta.DiEvento(voci.aggiungiEvento("Recita", oggi.plusDays(3), "16:30", da = nota()))
+    private fun nota() = banco.backend.contenuti.aggiungi("Recita lunedì", Categoria.nota)
+    private fun fattura(fornitore: String = "Idraulico inventato") =
+        Proposta.DiPagamento(voci.aggiungiPagamento("Riparazione", 12_000, oggi.plusDays(9), fornitore, da = banco.backend.contenuti.aggiungi("Fattura")))
+
+    private fun decidi(proposta: Proposta, scelta: Scelta) {
+        modello.decidi(proposta, scelta)
+        banco.fino(modello)
+    }
+
+    @Test
+    fun `F-CAL-03 si conferma, sparisce subito e si annulla`() {
+        banco.entra(sara)
+        val proposta = evento()
+        decidi(proposta, Scelta.CALENDARIO)
+        assertEquals(StatoEvento.confermato, voci.evento(proposta.id).stato)
+        assertEquals(emptyList<Proposta>(), modello.stato.value.daMostrare(listOf(proposta)))
+        modello.annulla()
+        banco.fino(modello)
+        assertNull(esito)
+        val dopo = voci.evento(proposta.id)
+        assertEquals(StatoEvento.proposto, dopo.stato)
+        // Tornata da decidere è una versione nuova: si rivede.
+        assertEquals(1, modello.stato.value.daMostrare(listOf(Proposta.DiEvento(dopo))).size)
+    }
+
+    @Test
+    fun `F-PAG-02 ogni scelta arriva al server con il suo esito`() {
+        banco.entra(sara)
+        val stati = listOf(Scelta.DA_PAGARE, Scelta.PAGATO, Scelta.SCARTA).map { scelta ->
+            fattura().also { decidi(it, scelta) }.let { voci.pagamento(it.id).stato }
+        }
+        assertEquals(listOf(StatoPagamento.da_pagare, StatoPagamento.pagato, StatoPagamento.scartato), stati)
+    }
+
+    @Test
+    fun `F-PAG-05 l'abbinamento segna pagato l'altro, e annullarlo riporta tutti e due com'erano`() {
+        banco.entra(sara)
+        val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val ricevuta = fattura()
+        assertEquals(bolletta.id, ricevuta.pagamento.abbinabileA)
+        decidi(ricevuta, Scelta.ABBINA)
+        assertEquals(StatoPagamento.pagato, voci.pagamento(bolletta.id).stato)
+        assertEquals(StatoPagamento.scartato, voci.pagamento(ricevuta.id).stato)
+        modello.annulla()
+        banco.fino(modello)
+        assertNull(modello.azione.value.avviso)
+        assertEquals(StatoPagamento.da_pagare, voci.pagamento(bolletta.id).stato)
+        assertNull(voci.pagamento(bolletta.id).ricevuta)
+        assertEquals(StatoPagamento.proposto, voci.pagamento(ricevuta.id).stato)
+    }
+
+    @Test
+    fun `F-HOM-05 se ha già deciso un altro si vede la sua decisione, senza errore e senza Annulla`() {
+        banco.entra(sara)
+        val proposta = evento()
+        voci.cambiaEvento(proposta.id) { copy(stato = StatoEvento.scartato, decisione = voci.decisione(Autore(sara.id, "Sara"))) }
+        decidi(proposta, Scelta.CALENDARIO)
+        val adesso = (esito as EsitoProposta.GiaDecisa).proposta as Proposta.DiEvento
+        assertEquals("Sara", adesso.evento.decisione!!.membro.nome)
+        assertNull(modello.azione.value.avviso)
+        modello.annulla()
+        assertTrue(!modello.azione.value.inCorso)
+        assertEquals(StatoEvento.scartato, voci.evento(proposta.id).stato)
+    }
+
+    @Test
+    fun `F-CAL-03 una proposta cambiata non si conferma senza riguardarla`() {
+        banco.entra(sara)
+        val proposta = evento()
+        voci.cambiaEvento(proposta.id) { copy(ora = "18:00") }
+        decidi(proposta, Scelta.CALENDARIO)
+        assertEquals(StatoEvento.proposto, voci.evento(proposta.id).stato)
+        assertEquals(R.string.proposta_cambiata, modello.azione.value.avviso)
+        assertNull(esito)
+    }
+
+    @Test
+    fun `Annulla dopo che un altro ha cambiato l'evento lo dice, e la seconda volta riesce`() {
+        banco.entra(sara)
+        val proposta = evento()
+        decidi(proposta, Scelta.CALENDARIO)
+        voci.cambiaEvento(proposta.id) { copy(ora = "18:00") }
+        modello.annulla()
+        banco.fino(modello)
+        assertEquals(R.string.proposta_cambiata, modello.azione.value.avviso)
+        assertEquals(StatoEvento.confermato, voci.evento(proposta.id).stato)
+        modello.annulla()
+        banco.fino(modello)
+        assertEquals(StatoEvento.proposto, voci.evento(proposta.id).stato)
+        assertNull(esito)
+    }
+
+    @Test
+    fun `F-NUC-08 la decisione di chi è uscito non si vede a chi entra`() {
+        banco.entra(sara)
+        val proposta = evento()
+        val lente = CountDownLatch(1)
+        banco.backend.modifiche = lente
+        modello.decidi(proposta, Scelta.CALENDARIO)
+        banco.finche("partita") { banco.backend.inAttesa == 1 }
+        banco.cambiaPersona()
+        lente.countDown()
+        banco.fino(modello)
+        assertNull(esito)
+    }
+}
