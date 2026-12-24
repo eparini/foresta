@@ -3,6 +3,9 @@ package app.foresta.dati
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Problema
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import kotlinx.serialization.SerializationException
 import retrofit2.Response
 
@@ -10,7 +13,14 @@ import retrofit2.Response
 sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     open val codice: CodiceErrore? get() = null
 
-    class ReteAssente(causa: IOException) : ErroreForesta(causa)
+    class ReteAssente(causa: IOException) : ErroreForesta(causa) {
+        /** Il server non è stato raggiunto: di sicuro non ha eseguito nulla. */
+        internal val nonPartita =
+            causa is ConnectException || causa is UnknownHostException || causa is NoRouteToHostException
+    }
+
+    /** Creazione di cui si è persa la risposta, anche al secondo tentativo: può esserci oppure no. */
+    class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
 
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()

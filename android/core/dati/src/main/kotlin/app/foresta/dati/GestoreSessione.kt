@@ -76,6 +76,11 @@ internal class GestoreSessione(
         tolte
     }
 
+    /** La sessione risultava scaduta, ma è finita per scelta di chi la usava. */
+    fun nonScaduta() = synchronized(serratura) {
+        if (_stato.value is StatoSessione.Assente) _stato.value = StatoSessione.Assente(scaduta = false)
+    }
+
     /**
      * Chiude sul server una sessione già tolta da qui. Bloccante: se un rinnovo è in corso lo
      * aspetta, perché il token da revocare è quello che ne esce.

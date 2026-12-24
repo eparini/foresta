@@ -165,7 +165,7 @@ class MembroModello(
 
     fun rimuovi() {
         val seStesso = id == foresta.lettura.value.dati?.io?.membroId
-        esegui {
+        esegui(chiudeSessione = seStesso) {
             foresta.rimuoviMembro(id)
             // La sessione è già chiusa: senza dirlo sembrerebbe un errore.
             if (seStesso) segnala(R.string.uscito_testo, R.string.uscito_titolo)

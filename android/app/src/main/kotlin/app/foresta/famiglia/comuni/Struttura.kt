@@ -56,6 +56,7 @@ import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Icone
 import app.foresta.design.Stili
+import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.FasciaSuperiore
 import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.RigaErrore
@@ -280,7 +281,7 @@ fun DialogoConferma(
     chiudi: () -> Unit,
 ) = AlertDialog(
     onDismissRequest = chiudi,
-    confirmButton = { ConfermaDistruttiva(conferma, confermabile) { chiudi(); confermato() } },
+    confirmButton = { AzioneDistruttiva(conferma, { chiudi(); confermato() }, abilitata = confermabile) },
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
     text = { Text(testo, Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco) },
@@ -307,19 +308,6 @@ fun FinestraAvviso(avviso: AvvisoGenerale, chiudi: () -> Unit) = AlertDialog(
     shape = Forme.scheda,
     containerColor = Colori.carta,
 )
-
-/** Come `AzioneDistruttiva` del design, che non si può disattivare. */
-@Composable
-private fun ConfermaDistruttiva(testo: String, abilitata: Boolean, premi: () -> Unit) = Box(
-    Modifier
-        .clip(CircleShape)
-        .clickable(enabled = abilitata, role = Role.Button, onClick = premi)
-        .heightIn(min = 48.dp)
-        .padding(horizontal = 18.dp, vertical = 8.dp),
-    contentAlignment = Alignment.Center,
-) {
-    Text(testo, style = Stili.voce, color = if (abilitata) Colori.bacca else Colori.muschio, textAlign = TextAlign.Center)
-}
 
 /** Icona, titolo e testo a tutta altezza su fondo alba: accesso, invito, attesa. */
 @Composable

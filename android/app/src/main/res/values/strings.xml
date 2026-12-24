@@ -29,6 +29,9 @@
     <string name="errore_invito_non_valido">L’invito è scaduto o è stato revocato. Chiedine un altro</string>
     <string name="errore_gia_presente">Questa email è già in famiglia o ha già un invito in attesa</string>
     <string name="modifica_fallita">La modifica non è riuscita</string>
+    <string name="modifica_interrotta">Una modifica è rimasta in sospeso</string>
+    <string name="modifica_interrotta_testo">La sessione è finita mentre era in corso. Quando rientri, controlla se è arrivata.</string>
+    <string name="errore_esito_incerto">Non sappiamo se la modifica è arrivata. Controlla prima di rifarla</string>
     <string name="errore_troppe_aree">Al massimo 50 aree, archiviate comprese. Puoi rinominare una di quelle che non usi</string>
     <string name="errore_nome_area">C’è già un’area con questo nome, magari archiviata</string>
     <string name="errore_area_protetta">Altro non si può archiviare</string>

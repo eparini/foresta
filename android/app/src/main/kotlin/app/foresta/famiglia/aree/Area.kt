@@ -121,9 +121,10 @@ class AreaModello(
 
     fun sposta(passi: Int) = esegui {
         val partenza = base ?: return@esegui
-        foresta.ordinaAree(aree().attive().spostata(partenza.id, passi).map { it.id })
-        // Spostarla ne cambia l'etag, ma non è una modifica altrui: il nome in corso resta valido.
-        riparti(partenza)
+        foresta.ordinaAree { aree -> aree.attive().spostata(partenza.id, passi).map { it.id } }
+        // Spostarla ne cambia solo l'etag. Se è cambiato altro è stato qualcun altro: si resta alla
+        // versione di partenza, e salvare darà un conflitto.
+        attuale()?.let { if (it.copy(etag = partenza.etag) == partenza) base = it }
     }
 }
 

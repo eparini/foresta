@@ -246,13 +246,11 @@ class PercorsoCompletoTest {
     @Test
     fun unaConfermaDuranteUnAltraAzioneNonSiPerde() { // F-NUC-10
         apriAree()
-        // Il server ha spostato l'area e si vede, ma la rilettura del nucleo non finisce.
-        backend.letture = CountDownLatch(1)
+        backend.modifiche = CountDownLatch(1)
         tocca("Sposta giù")
-        aspetta("2 di 6")
         scorriETocca("Archivia l’area")
         compose.onNode(pulsanteConferma("Archivia l’area")).assertIsNotEnabled()
-        backend.letture.countDown()
+        backend.modifiche.countDown()
         conferma("Archivia l’area")
         aspetta("Archiviate")
         assertTrue(backend.famiglia!!.aree.single { it.nome == "Casa" }.archiviata)

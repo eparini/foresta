@@ -145,7 +145,7 @@ fun Radice(dipendenze: Dipendenze) {
         is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice::aggiornaSeVecchi) }
     }
     val avvisi by operazioni.avvisi.collectAsStateWithLifecycle()
-    avvisi.firstOrNull()?.let { FinestraAvviso(it, operazioni::letto) }
+    avvisi.firstOrNull()?.let { avviso -> FinestraAvviso(avviso) { operazioni.letto(avviso) } }
 }
 
 @Composable

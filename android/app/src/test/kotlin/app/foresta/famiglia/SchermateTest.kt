@@ -248,7 +248,7 @@ class SchermateTest(private val scala: Float) {
     fun `Aree con archiviate`() {
         val famiglia = dati.famiglia!!
         val aree = famiglia.aree.map { if (it.nome == "Auto") it.copy(archiviata = true) else it }
-        verifica { AreeContenuto(Lettura(dati.copy(famiglia = famiglia.copy(aree = aree))), null, fermo, {}, {}, {}, {}) }
+        verifica { AreeContenuto(Lettura(dati.copy(famiglia = famiglia.copy(aree = aree))), null, fermo, {}, {}, {}, { _, _ -> }) }
         compose.onNodeWithText("Archiviate").assertIsDisplayed()
     }
 

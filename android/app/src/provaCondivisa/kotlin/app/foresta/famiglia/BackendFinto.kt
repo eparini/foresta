@@ -62,9 +62,9 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var offline = false
 
-    /** La richiesta è eseguita, ma la risposta si perde: una volta sola. */
+    /** Quante delle prossime modifiche sono eseguite, ma con la risposta persa. */
     @Volatile
-    var perdiProssimaRisposta = false
+    var rispostePerse = 0
 
     /** Finché non arriva a zero le letture aspettano, come con una rete lenta. */
     @Volatile
@@ -99,8 +99,8 @@ class BackendFinto : AutoCloseable {
         if (offline) return caduta
         richieste += request
         val risposta = rispondi(request)
-        if (perdiProssimaRisposta && request.method != "GET" && "auth/" !in request.url.encodedPath) {
-            perdiProssimaRisposta = false
+        if (rispostePerse > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+            rispostePerse--
             return caduta
         }
         return risposta
@@ -160,6 +160,18 @@ class BackendFinto : AutoCloseable {
     @Synchronized
     fun cambiaAltrove(id: String, cambia: Membro.() -> Membro) = aggiorna {
         copy(membri = membri.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
+    }
+
+    /** Un altro amministratore cambia un'area. */
+    @Synchronized
+    fun cambiaAreaAltrove(id: String, cambia: Area.() -> Area) = aggiorna {
+        copy(aree = aree.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
+    }
+
+    /** Come quando un altro amministratore rimuove chi sta usando l'app. */
+    @Synchronized
+    fun revocaSessione() {
+        sessione = null
     }
 
     private fun rispondi(r: RecordedRequest): MockResponse {

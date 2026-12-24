@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,20 +84,16 @@ class Foresta(
     private fun retrofit(client: OkHttpClient) =
         Retrofit.Builder().baseUrl(indirizzo).client(client).addConverterFactory(formato).build()
 
-    /**
-     * Una operazione alla volta: una lettura lenta non deve cancellare una modifica più recente.
-     * Cambia a ogni chiusura della sessione: ciò che era in corso non deve toccare la seguente né
-     * farla aspettare.
-     */
+    /** Cambia a ogni chiusura della sessione: ciò che era in corso non deve toccare la seguente né farla aspettare. */
     @Volatile
-    private var turno = Mutex()
+    private var turno = Turno()
     private val sessione = GestoreSessione(retrofit(clientBase).create(), deposito) {
-        turno = Mutex()
+        turno = Turno()
         _lettura.value = Lettura()
     }
 
-    /** Le sessioni da chiudere sul server dopo l'uscita da questo telefono. */
-    private val congedi = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Ciò che nessuno aspetta: riletture dopo una modifica e sessioni da chiudere sul server dopo l'uscita. */
+    private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Una coda propria: le richieste ferme ad aspettare un rinnovo non devono togliergli il posto.
     private val autenticato = retrofit(
@@ -117,7 +114,7 @@ class Foresta(
     /** Immediato: la sessione sul server si chiude dopo e, senza rete, scadrà da sola. */
     suspend fun esci() {
         val tolte = withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) } ?: return
-        congedi.launch {
+        ambito.launch {
             try {
                 sessione.congeda(tolte) { accesso, refresh -> con(accesso).esci(RefreshToken(refresh)).code() }
             } catch (_: IOException) {
@@ -146,100 +143,138 @@ class Foresta(
             attuale.dati?.lettiAlle?.isAfter(orologio.instant() - Duration.ofSeconds(30)) == true
         if (seVecchi && recenti) return
         try {
-            aTurno { rileggi(it, conConteggi = true) }
+            rileggi(turno, conConteggi = true)
         } catch (_: ErroreForesta) {
             // Già in `lettura`.
         }
     }
 
     suspend fun creaFamiglia(chiave: String, corpo: NuovaFamiglia) = aTurno {
-        chiamaERileggi(it) { famiglie.creaFamiglia(chiave, corpo) }
-        rileggi(it, conConteggi = true) // Serve il proprio profilo aggiornato. Se manca la rete, ripetere con la stessa chiave è sicuro.
+        crea(it) { famiglie.creaFamiglia(chiave, corpo) }
+        rileggiNelTurno(it, conConteggi = true) // Serve il proprio profilo aggiornato. Se manca la rete, ripetere con la stessa chiave è sicuro.
     }
 
     suspend fun accettaInvito(id: String) = aTurno {
         chiamaERileggi(it) { inviti.accettaInvito(id) }
-        rileggi(it, conConteggi = true)
+        rileggiNelTurno(it, conConteggi = true)
     }
 
     suspend fun rifiutaInvito(id: String) = aTurno {
         chiamaERileggi(it) { inviti.rifiutaInvito(id) }
-        rileggi(it)
+        rileggiNelTurno(it)
     }
 
-    suspend fun creaMembro(chiave: String, corpo: NuovoMembro): Membro =
-        cambia({ famiglie.creaMembro(chiave, corpo) }) { copy(membri = membri.con(it, Membro::id)) }
+    suspend fun creaMembro(chiave: String, corpo: NuovoMembro): Membro = cambia { mio ->
+        crea(mio) { famiglie.creaMembro(chiave, corpo) }
+            .also { applica(mio) { copy(membri = membri.con(it, Membro::id)) } }
+    }
 
-    suspend fun modificaMembro(id: String, etag: String, corpo: ModificaMembro): Membro =
-        cambia({ famiglie.modificaMembro(id, etag, corpo) }) { copy(membri = membri.con(it, Membro::id)) }
+    /** @param etag della versione da cui è partito chi modifica. Vale anche se dopo sono cambiate solo cose sue. */
+    suspend fun modificaMembro(id: String, etag: String, corpo: ModificaMembro): Membro = cambia { mio ->
+        val attuale = mio.etagAttuale(id, etag)
+        chiamaERileggi(mio) { famiglie.modificaMembro(id, attuale, corpo) }
+            .also { applica(mio, mia = Versione(id, attuale)) { copy(membri = membri.con(it, Membro::id)) } }
+    }
 
     /** Chi rimuove sé stesso esce anche dall'app: il server ha già revocato la sessione. */
     suspend fun rimuoviMembro(id: String) {
         if (id == lettura.value.dati?.io?.membroId) {
-            aTurno {
-                chiamaERileggi(it) { famiglie.rimuoviMembro(id) }
-                withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) }
-            }
+            rimuoviSeStesso(id)
         } else {
-            cambia({ famiglie.rimuoviMembro(id) }) { copy(membri = membri.filter { m -> m.id != id }) }
+            cambia { mio ->
+                chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
+                applica(mio) {
+                    copy(membri = membri.filter { it.id != id }, inviti = inviti.filter { it.membroId != id })
+                }
+            }
         }
     }
 
-    suspend fun creaInvito(chiave: String, corpo: NuovoInvito): Invito =
-        cambia({ inviti.creaInvito(chiave, corpo) }) { copy(inviti = inviti.con(it, Invito::id)) }
+    private suspend fun rimuoviSeStesso(id: String) = aTurno { mio ->
+        try {
+            chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
+            withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) }
+        } catch (e: ErroreForesta.ReteAssente) {
+            mio.uscitaIncerta = true
+            throw e
+        } catch (e: ErroreForesta.SessioneFinita) {
+            // Al secondo tentativo vuol dire che il primo era arrivato.
+            if (!mio.uscitaIncerta) throw e
+            sessione.nonScaduta()
+        }
+    }
 
-    suspend fun revocaInvito(id: String): Unit =
-        cambia({ inviti.revocaInvito(id) }) { copy(inviti = inviti.filter { i -> i.id != id }) }
+    suspend fun creaInvito(chiave: String, corpo: NuovoInvito): Invito = cambia { mio ->
+        crea(mio) { inviti.creaInvito(chiave, corpo) }
+            .also { applica(mio) { copy(inviti = inviti.con(it, Invito::id)) } }
+    }
 
-    suspend fun creaArea(chiave: String, corpo: NuovaArea): Area =
-        cambia({ aree.creaArea(chiave, corpo) }) { copy(aree = aree.con(it, Area::id)) }
+    suspend fun revocaInvito(id: String): Unit = cambia { mio ->
+        chiamaERileggi(mio) { inviti.revocaInvito(id) }
+        applica(mio) { copy(inviti = inviti.filter { it.id != id }) }
+    }
 
-    suspend fun modificaArea(id: String, etag: String, corpo: ModificaArea): Area =
-        cambia({ aree.modificaArea(id, etag, corpo) }) { copy(aree = aree.con(it, Area::id)) }
+    suspend fun creaArea(chiave: String, corpo: NuovaArea): Area = cambia { mio ->
+        crea(mio) { aree.creaArea(chiave, corpo) }
+            .also { applica(mio) { copy(aree = aree.con(it, Area::id)) } }
+    }
 
-    /** @param ids tutte le aree attive, nell'ordine voluto. */
-    suspend fun ordinaAree(ids: List<String>): List<Area> =
-        cambia({ aree.ordinaAree(OrdineAree(ids.toSet())) }) { copy(aree = it) }
+    /** @param etag come in [modificaMembro]. */
+    suspend fun modificaArea(id: String, etag: String, corpo: ModificaArea): Area = cambia { mio ->
+        val attuale = mio.etagAttuale(id, etag)
+        chiamaERileggi(mio) { aree.modificaArea(id, attuale, corpo) }
+            .also { applica(mio, mia = Versione(id, attuale)) { copy(aree = aree.con(it, Area::id)) } }
+    }
 
     /**
-     * Applica la risposta alla copia locale e poi rilegge: una modifica può cambiare anche altre
-     * risorse, e i loro etag. Se la rilettura fallisce la modifica è comunque riuscita.
+     * @param ordine dalle aree com'è il nucleo quando tocca a questa modifica, agli id di tutte quelle
+     * attive nell'ordine voluto: così due spostamenti di fila si sommano.
      */
-    private suspend fun <T> cambia(chiamata: suspend () -> Response<T>, applica: Famiglia.(T) -> Famiglia): T =
-        aTurno { mio ->
-            val esito = chiamaERileggi(mio, chiamata)
-            pubblica(mio) { copy(dati = dati?.copy(famiglia = dati.famiglia?.applica(esito))) }
-            try {
-                rileggi(mio)
-            } catch (_: ErroreForesta) {
-                // Già in `lettura`.
-            }
-            esito
-        }
+    suspend fun ordinaAree(ordine: (List<Area>) -> List<String>): List<Area> = cambia { mio ->
+        val ids = ordine(_lettura.value.dati?.famiglia?.aree.orEmpty())
+        chiamaERileggi(mio) { aree.ordinaAree(OrdineAree(ids.toSet())) }.also { applica(mio) { copy(aree = it) } }
+    }
+
+    /**
+     * Chi modifica applica la risposta alla copia locale. Poi si rilegge, senza farlo aspettare: una
+     * modifica può cambiare anche altre risorse, e i loro etag.
+     */
+    private suspend fun <T> cambia(modifica: suspend (Turno) -> T): T {
+        val mio = turno
+        return aTurno(mio, modifica).also { rileggiDopo(mio) }
+    }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
-    private suspend fun <T> aTurno(operazione: suspend (Mutex) -> T): T {
-        val mio = turno
-        return mio.withLock {
-            richiedi(mio)
+    private suspend fun <T> aTurno(mio: Turno = turno, operazione: suspend (Turno) -> T): T = mio.modifiche.withLock {
+        richiedi(mio)
+        try {
             operazione(mio)
+        } finally {
+            mio.versione++
         }
     }
 
-    private fun richiedi(mio: Mutex) {
+    private fun richiedi(mio: Turno) {
         if (turno !== mio) throw ErroreForesta.SessioneFinita()
     }
 
-    private fun pubblica(mio: Mutex, cambia: Lettura.() -> Lettura) =
+    private fun pubblica(mio: Turno, cambia: Lettura.() -> Lettura) =
         _lettura.update { if (turno === mio) it.cambia() else it }
 
+    private fun applica(mio: Turno, mia: Versione? = null, cambia: Famiglia.() -> Famiglia) {
+        val prima = _lettura.value.dati?.famiglia ?: return
+        val dopo = prima.cambia()
+        mio.confronta(prima, dopo, mia)
+        pubblica(mio) { copy(dati = dati?.copy(famiglia = dopo)) }
+    }
+
     /** Un rifiuto dice spesso che la copia locale è vecchia (412, 404, 409, 410): si rilegge subito. */
-    private suspend fun <T> chiamaERileggi(mio: Mutex, chiamata: suspend () -> Response<T>): T = try {
+    private suspend fun <T> chiamaERileggi(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
         chiama(chiamata)
     } catch (e: ErroreForesta.Rifiutato) {
         if (e.stato in 403..412) {
             try {
-                rileggi(mio)
+                rileggiNelTurno(mio)
             } catch (_: ErroreForesta) {
                 // Conta l'errore di partenza.
             }
@@ -247,15 +282,60 @@ class Foresta(
         throw e
     }
 
-    private suspend fun rileggi(mio: Mutex, conConteggi: Boolean = false) {
+    /** Se la risposta si perde riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
+    private suspend fun <T> crea(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
+        chiamaERileggi(mio, chiamata)
+    } catch (prima: ErroreForesta.ReteAssente) {
+        withContext(Dispatchers.IO) { delay(PAUSA) }
+        richiedi(mio)
+        try {
+            chiamaERileggi(mio, chiamata)
+        } catch (dopo: ErroreForesta) {
+            val certo = when (dopo) {
+                is ErroreForesta.ReteAssente -> prima.nonPartita && dopo.nonPartita
+                is ErroreForesta.Rifiutato -> prima.nonPartita || dopo.stato < 500
+                is ErroreForesta.SessioneFinita -> true
+                else -> prima.nonPartita
+            }
+            if (certo) throw dopo
+            rileggiDopo(mio)
+            throw ErroreForesta.EsitoIncerto(dopo)
+        }
+    }
+
+    private fun rileggiDopo(mio: Turno) {
+        ambito.launch {
+            try {
+                rileggi(mio)
+            } catch (_: ErroreForesta) {
+                // Già in `lettura`: si riprova alla prossima schermata.
+            }
+        }
+    }
+
+    /** Non fa aspettare le modifiche: se intanto ce n'è stata una, ciò che ha letto può essere vecchio e rilegge. */
+    private suspend fun rileggi(mio: Turno, conConteggi: Boolean = false) = mio.letture.withLock {
+        leggendo(mio) {
+            do {
+                val versione = mio.versione
+                val letti = leggi(conConteggi)
+                val validi = mio.modifiche.withLock {
+                    (versione == mio.versione).also { if (it) sostituisci(mio, letti) }
+                }
+            } while (!validi)
+        }
+    }
+
+    /** Per chi ha già il turno. */
+    private suspend fun rileggiNelTurno(mio: Turno, conConteggi: Boolean = false) =
+        leggendo(mio) { sostituisci(mio, leggi(conConteggi)) }
+
+    private suspend fun leggendo(mio: Turno, lettura: suspend () -> Unit) {
         richiedi(mio)
         // Senza dati un nuovo tentativo mostra il caricamento; con i dati resta l'avviso di prima.
         pubblica(mio) { copy(inCorso = true, errore = errore.takeIf { dati != null }) }
         try {
-            val io = chiama { accesso.leggiIo() }
-            val famiglia = if (io.membroId == null) null else chiama { famiglie.leggiFamiglia() }
-            val conteggi = if (conConteggi && famiglia != null) leggiConteggi() else _lettura.value.dati?.conteggi
-            pubblica(mio) { Lettura(Dati(io, famiglia, conteggi, orologio.instant())) }
+            lettura()
         } catch (e: ErroreForesta) {
             pubblica(mio) { copy(errore = e) }
             throw e
@@ -264,10 +344,80 @@ class Foresta(
         }
     }
 
+    private suspend fun leggi(conConteggi: Boolean): Dati {
+        val io = chiama { accesso.leggiIo() }
+        val famiglia = if (io.membroId == null) null else chiama { famiglie.leggiFamiglia() }
+        val conteggi = if (conConteggi && famiglia != null) leggiConteggi() else _lettura.value.dati?.conteggi
+        return Dati(io, famiglia, conteggi, orologio.instant())
+    }
+
+    private fun sostituisci(mio: Turno, letti: Dati) {
+        mio.confronta(_lettura.value.dati?.famiglia, letti.famiglia)
+        pubblica(mio) { Lettura(letti) }
+    }
+
     private suspend fun leggiConteggi(): Conteggi? = try {
         chiama { contenuti.leggiConteggi() }
     } catch (_: ErroreForesta) {
         null
+    }
+}
+
+private const val PAUSA = 1_000L
+
+private class Versione(val id: String, val etag: String)
+
+/** Il lavoro di una sessione. Tranne [versione] in lettura, si usa solo con [modifiche]. */
+private class Turno {
+    /** Una modifica alla volta. */
+    val modifiche = Mutex()
+
+    /** Una rilettura alla volta: l'ultima partita è anche l'ultima pubblicata. */
+    val letture = Mutex()
+
+    /** Quante modifiche sono finite. */
+    @Volatile
+    var versione = 0
+
+    /** Si è chiesto di uscire dalla famiglia, ma la risposta si è persa. */
+    var uscitaIncerta = false
+
+    /**
+     * Per ogni risorsa, gli etag vecchi che valgono come quello attuale: da allora sono cambiate solo
+     * cose decise qui, o soltanto l'etag. Se ci ha messo mano qualcun altro l'elenco si svuota, e chi
+     * era partito da un etag vecchio riceve il suo 412.
+     */
+    private val superati = HashMap<String, MutableSet<String>>()
+    private val attuali = HashMap<String, String>()
+
+    fun etagAttuale(id: String, etag: String): String = attuali[id]?.takeIf { etag in superati[id].orEmpty() } ?: etag
+
+    /** @param mia la versione che il server ha appena accettato di sostituire con la nostra. */
+    fun confronta(prima: Famiglia?, dopo: Famiglia?, mia: Versione? = null) {
+        confronta(prima?.membri, dopo?.membri, mia, Membro::id, Membro::etag) { copy(etag = it) }
+        confronta(prima?.aree, dopo?.aree, mia, Area::id, Area::etag) { copy(etag = it) }
+    }
+
+    private fun <T> confronta(
+        prima: List<T>?,
+        dopo: List<T>?,
+        mia: Versione?,
+        id: (T) -> String,
+        etag: (T) -> String,
+        conEtag: T.(String) -> T,
+    ) {
+        val vecchie = prima.orEmpty().associateBy(id)
+        dopo.orEmpty().forEach { nuova ->
+            val vecchia = vecchie[id(nuova)] ?: return@forEach
+            if (etag(vecchia) == etag(nuova)) return@forEach
+            val nostra = mia != null && mia.id == id(nuova) && mia.etag == etag(vecchia)
+            if (nostra || vecchia.conEtag(etag(nuova)) == nuova) {
+                superati.getOrPut(id(nuova), ::HashSet) += etag(vecchia)
+            } else {
+                superati.remove(id(nuova))
+            }
+            attuali[id(nuova)] = etag(nuova)
+        }
     }
 }
 
