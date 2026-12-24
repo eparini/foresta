@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +35,8 @@ import org.robolectric.Shadows.shadowOf
 /** F-CHA-02, F-SEZ-04. */
 @RunWith(RobolectricTestRunner::class)
 class VisoreTest {
+    @get:Rule
+    val cartelle = CartelleCondivise()
     private val backend = BackendFinto()
     private lateinit var foresta: Foresta
     private val contesto get() = RuntimeEnvironment.getApplication()
@@ -155,8 +158,10 @@ class VisoreTest {
         finche("copiato") { !modello.azione.value.inCorso }
         val copia = File(contesto.cacheDir, "aperti").fileDentro().single()
         assertEquals("bolletta.pdf" to "contenuto inventato", copia.name to copia.readText())
-        // FileProvider confronta i percorsi con "/": vedi ContenutiModelliTest.
-        if (File.separatorChar == '/') assertEquals("application/pdf", modello.stato.value.pronto!!.mime)
+        if (CartelleCondivise.funzionano) {
+            assertNull(modello.azione.value.avviso)
+            assertEquals("application/pdf", modello.stato.value.pronto!!.mime)
+        }
         schermata.clear()
         finche("visore svuotato") { visore.fileDentro().isEmpty() }
         assertTrue("l'altra app la sta leggendo", copia.exists())
