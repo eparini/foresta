@@ -85,7 +85,7 @@ class ModelliTest {
         runBlocking { foresta.avvia() }
         val modello = AccessoModello(foresta, operazioni, google) {}
         mapOf(
-            EsitoGoogle.Annullato to R.string.accesso_annullato,
+            EsitoGoogle.NonCompletato to R.string.accesso_non_completato,
             EsitoGoogle.NessunAccount to R.string.accesso_nessun_account,
             EsitoGoogle.NonDisponibile to R.string.accesso_non_disponibile,
             EsitoGoogle.ReteAssente to R.string.errore_rete,

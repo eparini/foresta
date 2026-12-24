@@ -65,7 +65,7 @@ class AccessoModello(
                 ricordaNome(esito.nome)
                 foresta.accedi(esito.idToken)
             }
-            EsitoGoogle.Annullato -> avvisa(R.string.accesso_annullato)
+            EsitoGoogle.NonCompletato -> avvisa(R.string.accesso_non_completato)
             EsitoGoogle.NessunAccount -> avvisa(R.string.accesso_nessun_account)
             EsitoGoogle.NonDisponibile -> avvisa(R.string.accesso_non_disponibile)
             EsitoGoogle.ReteAssente -> avvisa(R.string.errore_rete)
