@@ -145,9 +145,9 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         return new RispostaScritta($"In «{scelto.Contenuto.Titolo}» leggo: {riga}", evidenza, [new FonteScritta(scelto.Contenuto.Id, pagina)]);
     }
 
-    /// <summary>Il più pertinente, o il più recente se la domanda dice "ultimo".</summary>
+    /// <summary>Il più pertinente, o il più recente dei primi tre se la domanda dice "ultimo".</summary>
     private static Trovato Scelto(string domanda, IReadOnlyList<Trovato> trovati) => Ultimo().IsMatch(domanda)
-        ? trovati.MaxBy(t => t.Contenuto.Data ?? t.Contenuto.AggiuntoIl, StringComparer.Ordinal)!
+        ? trovati.Take(3).MaxBy(t => t.Contenuto.Data ?? t.Contenuto.AggiuntoIl, StringComparer.Ordinal)!
         : trovati[0];
 
     private static IReadOnlyList<Trovato>? Trovati(string esito) => Leggi<Ricerca>(esito)?.Trovati;

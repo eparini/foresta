@@ -20,7 +20,16 @@
     { "id": "lavatrice", "titolo": "Garanzia lavatrice", "tipo": "garanzia", "data": "2025-06-18", "aree": ["area-casa"], "pagine": ["Lavatrice modello Schiuma 7. Garanzia di 24 mesi dalla data di acquisto. Conservare lo scontrino."] },
     { "id": "caldaia", "titolo": "Manutenzione caldaia", "tipo": "ricevuta", "data": "2026-10-20", "aree": ["area-casa"], "pagine": ["Controllo annuale della caldaia e prova fumi. Prossima manutenzione a ottobre 2027. Totale 95,00 euro."] },
     { "id": "affitto", "titolo": "Contratto di locazione", "tipo": "contratto", "data": "2024-09-01", "aree": ["area-casa"], "pagine": ["Contratto di affitto quattro anni più quattro. Canone mensile 750,00 euro.", "Il conduttore può recedere con preavviso di sei mesi tramite raccomandata."] },
-    { "id": "pediatra", "titolo": "Referto del pediatra", "tipo": "referto", "data": "2026-12-08", "persone": ["Giulia"], "aree": ["area-salute"], "pagine": ["Giulia: faringite. Riposo per tre giorni e terapia antibiotica come da ricetta. Controllo tra una settimana."] }
+    { "id": "pediatra", "titolo": "Referto del pediatra", "tipo": "referto", "data": "2026-12-08", "persone": ["Giulia"], "aree": ["area-salute"], "pagine": ["Giulia: faringite. Riposo per tre giorni e terapia antibiotica come da ricetta. Controllo tra una settimana."] },
+    { "id": "foto-contatore", "titolo": "Foto del contatore dell'acqua", "tipo": "altro", "data": "2026-11-30", "aree": ["area-casa"], "riassunto": "Quadrante di un contatore in cantina, numeri poco leggibili.", "pagine": [] },
+    { "id": "foto-recita", "titolo": "IMG 4471", "tipo": "altro", "data": "2026-12-19", "persone": ["Giulia"], "aree": ["area-altro"], "riassunto": "Bambini vestiti da pastori su un palco addobbato.", "pagine": [] },
+    { "id": "audio-nonna", "titolo": "Messaggio vocale della nonna", "tipo": "altro", "data": "2026-12-05", "aree": ["area-altro"], "pagine": [] },
+    { "id": "volantino-farmacia", "titolo": "Volantino farmacia", "tipo": "altro", "data": "2026-12-12", "aree": ["area-altro"], "pagine": ["Farmacia Inventata: offerte di Natale. Crema mani 4,90 euro, termometro 9,90 euro. Fino al 31 dicembre."] },
+    { "id": "ricetta-torta", "titolo": "Ricetta della torta di mele", "tipo": "nota", "data": "2026-12-14", "aree": ["area-altro"], "pagine": ["Quattro mele, tre uova, farina e zucchero. Da comprare: mele e lievito. Cuocere quaranta minuti."] },
+    { "id": "circolare-sciopero", "titolo": "Sciopero del personale della scuola", "tipo": "circolare", "data": "2026-12-03", "aree": ["area-scuola"], "pagine": ["Circolare n. 14. Venerdì 11 dicembre 2026 la scuola potrebbe restare chiusa. I genitori verifichino l'apertura al mattino."] },
+    { "id": "garanzia-aspirapolvere", "titolo": "Garanzia aspirapolvere", "tipo": "garanzia", "data": "2026-01-15", "aree": ["area-casa"], "pagine": ["Aspirapolvere Ciclone Finto. Garanzia di 24 mesi. Conservare lo scontrino."] },
+    { "id": "preventivo-caldaia", "titolo": "Preventivo caldaia nuova", "tipo": "altro", "data": "2026-11-20", "aree": ["area-casa"], "pagine": ["Sostituzione della caldaia con un modello a condensazione. Totale 2.400,00 euro. Preventivo valido 60 giorni."] },
+    { "id": "abbonamento-tv", "titolo": "Abbonamento TV", "tipo": "contratto", "data": "2026-08-01", "aree": ["area-casa"], "pagine": ["Pacchetto cinema e sport, 14,90 euro al mese. Disdetta con trenta giorni di anticipo."] }
   ],
   "domande": [
     { "spec": 1, "testo": "Quando è la festa della scuola?", "attesi": ["festa-scuola"] },
@@ -33,6 +42,17 @@
     { "testo": "Quanto preavviso serve per lasciare la casa in affitto?", "attesi": ["affitto"], "pagina": 2 },
     { "testo": "La lavatrice è ancora in garanzia?", "attesi": ["lavatrice"] },
     { "testo": "Quando va rifatto il controllo della caldaia?", "attesi": ["caldaia"] },
-    { "testo": "Che cosa ha detto il pediatra?", "attesi": ["pediatra"] }
+    { "testo": "Che cosa ha detto il pediatra?", "attesi": ["pediatra"] },
+    { "testo": "Dov’è la foto del contatore?", "attesi": ["foto-contatore"] },
+    { "testo": "Fammi risentire il messaggio della nonna", "attesi": ["audio-nonna"] },
+    { "testo": "Quanto paghiamo per la TV?", "attesi": ["abbonamento-tv"] },
+    { "testo": "Quanto è alto il canone di casa?", "tipo": "contratto", "attesi": ["affitto"] },
+    { "testo": "Come disdico il pacchetto dei film?", "vettoriVeri": true, "attesi": ["abbonamento-tv"] },
+    { "testo": "Entro quando dobbiamo avvisare se andiamo via dall'appartamento?", "vettoriVeri": true, "attesi": ["affitto"], "pagina": 2 },
+    { "testo": "Chi chiamo se resto in panne?", "vettoriVeri": true, "attesi": ["assicurazione"], "pagina": 3 },
+    { "testo": "Quanto spendiamo per il riscaldamento?", "vettoriVeri": true, "attesi": ["gas"] },
+    { "testo": "Che malattia aveva la bambina?", "vettoriVeri": true, "attesi": ["pediatra"] },
+    { "testo": "Le immagini dello spettacolo di Natale", "vettoriVeri": true, "attesi": ["foto-recita"] },
+    { "testo": "Quanto ci è costato l'occhialaio?", "vettoriVeri": true, "attesi": ["spesa-oculista"] }
   ]
 }

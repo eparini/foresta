@@ -11,7 +11,9 @@ I casi sono 46, con ogni tipo di documento.
 
 ## Ricerca
 
-`ricerca.json` contiene documenti inventati di una famiglia e domande con i documenti attesi, comprese le domande 1, 3 e 5 di SPEC 4.5 (campo `spec`). `persona`, `tipo`, `area`, `dal` e `al` sono i filtri che la chat passerebbe a `cerca_contenuti`; `pagina` è quella da citare.
+`ricerca.json` contiene documenti inventati di una famiglia e domande con i documenti attesi, comprese le domande 1, 3 e 5 di SPEC 4.5 (campo `spec`). `persona`, `tipo`, `area`, `dal` e `al` sono i filtri che la chat passerebbe a `cerca_contenuti`; `pagina` è quella da citare. Tra i documenti ce ne sono di disturbo, con le stesse parole di quelli giusti, e tre senza testo (`pagine` vuoto): due fotografie, con il `riassunto`, e un audio.
+
+Le domande con `"vettoriVeri": true` usano sinonimi: non hanno parole utili in comune con il documento atteso. I vettori simulati non possono trovarlo, quindi in automatico si fanno e si stampano, ma non contano né per l'esito né per l'MRR. Sono le prime da guardare con i vettori veri.
 
 `RicercaTest.Le_domande_di_prova_trovano_il_documento_giusto` indicizza tutto, cerca e scrive il posto di ogni documento atteso e l'MRR: la media, sulle domande, di 1 diviso il posto del primo documento atteso. Serve a confrontare due versioni della ricerca:
 
