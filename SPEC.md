@@ -433,16 +433,17 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "stato": "proposto",
   "tipo": "evento",
   "titolo": "Festa di Natale della scuola",
-  "inizio": "2026-12-18T16:30:00",
-  "fine": null,
-  "interaGiornata": false,
+  "giorno": "2026-12-18",
+  "ora": "16:30",
+  "giornoFine": null,
+  "oraFine": null,
   "fusoOrario": "Europe/Rome",
   "ripetizione": null,
   "personeIds": ["01JFRG…"],
   "areeIds": ["area-scuola"],
   "contenutoId": "01JFRX…",
-  "pagamentoId": null,
   "citazione": "festa venerdì 18 alle 16.30",
+  "dataCerta": false,
   "decisoDa": null,
   "decisoIl": null,
   "eliminatoIl": null
@@ -450,7 +451,9 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 ```
 
 - `stato`: `proposto`, `confermato`, `scartato`.
-- `tipo`: `evento`, `scadenza`, `pagamento`, `promemoria`.
+- `tipo`: `evento`, `scadenza`, `promemoria`. Le scadenze dei pagamenti in calendario non sono eventi: si calcolano dal pagamento, così le due voci non possono divergere.
+- Senza `ora` dura l'intera giornata. `dataCerta` è falso se la data è stata dedotta, per esempio "venerdì prossimo": l'app invita a controllarla.
+- Una ripetizione vale per tutta la serie: niente eccezioni per una sola ricorrenza [A]. Il 31 e il 29 febbraio, dove non esistono, diventano l'ultimo giorno del mese.
 - L'orario locale con fuso evita errori al cambio dell'ora legale.
 
 ### 7.6 Pagamento
@@ -481,6 +484,11 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 ```
 
 Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e correggibile, così i totali per area non contano due volte lo stesso importo.
+
+- Un pagamento ha sempre un importo. Finché quello del documento è in dubbio non nasce nessuna proposta.
+- I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
+- Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
+- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare.
 
 ---
 
@@ -653,11 +661,13 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /contenuti/{id}/riprova` | Nuova elaborazione |
 | `DELETE /contenuti/{id}`, `POST /contenuti/{id}/ripristina` | Cestino |
 | `DELETE /cestino` | Svuota il cestino |
-| `GET /eventi`, `POST /eventi`, `PATCH/DELETE /eventi/{id}` | Calendario |
-| `POST /eventi/{id}/conferma`, `POST /eventi/{id}/scarta` | Proposte |
-| `GET /pagamenti`, `POST /pagamenti`, `PATCH/DELETE /pagamenti/{id}` | Pagamenti |
-| `POST /pagamenti/{id}/conferma`, `/scarta`, `/pagato` | Stato |
-| `PUT /pagamenti/{id}/ricevuta` | Collega ricevuta |
+| `GET /calendario` | Eventi, ricorrenze e scadenze dei pagamenti in un intervallo |
+| `POST /eventi`, `GET/PATCH/DELETE /eventi/{id}`, `POST /eventi/{id}/ripristina` | Eventi |
+| `POST /eventi/{id}/conferma`, `/scarta`, `/riproponi` | Proposte e annullamento |
+| `GET/POST /pagamenti`, `GET/PATCH/DELETE /pagamenti/{id}`, `POST /pagamenti/{id}/ripristina` | Pagamenti |
+| `POST /pagamenti/{id}/conferma`, `/scarta`, `/riproponi` | Proposte, abbinamento e annullamento |
+| `PUT/DELETE /pagamenti/{id}/pagato` | Pagato o da pagare |
+| `PUT/DELETE /pagamenti/{id}/ricevuta` | Collega o scollega la ricevuta |
 | `GET /pagamenti/riepilogo` | Totali per area, fornitore, periodo |
 | `GET/POST /liste`, `PATCH/DELETE /liste/{id}` | Liste |
 | `PUT/DELETE /liste/{id}/voci/{voceId}` | Voci, con identificativo creato dall'app |
@@ -666,12 +676,15 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /conversazioni/{id}/messaggi` | Risposta in streaming (SSE) |
 | `POST /azioni/{id}/conferma`, `/annulla` | Azioni proposte dalla chat |
 | `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Token Firebase |
+| `GET /notifiche/{id}` | Dettagli di una notifica ricevuta |
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
 
 **Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione` (dalla fase 4), `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
 
-Confermare un evento di tipo `pagamento` e confermare il pagamento collegato sono la stessa operazione, eseguita in una transazione applicativa idempotente: le due voci non devono mai divergere.
+Una decisione su una proposta vale per tutti: ripeterla non cambia nulla, una diversa risponde `409 gia_deciso`. Confermare un pagamento con scadenza lo mostra anche in calendario, senza creare un evento.
+
+Eliminare un evento o un pagamento si annulla per 30 giorni, poi la cancellazione è definitiva. Non compaiono nella schermata Cestino, che elenca i contenuti [A].
 
 ---
 
@@ -688,7 +701,8 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
-- **Token Firebase** non validi vengono eliminati.
+- **Token Firebase** non validi vengono eliminati. Uscire dalla sessione elimina il dispositivo.
+- **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
 - **Briefing:** le voci sono scelte dal codice. Il modello può scrivere solo la frase introduttiva; se fallisce, si usa un testo fisso.
 - Il briefing si ricalcola anche su richiesta quando i dati sono cambiati.
 
