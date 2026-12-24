@@ -35,7 +35,7 @@ public sealed class ServizioFamiglia(
         var utenteId = chi.Utente.Id;
         var adesso = orologio.GetUtcNow();
         var famigliaId = await deposito.Riserva(utenteId, richiesta, "creaFamiglia", adesso, annulla);
-        var membroId = Identificativo.DaChiave($"{famigliaId}:creatore");
+        var membroId = IdCreatore(famigliaId);
 
         return await Ripetizioni.SuConflitto(async () =>
         {
@@ -90,10 +90,14 @@ public sealed class ServizioFamiglia(
         var tutti = (await membri).Select(m => m.Valore).ToList();
         return new Nucleo(
             (await famiglia)?.Valore ?? throw new RegolaViolata("non_trovato"),
-            [.. (await membri).Where(m => m.Valore.RimossoIl is null).OrderBy(m => m.Valore.Id, StringComparer.Ordinal)],
+            [.. (await membri).Where(m => m.Valore.RimossoIl is null)
+                .OrderBy(m => m.Valore.Id != IdCreatore(famigliaId)).ThenBy(m => m.Valore.Id, StringComparer.Ordinal)],
             [.. (await inviti).Select(i => i.Valore).Where(i => i.Aperto(tutti, adesso)).OrderBy(i => i.Id, StringComparer.Ordinal)],
             [.. (await aree).OrderBy(a => a.Valore.Ordine)]);
     }
+
+    /// <summary>Non è ordinato nel tempo come gli altri: negli elenchi chi ha creato il nucleo va messo per primo.</summary>
+    private static string IdCreatore(string famigliaId) => Identificativo.DaChiave($"{famigliaId}:creatore");
 
     /// <summary>F-NUC-06.</summary>
     public async Task<Documento<Membro>> CreaMembro(

@@ -190,6 +190,7 @@ public class InvitiTest(Ambiente ambiente)
             await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => bruno.Ok(Post, $"/v1/inviti/{invito["id"]}/accetta")));
         }
 
+        Assert.Equal("Anna", (string)(await anna.Famiglia())["membri"]![0]!["nome"]!);
         var id = (string)(await anna.Famiglia())["membri"]!.AsArray().First(m => (string)m!["ruolo"]! == "membro")!["id"]!;
         await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => anna.Ok(HttpMethod.Delete, $"/v1/famiglia/membri/{id}")));
         Assert.Equal(8, (await anna.Famiglia())["membri"]!.AsArray().Count);

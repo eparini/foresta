@@ -307,7 +307,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
 | `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; impronte dei file in arrivo, TTL 1 ora (campo `tipo`) |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -350,6 +350,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "testo": null,
   "file": {
     "nomeOriginale": "bolletta.pdf",
+    "versione": "01JFRV…",
     "mime": "application/pdf",
     "byte": 182340,
     "sha256": "…",
@@ -377,6 +378,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 - `stato`: `in_caricamento`, `in_elaborazione`, `da_verificare`, `pronto`, `errore`. Il cestino è dato da `eliminatoIl`, così il ripristino recupera lo stato precedente.
 - `visibilita` vale sempre `famiglia` nella versione 1. Esiste per evitare una migrazione futura.
 - `testo` contiene il testo delle note; per i file il testo sta in `testo.json`.
+- `file.versione` indica quale copia verificata è l'originale (7.1).
+- `caricamentoScadeIl`: fine dell'ultimo URL di scrittura. Fino ad allora un proprio caricamento in corso conta come doppione (F-ACQ-10).
 
 ### 7.4 Frammento
 
