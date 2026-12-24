@@ -26,16 +26,28 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
     override fun leggi(): String? {
         val salvato = preferenze.getString(VOCE, null) ?: return null
         return try {
-            val dati = Base64.decode(salvato, Base64.NO_WRAP)
-            val cifrario = Cipher.getInstance(TRASFORMAZIONE)
-            cifrario.init(Cipher.DECRYPT_MODE, chiave(), GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
-            cifrario.doFinal(dati, BYTE_VETTORE, dati.size - BYTE_VETTORE).decodeToString()
+            decifra(salvato)
         } catch (_: Exception) { // Il tipo cambia da un telefono all'altro: ProviderException, KeyStoreException…
-            // Chiave persa o dato rovinato: non si recupera, si torna all'accesso.
-            cancella()
-            eliminaChiave()
-            null
+            Thread.sleep(PAUSA)
+            decifraOElimina(salvato)
         }
+    }
+
+    /** Un guasto passeggero del Keystore non vale un nuovo accesso: si elimina solo al secondo. */
+    private fun decifraOElimina(salvato: String): String? = try {
+        decifra(salvato)
+    } catch (_: Exception) {
+        // Chiave persa o dato rovinato: non si recupera, si torna all'accesso.
+        cancella()
+        eliminaChiave()
+        null
+    }
+
+    private fun decifra(salvato: String): String {
+        val dati = Base64.decode(salvato, Base64.NO_WRAP)
+        val cifrario = Cipher.getInstance(TRASFORMAZIONE)
+        cifrario.init(Cipher.DECRYPT_MODE, chiave(), GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
+        return cifrario.doFinal(dati, BYTE_VETTORE, dati.size - BYTE_VETTORE).decodeToString()
     }
 
     override fun scrivi(token: String) = try {
@@ -85,5 +97,6 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
         const val TRASFORMAZIONE = "AES/GCM/NoPadding"
         const val BIT_ETICHETTA = 128
         const val BYTE_VETTORE = 12
+        const val PAUSA = 100L
     }
 }
