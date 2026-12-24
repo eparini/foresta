@@ -5,6 +5,7 @@
     <!-- Comuni -->
     <string name="annulla">Annulla</string>
     <string name="chiudi">Chiudi</string>
+    <string name="continua">Continua</string>
     <string name="salva">Salva</string>
     <string name="nome">Nome</string>
     <string name="colore">Colore</string>
@@ -399,6 +400,19 @@
     <string name="togli_file">Togli</string>
     <string name="sblocca_titolo">Sblocca per aprire</string>
     <string name="scelti_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Sceglili dopo.</string>
+    <string name="scansiona">Scansiona un documento</string>
+    <string name="scansiona_pagine">Una o più pagine</string>
+    <string name="scansiona_apro">Apro lo scanner…</string>
+    <string name="scansione_nome">Scansione %1$s.pdf</string>
+    <string name="scansione_illeggibile">Non riesco a leggere la scansione. Prova a rifarla</string>
+    <string name="scanner_avviso">Prima di scansionare</string>
+    <string name="scanner_avviso_testo">Lo scanner è di Google. Le pagine si elaborano sul telefono e Google non le riceve. Riceve però dati tecnici sul telefono e su come funziona lo scanner. Poi il PDF arriva in Foresta come ogni altro file.</string>
+    <string name="scanner_non_supportato">Lo scanner non va su questo telefono</string>
+    <string name="scanner_non_supportato_testo">Serve più memoria di quella che ha. Puoi aggiungere una foto del documento.</string>
+    <string name="scanner_non_pronto">Lo scanner non è ancora pronto</string>
+    <string name="scanner_non_pronto_testo">Google Play Services deve finire di scaricarlo, o va aggiornato. Riprova tra poco, oppure aggiungi una foto del documento.</string>
+    <string name="scanner_non_riuscito">Lo scanner non ha funzionato</string>
+    <string name="scanner_non_riuscito_testo">Non ho ricevuto nessuna pagina. Riprova, oppure aggiungi una foto del documento.</string>
     <string name="foto_o_file">Foto o file</string>
     <string name="aggiungi_suggerimento">Da WhatsApp e dalle altre app puoi usare Condividi e scegliere Foresta.</string>
     <plurals name="esci_in_sospeso">

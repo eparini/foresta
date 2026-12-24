@@ -1,11 +1,16 @@
 package app.foresta.famiglia.nucleo
 
+import android.app.Activity
+import android.content.IntentSender
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -35,8 +42,11 @@ import app.foresta.dati.Fermo
 import app.foresta.dati.FileInCarico
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Lettura
+import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoCaricamento
+import app.foresta.dati.StatoSessione
 import app.foresta.dati.Turno
+import app.foresta.dati.Utente
 import app.foresta.dati.nuovoUlid
 import app.foresta.design.Colori
 import app.foresta.design.Forme
@@ -48,15 +58,21 @@ import app.foresta.design.componenti.SchedaElenco
 import app.foresta.famiglia.Dipendenze
 import app.foresta.famiglia.R
 import app.foresta.famiglia.caricamento.AzioniCarico
+import app.foresta.famiglia.caricamento.AzioniScanner
+import app.foresta.famiglia.caricamento.EsitoScansione
+import app.foresta.famiglia.caricamento.FinestraScanner
 import app.foresta.famiglia.caricamento.MostraAvanzamento
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
+import app.foresta.famiglia.caricamento.Preparazione
 import app.foresta.famiglia.caricamento.RigaCarico
 import app.foresta.famiglia.caricamento.RigaRifiutata
 import app.foresta.famiglia.caricamento.Rifiutato
+import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.caricamento.accettabili
 import app.foresta.famiglia.caricamento.chiediNotifiche
 import app.foresta.famiglia.caricamento.copiaDa
+import app.foresta.famiglia.caricamento.rememberScanner
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
@@ -65,7 +81,10 @@ import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.RigaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.statoElenco
+import java.io.File
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +92,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * @property file quelli in coda: di un file caricato si vede già il contenuto.
@@ -84,10 +104,15 @@ data class StatoAggiungi(
     val copio: Int = 0,
     val rifiutati: List<Rifiutato> = emptyList(),
     val oltre: Boolean = false,
+    val scanner: StatoScanner = StatoScanner.FERMO,
 )
 
 /** F-ACQ-02, F-ACQ-14. Qui chi sceglie un file ha già detto di aggiungerlo. */
-class AggiungiModello(private val dipendenze: Dipendenze) : ViewModel() {
+class AggiungiModello(
+    private val dipendenze: Dipendenze,
+    private val salvato: SavedStateHandle,
+) : ViewModel() {
+    private val foresta = dipendenze.foresta
     private val coda = dipendenze.caricamenti
     private val _stato = MutableStateFlow(StatoAggiungi())
     val stato: StateFlow<StatoAggiungi> = combine(_stato, coda.file, coda.coda) { stato, file, coda ->
@@ -123,9 +148,103 @@ class AggiungiModello(private val dipendenze: Dipendenze) : ViewModel() {
     fun riprova() = nellaCoda { riprova(it) }
     fun togli(file: FileInCarico) = nellaCoda { togli(it, file.id) }
 
+    /** Chi ha toccato Scansiona, finché lo scanner non ha finito. */
+    private var richiesta: Pair<Turno, Utente>? = null
+
+    /** F-ACQ-07. */
+    fun scansiona() {
+        if (_stato.value.scanner != StatoScanner.FERMO) return
+        val utente = foresta.utente.value ?: return mostra(StatoScanner.NON_RIUSCITO)
+        richiesta = foresta.turno to utente
+        mostra(if (dipendenze.avvisoScanner.letto(utente.utenteId)) StatoScanner.APRO else StatoScanner.AVVISO)
+    }
+
+    fun continuaScansione() {
+        val (_, utente) = richiesta ?: return chiudiScanner()
+        if (_stato.value.scanner != StatoScanner.AVVISO) return
+        dipendenze.avvisoScanner.segnaLetto(utente.utenteId)
+        mostra(StatoScanner.APRO)
+    }
+
+    fun chiudiScanner() = mostra(StatoScanner.FERMO)
+
+    private fun mostra(scanner: StatoScanner) = _stato.update { it.copy(scanner = scanner) }
+
+    /** Con [StatoScanner.APRO]. Si può interrompere e ripetere, per esempio se lo schermo ruota. */
+    suspend fun apriScanner(attivita: Activity, avvia: (IntentSender) -> Unit) {
+        val (mio, utente) = richiesta ?: return chiudiScanner()
+        when (val preparazione = dipendenze.scanner.prepara(attivita)) {
+            is Preparazione.Pronto -> {
+                chiudiScanner()
+                if (foresta.turno !== mio || foresta.utente.value != utente) return
+                // Android può chiudere l'app con lo scanner davanti: al rientro resta solo questo.
+                salvato[UTENTE] = utente.utenteId
+                salvato[FAMIGLIA] = utente.famigliaId
+                avvia(preparazione.apri)
+            }
+            Preparazione.NonSupportato -> mostra(StatoScanner.NON_SUPPORTATO)
+            Preparazione.NonPronto -> mostra(StatoScanner.NON_PRONTO)
+            Preparazione.NonRiuscita -> mostra(StatoScanner.NON_RIUSCITO)
+        }
+    }
+
+    /** @return vero se c'è un PDF da aggiungere. */
+    fun scansionato(risultato: ActivityResult): Boolean {
+        val mio = richiesta?.first
+        val utenteId = salvato.remove<String>(UTENTE)
+        val famigliaId = salvato.remove<String>(FAMIGLIA)
+        richiesta = null
+        val esito = dipendenze.scanner.esito(risultato)
+        if (esito is EsitoScansione.Pdf) {
+            accoda(esito.file, mio, if (utenteId != null && famigliaId != null) Utente(utenteId, famigliaId) else null)
+            return true
+        }
+        if (esito == EsitoScansione.NonRiuscita) mostra(StatoScanner.NON_RIUSCITO)
+        dipendenze.operazioni.ambito.launch {
+            dipendenze.scanner.svuota()
+            if (esito == EsitoScansione.Annullata && !dipendenze.scanner.pronto() && _stato.value.scanner == StatoScanner.FERMO) {
+                mostra(StatoScanner.NON_PRONTO)
+            }
+        }
+        return false
+    }
+
+    /** La copia arriva in fondo anche se si torna indietro. Il PDF dello scanner non resta, comunque vada. */
+    private fun accoda(pdf: File, mio: Turno?, utente: Utente?) {
+        _stato.update { it.copy(copio = it.copio + 1, rifiutati = emptyList(), oltre = false) }
+        val nome = dipendenze.contesto.getString(R.string.scansione_nome, LocalDate.now(dipendenze.orologioLocale()))
+        dipendenze.operazioni.ambito.launch {
+            try {
+                val suo = turnoDi(mio, utente) ?: return@launch
+                val lottoId = nuovoUlid()
+                val sorgente = Sorgente(nome, "application/pdf") { pdf.inputStream() }
+                val no = coda.copiaDa(suo, lottoId, Origine.scanner, sorgente, R.string.scansione_illeggibile)
+                _stato.update { it.copy(rifiutati = it.rifiutati + listOfNotNull(no)) }
+                if (no == null) coda.conferma(suo, lottoId)
+            } catch (_: ErroreForesta) {
+                // Chi ha scansionato non è più dentro.
+            } finally {
+                withContext(NonCancellable) { dipendenze.scanner.elimina(pdf) }
+                _stato.update { it.copy(copio = it.copio - 1) }
+            }
+        }
+    }
+
+    /**
+     * @param mio nullo se intanto Android ha chiuso l'app: allora vale quello di adesso.
+     * @return nullo se dentro non c'è più [utente], in quel nucleo.
+     */
+    private suspend fun turnoDi(mio: Turno?, utente: Utente?): Turno? {
+        foresta.avvia()
+        val turno = mio ?: foresta.turno
+        if (foresta.statoSessione.value != StatoSessione.Aperta) return null
+        if (foresta.utente.value == null) foresta.aggiorna()
+        return turno.takeIf { utente != null && foresta.turno === it && foresta.utente.value == utente }
+    }
+
     /** Con il turno del tocco. */
     private fun nellaCoda(azione: suspend Caricamenti.(Turno) -> Unit) {
-        val mio = dipendenze.foresta.turno
+        val mio = foresta.turno
         dipendenze.operazioni.ambito.launch {
             try {
                 coda.azione(mio)
@@ -134,9 +253,14 @@ class AggiungiModello(private val dipendenze: Dipendenze) : ViewModel() {
             }
         }
     }
+
+    private companion object {
+        const val UTENTE = "scansioneUtente"
+        const val FAMIGLIA = "scansioneFamiglia"
+    }
 }
 
-/** Scanner (F-ACQ-07) e registrazione (F-ACQ-06) compaiono quando funzionano. */
+/** La registrazione (F-ACQ-06) compare quando funziona. */
 @Composable
 fun Aggiungi(
     modello: AggiungiModello,
@@ -157,6 +281,15 @@ fun Aggiungi(
         modello.scelti(scelti)
         if (scelti.isNotEmpty() && contesto.chiediNotifiche()) permesso.launch(PERMESSO_NOTIFICHE)
     }
+    val apriScanner = rememberScanner { risultato ->
+        if (modello.scansionato(risultato) && contesto.chiediNotifiche()) permesso.launch(PERMESSO_NOTIFICHE)
+    }
+    val attivita = LocalActivity.current
+    LaunchedEffect(stato.scanner, attivita) {
+        if (stato.scanner == StatoScanner.APRO && attivita != null) {
+            modello.apriScanner(attivita, apriScanner)
+        }
+    }
     AggiungiContenuto(
         lettura,
         elenco,
@@ -175,6 +308,7 @@ fun Aggiungi(
             riprova = modello::riprova,
             togli = modello::togli,
         ),
+        AzioniScanner(modello::scansiona, modello::continuaScansione, modello::chiudiScanner),
     )
 }
 
@@ -189,6 +323,7 @@ fun AggiungiContenuto(
     incolla: () -> Unit,
     apri: (String) -> Unit,
     azioni: AzioniCarico,
+    scanner: AzioniScanner,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -199,7 +334,9 @@ fun AggiungiContenuto(
         .filter { it.creatoDa.membroId == dati.io.membroId && it.creatoIl.isAfter(ieri) }
         .filter { it.stato != StatoContenuto.in_caricamento || it.id !in inCoda } // La coda ne sa di più.
         .take(APPENA_AGGIUNTI)
+    FinestraScanner(stato.scanner, scanner, scegli)
     Pagina(stringResource(R.string.aggiungi), indietro, lettura = lettura) {
+        RiquadroScanner(stato.scanner == StatoScanner.APRO, scanner.scansiona)
         Riquadro(IconaVoce.IMMAGINE, stringResource(R.string.foto_o_file), scegli)
         val nota: @Composable (Modifier) -> Unit = { Riquadro(IconaVoce.NOTE, stringResource(R.string.scrivi_nota), scrivi, it) }
         val appunti: @Composable (Modifier) -> Unit = { Riquadro(IconaVoce.DOCUMENTO, stringResource(R.string.incolla), incolla, it) }
@@ -226,6 +363,26 @@ fun AggiungiContenuto(
                 riga()
             }
         }
+    }
+}
+
+/** DESIGN, `Aggiungi`: il primo comando, 92 dp su `sole`. L'icona disegnata per lo scanner manca ancora in `core:design`. */
+@Composable
+private fun RiquadroScanner(apro: Boolean, premi: () -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .clip(Forme.scheda)
+        .background(Colori.sole)
+        .clickable(role = Role.Button, onClick = premi)
+        .heightIn(min = 92.dp)
+        .padding(horizontal = 20.dp, vertical = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    IconaSuFondo(IconaVoce.DOCUMENTO)
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(R.string.scansiona), style = Stili.titoloDecisione)
+        Text(stringResource(if (apro) R.string.scansiona_apro else R.string.scansiona_pagine), style = Stili.testo)
     }
 }
 

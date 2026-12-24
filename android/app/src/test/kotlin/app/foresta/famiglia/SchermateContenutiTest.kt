@@ -74,6 +74,9 @@ import app.foresta.famiglia.contenuti.risposta
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.Aggiungi
 import app.foresta.famiglia.caricamento.AzioniCarico
+import app.foresta.famiglia.caricamento.AzioniScanner
+import app.foresta.famiglia.caricamento.FinestraScanner
+import app.foresta.famiglia.caricamento.StatoScanner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -434,11 +437,12 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-14 Aggiungi con gli ultimi miei`() {
-        verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(), {}, {}, {}, {}, {}, AzioniCarico({}, {}, {}, {})) }
+        verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(), {}, {}, {}, {}, {}, AzioniCarico({}, {}, {}, {}), fermi) }
         c("Pagella")
-        listOf("Scansiona", "Scegli un file").forEach { nonC(it) }
+        listOf("Scegli un file").forEach { nonC(it) }
     }
 
+    private val fermi = AzioniScanner({}, {}, {})
     private val niente = AzioniCarico({}, {}, {}, {})
     private fun carico(
         nome: String,
@@ -456,12 +460,50 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-ACQ-12 F-ACQ-13 F-ACQ-14 Aggiungi con i file in coda`() {
         val coda = listOf(carico(lungo, StatoCaricamento.IN_ATTESA, 1_150_000), carico("Poi.pdf", StatoCaricamento.IN_ATTESA), doppione) + falliti
         val stato = StatoAggiungi(coda, copio = 1, rifiutati = listOf(Rifiutato("Video.mp4", R.string.rifiutato_grande, 50)), oltre = true)
-        verifica { AggiungiContenuto(lettura, pieno, stato, {}, {}, {}, {}, {}, niente) }
+        verifica { AggiungiContenuto(lettura, pieno, stato, {}, {}, {}, {}, {}, niente, fermi) }
         compose.fotografa("B-Aggiungi-$scala")
         listOf("1,1 di 1,8 MB", "In attesa", "C’è già in Foresta").forEach { c(it) }
         // Un file troppo grande non si riprova: si toglie.
         assertEquals(2, compose.onAllNodes(hasText("Riprova") and hasClickAction()).fetchSemanticsNodes().size)
         assertEquals(5, compose.onAllNodes(hasText("Togli") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `F-ACQ-07 Aggiungi mentre lo scanner si apre`() {
+        verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(scanner = StatoScanner.APRO), {}, {}, {}, {}, {}, niente, fermi) }
+        c("Apro lo scanner")
+        compose.fotografa("C-Aggiungi-$scala")
+    }
+
+    @Test
+    fun `F-ACQ-07 l'avviso prima di scansionare`() {
+        var continua = 0
+        var chiudi = 0
+        verifica { FinestraScanner(StatoScanner.AVVISO, AzioniScanner({}, { continua++ }, { chiudi++ })) {} }
+        c("Google non le riceve. Riceve però dati tecnici sul telefono")
+        compose.onNodeWithText("Continua").performClick()
+        assertEquals(1 to 0, continua to chiudi)
+        compose.onNodeWithText("Annulla").performClick()
+        assertEquals(1 to 1, continua to chiudi)
+    }
+
+    @Test
+    fun `F-ACQ-07 senza scanner si propone Foto o file`() {
+        var stato by mutableStateOf(StatoScanner.NON_SUPPORTATO)
+        var scelte = 0
+        var chiusi = 0
+        verifica { FinestraScanner(stato, AzioniScanner({}, {}, { chiusi++ })) { scelte++ } }
+        val testi = mapOf(
+            StatoScanner.NON_SUPPORTATO to "Serve più memoria",
+            StatoScanner.NON_PRONTO to "Riprova tra poco",
+            StatoScanner.NON_RIUSCITO to "Non ho ricevuto nessuna pagina",
+        )
+        testi.forEach { (quale, testo) ->
+            stato = quale
+            c(testo)
+            compose.onNodeWithText("Foto o file").performClick()
+        }
+        assertEquals(3 to 3, scelte to chiusi)
     }
 
     private fun pannello(stato: StatoCondividi, azioni: AzioniCarico = niente) {

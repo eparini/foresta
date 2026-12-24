@@ -13,13 +13,17 @@ import app.foresta.dati.StatoSessione
 import app.foresta.dati.Turno
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
+import app.foresta.famiglia.caricamento.AvvisoScanner
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
+import app.foresta.famiglia.caricamento.ScannerDocumenti
+import app.foresta.famiglia.caricamento.ScannerGoogle
 import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
 import java.io.File
+import java.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +50,9 @@ class Dipendenze(
     /** Dell'applicazione, non di una schermata. */
     val contesto: Context,
     pianifica: () -> Unit = { pianificaCaricamenti(contesto) },
+    val scanner: ScannerDocumenti = ScannerGoogle(contesto),
+    /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
+    val orologioLocale: () -> Clock = Clock::systemDefaultZone,
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -53,6 +60,7 @@ class Dipendenze(
 
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, pianifica = pianifica)
+    val avvisoScanner = AvvisoScanner(contesto)
     val notifiche = Notifiche(contesto, caricamenti)
     val verso = MutableStateFlow<Verso?>(null)
 
@@ -60,6 +68,11 @@ class Dipendenze(
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }
+        }
+        operazioni.ambito.launch {
+            scanner.svuota(soloVecchie = true)
+            // Senza nessuno dentro, una scansione non è più di nessuno.
+            foresta.statoSessione.collect { if (it is StatoSessione.Assente) scanner.svuota() }
         }
         // F-ACQ-08: quando si sa chi è entrato, riparte ciò che aveva lasciato.
         operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi() } }

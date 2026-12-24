@@ -384,7 +384,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             }
             composable<RottaAggiungi> {
                 Aggiungi(
-                    viewModel { AggiungiModello(dipendenze) },
+                    viewModel { AggiungiModello(dipendenze, createSavedStateHandle()) },
                     dipendenze.notifiche,
                     viewModel { ElencoModello(foresta, FiltroContenuti()) },
                     lettura,

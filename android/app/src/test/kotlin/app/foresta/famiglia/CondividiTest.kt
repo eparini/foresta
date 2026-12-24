@@ -51,6 +51,9 @@ import app.foresta.famiglia.caricamento.sorgente
 import app.foresta.famiglia.nucleo.AggiungiModello
 import java.io.File
 import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -80,7 +83,12 @@ class AppDiProva : Application(), ConDipendenze {
         super.onCreate()
         dipendenze = nuove()
     }
-    private fun nuove() = Dipendenze(finto.foresta(deposito), GoogleFinto(), BozzeFinte(), this)
+    lateinit var scanner: ScannerFinto
+    var orologio: Clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
+    private fun nuove(): Dipendenze {
+        scanner = ScannerFinto(this) { orologio }
+        return Dipendenze(finto.foresta(deposito), GoogleFinto(), BozzeFinte(), this, scanner = scanner, orologioLocale = { orologio })
+    }
 
     fun ferma() {
         val lavoro = dipendenze.operazioni.ambito.coroutineContext.job.apply { cancel() }
@@ -511,7 +519,7 @@ class CondividiTest {
     fun `F-ACQ-02 F-ACQ-03 i file scelti in Aggiungi partono da soli, uno a uno`() {
         val nomi = List(32) { "File $it.txt" }
         AltraApp.file += nomi.associateWith { "testo $it" }
-        val modello = AggiungiModello(app.dipendenze)
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
         modello.scelti(nomi.map(AltraApp::indirizzo))
         finche("copie") { modello.stato.value.copio == 0 && modello.stato.value.file.size == 30 }
         assertTrue(modello.stato.value.oltre)
