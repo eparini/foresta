@@ -40,17 +40,51 @@ public interface IDeposito
     Task Elimina<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento;
 }
 
+/// <param name="Versione">Cambia se il file viene riscritto.</param>
+public sealed record FileAperto(Stream Contenuto, long Byte, string Versione) : IAsyncDisposable
+{
+    public ValueTask DisposeAsync() => Contenuto.DisposeAsync();
+}
+
+/// <summary>Dove e come inviare un file. L'URL non va mai nei log.</summary>
+public sealed record Caricamento(string Url, IReadOnlyDictionary<string, string> Intestazioni, DateTimeOffset ScadeIl);
+
+public sealed record UrlLettura(string Url, DateTimeOffset ScadeIl);
+
 public interface IArchivioFile
 {
     Task Salva(string percorso, byte[] dati, string mime, CancellationToken annulla);
 
     Task<Stream?> Leggi(string percorso, CancellationToken annulla);
 
+    Task<FileAperto?> Apri(string percorso, CancellationToken annulla);
+
+    /// <summary>Falso se l'origine non è più alla versione indicata, o non c'è.</summary>
+    Task<bool> Copia(string origine, string versione, string destinazione, CancellationToken annulla);
+
+    /// <summary>URL che permette di scrivere quel solo file.</summary>
+    Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla);
+
+    /// <summary>URL che permette di leggere quel solo file.</summary>
+    Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla);
+
     /// <summary>Non fallisce se il file non c'è.</summary>
     Task Elimina(string percorso, CancellationToken annulla);
 
     /// <summary>Elimina tutti i file il cui percorso inizia con `cartella`.</summary>
     Task EliminaCartella(string cartella, CancellationToken annulla);
+}
+
+/// <summary>
+/// Messaggio per il worker: un contenuto in `in_elaborazione` da leggere e catalogare. In coda è
+/// JSON in chiaro, `{"famigliaId":"…","contenutoId":"…"}`. Può arrivare più volte, in ritardo o per
+/// un contenuto che nel frattempo è pronto, nel cestino o cancellato: vale lo stato nel database.
+/// </summary>
+public sealed record LavoroContenuto(string FamigliaId, string ContenutoId);
+
+public interface ICodaElaborazione
+{
+    Task Accoda(LavoroContenuto lavoro, CancellationToken annulla);
 }
 
 public sealed record IdentitaGoogle(string GoogleId, string Email);

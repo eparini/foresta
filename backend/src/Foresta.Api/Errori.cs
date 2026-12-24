@@ -22,6 +22,7 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
         {
             RegolaViolata regola => regola.Codice,
             DatiNonValidi => "dati_non_validi",
+            FileGiaPresente => "file_gia_presente",
             ConflittoScrittura => "stato_non_compatibile",
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => "file_troppo_grande",
             BadHttpRequestException => "dati_non_validi",
@@ -33,7 +34,7 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
             log.LogError("Errore interno {Tipo} {Traccia}\n{Posizione}", eccezione.GetType().Name, Traccia(contesto), eccezione.StackTrace);
         }
 
-        await Scrivi(contesto, codice, (eccezione as DatiNonValidi)?.Errori);
+        await Scrivi(contesto, codice, (eccezione as DatiNonValidi)?.Errori, contenutoEsistenteId: (eccezione as FileGiaPresente)?.ContenutoId);
         return true;
     }
 
@@ -42,7 +43,7 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
     /// perché non la riceve.
     /// </summary>
     public static Task Scrivi(
-        HttpContext contesto, string codice, IReadOnlyDictionary<string, string[]>? errori = null, int? stato = null)
+        HttpContext contesto, string codice, IReadOnlyDictionary<string, string[]>? errori = null, int? stato = null, string? contenutoEsistenteId = null)
     {
         contesto.Response.StatusCode = stato ?? StatoDi(codice);
         var problema = new ProblemDetails
@@ -54,6 +55,11 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
         if (errori is not null)
         {
             problema.Extensions["errori"] = errori;
+        }
+
+        if (contenutoEsistenteId is not null)
+        {
+            problema.Extensions["contenutoEsistenteId"] = contenutoEsistenteId;
         }
 
         return contesto.Response.WriteAsJsonAsync(problema, (JsonSerializerOptions?)null, "application/problem+json");

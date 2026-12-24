@@ -92,7 +92,7 @@ internal static class Sessioni
             var (utenteId, sessioneId) = http.Sessione();
             http.Items[Chiave] = await http.RequestServices.GetRequiredService<ServizioAccesso>()
                 .Riconosci(utenteId, sessioneId, http.RequestAborted);
-            foreach (var nome in new[] { "membroId", "invitoId" })
+            foreach (var nome in new[] { "membroId", "invitoId", "contenutoId" })
             {
                 if (http.GetRouteValue(nome) is string id && !Identificativo.Valido(id))
                 {

@@ -9,7 +9,8 @@ public sealed record Nucleo(
     IReadOnlyList<Documento<Area>> Aree);
 
 /// <summary>Creazione e lettura del nucleo, gestione dei membri.</summary>
-public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Impostazioni impostazioni, TimeProvider orologio)
+public sealed class ServizioFamiglia(
+    IDeposito deposito, IArchivioFile file, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
 {
     public const int MassimoByteFoto = 1024 * 1024;
 
@@ -182,6 +183,12 @@ public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Imp
             {
                 await deposito.Elimina<Invito>(invito.Valore.Email, invito.Valore.Id, annulla);
             }
+        }
+
+        // Riletto: tra la prima lettura e la rimozione può aver accettato un invito.
+        if (await deposito.Leggi<Membro>(famigliaId, membroId, annulla) is { Valore: { RimossoIl: not null, AvevaAccount: false } })
+        {
+            await etichette.TogliMembro(famigliaId, membroId, annulla);
         }
     }
 

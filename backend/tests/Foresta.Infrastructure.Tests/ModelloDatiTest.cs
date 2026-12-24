@@ -72,6 +72,16 @@ public partial class ModelloDatiTest
         Assert.Equal(attesi, SchemaDatabase.Contenitori(testoItaliano: true).Select(c => (c.Id, c.PartitionKeyPath)));
     }
 
+    /// <summary>L'emulatore ordina anche senza: solo Cosmos DB vero rifiuterebbe la query.</summary>
+    [Fact]
+    public void L_ordinamento_dei_contenuti_ha_i_suoi_indici_composti()
+    {
+        var indici = SchemaDatabase.Contenitori(testoItaliano: false).Single(c => c.Id == "contenuti").IndexingPolicy;
+        Assert.Contains(indici.IncludedPaths, p => p.Path == "/*");
+        Assert.Equal(["/creatoIl,/id", "/eliminatoIl,/id"], indici.CompositeIndexes.Select(i => string.Join(',', i.Select(c => c.Path))));
+        Assert.All(indici.CompositeIndexes.SelectMany(i => i), c => Assert.Equal(CompositePathSortOrder.Descending, c.Order));
+    }
+
     [Fact] // SPEC 7.4
     public void Il_vettore_ha_il_suo_indice_ed_e_escluso_da_quello_normale()
     {
