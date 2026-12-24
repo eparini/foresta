@@ -1,5 +1,6 @@
 package app.foresta.dati
 
+import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conversazione
 import app.foresta.contratto.models.ConversazioneConMessaggi
@@ -120,10 +121,37 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
             if (attesa != null) {
                 ricontrolla(mio, domanda.conversazioneId, attesa)
             } else {
-                invia(mio, domanda) { if (it is EventoRisposta.Inizio) rispostaId = it.rispostaId }
-                true
+                try {
+                    invia(mio, domanda) { if (it is EventoRisposta.Inizio) rispostaId = it.rispostaId }
+                    true
+                } catch (e: ErroreForesta.Rifiutato) {
+                    if (e.codice != CodiceErrore.risposta_in_corso) throw e
+                    val presa = presaInCorso(mio, domanda, e)
+                    rispostaId = presa?.rispostaId
+                    presa?.let { send(it) }
+                    false
+                }
             }
         }
+    }
+
+    /**
+     * Il server sta già preparando una risposta: può essere a questa domanda, arrivata senza che lo
+     * sapessimo, o a un'altra, magari da un altro telefono. Allora questa non è stata presa, e si fallisce con [rifiuto].
+     *
+     * @return nullo se intanto ha finito, o se non si riesce a leggere: si ripete con la stessa chiave.
+     */
+    private suspend fun presaInCorso(mio: Turno, domanda: Domanda, rifiuto: ErroreForesta): EventoRisposta.Inizio? {
+        val messaggi = try {
+            leggi(mio, domanda.conversazioneId).messaggi
+        } catch (e: ErroreForesta) {
+            if (e is ErroreForesta.ReteAssente || e is ErroreForesta.Imprevisto || e is ErroreForesta.Rifiutato && e.stato >= 500) return null
+            throw e
+        }
+        val quale = messaggi.indexOfFirst { it.autore == AutoreMessaggio.foresta && it.stato == StatoMessaggio.in_corso }
+        if (quale < 0) return null
+        val sua = messaggi.getOrNull(quale + 1)?.takeIf { it.autore == AutoreMessaggio.persona && it.testo == domanda.testo } ?: throw rifiuto
+        return EventoRisposta.Inizio(sua.id, messaggi[quale].id)
     }
 
     /** Aspetta una risposta che il server sta già preparando. Fallisce come [chiedi]. */
@@ -157,8 +185,8 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
         is ErroreForesta.ReteAssente -> !primo || !errore.senzaEffetto
         is ErroreForesta.Imprevisto -> true
         is ErroreForesta.Rifiutato -> when (errore.codice) {
-            CodiceErrore.risposta_in_corso -> true
-            CodiceErrore.chat_non_disponibile, CodiceErrore.tetto_ai_raggiunto -> false
+            // Il primo: la risposta in corso è a un'altra domanda. Gli altri: ripetere da soli non serve.
+            CodiceErrore.risposta_in_corso, CodiceErrore.chat_non_disponibile, CodiceErrore.tetto_ai_raggiunto -> false
             // Il primo rifiuto si dice subito; dopo, la domanda può essere già stata presa.
             else -> !primo && (errore.stato >= 500 || errore.stato == 408 || errore.stato == 429)
         }
@@ -222,8 +250,8 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
     }
 
     private companion object {
-        /** Circa due minuti in tutto. */
-        val ATTESE = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 60_000L)
+        /** Tre minuti e mezzo in tutto: dopo tre il server dichiara fallita una risposta ancora in corso. */
+        val ATTESE = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 45_000L, 45_000L, 60_000L)
     }
 }
 

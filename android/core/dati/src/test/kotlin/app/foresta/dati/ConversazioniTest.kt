@@ -168,13 +168,14 @@ class ConversazioniTest {
         repeat(2) { invii += caduta }
         invii += problema(409, "risposta_in_corso")
         invii += flusso(inizio, fine)
+        letture += conversazione() // Intanto il server ha finito.
         val (eventi, errore) = chiedi()
         assertEquals(null, errore)
         assertTrue(eventi.last() is EventoRisposta.Fine)
         assertTrue(inviate().size >= 3)
         assertEquals(setOf("chiave-inventata-1"), inviate().map { it.headers["Idempotency-Key"] }.toSet())
         assertEquals(1, inviate().map { it.body!!.utf8() }.toSet().size)
-        assertEquals(0, rilette())
+        assertEquals(1, rilette())
     }
 
     @Test
@@ -185,7 +186,62 @@ class ConversazioniTest {
         assertTrue(errore is ErroreForesta.EsitoIncerto)
         assertEquals(1, inviate().size)
         assertEquals(pause.size, rilette())
-        assertEquals(120_000L, pause.sum())
+        assertTrue("oltre i 3 minuti dopo i quali il server si arrende", pause.sum() > 190_000L)
+    }
+
+    private fun chiesta(testo: String) = messaggio("completo", testo).replace(RISPOSTA, DOMANDA).replace("\"foresta\"", "\"persona\"")
+
+    @Test
+    fun `F-CHA-02 se in corso c'e questa domanda ne aspetta la risposta`() = runBlocking {
+        invii += problema(409, "risposta_in_corso")
+        letture += conversazione(messaggio("in_corso", ""), chiesta(domanda.testo))
+        letture += conversazione(messaggio("completo"), chiesta(domanda.testo))
+        val (eventi, errore) = chiedi()
+        assertEquals(null, errore)
+        assertEquals(EventoRisposta.Inizio(DOMANDA, RISPOSTA), eventi.first())
+        assertTrue(eventi.last() is EventoRisposta.Fine)
+        assertEquals(1, inviate().size)
+    }
+
+    @Test
+    fun `F-CHA-02 se in corso c'e un'altra domanda questa non e stata presa`() = runBlocking {
+        invii += problema(409, "risposta_in_corso")
+        letture += conversazione(messaggio("in_corso", ""), chiesta("Un'altra?"))
+        val (eventi, errore) = chiedi()
+        assertEquals(CodiceErrore.risposta_in_corso, errore?.codice)
+        assertEquals(emptyList<EventoRisposta>(), eventi)
+        assertEquals(1, inviate().size)
+    }
+
+    @Test
+    fun `F-CHA-02 se dopo il 409 non riesce a leggere ripete con la stessa chiave`() = runBlocking {
+        invii += problema(409, "risposta_in_corso")
+        invii += flusso(inizio, fine)
+        letture += problema(503, "errore_interno")
+        val (eventi, errore) = chiedi()
+        assertEquals(null, errore)
+        assertTrue(eventi.last() is EventoRisposta.Fine)
+        assertEquals(1, inviate().map { it.headers["Idempotency-Key"] }.toSet().size)
+    }
+
+    @Test
+    fun `F-CHA-02 la stessa chiave dopo un errore ridice l'errore`() = runBlocking {
+        invii += flusso(inizio, "event: errore\ndata: {\"codice\":\"tetto_ai_raggiunto\"}\n\n")
+        val (eventi, errore) = chiedi()
+        assertEquals(null, errore)
+        assertEquals(listOf(EventoRisposta.Inizio(DOMANDA, RISPOSTA), EventoRisposta.Errore(CodiceErrore.tetto_ai_raggiunto)), eventi)
+        assertEquals(1, inviate().size)
+    }
+
+    @Test
+    fun `il tetto non si ripete da solo, nemmeno dopo una caduta`() = runBlocking {
+        repeat(2) { invii += caduta }
+        invii += problema(429, "tetto_ai_raggiunto")
+        val (_, errore) = chiedi()
+        assertEquals(CodiceErrore.tetto_ai_raggiunto, errore?.codice)
+        val quante = inviate().size
+        assertEquals("dopo il rifiuto non si aspetta più", pause.size, quante - 1)
+        assertTrue(quante in 2..3) // OkHttp può ripetere da solo dopo una caduta.
     }
 
     @Test
