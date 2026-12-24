@@ -136,6 +136,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
         ) {
             copy(
                 testo = nota.testo,
+                lottoId = corpo.lottoId,
                 origine = corpo.origine,
                 dataRiferimento = corpo.dataRiferimento ?: creatoIl,
                 elaborazione = IN_CODA,
@@ -160,6 +161,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             (c.eliminatoIl != null) == cestino && visibile(c) &&
                 url.queryParameter("categoria").let { it == null || it == c.categoria.value } &&
                 url.queryParameter("tipoDocumento").let { it == null || it == c.tipoDocumento?.value } &&
+                url.queryParameter("lottoId").let { it == null || it == c.lottoId } &&
                 url.queryParameter("membroId").let { it == null || it in c.personeIds } &&
                 url.queryParameter("areaId").let { it == null || it in c.areeIds } &&
                 (stati.isEmpty() || c.stato.value in stati) &&

@@ -38,6 +38,9 @@ class CaricamentiFinti(private val backend: BackendFinto) {
     /** I file, per nome, la cui scrittura perde sempre la connessione. */
     var interrotti: Set<String> = emptySet()
 
+    /** I file, per nome, la cui conferma non ha mai risposta. */
+    var muti: Set<String> = emptySet()
+
     /** Quante scritture sono arrivate in fondo. */
     var scritture = 0
         private set
@@ -101,6 +104,8 @@ class CaricamentiFinti(private val backend: BackendFinto) {
         }
         return backend.contenuti.di(id)
     }
+
+    fun muto(id: String) = attesi[id]?.corpo?.nomeOriginale in muti
 
     /** Lo stato HTTP dell'archivio. Nullo se la connessione cade. */
     fun scrivi(r: RecordedRequest): Int? {

@@ -8,7 +8,6 @@ import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.NuovoFile
 import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.StatoContenuto
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -19,10 +18,13 @@ import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,15 +94,21 @@ data class StatoCoda(val inCorso: Boolean = false, val fermo: Fermo? = null)
  *
  * Tutto sta in [cartella], che non deve finire nei backup.
  *
+ * @param connesso se il telefono ha la rete: allora un'attesa scaduta non è colpa sua.
+ * @param cifra per le voci, con i nomi dei file e i testi delle note. Le copie dei file non sono cifrate.
+ * @param pazienza quanto un'altra app può restare ferma mentre dà un file. Può doverlo prima scaricare.
  * @param pianifica chiede che qualcuno chiami [carica], anche se l'app si chiude.
  */
 class Caricamenti(
     cartella: File,
     private val foresta: Foresta,
     private val orologio: Clock = Clock.systemUTC(),
+    private val connesso: () -> Boolean,
+    cifra: Cifra = cifraCaricamenti(),
+    private val pazienza: Duration = Duration.ofMinutes(2),
     private val pianifica: () -> Unit,
 ) {
-    private val archivio = ArchivioCaricamenti(cartella)
+    private val archivio = ArchivioCaricamenti(cartella, cifra)
 
     /** Senza il token: l'URL è già firmato. I rinvii non si seguono: il file va solo dove ha detto l'API. */
     private val client = foresta.client.newBuilder().followRedirects(false).followSslRedirects(false)
@@ -153,7 +161,7 @@ class Caricamenti(
         val prima = lette()[id] ?: return null
         val dopo = prima.cambia()
         if (dopo.stato == StatoCaricamento.CARICATO) {
-            archivio.elimina(id)
+            eliminaDalDisco(prima)
         } else if (dopo != prima) {
             try {
                 archivio.scrivi(dopo)
@@ -165,10 +173,19 @@ class Caricamenti(
         dopo
     }
 
+    /** Con [serratura]. */
+    private fun eliminaDalDisco(voce: VoceCaricamento) {
+        archivio.elimina(voce.id)
+        val altre = lette().values.any { it.lottoId == voce.lottoId && it.id != voce.id && it.stato != StatoCaricamento.CARICATO }
+        if (!altre) archivio.eliminaConferma(voce.lottoId)
+    }
+
     private fun togliDove(quali: (VoceCaricamento) -> Boolean) = synchronized(serratura) {
-        val via = lette().values.filter(quali).map { it.id }.toSet()
-        via.forEach(archivio::elimina)
-        voci.update { it.orEmpty() - via }
+        val via = lette().values.filter(quali).map {
+            eliminaDalDisco(it)
+            voci.update { prima -> prima.orEmpty() - it.id }
+            it.id
+        }.toSet()
         inviati.update { it - via }
     }
 
@@ -211,13 +228,24 @@ class Caricamenti(
      * @param lottoId uguale per i file dello stesso invio (F-ACQ-09).
      */
     suspend fun copia(mio: Turno, lottoId: String, origine: Origine, sorgente: Sorgente): EsitoCopia =
-        copia(mio, lottoId, origine, sorgente, nota = false)
+        prepara(mio, lottoId, origine) { id ->
+            val copiato = versa(sorgente, archivio.dati(id))
+            when {
+                copiato.byte == 0L -> throw NonPresa(EsitoCopia.Vuoto)
+                copiato.byte > FormatoFile.massimo(copiato.mime) -> throw NonPresa(EsitoCopia.TroppoGrande(copiato.mime))
+            }
+            DaCaricare(sorgente.nome, copiato.mime, copiato.byte, copiato.sha256)
+        }
 
     /** F-ACQ-01: un testo condiviso diventa una nota, con le stesse garanzie di un file. */
     suspend fun copiaTesto(mio: Turno, lottoId: String, testo: String): EsitoCopia =
-        copia(mio, lottoId, Origine.condivisione, Sorgente("", null) { ByteArrayInputStream(testo.encodeToByteArray()) }, nota = true)
+        prepara(mio, lottoId, Origine.condivisione) { DaCaricare("", "text/plain", testo.encodeToByteArray().size.toLong(), "", testo) }
 
-    private suspend fun copia(mio: Turno, lottoId: String, origine: Origine, sorgente: Sorgente, nota: Boolean): EsitoCopia =
+    private class DaCaricare(val nome: String, val mime: String, val byte: Long, val sha256: String, val testo: String? = null)
+
+    private class NonPresa(val esito: EsitoCopia) : IOException()
+
+    private suspend fun prepara(mio: Turno, lottoId: String, origine: Origine, copia: suspend (id: String) -> DaCaricare): EsitoCopia =
         withContext(Dispatchers.IO) {
             foresta.richiedi(mio)
             val utente = mio.utente ?: throw ErroreForesta.SessioneFinita()
@@ -225,23 +253,11 @@ class Caricamenti(
             val id = nuovoUlid(orologio)
             var tenuta = false
             try {
-                val dati = try {
-                    archivio.crea(id)
-                } catch (_: IOException) {
-                    return@withContext EsitoCopia.SenzaSpazio
-                }
-                val copiato = try {
-                    versa(sorgente, dati)
-                } catch (_: NonScrittoIO) {
-                    return@withContext EsitoCopia.SenzaSpazio
-                } catch (_: IOException) {
-                    return@withContext EsitoCopia.NonLeggibile
-                }
-                if (copiato.byte == 0L) return@withContext EsitoCopia.Vuoto
-                if (copiato.byte > FormatoFile.massimo(copiato.mime)) return@withContext EsitoCopia.TroppoGrande(copiato.mime)
+                archivio.crea(id)
+                val copiato = copia(id)
                 val voce = VoceCaricamento(
-                    id, utente, lottoId, origine, nota, sorgente.nome, copiato.mime, copiato.byte, copiato.sha256,
-                    OffsetDateTime.now(orologio), UUID.randomUUID().toString(), StatoCaricamento.PREPARATO,
+                    id, utente, lottoId, origine, copiato.testo != null, copiato.nome, copiato.mime, copiato.byte, copiato.sha256,
+                    OffsetDateTime.now(orologio), UUID.randomUUID().toString(), StatoCaricamento.PREPARATO, testo = copiato.testo,
                 )
                 synchronized(serratura) {
                     foresta.richiedi(mio)
@@ -250,6 +266,8 @@ class Caricamenti(
                     tenuta = true
                 }
                 EsitoCopia.Riuscita(id)
+            } catch (e: NonPresa) {
+                e.esito
             } catch (_: IOException) {
                 EsitoCopia.SenzaSpazio
             } finally {
@@ -259,19 +277,18 @@ class Caricamenti(
 
     private class Copiato(val byte: Long, val sha256: String, val mime: String)
 
-    private class NonScrittoIO(causa: IOException) : IOException(causa)
-
     /** Un blocco alla volta, e mai oltre il massimo: chi dà il file può mentire sulla dimensione o non finire mai. */
     private suspend fun versa(sorgente: Sorgente, dati: File): Copiato = coroutineScope {
-        val entrata = try {
-            sorgente.apri()
-        } catch (e: RuntimeException) { // Le app di origine lanciano di tutto, e arriva fin qui.
-            throw IOException(e)
-        }
-        // Chi se ne va non resta ad aspettare un'app che non risponde.
-        val guardia = launch(Dispatchers.Default) {
+        val entrata = leggendo { chiediAltraApp(pazienza, seTardi = ::chiudi) { sorgente.apri() } }
+        val letti = AtomicLong()
+        // Chi se ne va non resta ad aspettare un'app che non risponde, e nemmeno chi resta aspetta per sempre.
+        // Comincia subito: annullata prima di cominciare non chiuderebbe nulla.
+        val guardia = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
             try {
-                awaitCancellation()
+                do {
+                    val prima = letti.get()
+                    delay(pazienza.toMillis())
+                } while (letti.get() != prima)
             } finally {
                 chiudi(entrata)
             }
@@ -281,24 +298,20 @@ class Caricamenti(
             val blocco = ByteArray(BLOCCO)
             var inizio = ByteArray(0)
             var byte = 0L
-            val uscita = scrivendo { dati.outputStream() }
-            uscita.use {
+            dati.outputStream().use {
                 while (byte <= FormatoFile.MASSIMO_AUDIO) {
                     ensureActive()
-                    val letti = try {
-                        entrata.read(blocco)
-                    } catch (e: RuntimeException) {
-                        throw IOException(e)
-                    }
-                    if (letti < 0) break
+                    val nuovi = leggendo { entrata.read(blocco) }
+                    if (nuovi < 0) break
                     if (inizio.size < FormatoFile.BYTE_INIZIALI) {
-                        inizio += blocco.copyOf(minOf(letti, FormatoFile.BYTE_INIZIALI - inizio.size))
+                        inizio += blocco.copyOf(minOf(nuovi, FormatoFile.BYTE_INIZIALI - inizio.size))
                     }
-                    impronta.update(blocco, 0, letti)
-                    scrivendo { it.write(blocco, 0, letti) }
-                    byte += letti
+                    impronta.update(blocco, 0, nuovi)
+                    it.write(blocco, 0, nuovi)
+                    byte += nuovi
+                    letti.set(byte)
                 }
-                scrivendo { it.fd.sync() }
+                it.fd.sync()
             }
             Copiato(byte, impronta.digest().toHexString(), FormatoFile.riconosci(inizio, sorgente.mime, sorgente.nome))
         } finally {
@@ -312,19 +325,34 @@ class Caricamenti(
         // Non serve più.
     }
 
-    private inline fun <T> scrivendo(blocco: () -> T): T = try {
+    /** Se fallisce la colpa è dell'altra app, non dello spazio. */
+    private inline fun <T> leggendo(blocco: () -> T): T = try {
         blocco()
-    } catch (e: IOException) {
-        throw NonScrittoIO(e)
+    } catch (_: IOException) {
+        throw NonPresa(EsitoCopia.NonLeggibile)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) {
+        throw NonPresa(EsitoCopia.NonLeggibile)
     }
 
-    /** La persona ha detto di aggiungere tutto l'invio. */
+    /**
+     * La persona ha detto di aggiungere tutto l'invio. Riesce per tutti i file o per nessuno.
+     *
+     * @throws ErroreForesta.CopiaNonScritta se il telefono non riesce a scriverlo: non è confermato nulla.
+     */
     suspend fun conferma(mio: Turno, lottoId: String) = withContext(Dispatchers.IO) {
         foresta.richiedi(mio)
         synchronized(serratura) {
             val mie = lette().values.filter { it.utente == mio.utente }
             val aperti = mie.filter { it.stato == StatoCaricamento.IN_ATTESA }.map { it.lottoId }.toSet() + lottoId
-            // Gli invii finiti non contano più in "1 di 2 completato".
+            try {
+                if (mie.none { it.lottoId == lottoId }) throw IOException("Copie sparite")
+                archivio.scriviConferma(lottoId)
+            } catch (e: IOException) {
+                throw ErroreForesta.CopiaNonScritta(e)
+            }
+            // Da qui è deciso: lo stato di ogni voce si può perdere, si ricava dalla conferma. Gli invii finiti non contano più in "1 di 2 completato".
             togliDove { it.stato == StatoCaricamento.CARICATO && it.lottoId !in aperti }
             mie.filter { it.lottoId == lottoId && it.stato == StatoCaricamento.PREPARATO }
                 .forEach { cambia(it.id) { copy(stato = StatoCaricamento.IN_ATTESA) } }
@@ -389,8 +417,10 @@ class Caricamenti(
                         provate += voce.id
                         invia(mio, voce)
                     } catch (_: ScritturaInterrotta) {
-                        // Forse riguarda solo questo file: se manca la rete lo dirà il prossimo.
-                        if (lette().containsKey(attuale)) fermo = Fermo.RETE
+                        if (attuale == null || !lette().containsKey(attuale)) continue // Tolto apposta.
+                        fermo = if (connesso()) Fermo.SERVIZIO else Fermo.RETE
+                        if (fermo == Fermo.RETE) break
+                        conta(attuale, CausaCaricamento.SERVIZIO)
                     } catch (e: ErroreForesta) {
                         currentCoroutineContext().ensureActive() // Chi è stato fermato non ha avuto un errore.
                         if (e is ErroreForesta.SessioneFinita) {
@@ -398,7 +428,7 @@ class Caricamenti(
                             provate.clear()
                             continue // È entrato qualcun altro, o nessuno: `prossima` guarda i suoi.
                         }
-                        fermo = if (e is ErroreForesta.ReteAssente) Fermo.RETE else Fermo.SERVIZIO
+                        fermo = if (e is ErroreForesta.ReteAssente && !connesso()) Fermo.RETE else Fermo.SERVIZIO
                         if (attuale == null || fermo == Fermo.RETE || (e as? ErroreForesta.Rifiutato)?.stato == 429) break
                         conta(attuale, CausaCaricamento.SERVIZIO)
                     }
@@ -437,7 +467,7 @@ class Caricamenti(
     private suspend fun invia(mio: Turno, da: VoceCaricamento) {
         var voce = da
         val dati = archivio.dati(voce.id)
-        if (dati.length() != voce.byte) {
+        if (!voce.nota && dati.length() != voce.byte) {
             fallisce(voce.id, CausaCaricamento.COPIA_ROVINATA)
             return
         }
@@ -446,8 +476,12 @@ class Caricamenti(
             val contenutoId = voce.contenutoId
             var scrittura: Caricamento? = null
             if (contenutoId == null) {
+                if (voce.nota) {
+                    if (voce.tentata) giaCreata(mio, voce)?.let { return concludi(mio, voce, it) }
+                    voce = cambia(voce.id) { copy(tentata = true) } ?: return
+                }
                 val creato = try {
-                    mio.chiama { contenuti.creaContenuto(voce.chiave, corpo(voce, dati)) }
+                    mio.chiama { contenuti.creaContenuto(voce.chiave, corpo(voce)) }
                 } catch (e: ErroreForesta.Rifiutato) {
                     when (e.codice) {
                         CodiceErrore.file_gia_presente -> cambia(voce.id) { copy(stato = StatoCaricamento.DOPPIONE, esistenteId = e.esistenteId) }
@@ -495,12 +529,23 @@ class Caricamenti(
         }
     }
 
-    private fun corpo(voce: VoceCaricamento, dati: File) = NuovoContenuto(
+    /**
+     * Il server ricorda una chiave per 24 ore: dopo, ripetere una creazione dalla risposta persa farebbe
+     * una seconda nota. Un file no, perché si riconosce dall'impronta. Una nota è sola nel suo invio.
+     */
+    private suspend fun giaCreata(mio: Turno, voce: VoceCaricamento): Contenuto? {
+        val trovata = listOf(false, true).firstNotNullOfOrNull { cestino ->
+            mio.chiama { contenuti.elencaContenuti(lottoId = voce.lottoId, cestino = cestino) }.voci.firstOrNull()
+        }
+        return trovata?.let { mio.chiama { contenuti.leggiContenuto(it.id) } }
+    }
+
+    private fun corpo(voce: VoceCaricamento) = NuovoContenuto(
         voce.origine,
         lottoId = voce.lottoId,
         dataRiferimento = voce.quando,
         file = if (voce.nota) null else NuovoFile(voce.nome, voce.mime, voce.byte, voce.sha256, voce.consentiDoppione),
-        nota = if (voce.nota) NuovaNota(dati.readText()) else null,
+        nota = voce.testo?.let(::NuovaNota),
     )
 
     /** Nullo se il server non ha il file, o ne ha uno diverso: va scritto. */

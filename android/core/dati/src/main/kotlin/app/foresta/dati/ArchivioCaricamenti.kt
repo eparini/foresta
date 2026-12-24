@@ -6,9 +6,9 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.OffsetDateTime
+import javax.crypto.AEADBadTagException
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 
 enum class StatoCaricamento {
     /** Copiato, ma la persona non ha ancora detto di aggiungerlo. */
@@ -34,6 +34,8 @@ enum class CausaCaricamento { SERVIZIO, TROPPO_GRANDE, NON_ACCETTATO, COPIA_ROVI
  * @property chiave l'`Idempotency-Key`. Finché è la stessa il corpo della creazione non cambia.
  * @property contenutoId il record sul server, dopo la creazione.
  * @property esistenteId per [StatoCaricamento.DOPPIONE].
+ * @property testo solo per una nota: non ha una copia a parte, così è cifrato anche lui.
+ * @property tentata una creazione è partita, e non si sa se è arrivata.
  * @property senzaPadroneDal da quando si è visto che chi l'ha aggiunto non è dentro.
  */
 @Serializable
@@ -52,6 +54,8 @@ internal data class VoceCaricamento(
     val stato: StatoCaricamento,
     val contenutoId: String? = null,
     val esistenteId: String? = null,
+    val testo: String? = null,
+    val tentata: Boolean = false,
     val consentiDoppione: Boolean = false,
     val causa: CausaCaricamento? = null,
     val tentativi: Int = 0,
@@ -59,39 +63,67 @@ internal data class VoceCaricamento(
 )
 
 /**
- * Una cartella per voce: `dati` è la copia, `voce` ciò che se ne sa. Prima si scrive la copia e per
- * ultima la voce, che si sostituisce in un colpo solo: una cartella senza voce è rimasta a metà.
+ * Una cartella per voce: `dati` è la copia, `voce` ciò che se ne sa, cifrato. Prima si scrive la copia
+ * e per ultima la voce, che si sostituisce in un colpo solo: una cartella senza voce è rimasta a metà.
+ *
+ * La conferma è un file solo per tutto l'invio, accanto alle cartelle: o c'è o non c'è. Una voce ancora
+ * `PREPARATO` di un invio confermato vale come in attesa.
+ *
  * Tutto è bloccante e lancia [IOException].
  */
-internal class ArchivioCaricamenti(private val cartella: File) {
+internal class ArchivioCaricamenti(private val cartella: File, private val cifra: Cifra) {
     fun dati(id: String) = File(File(cartella, id), "dati")
     private fun voce(id: String) = File(File(cartella, id), "voce")
+    private fun conferma(lottoId: String) = File(cartella, lottoId + CONFERMA)
 
     fun crea(id: String): File = dati(id).also { Files.createDirectories(it.parentFile!!.toPath()) }
 
+    /** Finché una voce non si legge, non si sa di quale invio sia: le conferme restano tutte. */
+    private var tutteLette = true
+
     /** Le voci intere. Ciò che è rimasto a metà si elimina. */
-    fun leggi(): List<VoceCaricamento> = cartella.list().orEmpty().sorted().mapNotNull { id ->
-        val file = voce(id)
-        val letta = if (!file.exists()) {
-            null
-        } else {
-            try {
-                FormatoJson.decodeFromString(VoceCaricamento.serializer(), file.readText())
-            } catch (_: SerializationException) {
-                null
-            } catch (_: IOException) {
-                return@mapNotNull null // Un guasto passeggero non deve costare il file.
-            }
+    fun leggi(): List<VoceCaricamento> {
+        val lette = cartella.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.sorted().mapNotNull(::leggi)
+        val lotti = lette.map { it.lottoId }.toSet()
+        cartella.listFiles().orEmpty().filter { it.isFile }.forEach {
+            if (tutteLette && it.name.removeSuffix(CONFERMA) !in lotti) it.delete()
         }
-        if (letta == null) elimina(id)
-        letta
+        return lette.map {
+            if (it.stato == StatoCaricamento.PREPARATO && conferma(it.lottoId).exists()) it.copy(stato = StatoCaricamento.IN_ATTESA) else it
+        }
+    }
+
+    private fun leggi(id: String): VoceCaricamento? {
+        val file = voce(id)
+        try {
+            if (file.exists()) return FormatoJson.decodeFromString(VoceCaricamento.serializer(), cifra.decifra(file.readBytes()))
+        } catch (_: AEADBadTagException) {
+            // Rovinata, o la chiave di allora non c'è più: non si leggerà mai.
+        } catch (_: IllegalArgumentException) {
+            // Rovinata. SerializationException ne è un caso.
+        } catch (_: Exception) {
+            tutteLette = false
+            return null // Un guasto passeggero del disco o del Keystore non deve costare il file.
+        }
+        elimina(id)
+        return null
     }
 
     fun scrivi(voce: VoceCaricamento) {
-        val file = voce(voce.id)
+        val cifrata = try {
+            cifra.cifra(FormatoJson.encodeToString(VoceCaricamento.serializer(), voce))
+        } catch (e: Exception) { // Il tipo cambia da un telefono all'altro.
+            throw IOException(e)
+        }
+        sostituisci(voce(voce.id), cifrata)
+    }
+
+    fun scriviConferma(lottoId: String) = sostituisci(conferma(lottoId), ByteArray(0))
+
+    private fun sostituisci(file: File, dati: ByteArray) {
         val nuova = File(file.path + ".nuova")
         nuova.outputStream().use {
-            it.write(FormatoJson.encodeToString(VoceCaricamento.serializer(), voce).encodeToByteArray())
+            it.write(dati)
             it.fd.sync()
         }
         Files.move(nuova.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -101,5 +133,14 @@ internal class ArchivioCaricamenti(private val cartella: File) {
     fun elimina(id: String) {
         voce(id).delete()
         File(cartella, id).deleteRecursively()
+    }
+
+    /** Dopo aver eliminato l'ultima voce dell'invio. */
+    fun eliminaConferma(lottoId: String) {
+        if (tutteLette) conferma(lottoId).delete()
+    }
+
+    private companion object {
+        const val CONFERMA = ".confermato"
     }
 }

@@ -5,6 +5,9 @@ import android.content.Context
 import androidx.work.Configuration
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.Caricamenti
+import app.foresta.dati.Cifra
+import app.foresta.dati.cifraCaricamenti
+import app.foresta.famiglia.caricamento.connesso
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoCifrato
 import app.foresta.dati.ErroreForesta
@@ -45,6 +48,8 @@ class Dipendenze(
     deposito: DepositoBozze,
     /** Dell'applicazione, non di una schermata. */
     val contesto: Context,
+    connesso: () -> Boolean = contesto::connesso,
+    cifra: Cifra = cifraCaricamenti(),
     pianifica: () -> Unit = { pianificaCaricamenti(contesto) },
 ) {
     val operazioni = Operazioni(foresta)
@@ -52,8 +57,8 @@ class Dipendenze(
     val file = FileAperti(contesto)
 
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
-    val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, pianifica = pianifica)
-    val notifiche = Notifiche(contesto, caricamenti)
+    val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, connesso = connesso, cifra = cifra, pianifica = pianifica)
+    val notifiche = Notifiche(contesto, caricamenti, connesso)
     val verso = MutableStateFlow<Verso?>(null)
 
     init {

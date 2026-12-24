@@ -55,8 +55,8 @@ import app.foresta.famiglia.caricamento.RigaCarico
 import app.foresta.famiglia.caricamento.RigaRifiutata
 import app.foresta.famiglia.caricamento.Rifiutato
 import app.foresta.famiglia.caricamento.accettabili
+import app.foresta.famiglia.caricamento.aggiungiDa
 import app.foresta.famiglia.caricamento.chiediNotifiche
-import app.foresta.famiglia.caricamento.copiaDa
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
@@ -108,10 +108,9 @@ class AggiungiModello(private val dipendenze: Dipendenze) : ViewModel() {
             var restano = file.size
             try {
                 file.forEach { indirizzo ->
-                    val no = copiaDa(dipendenze.contesto, mio, lottoId, Origine.file, indirizzo, null)
+                    val no = aggiungiDa(dipendenze.contesto, mio, lottoId, Origine.file, indirizzo)
                     restano--
                     _stato.update { it.copy(copio = it.copio - 1, rifiutati = it.rifiutati + listOfNotNull(no)) }
-                    if (no == null) conferma(mio, lottoId)
                 }
             } finally {
                 _stato.update { it.copy(copio = it.copio - restano) }

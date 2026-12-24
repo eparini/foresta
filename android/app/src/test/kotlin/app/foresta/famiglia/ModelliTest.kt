@@ -335,7 +335,7 @@ class ModelliTest {
         backend.conFamiglia()
         entra()
         backend.offline = true
-        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta) {}).apply { esci() }.fino()
+        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta, connesso = { true }, cifra = CifraFinta()) {}).apply { esci() }.fino()
         assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
         assertTrue(google.dimenticato)
     }
@@ -468,7 +468,7 @@ class ModelliTest {
         backend.modifiche = CountDownLatch(1)
         val modello = area("area-casa").apply { sposta(1) }
         finche("modifica in corso") { modello.azione.value.inCorso }
-        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta) {}).apply { esci() }.fino()
+        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta, connesso = { true }, cifra = CifraFinta()) {}).apply { esci() }.fino()
         finche("avviso") { operazioni.avvisi.value == listOf(Operazioni.INTERROTTA) }
         runBlocking { foresta.accedi("token-inventato") }
         finche("coda vuota") { operazioni.avvisi.value.isEmpty() }
@@ -554,7 +554,7 @@ class ModelliTest {
         modello.rimuovi()
         modello.davanti(false)
         finche("richiesta arrivata") { backend.inAttesa > 0 }
-        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta) {}).apply { esci() }.fino()
+        ImpostazioniModello(foresta, operazioni, google, Caricamenti(File(contesto.cacheDir, "caricamenti"), foresta, connesso = { true }, cifra = CifraFinta()) {}).apply { esci() }.fino()
         finche("uscita arrivata al server") { !backend.sessioneAperta }
         runBlocking { foresta.accedi("token-inventato") }
         backend.offline = cadeLaRete

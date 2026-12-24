@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // F-ACQ-08: chi riapre l'app non aspetta la fine di una pausa tra due tentativi.
         dipendenze.operazioni.ambito.launch { dipendenze.caricamenti.riprendi() }
+        dipendenze.notifiche.appDavanti()
     }
 
     private fun guarda(intento: Intent) {

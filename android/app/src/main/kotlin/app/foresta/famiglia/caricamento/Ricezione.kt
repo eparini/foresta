@@ -7,15 +7,18 @@ import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Sorgente
+import app.foresta.dati.chiediAltraApp
 import app.foresta.famiglia.contenuti.nomeSicuro
 import java.io.IOException
+import java.time.Duration
 
 /**
  * Ciò che un'altra app ha mandato (F-ACQ-01). Chiunque può mandare qualunque cosa.
  *
+ * @property testoScartato c'era anche un testo, ma con un file non si prende: di solito è il suo nome o un collegamento.
  * @property oltre quanti file superano il massimo di F-ACQ-03.
  */
-class Ricevuto(val file: List<Uri>, val testo: String?, val oltre: Int)
+class Ricevuto(val file: List<Uri>, val testo: String?, val testoScartato: Boolean, val oltre: Int)
 
 fun Context.ricevuto(intento: Intent): Ricevuto {
     val mandati = try {
@@ -31,13 +34,18 @@ fun Context.ricevuto(intento: Intent): Ricevuto {
         emptyList() // Extra illeggibili.
     }
     val testo = try {
-        intento.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() && intento.action == Intent.ACTION_SEND }
+        intento.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
     } catch (_: RuntimeException) {
         null
     }
     val file = accettabili(mandati)
-    // Con un file, il testo è di solito il suo nome o un collegamento all'app di origine.
-    return Ricevuto(file.take(FormatoFile.FILE_MASSIMI), testo.takeIf { mandati.isEmpty() }, maxOf(0, file.size - FormatoFile.FILE_MASSIMI))
+    val solo = mandati.isEmpty() && intento.action == Intent.ACTION_SEND
+    return Ricevuto(
+        file.take(FormatoFile.FILE_MASSIMI),
+        testo.takeIf { solo },
+        testoScartato = testo != null && file.isNotEmpty(),
+        maxOf(0, file.size - FormatoFile.FILE_MASSIMI),
+    )
 }
 
 /**
@@ -51,18 +59,20 @@ fun Context.accettabili(indirizzi: List<Uri>): List<Uri> = indirizzi.distinct().
         packageManager.resolveContentProvider(chi, 0)?.packageName != packageName
 }
 
-/** Bloccante: a rispondere è l'altra app. */
-fun Context.sorgente(indirizzo: Uri, dichiarato: String?): Sorgente {
+/** A rispondere è l'altra app. Se non lo fa entro [massimo] si va avanti senza nome. */
+suspend fun Context.sorgente(indirizzo: Uri, dichiarato: String?, massimo: Duration = ATTESA_NOME): Sorgente {
     val nome = try {
-        contentResolver.query(indirizzo, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
+        chiediAltraApp(massimo) {
+            contentResolver.query(indirizzo, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
         }
-    } catch (_: Exception) {
+    } catch (_: IOException) {
         null
     }
     val mime = try {
-        contentResolver.getType(indirizzo)
-    } catch (_: Exception) {
+        chiediAltraApp(massimo) { contentResolver.getType(indirizzo) }
+    } catch (_: IOException) {
         null
     }
     // Un nome enorme si taglia prima di lavorarci: conta anche la fine, dove sta l'estensione.
@@ -73,3 +83,4 @@ fun Context.sorgente(indirizzo: Uri, dichiarato: String?): Sorgente {
 }
 
 private const val NOME_MASSIMO = 400
+private val ATTESA_NOME: Duration = Duration.ofSeconds(10)

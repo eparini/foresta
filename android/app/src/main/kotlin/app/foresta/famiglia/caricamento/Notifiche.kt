@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -71,12 +73,19 @@ fun avvisoDi(file: List<FileInCarico>, coda: StatoCoda, connesso: Boolean): Avvi
 const val PERMESSO_NOTIFICHE = Manifest.permission.POST_NOTIFICATIONS
 
 /** F-ACQ-13. Un canale solo e senza suono (F-NOT-05). */
-class Notifiche(private val contesto: Context, private val caricamenti: Caricamenti) {
+class Notifiche(private val contesto: Context, private val caricamenti: Caricamenti, private val connesso: () -> Boolean) {
     private val gestore = NotificationManagerCompat.from(contesto)
 
     /** Le schermate davanti che mostrano già l'avanzamento. */
     private val schermate = MutableStateFlow(0)
     val nascosto: Flow<Boolean> = schermate.map { it == 0 }.distinctUntilChanged()
+
+    private val _aperture = MutableStateFlow(0)
+
+    /** Cambia ogni volta che l'app torna davanti: ciò che Android vietava dallo sfondo ora è permesso. */
+    val aperture: StateFlow<Int> = _aperture.asStateFlow()
+
+    fun appDavanti() = _aperture.update { it + 1 }
 
     init {
         gestore.createNotificationChannel(
@@ -95,13 +104,21 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
             if (nascosto) file to coda else null
         }.distinctUntilChanged().conflate().collect { stato ->
             val file = stato?.first.orEmpty()
-            mostra(AVANZAMENTO, stato?.let { avvisoDi(file, it.second, connesso()) }?.let(::notifica))
+            val avviso = stato?.let { avvisoDi(file, it.second, connesso()) }
+            // Mai insieme: prima si toglie, poi si mette.
+            if (avviso is AvvisoCoda.Avanzamento) {
+                mostra(FERMO, null)
+                mostra(AVANZAMENTO, notifica(avviso))
+            } else {
+                mostra(AVANZAMENTO, null)
+                mostra(FERMO, avviso?.let(::notifica))
+            }
             val falliti = file.count { it.stato == StatoCaricamento.FALLITO }
             val riprovabili = file.any { it.stato == StatoCaricamento.FALLITO && it.causa.riprovabile }
             mostra(FALLITI, if (falliti == 0) null else falliti(falliti, riprovabili))
             val doppioni = file.count { it.stato == StatoCaricamento.DOPPIONE }
             mostra(DOPPIONI, if (doppioni == 0) null else doppioni(doppioni))
-            delay(PAUSA) // L'avanzamento cambia di continuo, e Android scarta le notifiche troppo fitte.
+            if (avviso is AvvisoCoda.Avanzamento) delay(PAUSA) // L'avanzamento cambia di continuo, e Android scarta le notifiche troppo fitte.
         }
     }
 
@@ -112,11 +129,6 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
             notifica == null -> gestore.cancel(id)
             permesso -> gestore.notify(id, notifica)
         }
-    }
-
-    private fun connesso(): Boolean {
-        val reti = contesto.getSystemService(ConnectivityManager::class.java)
-        return reti.getNetworkCapabilities(reti.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     /** Quella che tiene viva l'app: dev'esserci anche se nel frattempo non c'è più nulla da dire. */
@@ -170,11 +182,22 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
 
     companion object {
         const val CANALE = "caricamenti"
+
+        /** È anche quella del servizio in primo piano: quando il lavoro finisce, Android la toglie. */
         const val AVANZAMENTO = 1
         const val FALLITI = 2
         const val DOPPIONI = 3
+
+        /** Il lavoro è fermo e riprende da solo. Deve restare quando il servizio finisce. */
+        const val FERMO = 4
         private const val PAUSA = 500L
     }
+}
+
+/** Vero se la rete c'è e porta davvero fuori. */
+fun Context.connesso(): Boolean {
+    val reti = getSystemService(ConnectivityManager::class.java)
+    return reti.getNetworkCapabilities(reti.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 }
 
 /** Finché la schermata è davanti l'avanzamento si vede lì, e la notifica non serve. */
