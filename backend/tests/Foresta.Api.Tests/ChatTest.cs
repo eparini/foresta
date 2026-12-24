@@ -713,7 +713,7 @@ public class ChatTest
         using var persa = await Invia(scena.Anna, conversazione, "Domanda persa", chiave);
 
         // Se scadesse prima di chiamare il modello, la prima chiamata sarebbe quella della domanda nuova.
-        await partita.Task;
+        await partita.Task.WaitAsync(TimeSpan.FromSeconds(20), Annulla);
 
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(2));
         await Rifiutata(scena.Anna, conversazione, HttpStatusCode.Conflict, "risposta_in_corso");
@@ -1227,7 +1227,7 @@ public class ChatTest
             await via.Task.WaitAsync(annulla);
         };
         using var risposta = await Invia(scena.Anna, conversazione, "Ciao?");
-        await partita.Task;
+        await partita.Task.WaitAsync(TimeSpan.FromSeconds(20), Annulla);
         var servizi = scena.Ambiente.Services;
         var spegnimento = servizi.GetServices<IHostedService>().OfType<IHostedLifecycleService>().Single().StoppingAsync(Annulla);
         if (faInTempo)
@@ -1237,7 +1237,7 @@ public class ChatTest
             via.SetResult();
         }
 
-        await spegnimento;
+        await spegnimento.WaitAsync(TimeSpan.FromSeconds(30), Annulla);
         var salvata = (await Messaggi(scena.Anna, conversazione))[0]!;
         Assert.Equal(faInTempo ? ("completo", null) : ("errore", "errore_interno"), ((string)salvata["stato"]!, (string?)salvata["codiceErrore"]));
         Assert.Equal(faInTempo ? "fine" : "errore", Eventi(await risposta.Content.ReadAsStringAsync(Annulla))[^1].Nome);
