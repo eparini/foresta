@@ -8,6 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import java.io.File
 
+/** Serve solo a non restare appesi: nessuna prova misura il tempo, e una macchina carica può essere molto lenta. */
+const val LIMITE = 60_000L
+
 /** Tutti i file, anche nelle sottocartelle. A differenza di `walk()` l'app può eliminarle mentre si guarda. */
 fun File.fileDentro(): List<File> = listFiles()?.flatMap { it.fileDentro() } ?: if (isFile) listOf(this) else emptyList()
 

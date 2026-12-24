@@ -14,7 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.foresta.famiglia.Dipendenze
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -30,14 +30,26 @@ class LavoroCaricamenti(contesto: Context, parametri: WorkerParameters, private 
     override suspend fun doWork(): Result = coroutineScope {
         val primoPiano = launch { restaVivo() }
         try {
-            if (dipendenze.caricamenti.carica()) Result.retry() else Result.success()
+            if (dipendenze.caricamenti.carica()) dopo() else Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            Result.retry() // WorkManager scriverebbe nei log l'eccezione, che può contenere un indirizzo.
+            dopo() // WorkManager scriverebbe nei log l'eccezione, che può contenere un indirizzo.
         } finally {
             primoPiano.cancel()
         }
+    }
+
+    /**
+     * WorkManager allunga la pausa fino a cinque ore e non permette un tetto più basso. Arrivati al
+     * nostro, al posto di questo lavoro se ne mette in fila un altro, che parte dopo [PAUSA_MASSIMA].
+     */
+    private fun dopo(): Result {
+        val alTetto = AL_TETTO in tags || PAUSA.multipliedBy(runAttemptCount + 1L) >= PAUSA_MASSIMA
+        if (!alTetto) return Result.retry()
+        val prossimo = lavoroCaricamenti().addTag(AL_TETTO).setInitialDelay(PAUSA_MASSIMA).build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(LAVORO_CARICAMENTI, ExistingWorkPolicy.APPEND_OR_REPLACE, prossimo)
+        return Result.success()
     }
 
     /**
@@ -70,21 +82,26 @@ class FabbricaLavori(private val dipendenze: () -> Dipendenze) : WorkerFactory()
 }
 
 const val LAVORO_CARICAMENTI = "caricamenti"
+private val PAUSA: Duration = Duration.ofSeconds(30)
+
+/** Quanto può tardare un file dopo un guasto lungo di Foresta, se nessuno riapre l'app. */
+val PAUSA_MASSIMA: Duration = Duration.ofMinutes(30)
+private const val AL_TETTO = "al tetto"
+
+private fun lavoroCaricamenti() = OneTimeWorkRequestBuilder<LavoroCaricamenti>()
+    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+    .setBackoffCriteria(BackoffPolicy.LINEAR, PAUSA)
 
 /**
- * La pausa tra due giri cresce di mezzo minuto ogni volta, senza un numero massimo di giri.
+ * La pausa tra due giri cresce di [PAUSA] ogni volta fino a [PAUSA_MASSIMA], senza un numero massimo di giri.
  *
  * @param subito sostituisce il lavoro che aspettava, e la pausa ricomincia da capo: chi aggiunge un file o
  * riapre l'app non deve attendere. Se no quello che c'è già basta.
  */
 fun pianificaCaricamenti(contesto: Context, subito: Boolean = true) {
-    val lavoro = OneTimeWorkRequestBuilder<LavoroCaricamenti>()
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-        .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-        .build()
     WorkManager.getInstance(contesto).enqueueUniqueWork(
         LAVORO_CARICAMENTI,
         if (subito) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-        lavoro,
+        lavoroCaricamenti().build(),
     )
 }
