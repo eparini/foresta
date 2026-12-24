@@ -78,7 +78,8 @@ Niente testo sotto i 13 sp. Iniziale maiuscola solo per la prima parola.
 | Scelta esclusiva | Due riquadri: selezionato `bosco`, l'altro `carta`, con titolo e spiegazione |
 | Campo di testo | 52 dp, raggio 18, fondo `carta`, etichetta sempre visibile sopra |
 | Scelta colore | Cerchi da 48 dp, selezionato con bordo `felce`: Bosco, Sole, Petalo `#F6D3D8`, Germoglio `#B9D9AE`, Cielo `#A9CBE0`, Lilla `#DCC6EA` |
-| Azione distruttiva | Testo `bacca` senza fondo, lontana dal pulsante principale, con conferma |
+| Azione distruttiva | Testo `bacca` senza fondo, lontana dal pulsante principale, con conferma. Spenta mentre un'altra azione è in corso: testo `muschio` |
+| Finestra di avviso | Per l'esito di un'azione quando la schermata di partenza non può più mostrarlo. Fondo `carta`, forma della scheda, sopra la schermata oscurata. Titolo facoltativo nello stile della decisione, testo `bosco` che scorre se ingrandito, un solo pulsante "Chiudi". Una alla volta, nell'ordine di arrivo. Dice cosa è successo e cosa fare, senza nomi, email o titoli. Finché la schermata è davanti, l'avviso sta accanto al comando |
 | Casella | 28 dp. Spuntata: `felce`, testo barrato, in fondo all'elenco |
 | Navigazione | Home, Calendario, Aggiungi al centro (`sole`, 56 × 52 dp), Archivio, Liste |
 
