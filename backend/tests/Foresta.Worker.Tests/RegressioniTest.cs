@@ -203,6 +203,7 @@ public class RegressioniTest
     [InlineData("Totale da pagare 84,30", "euro, Scadenza 15 gennaio 2027", false)]
     [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Un foglio con scritto 84,30 euro", true)]
     [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Una nota di credito", false)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027\nImporto a", "Suo credito", false)]
     public void Una_descrizione_non_rende_certo_nulla(string letto, string descritto, bool certo)
     {
         var esito = Valuta(letto, "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", 8430, "2027-01-15", "2027-01-15", descritto: descritto);
@@ -268,6 +269,13 @@ public class RegressioniTest
         "Importo € 84,30\nQualora entro trenta giorni non risultino accrediti e non risulta alcun rimborso ci chiami",
         "Importo € 84,30\nNon è previsto alcun rimborso oltre a questo",
         "Importo € 84,30\nNon sono previsti rimborsi ulteriori",
+        "Nessun rimborso è stato ancora incassato\nImporto € 84,30",
+        "Non sono previsti rimborsi in contanti: riceverà un bonifico\nImporto € 84,30",
+        "Non si effettuano rimborsi allo sportello, la somma arriva sul conto\nImporto € 84,30",
+        "Eventuali rimborsi\nConguaglio 2026\nImporto € 84,30",
+        "Eventuali importi a credito: vedi totale\nImporto € 84,30",
+        "Eventuali somme a credito sono incluse in questo accredito\nImporto € 84,30",
+        "Non risultano somme a credito\nda versare\nImporto € 84,30",
     ];
 
     [Theory]
@@ -277,39 +285,6 @@ public class RegressioniTest
         var esito = Valuta(testo, "€ 84,30", 8430, null);
         Assert.Null(esito.DatiEstratti.ImportoCentesimi);
         Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
-    }
-
-    /// <summary>F-PAG-01: condizioni generali che nominano i rimborsi in un documento da pagare.</summary>
-    public static TheoryData<string> FrasiDiRito =>
-    [
-        "Eventuali rimborsi saranno disposti entro trenta giorni",
-        "Eventuali importi a credito saranno rimborsati con la prossima bolletta",
-        "Ogni eventuale importo a Suo credito sarà compensato",
-        "Un eventuale saldo a credito verrà compensato in bolletta",
-        "Eventuali somme a credito verranno accreditate",
-        "In caso di annullamento non è previsto alcun rimborso",
-        "Il biglietto non è rimborsabile",
-        "Non è previsto alcun rimborso",
-        "Non sono previsti rimborsi",
-        "Non si effettuano rimborsi",
-        "Eventuali richieste di rimborso vanno inviate per posta",
-        "Nessun rimborso è dovuto in caso di ritardo",
-        "Non si rimborsano i biglietti usati",
-        "Non risultano importi a credito",
-        "Non risultano rimborsi in corso",
-        "Non risulta alcun rimborso",
-    ];
-
-    [Theory]
-    [MemberData(nameof(FrasiDiRito))]
-    public void Una_frase_di_rito_sui_rimborsi_non_fa_domande(string frase)
-    {
-        foreach (var testo in new[] { $"Totale € 84,30\n{frase}", $"{frase}\nTotale € 84,30" })
-        {
-            var esito = Valuta(testo, "Totale € 84,30", 8430, null);
-            Assert.Empty(esito.Domande);
-            Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
-        }
     }
 
     /// <summary>Testo dopo l'importo e scadenza letta dal modello.</summary>

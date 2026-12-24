@@ -74,7 +74,7 @@ public sealed partial class TestoCercabile
             i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
         }
 
-        if (DaChiedere() || descritto?.DaChiedere() == true)
+        if (ImportiDaChiedere().IsMatch(descritto is null ? this.testo : $"{this.testo} {descritto.testo}"))
         {
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
@@ -131,13 +131,6 @@ public sealed partial class TestoCercabile
 
         return pezzi.Count == 0 ? null : riscontro;
     }
-
-    /// <summary>
-    /// Le frasi di rito si tolgono solo se stanno su una riga: la fine di una riga e l'inizio della
-    /// successiva possono essere due voci diverse, come "eventuale" e "Rimborso".
-    /// </summary>
-    private bool DaChiedere() => ImportiDaChiedere().IsMatch(FraseDiRito().Replace(
-        testo, m => Enumerable.Range(m.Index, m.Length).Any(i => spazi[i] > Spazio.Spazi) ? m.Value : " . "));
 
     private List<int> Punti(string pezzo)
     {
@@ -659,28 +652,7 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"^[^.;!?]*\bcent(?:esim[oi])?\b", RegexOptions.CultureInvariant)]
     private static partial Regex CentesimiDopo();
 
-    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" e le frasi di rito non contano.</summary>
+    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" non conta.</summary>
     [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di credito\b|rimbors)", RegexOptions.CultureInvariant)]
     private static partial Regex ImportiDaChiedere();
-
-    private const string Credito = "credito|(?:suo|tuo|vostro) credito";
-    private const string Uno = $"(?:(?:importo|somma|saldo|conguaglio) a (?:{Credito})|rimborso)";
-    private const string Molti = $"(?:(?:importi|somme|saldi|conguagli) a (?:{Credito})|rimborsi)";
-
-    /// <summary>
-    /// "Eventuali rimborsi", "non è rimborsabile", "non risultano importi a credito": condizioni generali, non
-    /// soldi da ricevere. Si toglie solo la frase riconosciuta, così un credito vero lì accanto resta. Non è di
-    /// rito se segue un importo o "oltre a", né in un periodo ipotetico: "se non risulta alcun rimborso entro…"
-    /// si scrive a chi lo aspetta. Le altre frasi sui rimborsi si trovano anche negli avvisi di rimborso, quindi si chiede.
-    /// </summary>
-    [GeneratedRegex(
-        @"\b(?=eventual|non |nessun )(?<!\b(?:se|qualora|finche|quando|ove|laddove)\b[^.;:€]{0,80})(?:"
-        + $"eventuale {Uno}(?: (?:sara|verra) rimborsat[oa])?|eventuali (?:{Molti}|crediti|richieste di rimborso)(?: (?:saranno|verranno) rimborsat[ie])?"
-        + $"|non e (?:(?:previst|dovut|ammess)[oa] |possibile )?(?:alcun[oa]? |il |un[oa]? ){Uno}|non e (?:previsto|dovuto|ammesso) rimborso"
-        + "|non (?:e|sono) (?:a credito|rimborsabil[ei])|non si rimborsano?|nessun rimborso"
-        + $"|non (?:sono|si) (?:(?:previst|dovut|ammess)[ie]|effettuano|accettano|riconoscono) {Molti}"
-        + $"|non risultano {Molti}|non risulta alcun[oa]? {Uno}"
-        + @")\b(?! ?:? ?(?:di |pari a )?(?:€|eur|[0-9]+,[0-9]{2})| (?:oltre|ulterior[ei]|divers[oi]|superior[ei]|maggior[ei]|aggiuntiv[oi])\b)",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex FraseDiRito();
 }
