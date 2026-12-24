@@ -555,11 +555,11 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 Il codice legge importi e date una volta sola dal testo intero. La citazione del modello indica solo dove guardare: un ritaglio non può mai confermare un valore diverso da quello scritto.
 
 - Un importo o una data è incerto, salvo che sia scritto in una forma nota. Ciò che è incerto si propone in una domanda e non si conferma mai.
-- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), senza segno meno né parentesi, e se niente di vicino può farne parte: cifre, separatori, "mila", "%" o unità, anche oltre spazi, a capo e pagine. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
-- Una data è certa se è scritta con giorno, mese e anno e se niente di vicino può farne parte.
+- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), e se niente di vicino può farne parte o cambiarlo: cifre, separatori, trattini o segni meno, parentesi, moltiplicatori, numeri in lettere, "centesimi" nella stessa frase, "%" o unità, anche oltre spazi, a capo e pagine. Sulla stessa riga può essere seguito solo da parole note. Senza centesimi, non è certo se è seguito da virgola o punto e a capo. Se il documento dice "in migliaia" o "in milioni", nessun importo è certo. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
+- Una data è certa se è scritta con giorno, mese e anno, se niente di vicino può farne parte e se il giorno della settimana accanto, quando c'è, corrisponde. Con l'anno a due cifre vale solo con barre o punti.
 - Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
-- Una data senza anno, o relativa, è certa solo se ogni altra data, mese con anno o anno scritto nel testo porta allo stesso giorno, qualunque cosa dica il modello. "Entro il 15 gennaio" in una bolletta del 2024 aggiunta nel 2026 fa nascere una domanda.
-- Se un numero sembra spezzato, la domanda propone anche il numero intero.
+- In un file, una data senza anno o relativa non è mai certa: si chiede, proponendo la prossima ricorrenza e le altre rese plausibili dal testo, dal giorno appena passato o dal modello.
+- Se un numero sembra spezzato, la domanda propone anche il numero intero. Limite noto: se l'impaginazione ha allontanato i pezzi e nulla lo segnala, il codice non se ne accorge.
 - Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
 Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
@@ -568,7 +568,7 @@ La citazione del pagamento può essere fatta di più pezzi uniti da "…", perch
 
 Le note non diventano mai `da_verificare`: senza persona o area restano note generiche, e un importo o una scadenza non verificabili si scartano.
 
-Le date relative ("domani", "giovedì") si calcolano da: data del messaggio, se presente nel testo copiato; altrimenti `dataRiferimento`.
+In una nota, una data senza anno o relativa vale solo se nel testo non c'è altro che somigli a una data, un mese, un anno, un giorno o una loro precisazione, oltre alla data intera in testa a un solo messaggio copiato. Si conta da quella, altrimenti da `dataRiferimento`. Se quel giorno è appena passato si scarta.
 
 ### 8.4 Astrazione dei modelli
 

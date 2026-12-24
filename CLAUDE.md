@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino e catalogazione con fornitori AI simulati. Android: accesso e famiglia. Mancano gli adattatori AI reali, le anteprime dei file e i contenuti nell'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino e catalogazione con fornitori AI simulati. Android: accesso, famiglia, archivio, note e cestino. Mancano gli adattatori AI reali, le anteprime dei file e l'invio di file dall'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
