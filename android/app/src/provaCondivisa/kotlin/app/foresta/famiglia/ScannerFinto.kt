@@ -11,6 +11,8 @@ import app.foresta.famiglia.caricamento.ScannerDocumenti
 import app.foresta.famiglia.caricamento.ScannerGoogle
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Clock
 import kotlinx.coroutines.CompletableDeferred
 
@@ -38,13 +40,16 @@ class ScannerFinto(private val contesto: Context, private val orologio: () -> Cl
 
     override suspend fun pronto() = pronto
 
-    /** Un PDF inventato, dove lo mette la libreria, appena scritto anche per [orologio]. */
+    /**
+     * Un PDF inventato, dove lo mette la libreria, scritto quando dice [orologio]. Compare già con la sua
+     * data: con quella vera, chi elimina le copie vecchie potrebbe vederlo e toglierlo, secondo l'ora.
+     */
     fun pdf(testo: String = "%PDF-1.7 tre pagine", nome: String = "123.pdf"): File {
         cartella.mkdirs()
-        return File(cartella, nome).apply {
-            writeText(testo)
-            setLastModified(orologio().millis())
-        }
+        val altrove = File.createTempFile("scansione", null, contesto.filesDir)
+        altrove.writeText(testo)
+        check(altrove.setLastModified(orologio().millis()))
+        return File(cartella, nome).also { Files.move(altrove.toPath(), it.toPath(), StandardCopyOption.REPLACE_EXISTING) }
     }
 
     companion object {
