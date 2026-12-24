@@ -159,6 +159,13 @@ class SchermateTest(private val scala: Float) {
     fun `Home`() = verifica { Casa() }
 
     @Test
+    fun `F-IMP-08 chi esce con dei file in coda lo sa prima`() {
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = 2) }
+        compose.onNodeWithText("Esci").performClick()
+        compose.onNode(hasText("2 file", substring = true)).assertExists()
+    }
+
+    @Test
     fun `F-IMP-02 Impostazioni mostra lo stato di ognuno, una volta sola`() {
         verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}) }
         listOf("Ema", "Sara", "Giulia", "Paola").forEach { compose.onNodeWithText(it).assertIsDisplayed() }

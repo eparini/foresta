@@ -1,5 +1,6 @@
 package app.foresta.famiglia
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -7,14 +8,32 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.foresta.design.TemaForesta
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val dipendenze get() = (application as ConDipendenze).dipendenze
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Barre sempre chiare: l'app non segue il tema scuro del telefono.
         val barre = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(barre, barre)
         super.onCreate(savedInstanceState)
-        val dipendenze = (application as ForestaApp).dipendenze
+        if (savedInstanceState == null) guarda(intent)
         setContent { TemaForesta { Radice(dipendenze) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        guarda(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // F-ACQ-08: chi riapre l'app non aspetta la fine di una pausa tra due tentativi.
+        dipendenze.operazioni.ambito.launch { dipendenze.caricamenti.riprendi() }
+    }
+
+    private fun guarda(intento: Intent) {
+        if (intento.action == Verso.AZIONE_AGGIUNGI) dipendenze.verso.value = Verso.Aggiungi
     }
 }

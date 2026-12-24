@@ -5,13 +5,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.unit.dp
 import app.foresta.contratto.models.Invito
 import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.Ruolo
+import app.foresta.dati.Caricamenti
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
+import app.foresta.dati.StatoCaricamento
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import app.foresta.design.Icone
 import app.foresta.design.componenti.Avatar
 import app.foresta.design.componenti.Divisorio
@@ -31,7 +40,16 @@ import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
 
-class ImpostazioniModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
+class ImpostazioniModello(
+    private val foresta: Foresta,
+    operazioni: Operazioni,
+    private val google: AccessoGoogle,
+    caricamenti: Caricamenti,
+) : ModelloAzioni(operazioni) {
+    /** I file che restano indietro se si esce adesso: anche quelli falliti o da decidere. */
+    val inSospeso: StateFlow<Int> = caricamenti.file.map { tutti -> tutti.count { it.stato != StatoCaricamento.CARICATO } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
 
@@ -45,7 +63,10 @@ fun Impostazioni(
     aggiungi: () -> Unit,
     apriAree: () -> Unit,
     apriCestino: () -> Unit,
-) = ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci)
+) {
+    val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
+    ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso)
+}
 
 /** F-IMP-02, F-IMP-07, F-IMP-08. Le voci non ancora pronte non si mostrano. */
 @Composable
@@ -58,6 +79,7 @@ fun ImpostazioniContenuto(
     apriAree: () -> Unit,
     apriCestino: () -> Unit,
     esci: () -> Unit,
+    inSospeso: Int = 0,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -108,7 +130,10 @@ fun ImpostazioniContenuto(
     if (esce) {
         DialogoConferma(
             stringResource(R.string.esci_titolo),
-            stringResource(R.string.esci_testo),
+            listOfNotNull(
+                stringResource(R.string.esci_testo),
+                if (inSospeso > 0) pluralStringResource(R.plurals.esci_in_sospeso, inSospeso, inSospeso) else null,
+            ).joinToString("\n\n"),
             stringResource(R.string.esci),
             true, // Uscire è l'unica azione di questa schermata.
             esci,

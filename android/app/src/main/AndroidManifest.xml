@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- F-ACQ-08, F-ACQ-13: il caricamento continua con l'app chiusa e lo dice con una notifica. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- F-ACQ-10: lo sblocco prima di aprire un contenuto dal pannello di condivisione. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Backup disattivato: SPEC 11. -->
     <application
@@ -16,12 +23,44 @@
         android:theme="@style/Tema.Foresta">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- F-ACQ-01, F-ACQ-02. Accetta tutto: ciò che non sa leggere lo conserva, e lo dice. -->
+        <activity
+            android:name=".caricamento.CondividiActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Tema.Foresta.Pannello">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".caricamento.RiprovaCaricamenti"
+            android:exported="false" />
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <!-- WorkManager lo configura ForestaApp, che dà ai lavori la coda dei caricamenti. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
         <!-- F-SEZ-04: solo i file che la persona apre o condivide. -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -322,10 +322,8 @@
     <string name="togli_filtri">Togli i filtri</string>
     <string name="dal">Dal</string>
     <string name="al">Al</string>
-    <string name="scrivi_nota">Scrivi una nota</string>
-    <string name="scrivi_nota_testo">La vedrà tutta la famiglia</string>
+    <string name="scrivi_nota">Scrivi nota</string>
     <string name="incolla">Incolla</string>
-    <string name="incolla_testo">Un testo copiato da un’altra app</string>
     <string name="appena_aggiunti">Appena aggiunti</string>
     <string name="home_vuota">Quello che aggiungete comparirà qui</string>
     <string name="vedi_archivio">Vedi tutto l’archivio</string>
@@ -343,4 +341,104 @@
     <string name="nessun_importo">Nessun importo</string>
     <string name="per_tutta_la_famiglia">Per tutta la famiglia</string>
     <string name="nessuna_area">Nessuna area</string>
+
+    <!-- Caricamenti: pannello di condivisione, "Appena aggiunti" e notifiche -->
+    <string name="condividi_titolo">Aggiungi a Foresta</string>
+    <string name="condividi_preparo">Preparo i file…</string>
+    <string name="condividi_riconosco">Persona e area le riconosco io.</string>
+    <plurals name="aggiungi_file">
+        <item quantity="one">Aggiungi %1$d file</item>
+        <item quantity="many">Aggiungi %1$d file</item>
+        <item quantity="other">Aggiungi %1$d file</item>
+    </plurals>
+    <string name="aggiungi_nota">Aggiungi la nota</string>
+    <string name="condividi_carico">Sto caricando</string>
+    <string name="condividi_scegli">Serve una tua scelta</string>
+    <string name="condividi_chiudi_pure">Puoi chiudere: continuo da solo, anche se la rete va e viene.</string>
+    <plurals name="aggiunti_file">
+        <item quantity="one">Aggiunto %1$d file</item>
+        <item quantity="many">Aggiunti %1$d file</item>
+        <item quantity="other">Aggiunti %1$d file</item>
+    </plurals>
+    <string name="aggiunta_nota">Nota aggiunta</string>
+    <string name="condividi_fatto">Ora li leggo e li metto a posto. Se ho un dubbio lo trovi nella home.</string>
+    <string name="condividi_fatto_uno">Ora lo leggo e lo metto a posto. Se ho un dubbio lo trovi nella home.</string>
+    <string name="condividi_fatto_senza_testo">È al sicuro nell’archivio.</string>
+    <string name="apri_foresta">Apri Foresta</string>
+    <string name="condividi_fuori">Prima entra in Foresta</string>
+    <string name="condividi_fuori_testo">Apri Foresta e accedi, poi condividi di nuovo.</string>
+    <string name="condividi_senza_nucleo_testo">Apri Foresta ed entra in una famiglia, poi condividi di nuovo.</string>
+    <string name="condividi_non_ora">Adesso non posso aggiungere</string>
+    <string name="testo_condiviso">Testo condiviso</string>
+    <string name="condividi_nulla">Non ho ricevuto niente da aggiungere</string>
+    <string name="condividi_nulla_testo">Prova a condividere di nuovo dall’altra app.</string>
+    <string name="condividi_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Condividili dopo.</string>
+    <string name="rifiutato_grande">È troppo grande: al massimo %1$d MB</string>
+    <string name="rifiutato_vuoto">Il file è vuoto</string>
+    <string name="rifiutato_illeggibile">Non riesco a leggerlo dall’altra app</string>
+    <string name="rifiutato_spazio">Non c’è abbastanza spazio sul telefono</string>
+    <string name="nota_tipo">Nota</string>
+    <string name="foto_tipo">Foto</string>
+    <string name="audio_tipo">Audio</string>
+    <string name="file_tipo">File</string>
+    <string name="tipo_e_misura">%1$s, %2$s</string>
+    <string name="senza_lettura">Lo conservo, ma non ne leggo il testo</string>
+    <string name="caricato">Caricato</string>
+    <string name="caricati_di">%1$s di %2$s</string>
+    <string name="carico_in_attesa">In attesa</string>
+    <string name="carico_senza_rete">In attesa della rete</string>
+    <string name="carico_riprovo">Foresta non risponde: riprovo tra poco</string>
+    <string name="carico_doppione">C’è già in Foresta</string>
+    <string name="apri_esistente">Apri quello esistente</string>
+    <string name="aggiungi_comunque">Aggiungi comunque</string>
+    <string name="carico_fallito">Non sono riuscito a caricarlo. È ancora sul telefono</string>
+    <string name="carico_troppo_grande">È troppo grande per Foresta</string>
+    <string name="carico_non_accettato">Foresta non lo accetta. È ancora sul telefono</string>
+    <string name="carico_rovinato">La copia sul telefono si è rovinata. Aggiungilo di nuovo</string>
+    <string name="riprova">Riprova</string>
+    <string name="togli_file">Togli</string>
+    <string name="sblocca_titolo">Sblocca per aprire</string>
+    <string name="scelti_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Sceglili dopo.</string>
+    <string name="foto_o_file">Foto o file</string>
+    <string name="aggiungi_suggerimento">Da WhatsApp e dalle altre app puoi usare Condividi e scegliere Foresta.</string>
+    <plurals name="esci_in_sospeso">
+        <item quantity="one">%1$d file non è ancora partito: resta su questo telefono e parte quando rientri. Dopo 30 giorni si elimina.</item>
+        <item quantity="many">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
+        <item quantity="other">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
+    </plurals>
+    <string name="canale_caricamenti">Caricamenti</string>
+    <string name="canale_caricamenti_testo">Avanzamento dei file che aggiungi. Senza suono</string>
+    <plurals name="notifica_carico">
+        <item quantity="one">Sto caricando %1$d file</item>
+        <item quantity="many">Sto caricando %1$d file</item>
+        <item quantity="other">Sto caricando %1$d file</item>
+    </plurals>
+    <plurals name="notifica_completati">
+        <item quantity="one">%1$d di %2$d completato</item>
+        <item quantity="many">%1$d di %2$d completati</item>
+        <item quantity="other">%1$d di %2$d completati</item>
+    </plurals>
+    <plurals name="notifica_partono">
+        <item quantity="one">%1$d file parte appena torna la connessione</item>
+        <item quantity="many">%1$d file partono appena torna la connessione</item>
+        <item quantity="other">%1$d file partono appena torna la connessione</item>
+    </plurals>
+    <string name="notifica_riprovo">Foresta non risponde</string>
+    <string name="notifica_riprovo_testo">Riprovo da solo tra poco</string>
+    <plurals name="notifica_falliti">
+        <item quantity="one">%1$d file non caricato</item>
+        <item quantity="many">%1$d file non caricati</item>
+        <item quantity="other">%1$d file non caricati</item>
+    </plurals>
+    <plurals name="notifica_sul_telefono">
+        <item quantity="one">Il file è ancora sul telefono</item>
+        <item quantity="many">I file sono ancora sul telefono</item>
+        <item quantity="other">I file sono ancora sul telefono</item>
+    </plurals>
+    <plurals name="notifica_doppioni">
+        <item quantity="one">%1$d file c’è già in Foresta</item>
+        <item quantity="many">%1$d file ci sono già in Foresta</item>
+        <item quantity="other">%1$d file ci sono già in Foresta</item>
+    </plurals>
+    <string name="notifica_scegli">Tocca per scegliere</string>
 </resources>

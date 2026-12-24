@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -94,6 +95,7 @@ import app.foresta.famiglia.membri.MembroModello
 import app.foresta.famiglia.membri.NuovoMembro
 import app.foresta.famiglia.membri.NuovoMembroModello
 import app.foresta.famiglia.nucleo.Aggiungi
+import app.foresta.famiglia.nucleo.AggiungiModello
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
@@ -294,6 +296,17 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
 
+    val verso by dipendenze.verso.collectAsStateWithLifecycle()
+    LaunchedEffect(verso, voce == null) {
+        if (voce == null) return@LaunchedEffect // Il grafo non è ancora pronto.
+        val dove = verso ?: return@LaunchedEffect
+        dipendenze.verso.value = null
+        when (dove) {
+            is Verso.Aggiungi -> apri(RottaAggiungi)
+            is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id)
+        }
+    }
+
     ConBarra(dipendenze, navigazione, voce?.destination) {
         NavHost(
             navigazione,
@@ -371,6 +384,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             }
             composable<RottaAggiungi> {
                 Aggiungi(
+                    viewModel { AggiungiModello(dipendenze) },
+                    dipendenze.notifiche,
                     viewModel { ElencoModello(foresta, FiltroContenuti()) },
                     lettura,
                     indietro,
@@ -393,7 +408,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             }
             composable<RottaImpostazioni> {
                 Impostazioni(
-                    viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google) },
+                    viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google, dipendenze.caricamenti) },
                     lettura,
                     indietro = indietro,
                     apriMembro = { apri(RottaMembro(it)) },

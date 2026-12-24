@@ -214,9 +214,9 @@ class PercorsoArchivioTest {
         archivio()
         apri()
         premi("Aggiungi")
-        aspetta("Scrivi una nota")
+        aspetta("Scrivi nota")
         fotografa("A-Aggiungi")
-        tocca("Scrivi una nota")
+        tocca("Scrivi nota")
         scrivi("Testo", "Il dentista ha spostato Giulia\nPortare la lastra vecchia.")
         tocca("Giulia")
         fotografa("A-Nota")
@@ -245,7 +245,7 @@ class PercorsoArchivioTest {
         archivio()
         val dipendenze = apri()
         premi("Aggiungi")
-        tocca("Scrivi una nota")
+        tocca("Scrivi nota")
         scrivi("Testo", "Segreto di Ema")
         compose.waitUntil(10_000) { bozze.scritte.isNotEmpty() }
         val lente = CountDownLatch(1)
@@ -263,7 +263,7 @@ class PercorsoArchivioTest {
         lente.countDown()
         // Le bozze si leggono e si scrivono in ordine: qui si scrive solo dopo che quella di prima è passata.
         premi("Aggiungi")
-        tocca("Scrivi una nota")
+        tocca("Scrivi nota")
         aspetta("Salva la nota")
         compose.onNodeWithText("Segreto di Ema").assertDoesNotExist()
         scrivi("Testo", "Nota di Sara")
@@ -431,7 +431,7 @@ class PercorsoArchivioTest {
         premi("Indietro")
         premi("Indietro")
         premi("Aggiungi")
-        tocca("Scrivi una nota")
+        tocca("Scrivi nota")
         aspetta("Salva la nota")
         fotografa("A-Nota-200")
     }

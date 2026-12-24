@@ -73,7 +73,20 @@ import app.foresta.famiglia.contenuti.moduloDi
 import app.foresta.famiglia.contenuti.risposta
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.Aggiungi
+import app.foresta.famiglia.caricamento.AzioniCarico
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.foresta.dati.CausaCaricamento
+import app.foresta.dati.Fermo
+import app.foresta.dati.FileInCarico
+import app.foresta.dati.StatoCaricamento
+import app.foresta.famiglia.caricamento.Impedimento
+import app.foresta.famiglia.caricamento.PannelloCondividi
+import app.foresta.famiglia.caricamento.Rifiutato
+import app.foresta.famiglia.caricamento.StatoCondividi
 import app.foresta.famiglia.nucleo.AggiungiContenuto
+import app.foresta.famiglia.nucleo.StatoAggiungi
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
 import app.foresta.famiglia.nucleo.VersoHome
@@ -421,9 +434,78 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-14 Aggiungi con gli ultimi miei`() {
-        verifica { AggiungiContenuto(lettura, pieno, {}, {}, {}, {}) }
+        verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(), {}, {}, {}, {}, {}, AzioniCarico({}, {}, {}, {})) }
         c("Pagella")
         listOf("Scansiona", "Scegli un file").forEach { nonC(it) }
+    }
+
+    private val niente = AzioniCarico({}, {}, {}, {})
+    private fun carico(
+        nome: String,
+        stato: StatoCaricamento,
+        inviati: Long = 0,
+        causa: CausaCaricamento? = null,
+        mime: String = "application/pdf",
+        esistente: String? = null,
+    ) = FileInCarico(nome, "lotto", false, nome, mime, 1_900_000, inviati, stato, causa, null, esistente)
+    private val lungo = "Comunicazione_della_scuola_per_la_gita_di_primavera_versione_definitiva.pdf"
+    private val doppione = carico("Ricetta.jpg", StatoCaricamento.DOPPIONE, mime = "image/jpeg", esistente = ulid('Z'))
+    private val falliti = CausaCaricamento.entries.map { carico("Fallito $it.pdf", StatoCaricamento.FALLITO, causa = it) }
+
+    @Test
+    fun `F-ACQ-12 F-ACQ-13 F-ACQ-14 Aggiungi con i file in coda`() {
+        val coda = listOf(carico(lungo, StatoCaricamento.IN_ATTESA, 1_150_000), carico("Poi.pdf", StatoCaricamento.IN_ATTESA), doppione) + falliti
+        val stato = StatoAggiungi(coda, copio = 1, rifiutati = listOf(Rifiutato("Video.mp4", R.string.rifiutato_grande, 50)), oltre = true)
+        verifica { AggiungiContenuto(lettura, pieno, stato, {}, {}, {}, {}, {}, niente) }
+        compose.fotografa("B-Aggiungi-$scala")
+        listOf("1,1 di 1,8 MB", "In attesa", "C’è già in Foresta").forEach { c(it) }
+        // Un file troppo grande non si riprova: si toglie.
+        assertEquals(2, compose.onAllNodes(hasText("Riprova") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(5, compose.onAllNodes(hasText("Togli") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    private fun pannello(stato: StatoCondividi, azioni: AzioniCarico = niente) {
+        verifica { PannelloCondividi(stato, {}, {}, {}, azioni) }
+    }
+
+    @Test
+    fun `F-ACQ-11 pannello con l'anteprima`() {
+        val file = listOf(carico(lungo, StatoCaricamento.PREPARATO), carico("Modello.odt", StatoCaricamento.PREPARATO, mime = "application/x-inventato"))
+        pannello(StatoCondividi(preparo = false, file = file, rifiutati = listOf(Rifiutato("Vuoto.pdf", R.string.rifiutato_vuoto)), oltre = 3))
+        compose.fotografa("B-Anteprima-$scala")
+        listOf("Aggiungi 2 file", "Annulla", "Lo conservo, ma non ne leggo il testo").forEach { c(it) }
+    }
+
+    @Test
+    fun `F-ACQ-12 pannello mentre carica`() {
+        val file = listOf(carico("Uno.pdf", StatoCaricamento.CARICATO), carico(lungo, StatoCaricamento.IN_ATTESA, 1_150_000), carico("Tre.pdf", StatoCaricamento.IN_ATTESA))
+        pannello(StatoCondividi(preparo = false, file = file, confermato = true, fermo = Fermo.RETE))
+        compose.fotografa("B-Carico-$scala")
+        listOf("1,1 di 1,8 MB", "In attesa della rete", "Chiudi").forEach { c(it) }
+    }
+
+    @Test
+    fun `F-ACQ-10 F-ACQ-13 pannello con una scelta da fare`() {
+        var aperto = 0
+        pannello(StatoCondividi(preparo = false, file = listOf(doppione) + falliti, confermato = true), AzioniCarico({ aperto++ }, {}, {}, {}))
+        compose.fotografa("B-Scelta-$scala")
+        compose.onNodeWithText("Apri quello esistente").performClick()
+        assertEquals(1, aperto)
+    }
+
+    @Test
+    fun `F-ACQ-11 pannello finito, in preparazione e senza nessuno`() {
+        var stato by mutableStateOf(StatoCondividi(preparo = false, file = listOf(carico("Uno.pdf", StatoCaricamento.CARICATO)), confermato = true))
+        verifica { PannelloCondividi(stato, {}, {}, {}, niente) }
+        listOf("Aggiunto 1 file", "Apri Foresta", "Chiudi").forEach { c(it) }
+        stato = StatoCondividi()
+        compose.waitForIdle()
+        c("Annulla")
+        nonC("Aggiungi 1 file")
+        stato = StatoCondividi(preparo = false, impedimento = Impedimento(R.string.condividi_fuori, R.string.condividi_fuori_testo))
+        compose.waitForIdle()
+        c("Prima entra in Foresta")
+        compose.onNode(hasText("Apri Foresta") and hasClickAction()).assertExists()
     }
 
     companion object {

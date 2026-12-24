@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -57,7 +58,7 @@ fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> U
 }
 
 /** Per guardarla: vedi [cartellaSchermate]. */
-fun ComposeContentTestRule.fotografa(nome: String) {
+fun ComposeTestRule.fotografa(nome: String) {
     waitForIdle()
     val immagine = onRoot().captureToImage().asAndroidBitmap()
     File(cartellaSchermate(RuntimeEnvironment.getApplication()), "$nome.png").outputStream().use { immagine.compress(Bitmap.CompressFormat.PNG, 100, it) }

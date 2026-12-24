@@ -2,35 +2,85 @@ package app.foresta.famiglia
 
 import android.app.Application
 import android.content.Context
+import androidx.work.Configuration
 import app.foresta.dati.BozzeCifrate
+import app.foresta.dati.Caricamenti
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoCifrato
+import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
+import app.foresta.dati.Turno
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
+import app.foresta.famiglia.caricamento.FabbricaLavori
+import app.foresta.famiglia.caricamento.Notifiche
+import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
+/** Dove andare appena si apre l'app, se lo si è chiesto da fuori. */
+sealed interface Verso {
+    data object Aggiungi : Verso
+
+    /** Vale solo per chi l'ha chiesto. */
+    class Contenuto(val mio: Turno, val id: String) : Verso
+
+    companion object {
+        /** Non porta dati: chiunque può aprire l'app con questa azione. */
+        const val AZIONE_AGGIUNGI = "app.foresta.famiglia.AGGIUNGI"
+    }
+}
+
 /** Ciò che dura quanto l'app. */
-class Dipendenze(val foresta: Foresta, val google: AccessoGoogle, deposito: DepositoBozze, contesto: Context) {
+class Dipendenze(
+    val foresta: Foresta,
+    val google: AccessoGoogle,
+    deposito: DepositoBozze,
+    /** Dell'applicazione, non di una schermata. */
+    val contesto: Context,
+    pianifica: () -> Unit = { pianificaCaricamenti(contesto) },
+) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
     val file = FileAperti(contesto)
+
+    /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
+    val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, pianifica = pianifica)
+    val notifiche = Notifiche(contesto, caricamenti)
+    val verso = MutableStateFlow<Verso?>(null)
 
     init {
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }
         }
+        // F-ACQ-08: quando si sa chi è entrato, riparte ciò che aveva lasciato.
+        operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi() } }
+        notifiche.osserva(operazioni.ambito)
+    }
+
+    suspend fun riprovaCaricamenti() = try {
+        foresta.avvia()
+        caricamenti.riprova(foresta.turno)
+    } catch (_: ErroreForesta) {
+        // Non c'è più nessuno: i file aspettano che rientri.
     }
 }
 
-class ForestaApp : Application() {
-    val dipendenze by lazy {
+/** L'applicazione, per chi la trova da un `Context`. */
+interface ConDipendenze {
+    val dipendenze: Dipendenze
+}
+
+class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
+    override val dipendenze by lazy {
         Dipendenze(
             Foresta(BuildConfig.INDIRIZZO_API, DepositoCifrato(this)),
             CredentialManagerGoogle(this),
@@ -38,4 +88,7 @@ class ForestaApp : Application() {
             this,
         )
     }
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(FabbricaLavori { dipendenze }).build()
 }
