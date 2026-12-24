@@ -53,6 +53,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,6 +62,8 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class ContenutiModelliTest {
+    @get:Rule
+    val cartelle = CartelleCondivise()
     private val backend = BackendFinto()
     private val deposito = BozzeFinte()
     private lateinit var foresta: Foresta
@@ -680,8 +683,8 @@ class ContenutiModelliTest {
         val modello = dettaglio(id)
         modello.prepara(Uso.APRI)
         modello.fino()
-        // FileProvider confronta i percorsi con "/": su Windows non trova la cartella, in CI sì.
-        if (File.separatorChar == '/') {
+        if (CartelleCondivise.funzionano) {
+            assertNull(modello.azione.value.avviso)
             val pronto = modello.stato.value.pronto!!
             assertEquals("application/pdf", pronto.mime)
             assertEquals("content", pronto.indirizzo.scheme)
