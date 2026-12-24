@@ -690,6 +690,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
+- **Scanner (F-ACQ-07):** ML Kit Document Scanner elabora le pagine sul telefono e non le invia, ma trasmette a Google metriche d'uso e di funzionamento. Accettato dal committente il 24 dicembre 2026. L'app lo dice alla persona prima del primo uso.
 - Se l'app verrà distribuita fuori dalla famiglia servono informativa, valutazione d'impatto, contratti con i fornitori e regole per i dati sanitari e dei minori.
 
 ---
