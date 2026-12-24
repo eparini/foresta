@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +32,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,7 +88,7 @@ fun VisoreContenuto(
 ) {
     // Nasce con il documento: è allora che si sa da che pagina partire.
     val elenco = if (stato.quante == null) null else rememberLazyListState(stato.prima)
-    val zoom = remember(elenco) { elenco?.let(::Zoom) }
+    val zoom = if (elenco == null) null else rememberSaveable(elenco, saver = Zoom.custode(elenco)) { Zoom(elenco) }
     val altrove: @Composable (Modifier) -> Unit = {
         if (stato.scaricato) {
             Pulsante(
@@ -96,14 +100,17 @@ fun VisoreContenuto(
             )
         }
     }
+    // Con il telefono girato l'altezza serve alla pagina: i comandi stanno in una riga sola.
+    val finestra = LocalWindowInfo.current.containerDpSize
+    val basso = finestra.height < 480.dp && finestra.width > finestra.height
     Cornice(
         stato.titolo ?: stringResource(R.string.app_name),
         indietro,
         piede = {
             Avviso(azione.avviso)
             val comandi = stato.quante != null && elenco != null && zoom != null
-            if (comandi) Comandi(stato.quante, elenco, zoom)
-            altrove(Modifier.fillMaxWidth())
+            if (comandi) Comandi(stato.quante, elenco, zoom) { if (basso) altrove(Modifier.widthIn(max = finestra.width / 2)) }
+            if (!comandi || !basso) altrove(Modifier.fillMaxWidth())
         },
     ) {
         when {
@@ -127,7 +134,7 @@ private fun ColumnScope.Scheda(contenuto: @Composable () -> Unit) =
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { SchedaElenco { contenuto() } }
 
 @Composable
-private fun Comandi(quante: Int, elenco: LazyListState, zoom: Zoom) = Row(
+private fun Comandi(quante: Int, elenco: LazyListState, zoom: Zoom, altri: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -137,6 +144,7 @@ private fun Comandi(quante: Int, elenco: LazyListState, zoom: Zoom) = Row(
     // Per chi non può allargare con due dita.
     if (zoom.puoRidurre) PulsanteIcona(Icone.riduci, stringResource(R.string.visore_riduci), zoom::riduci, fondo = Colori.carta)
     if (zoom.puoIngrandire) PulsanteIcona(Icone.aggiungi, stringResource(R.string.visore_ingrandisci), zoom::ingrandisci, fondo = Colori.carta)
+    altri()
 }
 
 /** La pagina che occupa il centro: in cima può spuntare ancora il fondo di quella prima. */
@@ -154,7 +162,7 @@ private fun ColumnScope.Pagine(
 ) {
     // Si sanno solo dopo averla disegnata: aprirle tutte, se sono migliaia, sarebbe troppo lento.
     val proporzioni = remember { mutableStateMapOf<Int, Float>() }
-    var solite by remember { mutableFloatStateOf(A4) }
+    var solite by rememberSaveable { mutableFloatStateOf(A4) }
     val nitide by remember(zoom) { derivedStateOf { if (zoom.scala > 1.3f) 2 else 1 } }
     val orizzontale = rememberScrollableState(zoom::scorri)
     Box(
@@ -162,7 +170,7 @@ private fun ColumnScope.Pagine(
             .weight(1f)
             .fillMaxWidth()
             .clipToBounds()
-            .onSizeChanged { zoom.spazio = it }
+            .onSizeChanged(zoom::disponi)
             .pointerInput(zoom) { pizzico(zoom) }
             .pointerInput(zoom) { detectTapGestures(onDoubleTap = zoom::doppioTocco) }
             .scrollable(orizzontale, Orientation.Horizontal, enabled = zoom.puoRidurre),

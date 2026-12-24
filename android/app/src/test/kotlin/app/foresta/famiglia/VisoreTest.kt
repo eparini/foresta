@@ -222,7 +222,7 @@ class VisoreTest {
     @Test
     fun `ingrandendo il punto sotto le dita resta fermo`() {
         val elenco = LazyListState(4, 100)
-        val zoom = Zoom(elenco).apply { spazio = IntSize(1_000, 2_000) }
+        val zoom = Zoom(elenco).apply { disponi(IntSize(1_000, 2_000)) }
         zoom.muovi(2f, Offset(300f, 500f))
         assertEquals(2f to 300f, zoom.scala to zoom.x)
         assertEquals(4 to 700, elenco.firstVisibleItemIndex to elenco.firstVisibleItemScrollOffset) // (100 + 500) * 2 - 500
@@ -239,5 +239,16 @@ class VisoreTest {
         assertTrue(zoom.puoRidurre)
         zoom.doppioTocco(Offset.Zero)
         assertEquals(1f, zoom.scala)
+    }
+
+    @Test
+    fun `girando il telefono si resta sullo stesso punto`() {
+        val elenco = LazyListState(4, 100)
+        val zoom = Zoom(elenco, scala = 2f, x = 300f, larga = 1_000)
+        zoom.disponi(IntSize(2_000, 900))
+        assertEquals(2f to 600f, zoom.scala to zoom.x)
+        assertEquals(4 to 200, elenco.firstVisibleItemIndex to elenco.firstVisibleItemScrollOffset)
+        zoom.disponi(IntSize(2_000, 700)) // Cambia solo l'altezza: non si muove niente.
+        assertEquals(600f to 200, zoom.x to elenco.firstVisibleItemScrollOffset)
     }
 }
