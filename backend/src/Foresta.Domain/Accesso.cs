@@ -65,6 +65,9 @@ public sealed record RichiestaEseguita : IDocumento
     public required string HashCorpo { get; init; }
     public required string RisorsaId { get; init; }
 
+    /// <summary>La risorsa è stata creata. Si segna solo dove, una volta eliminata, non deve rinascere ripetendo la richiesta.</summary>
+    public bool Nata { get; init; }
+
     public void VerificaStessaRichiesta(string operazione, string hashCorpo)
     {
         if (Operazione != operazione || HashCorpo != hashCorpo)

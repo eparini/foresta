@@ -21,14 +21,15 @@
   },
   {
     "nome": "leggi_contenuto",
-    "descrizione": "Restituisce il testo di un contenuto già trovato con cerca_contenuti. Se è lungo, `prossimaPagina` dice da dove continuare.",
+    "descrizione": "Restituisce il testo di un contenuto già trovato con cerca_contenuti. Se è lungo, `prossimaPagina` e `prossimaParte` dicono da dove continuare: passale come `daPagina` e `daParte`.",
     "parametri": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "daPagina", "aPagina"],
+      "required": ["id", "daPagina", "daParte", "aPagina"],
       "properties": {
         "id": { "type": "string" },
         "daPagina": { "type": ["integer", "null"], "description": "Prima pagina, da 1. Null per iniziare dalla prima" },
+        "daParte": { "type": ["integer", "null"], "description": "Solo per una pagina molto lunga: parte di `daPagina` da cui iniziare, da 1. Null per iniziare dalla prima" },
         "aPagina": { "type": ["integer", "null"], "description": "Ultima pagina, compresa. Null per leggere fino alla fine" }
       }
     }

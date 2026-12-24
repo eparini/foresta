@@ -31,7 +31,7 @@ public static partial class Evidenza
 
         var normale = Riscontri.Normalizza(evidenza);
         var scritta = Valuta().IsMatch(normale) ? Importo(evidenza, normale, letti, oggi)
-            : !SoloNumero().IsMatch(normale) && (AllaLettera(normale, letti) || Data(evidenza, letti, oggi));
+            : !SoloNumero().IsMatch(normale) && !APagamento().IsMatch(evidenza) && (AllaLettera(normale, letti) || Data(evidenza, letti, oggi));
         return scritta ? evidenza : null;
     }
 
@@ -74,8 +74,39 @@ public static partial class Evidenza
     private static partial Regex Valuta();
 
     /// <summary>In grande sembrerebbe un invito a visitarlo, e può averlo scritto un documento ostile (SPEC 8.6).</summary>
-    [GeneratedRegex(@"://|\bwww\.|@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <remarks>
+    /// Anche senza "www": lettere dopo un punto. Restano i mesi ("12.gen.2026") e le abbreviazioni attaccate alla parola
+    /// dopo ("S.Agostino", "P.zza", "Dott.Finti"), se non sembrano un dominio. Riduce il rischio, non lo toglie: non
+    /// riconosce ogni modo di scrivere un indirizzo.
+    /// </remarks>
+    [GeneratedRegex(
+        """
+        ://|\bwww\.|@|\bxn--
+        |(?<![\p{L}\d])
+        (?!\d{1,2}\.(?:gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)[a-z]*\b)
+        (?!(?<![\p{L}\d-][\p{L}\d][.。．-])
+            (?:\p{L}|arch|avv|dott|dr|egr|fraz|geom|gent|ing|loc|on|prof|rag|sig|spett|ss|str)
+            \.(?!(?:app|biz|co|com|eu|gd|info|io|it|ly|me|net|org|to)\b)(?>\p{L}+)(?!/|\.\p{L}{2}))
+        [\p{L}\d][\p{L}\d-]*[.。．]\p{L}{2,}(?![\p{L}\d])
+        """,
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Indirizzo();
+
+    /// <summary>
+    /// 144, 166, 199, 892, 894, 895, 899. Un numero di telefono normale resta, e resta un codice che comincia allo
+    /// stesso modo se una parola dice che lo è. Gli importi non passano di qui. Anche questo riduce il rischio, non lo
+    /// toglie: un numero scritto in un altro modo passa.
+    /// </summary>
+    [GeneratedRegex(
+        """
+        (?<!\d[\s./()-]{0,2})(?<!\p{L})
+        (?<!\b(?:biglietto|bollettino|codice|cod|cliente|contatore|contratto|fattura|iban|matricola|ordine|pdr|pod|polizza|pratica|prenotazione|protocollo|prot|rata|ricevuta|rif|targa|tessera|utenza|verbale)\b[\s.:°-]{0,3}(?:n[\s.:°-]{1,3})?)
+        (?:(?:\+|00)39[\s./()-]{0,3})?
+        (?:89[24](?:[\s./()-]{0,3}\d){3}|(?:144|166|199|89[459])(?:[\s./()-]{0,3}\d){6,7})
+        (?![\s./-]?\d)(?!\p{L}|\s(?:kwh|smc|mc|km|kg)\b)
+        """,
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex APagamento();
 
     /// <summary>Senza unità non dice che cos'è, e potrebbe essere un calcolo.</summary>
     [GeneratedRegex(@"^[\d.,\s%+-]+\z")]

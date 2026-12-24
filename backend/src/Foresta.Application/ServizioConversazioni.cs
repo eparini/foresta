@@ -27,17 +27,27 @@ public sealed class ServizioConversazioni(
         var membro = Membro(chi);
         var adesso = orologio.GetUtcNow();
         var id = await deposito.Riserva(chi.Utente.Id, richiesta, "creaConversazione", adesso, annulla);
-        return await Ripetizioni.SuConflitto(async () =>
+        var conversazione = await Ripetizioni.SuConflitto(async () =>
         {
             if (await deposito.Leggi<Conversazione>(membro.Id, id, annulla) is { } esistente)
             {
                 return esistente.Valore.Eliminata ? throw NonTrovata() : esistente.Valore;
             }
 
+            // La chiave vale ancora, ma la conversazione è stata eliminata: non deve rinascere vuota.
+            if (await deposito.RisorsaNata(chi.Utente.Id, richiesta, annulla))
+            {
+                throw NonTrovata();
+            }
+
             var nuova = Conversazione.Nuova(id, membro, adesso);
             await deposito.Scrivi(membro.Id, [new Scrittura.Crea(nuova)], annulla);
             return nuova;
         });
+
+        // Prima di rispondere: per eliminarla bisogna conoscerne l'identificativo.
+        await deposito.SegnaNata(chi.Utente.Id, richiesta, annulla);
+        return conversazione;
     }
 
     public async Task<PaginaConversazioni> Elenca(Chiamante chi, string? cursore, int massimo, CancellationToken annulla)
@@ -68,10 +78,13 @@ public sealed class ServizioConversazioni(
     public async Task<IReadOnlyDictionary<string, Contenuto>> Fonti(Chiamante chi, IEnumerable<MessaggioChat> messaggi, CancellationToken annulla)
     {
         var ids = messaggi.SelectMany(m => m.Fonti).Select(f => f.ContenutoId).Distinct().ToList();
-        return ids.Count == 0
-            ? new Dictionary<string, Contenuto>()
-            : (await contenuti.Alcuni(chi.FamigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id);
+        return await Consultabili(chi.FamigliaId, ids, annulla);
     }
+
+    private async Task<IReadOnlyDictionary<string, Contenuto>> Consultabili(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        ids.Count == 0
+            ? new Dictionary<string, Contenuto>()
+            : (await contenuti.Alcuni(famigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id);
 
     /// <summary>
     /// Prima sparisce per tutti, poi si eliminano i messaggi e per ultima la conversazione: se si interrompe, la
@@ -158,7 +171,8 @@ public sealed class ServizioConversazioni(
             }
 
             await ammetti();
-            var precedenti = await Precedenti(conversazione.Valore, adesso, annulla);
+            IReadOnlyList<int> escluse = conversazione.Valore.Messaggi == 0 ? [] : await Escluse(conversazione.Valore, annulla);
+            var precedenti = await Precedenti(conversazione.Valore, escluse, adesso, annulla);
             var domanda = new MessaggioChat
             {
                 Id = domandaId,
@@ -178,6 +192,7 @@ public sealed class ServizioConversazioni(
                 Autore = AutoreMessaggio.Foresta,
                 Stato = StatoMessaggio.InCorso,
                 Testo = "",
+                Escluse = escluse,
             };
             scritture.Add(new Scrittura.Crea(domanda));
             scritture.Add(new Scrittura.Crea(risposta));
@@ -224,7 +239,29 @@ public sealed class ServizioConversazioni(
         return true;
     });
 
-    private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(Conversazione conversazione, DateTimeOffset adesso, CancellationToken annulla)
+    /// <summary>
+    /// Le risposte che non possono tornare al modello, con le loro domande (F-ELI-02, F-ELI-03): quelle che hanno visto
+    /// un contenuto che adesso non si può aprire, e a catena quelle che possono derivarne senza citarlo. Si ricalcola
+    /// ogni volta su tutta la conversazione: se il contenuto torna dal cestino rientrano.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> Escluse(Conversazione conversazione, CancellationToken annulla)
+    {
+        var risposte = await ricerca.Provenienze(conversazione.MembroId, conversazione.Id, annulla);
+        var consultabili = await Consultabili(conversazione.FamigliaId, [.. risposte.SelectMany(r => r.Visti).Distinct()], annulla);
+        var escluse = new List<int>();
+        foreach (var risposta in risposte)
+        {
+            if (!risposta.Visti.All(consultabili.ContainsKey) || escluse.Except(risposta.Escluse).Any())
+            {
+                escluse.Add(risposta.Numero);
+            }
+        }
+
+        return escluse;
+    }
+
+    private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(
+        Conversazione conversazione, IReadOnlyList<int> escluse, DateTimeOffset adesso, CancellationToken annulla)
     {
         if (conversazione.Messaggi == 0 || impostazioni.Interazioni == 0)
         {
@@ -235,7 +272,7 @@ public sealed class ServizioConversazioni(
         var ultimi = (await ricerca.Messaggi(conversazione.MembroId, conversazione.Id, null, impostazioni.Interazioni * 2, annulla)).ToDictionary(m => m.Numero);
         return
         [
-            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
+            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && !escluse.Contains(m.Numero) && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
                 .OrderBy(m => m.Numero)
                 .Where(m => ultimi.ContainsKey(m.Numero - 1))
                 .Select(m => (ultimi[m.Numero - 1], m)),

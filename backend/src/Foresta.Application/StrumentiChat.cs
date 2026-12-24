@@ -36,7 +36,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
 
     private sealed record ArgomentiCerca(string Testo, string? PersonaId, string? AreaId, string? Tipo, string? Dal, string? Al);
 
-    private sealed record ArgomentiLeggi(string Id, int? DaPagina, int? APagina);
+    private sealed record ArgomentiLeggi(string Id, int? DaPagina, int? DaParte, int? APagina);
 
     /// <param name="visti">Contenuti già usciti dagli strumenti in questa conversazione.</param>
     public async Task<EsitoStrumento> Esegui(
@@ -119,27 +119,26 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             return Errore($"id sconosciuto: usa quelli restituiti da {Cerca}");
         }
 
-        var (da, a) = (argomenti.DaPagina ?? 1, argomenti.APagina ?? int.MaxValue);
-        if (da < 1 || a < da)
+        var (da, daParte, a) = (argomenti.DaPagina ?? 1, argomenti.DaParte ?? 1, argomenti.APagina ?? int.MaxValue);
+        if (da < 1 || daParte < 1 || a < da)
         {
-            return Errore("daPagina e aPagina: da 1, in ordine");
+            return Errore("daPagina, daParte e aPagina: da 1, in ordine");
         }
 
         var estratto = await testi.Leggi(contenuto, annulla);
         var lette = new List<(PaginaTesto Pagina, int? Numero, string Testo)>();
         var liberi = impostazioni.CaratteriLettura;
-        int? prossima = null;
-        var tagliata = false;
-        foreach (var pagina in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a && Riscontri.CaratteriUtili(p.Testo) > 0))
+        (int? Pagina, int? Parte) prossima = default;
+        foreach (var (pagina, parte, testo) in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a)
+            .SelectMany(p => Parti(p.Testo, impostazioni.CaratteriLettura).Select((t, i) => (Pagina: p, Parte: i + 1, Testo: t)))
+            .Where(p => (p.Pagina.Numero > da || p.Parte >= daParte) && Riscontri.CaratteriUtili(p.Testo) > 0))
         {
-            if (lette.Count > 0 && pagina.Testo.Length > liberi)
+            if (lette.Count > 0 && testo.Length > liberi)
             {
-                prossima = pagina.Numero;
+                prossima = (pagina.Numero, parte > 1 ? parte : null);
                 break;
             }
 
-            tagliata = pagina.Testo.Length > liberi;
-            var testo = tagliata ? pagina.Testo[..(char.IsHighSurrogate(pagina.Testo[liberi - 1]) ? liberi - 1 : liberi)] : pagina.Testo;
             liberi -= testo.Length;
 
             // Come nei frammenti: solo i PDF hanno pagine da aprire.
@@ -153,13 +152,79 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             contenuto.Riassunto,
             estratto?.PagineTotali,
             pagine = lette.Select(l => new { pagina = l.Numero, foglio = l.Pagina.Nome, l.Testo }),
-            prossimaPagina = prossima,
-            tagliata,
+            prossimaPagina = prossima.Pagina,
+            prossimaParte = prossima.Parte,
             nota = lette.Count == 0 ? "Nessun testo da leggere in queste pagine" : null,
         }, RispostaScritta.Formato);
         return new EsitoStrumento(json, lette.Count == 0
             ? [new PezzoLetto(contenuto, null, contenuto.Riassunto ?? "")]
             : [.. lette.Select(l => new PezzoLetto(contenuto, l.Numero, l.Testo))]);
+    }
+
+    /// <summary>
+    /// Una pagina troppo lunga per una lettura. I tagli sono sempre gli stessi e, finché si può, mai dentro un numero:
+    /// "1.284,00 €" spezzato farebbe sembrare scritto anche "284,00 €" (F-CHA-02).
+    /// </summary>
+    public static IEnumerable<string> Parti(string testo, int massimo)
+    {
+        var inizio = 0;
+        while (testo.Length - inizio > massimo)
+        {
+            var fine = Taglio(testo, inizio, inizio + massimo);
+            yield return testo[inizio..fine];
+            inizio = fine;
+        }
+
+        yield return testo[inizio..];
+    }
+
+    /// <summary>
+    /// Nella seconda metà: dopo un a capo, o dopo uno spazio, o tra due lettere, ma non dove ci sono cifre da entrambe
+    /// le parti. Solo se non c'è altro, come in una tabella di soli numeri, dopo un a capo o uno spazio qualsiasi.
+    /// </summary>
+    private static int Taglio(string testo, int inizio, int limite)
+    {
+        Func<int, bool>[] regole =
+        [
+            i => testo[i - 1] == '\n' && !TraCifre(testo, i),
+            i => char.IsWhiteSpace(testo[i - 1]) && !TraCifre(testo, i),
+            i => !char.IsHighSurrogate(testo[i - 1]) && !TraCifre(testo, i),
+            i => testo[i - 1] == '\n',
+            i => char.IsWhiteSpace(testo[i - 1]),
+        ];
+        var minimo = inizio + ((limite - inizio) / 2);
+        foreach (var regola in regole)
+        {
+            for (var i = limite; i > minimo; i--)
+            {
+                if (regola(i))
+                {
+                    return i;
+                }
+            }
+        }
+
+        return !char.IsHighSurrogate(testo[limite - 1]) ? limite : limite - 1 > inizio ? limite - 1 : limite + 1;
+    }
+
+    /// <summary>Anche con spazi, a capo o segni in mezzo, come in "1. 284,00".</summary>
+    private static bool TraCifre(string testo, int taglio)
+    {
+        const int Lontano = 20;
+        var (prima, dopo) = (taglio - 1, taglio);
+        while (prima > 0 && taglio - prima < Lontano && Separatore(testo[prima]))
+        {
+            prima--;
+        }
+
+        while (dopo < testo.Length - 1 && dopo - taglio < Lontano && Separatore(testo[dopo]))
+        {
+            dopo++;
+        }
+
+        return char.IsDigit(testo[prima]) && char.IsDigit(testo[dopo]);
+
+        static bool Separatore(char c) => char.IsWhiteSpace(c) || c is '.' or ',' or '\'' or '’' or '/' or '-' or ':';
     }
 
     private static object Scheda(Contenuto contenuto, AnagrafeChat anagrafe) => new

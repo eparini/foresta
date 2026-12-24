@@ -33,6 +33,11 @@ public sealed record ImpostazioniChat
             : throw new InvalidOperationException("Limiti della chat incoerenti");
 }
 
+/// <summary>Da che cosa può derivare una risposta. Solo numeri e identificativi.</summary>
+/// <param name="Visti">Identificativi dei contenuti restituiti dagli strumenti.</param>
+/// <param name="Escluse">Come <see cref="MessaggioChat.Escluse"/>.</param>
+public sealed record Provenienza(int Numero, IReadOnlyList<string> Visti, IReadOnlyList<int> Escluse);
+
 /// <summary>Query sul contenitore `conversazioni`. Le ultime due riguardano tutti i membri: solo per il job.</summary>
 public interface IRicercaConversazioni
 {
@@ -43,6 +48,9 @@ public interface IRicercaConversazioni
     /// <summary>Dal più recente.</summary>
     /// <param name="prima">Solo quelli con un `numero` minore.</param>
     Task<IReadOnlyList<MessaggioChat>> Messaggi(string membroId, string conversazioneId, int? prima, int massimo, CancellationToken annulla);
+
+    /// <summary>Tutte le risposte di quella conversazione, anche in corso o non riuscite, dalla prima.</summary>
+    Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla);
 
     Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla);
 

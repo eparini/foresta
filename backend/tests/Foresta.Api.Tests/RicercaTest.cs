@@ -497,6 +497,27 @@ public class RicercaTest
         Assert.Equal(scena.Ambiente.Vettori.Testi, (await Task.WhenAll(ids.Append(nota).Select(scena.Frammenti))).Sum(f => f.Count));
     }
 
+    [Fact] // F-SEZ-03: un lotto ha tanti contenuti con la stessa data
+    public async Task A_parita_di_data_l_ordine_non_dipende_dai_gruppi()
+    {
+        await using var scena = await Prepara();
+        var ids = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            ids.Add(await scena.Pronto($"Scheda {i}", ["Una ortensia"], c => c with { CreatoIl = new DateTimeOffset(2026, 6, 30, 22, 0, 0, TimeSpan.Zero) }));
+            await scena.Allinea(ids[^1]);
+        }
+
+        ids.Sort(StringComparer.Ordinal);
+        ids.Reverse();
+        Assert.Equal(ids, await scena.Elenco("testo=ortensia"));
+
+        // L'ultimo sta da solo nel primo gruppo.
+        scena.Ambiente.Frammenti.InPiu = [ids[^1], .. Enumerable.Range(0, 12_000).Select(i => Identificativo.DaChiave($"finto-{i}"))];
+        Assert.Equal(ids, await scena.Elenco("testo=ortensia"));
+        Assert.Equal(ids[..2], await scena.Elenco("testo=ortensia&limite=2"));
+    }
+
     [Fact] // SPEC 8.5
     public async Task I_filtri_valgono_sul_contenuto_com_e_adesso()
     {
