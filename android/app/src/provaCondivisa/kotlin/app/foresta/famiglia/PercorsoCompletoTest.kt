@@ -2,6 +2,8 @@ package app.foresta.famiglia
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -35,9 +37,11 @@ import app.foresta.dati.StatoSessione
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.contenuti.risposta
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,7 +66,7 @@ class PercorsoCompletoTest {
     fun chiudi() = backend.close()
 
     private fun apri(token: String? = "refresh", scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto(token)), google)
+        val dipendenze = Dipendenze(backend.foresta(DepositoFinto(token)), google, BozzeFinte(), compose.activity)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }
@@ -102,7 +106,7 @@ class PercorsoCompletoTest {
 
     private fun fotografa(nome: String) {
         compose.waitForIdle()
-        val cartella = File(compose.activity.getExternalFilesDir(null), "schermate").apply { mkdirs() }
+        val cartella = cartellaSchermate(compose.activity)
         val immagine = compose.onRoot().captureToImage().asAndroidBitmap()
         File(cartella, "$nome.png").outputStream().use { immagine.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -204,7 +208,7 @@ class PercorsoCompletoTest {
     /** `onRoot` non basta con una finestra aperta. */
     private fun fotografaFinestra(nome: String) {
         compose.waitForIdle()
-        val cartella = File(compose.activity.getExternalFilesDir(null), "schermate").apply { mkdirs() }
+        val cartella = cartellaSchermate(compose.activity)
         val immagine = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
         File(cartella, "$nome.png").outputStream().use { immagine.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

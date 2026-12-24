@@ -1,0 +1,51 @@
+package app.foresta.famiglia
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.foresta.design.TemaForesta
+import org.junit.Assert.assertTrue
+
+fun ComposeContentTestRule.mostra(scala: Float, schermata: @Composable () -> Unit) = setContent {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
+        TemaForesta(schermata)
+    }
+}
+
+/** Aree da 48 dp, un nome per ogni comando, nessun testo tagliato. */
+fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> Unit) {
+    mostra(scala, schermata)
+    val minimo = with(density) { 48.dp.toPx() } - 1
+    val comandi = onAllNodes(hasClickAction()).fetchSemanticsNodes()
+    assertTrue(comandi.isNotEmpty())
+    comandi.forEach { nodo ->
+        val nome = nodo.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } +
+            nodo.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+        assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
+        assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
+        assertTrue("$nome largo ${nodo.touchBoundsInRoot.width}", nodo.touchBoundsInRoot.width >= minimo)
+    }
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+        .fetchSemanticsNodes().forEach { nodo ->
+            val esiti = mutableListOf<TextLayoutResult>()
+            assertTrue(nodo.config[SemanticsActions.GetTextLayoutResult].action!!(esiti))
+            esiti.forEach {
+                // `hasVisualOverflow` è vero anche per una frazione di pixel.
+                val largo = (0 until it.lineCount).maxOf { riga -> it.getLineRight(riga) - it.getLineLeft(riga) }
+                assertTrue("tagliato: ${it.layoutInput.text}", largo <= it.size.width + 1)
+                assertTrue("tagliato sotto: ${it.layoutInput.text}", it.multiParagraph.height <= it.size.height + 1)
+                assertTrue("riga nascosta: ${it.layoutInput.text}", !it.multiParagraph.didExceedMaxLines)
+            }
+        }
+}

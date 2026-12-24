@@ -2,15 +2,10 @@ package app.foresta.famiglia
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,44 +14,54 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
+import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Invito
 import app.foresta.contratto.models.InvitoRicevuto
 import app.foresta.contratto.models.InvitoRicevutoMembriInner
 import app.foresta.contratto.models.Membro
+import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.Ruolo
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
-import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.accesso.Accesso
 import app.foresta.famiglia.accesso.AccessoContenuto
+import app.foresta.famiglia.accesso.Attesa
 import app.foresta.famiglia.accesso.AttesaContenuto
+import app.foresta.famiglia.accesso.CreaFamiglia
 import app.foresta.famiglia.accesso.CreaFamigliaContenuto
 import app.foresta.famiglia.accesso.InvitoContenuto
 import app.foresta.famiglia.accesso.ModuloFamiglia
 import app.foresta.famiglia.aree.AreaContenuto
+import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeContenuto
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.giornoBreve
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
+import app.foresta.famiglia.contenuti.StatoElenco
+import app.foresta.famiglia.contenuti.causa
+import app.foresta.famiglia.contenuti.nome
 import app.foresta.famiglia.membri.CollegaContenuto
+import app.foresta.famiglia.membri.InvitoMandato
 import app.foresta.famiglia.membri.InvitoMandatoContenuto
 import app.foresta.famiglia.membri.MembroContenuto
 import app.foresta.famiglia.membri.ModuloMembro
 import app.foresta.famiglia.membri.ModuloScheda
 import app.foresta.famiglia.membri.NuovoMembroContenuto
 import app.foresta.famiglia.nucleo.Home
+import app.foresta.famiglia.nucleo.HomeContenuto
+import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniContenuto
+import app.foresta.famiglia.nucleo.VersoHome
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -97,38 +102,13 @@ class SchermateTest(private val scala: Float) {
         )
     }
 
-    private fun mostra(schermata: @Composable () -> Unit) = compose.setContent {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
-            TemaForesta(schermata)
-        }
-    }
+    private fun mostra(schermata: @Composable () -> Unit) = compose.mostra(scala, schermata)
+    private fun verifica(schermata: @Composable () -> Unit) = compose.verifica(scala, schermata)
 
-    /** Aree da 48 dp, un nome per ogni comando, nessun testo tagliato. */
-    private fun verifica(schermata: @Composable () -> Unit) {
-        mostra(schermata)
-        val minimo = with(compose.density) { 48.dp.toPx() } - 1
-        val comandi = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
-        assertTrue(comandi.isNotEmpty())
-        comandi.forEach { nodo ->
-            val nome = nodo.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } +
-                nodo.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
-            assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
-            assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
-            assertTrue("$nome largo ${nodo.touchBoundsInRoot.width}", nodo.touchBoundsInRoot.width >= minimo)
-        }
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
-            .fetchSemanticsNodes().forEach { nodo ->
-                val esiti = mutableListOf<TextLayoutResult>()
-                assertTrue(nodo.config[SemanticsActions.GetTextLayoutResult].action!!(esiti))
-                esiti.forEach {
-                    // `hasVisualOverflow` è vero anche per una frazione di pixel.
-                    val largo = (0 until it.lineCount).maxOf { riga -> it.getLineRight(riga) - it.getLineLeft(riga) }
-                    assertTrue("tagliato: ${it.layoutInput.text}", largo <= it.size.width + 1)
-                    assertTrue("tagliato sotto: ${it.layoutInput.text}", it.multiParagraph.height <= it.size.height + 1)
-                    assertTrue("riga nascosta: ${it.layoutInput.text}", !it.multiParagraph.didExceedMaxLines)
-                }
-            }
-    }
+    @Composable
+    private fun Casa(daVerificare: StatoElenco = StatoElenco(null), arrivi: StatoElenco = StatoElenco(null, emptyList())) = HomeContenuto(
+        Lettura(dati), daVerificare, arrivi, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {},
+    )
 
     private fun scheda(m: Membro, chi: Dati = dati): @Composable () -> Unit = {
         MembroContenuto(
@@ -176,16 +156,16 @@ class SchermateTest(private val scala: Float) {
     }
 
     @Test
-    fun `Home`() = verifica { Home(Lettura(dati), {}, {}) }
+    fun `Home`() = verifica { Casa() }
 
     @Test
     fun `F-IMP-02 Impostazioni mostra lo stato di ognuno, una volta sola`() {
-        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}) }
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}) }
         listOf("Ema", "Sara", "Giulia", "Paola").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         compose.onNodeWithText("Amministratore").assertIsDisplayed()
         compose.onNodeWithText("Usa l’app").assertIsDisplayed()
         assertEquals(2, compose.onAllNodes(hasText("Invito in attesa", substring = true)).fetchSemanticsNodes().size)
-        listOf("Notifiche", "Cestino", "Esporta tutto").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        listOf("Notifiche", "Esporta tutto").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test
@@ -284,8 +264,8 @@ class SchermateTest(private val scala: Float) {
         mostra {
             DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(bordi)) {
                 when (schermata) {
-                    0 -> ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {})
-                    1 -> Home(Lettura(dati), {}, {})
+                    0 -> ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {})
+                    1 -> Casa()
                     else -> AttesaContenuto("paola@example.com", fermo, {}, {})
                 }
             }
