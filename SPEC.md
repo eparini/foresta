@@ -781,7 +781,7 @@ Il comando:
 
 È ripetibile senza perdere dati e non riporta mai un'immagine a una versione precedente. Per lo sviluppo si usano emulatori locali e client AI finti. L'eliminazione delle risorse è uno script separato, con conferma esplicita.
 
-Le immagini del server stanno in GitHub Container Registry, oggi senza canone (verificato il 24 dicembre 2026). Decisione del committente: pacchetti **privati fin dalla prima pubblicazione**, anche se il repository è pubblico. La visibilità del pacchetto non segue quella del repository: `deploy.sh` controlla che sia privata e altrimenti si ferma. Container Apps scarica le immagini con un token GitHub di sola lettura dei pacchetti, conservato in Key Vault e mai nel repository, nei log o nelle immagini.
+Le immagini del server stanno in GitHub Container Registry, oggi senza canone (verificato il 24 dicembre 2026). Decisione del committente: per ora repository e pacchetti **pubblici**, da rivalutare [A]. Container Apps le scarica senza credenziali. Un'immagine non contiene mai segreti, configurazione reale o dati: arrivano solo all'avvio, da Key Vault e dalle variabili d'ambiente, e `deploy.sh` lo controlla prima di pubblicare. Se diventeranno privati servirà un token GitHub di sola lettura, in Key Vault.
 
 **Passaggi manuali, una volta sola:** progetto Firebase con app Android; client OAuth Google per Android e per il server; chiave di firma dell'app. Vanno documentati in `infra/PREREQUISITI.md`.
 
