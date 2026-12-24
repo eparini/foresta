@@ -8,3 +8,16 @@ Dati tutti inventati. Mai documenti veri, nemmeno modificati.
 - **Con un modello vero** si lanciano a mano, con l'autorizzazione del committente. L'obiettivo di SPEC 12: importi e scadenze giusti almeno nel 95% dei casi, gli altri segnalati come dubbi.
 
 I casi sono 46, con ogni tipo di documento. Mancano per arrivare a SPEC 14 le 6 domande della chat (fase 2).
+
+## Ricerca
+
+`ricerca.json` contiene documenti inventati di una famiglia e domande con i documenti attesi, comprese le domande 1, 3 e 5 di SPEC 4.5 (campo `spec`). `persona`, `tipo`, `area`, `dal` e `al` sono i filtri che la chat passerebbe a `cerca_contenuti`; `pagina` è quella da citare.
+
+`RicercaTest.Le_domande_di_prova_trovano_il_documento_giusto` indicizza tutto, cerca e scrive il posto di ogni documento atteso e l'MRR: la media, sulle domande, di 1 diviso il posto del primo documento atteso. Serve a confrontare due versioni della ricerca:
+
+```
+dotnet build tests/Foresta.Api.Tests
+tests/Foresta.Api.Tests/bin/Debug/net10.0/Foresta.Api.Tests -method "*Le_domande_di_prova*" -showliveoutput
+```
+
+I vettori simulati confrontano solo le parole: **il numero non dice nulla sulla qualità vera**. Con i vettori veri e la query ibrida di Cosmos DB la misura va rifatta a mano, con l'autorizzazione del committente.

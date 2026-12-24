@@ -1,0 +1,38 @@
+{
+  "membri": ["Anna", "Giulia", "Marco"],
+  "documenti": [
+    { "id": "festa-scuola", "titolo": "Festa di Natale della scuola", "tipo": "circolare", "data": "2026-12-01", "persone": ["Giulia"], "aree": ["area-scuola"], "pagine": ["Circolare n. 12. Ai genitori della classe 3B. La festa di Natale si terrà venerdì 18 dicembre 2026 alle 16:30 in palestra. Ogni famiglia porta un dolce."] },
+    { "id": "gita-scuola", "titolo": "Gita al museo", "tipo": "circolare", "data": "2026-10-05", "persone": ["Marco"], "aree": ["area-scuola"], "pagine": ["La scuola organizza una gita al museo inventato il 20 ottobre 2026. Quota 25,00 euro. Autorizzazione da firmare."] },
+    { "id": "mensa-scuola", "titolo": "Menù della mensa", "tipo": "circolare", "data": "2026-09-10", "aree": ["area-scuola"], "pagine": ["Menù invernale della mensa scolastica. Lunedì pasta al pomodoro, martedì riso, mercoledì minestra."] },
+    { "id": "festa-compleanno", "titolo": "Invito al compleanno di Lia", "tipo": "altro", "data": "2026-11-02", "persone": ["Marco"], "aree": ["area-altro"], "pagine": ["Sei invitato alla mia festa di compleanno sabato 14 novembre alle 15:00 al parco. Lia"] },
+    { "id": "ricetta-giulia-vecchia", "titolo": "Ricetta medica di Giulia", "tipo": "ricetta", "data": "2026-03-04", "persone": ["Giulia"], "aree": ["area-salute"], "pagine": ["Assistita: Giulia. Prescrizione: sciroppo Tossinvento 150 ml, un cucchiaino tre volte al giorno."] },
+    { "id": "ricetta-giulia", "titolo": "Ricetta medica di Giulia", "tipo": "ricetta", "data": "2026-12-09", "persone": ["Giulia"], "aree": ["area-salute"], "pagine": ["Assistita: Giulia. Prescrizione: Antibiotinvento 250 mg compresse, una confezione; Fermentinvento bustine, una confezione. Da ritirare in farmacia entro 30 giorni."] },
+    { "id": "ricetta-marco", "titolo": "Ricetta medica di Marco", "tipo": "ricetta", "data": "2026-12-15", "persone": ["Marco"], "aree": ["area-salute"], "pagine": ["Assistito: Marco. Prescrizione: Pomatinventa 30 g, una confezione. Da ritirare in farmacia."] },
+    { "id": "spesa-dentista", "titolo": "Fattura del dentista", "tipo": "fattura", "data": "2026-05-12", "persone": ["Anna"], "aree": ["area-salute", "area-redditi"], "pagine": ["Studio dentistico Sorriso Finto. Prestazione medica: igiene orale. Totale 90,00 euro. Spesa sanitaria detraibile, pagamento tracciato."] },
+    { "id": "spesa-farmacia", "titolo": "Scontrino farmacia", "tipo": "ricevuta", "data": "2026-07-21", "persone": ["Giulia"], "aree": ["area-salute", "area-redditi"], "pagine": ["Farmacia Inventata. Scontrino parlante. Medicinali da banco 14,50 euro. Codice fiscale presente. Spesa sanitaria detraibile."] },
+    { "id": "spesa-oculista", "titolo": "Ricevuta visita oculistica", "tipo": "ricevuta", "data": "2026-09-30", "persone": ["Marco"], "aree": ["area-salute", "area-redditi"], "pagine": ["Visita medica specialistica oculistica. Totale 110,00 euro. Spesa sanitaria detraibile nella dichiarazione dei redditi."] },
+    { "id": "spesa-2025", "titolo": "Fattura fisioterapia", "tipo": "fattura", "data": "2025-11-03", "persone": ["Anna"], "aree": ["area-salute", "area-redditi"], "pagine": ["Ciclo di fisioterapia, prestazione medica. Totale 200,00 euro. Spesa sanitaria detraibile."] },
+    { "id": "commercialista", "titolo": "Documenti per il commercialista", "tipo": "nota", "data": "2026-04-02", "aree": ["area-redditi"], "pagine": ["Il commercialista vuole entro fine mese: CU, spese mediche, interessi del mutuo, ricevute della palestra dei ragazzi."] },
+    { "id": "luce-novembre", "titolo": "Bolletta energia elettrica novembre 2026", "tipo": "bolletta", "data": "2026-12-10", "aree": ["area-bollette"], "pagine": ["Luce Inventata S.p.A. Totale da pagare 84,30 euro. Scadenza 15 gennaio 2027.", "Dettaglio dei consumi. Potenza impegnata 3 kW. Consumo del periodo 210 kWh. Lettura effettiva."] },
+    { "id": "gas", "titolo": "Bolletta gas ottobre 2026", "tipo": "bolletta", "data": "2026-11-08", "aree": ["area-bollette"], "pagine": ["Gas Inventato S.r.l. Totale da pagare 61,00 euro. Consumo 48 metri cubi."] },
+    { "id": "assicurazione", "titolo": "Polizza auto", "tipo": "assicurazione", "data": "2026-02-01", "aree": ["area-auto"], "pagine": ["Assicurazione Finta. Polizza responsabilità civile. Premio annuo 480,00 euro.", "Condizioni. In caso di sinistro denunciare entro tre giorni al numero verde inventato.", "Assistenza stradale: carro attrezzi gratuito entro 50 km."] },
+    { "id": "bollo", "titolo": "Bollo auto 2025", "tipo": "fiscale", "data": "2025-05-20", "aree": ["area-auto"], "pagine": ["Tassa automobilistica regionale 2025. Importo versato 210,55 euro."] },
+    { "id": "lavatrice", "titolo": "Garanzia lavatrice", "tipo": "garanzia", "data": "2025-06-18", "aree": ["area-casa"], "pagine": ["Lavatrice modello Schiuma 7. Garanzia di 24 mesi dalla data di acquisto. Conservare lo scontrino."] },
+    { "id": "caldaia", "titolo": "Manutenzione caldaia", "tipo": "ricevuta", "data": "2026-10-20", "aree": ["area-casa"], "pagine": ["Controllo annuale della caldaia e prova fumi. Prossima manutenzione a ottobre 2027. Totale 95,00 euro."] },
+    { "id": "affitto", "titolo": "Contratto di locazione", "tipo": "contratto", "data": "2024-09-01", "aree": ["area-casa"], "pagine": ["Contratto di affitto quattro anni più quattro. Canone mensile 750,00 euro.", "Il conduttore può recedere con preavviso di sei mesi tramite raccomandata."] },
+    { "id": "pediatra", "titolo": "Referto del pediatra", "tipo": "referto", "data": "2026-12-08", "persone": ["Giulia"], "aree": ["area-salute"], "pagine": ["Giulia: faringite. Riposo per tre giorni e terapia antibiotica come da ricetta. Controllo tra una settimana."] }
+  ],
+  "domande": [
+    { "spec": 1, "testo": "Quando è la festa della scuola?", "attesi": ["festa-scuola"] },
+    { "spec": 3, "testo": "Cosa devo comprare in farmacia secondo l'ultima ricetta di Giulia?", "attesi": ["ricetta-giulia"] },
+    { "spec": 3, "testo": "ricetta farmacia", "persona": "Giulia", "tipo": "ricetta", "attesi": ["ricetta-giulia", "ricetta-giulia-vecchia"] },
+    { "spec": 5, "testo": "Quali spese mediche del 2026 posso portare al commercialista?", "attesi": ["spesa-dentista", "spesa-farmacia", "spesa-oculista"] },
+    { "spec": 5, "testo": "spese mediche sanitarie detraibili", "area": "area-redditi", "dal": "2026-01-01", "al": "2026-12-31", "attesi": ["spesa-dentista", "spesa-farmacia", "spesa-oculista"] },
+    { "testo": "Quanti kWh abbiamo consumato?", "attesi": ["luce-novembre"], "pagina": 2 },
+    { "testo": "Entro quando va denunciato un sinistro con la macchina?", "attesi": ["assicurazione"], "pagina": 2 },
+    { "testo": "Quanto preavviso serve per lasciare la casa in affitto?", "attesi": ["affitto"], "pagina": 2 },
+    { "testo": "La lavatrice è ancora in garanzia?", "attesi": ["lavatrice"] },
+    { "testo": "Quando va rifatto il controllo della caldaia?", "attesi": ["caldaia"] },
+    { "testo": "Che cosa ha detto il pediatra?", "attesi": ["pediatra"] }
+  ]
+}
