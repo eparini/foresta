@@ -67,6 +67,9 @@ sealed interface EsitoCopia {
     data object Vuoto : EsitoCopia
     data object NonLeggibile : EsitoCopia
     data object SenzaSpazio : EsitoCopia
+
+    /** Android Keystore non riesce a cifrare ciò che si sa del file, nemmeno con un'altra chiave. */
+    data object NonProtetto : EsitoCopia
 }
 
 /**
@@ -91,6 +94,14 @@ data class FileInCarico(
 /** Perché ciò che è in attesa non parte. */
 enum class Fermo { RETE, SERVIZIO }
 
+/**
+ * Ciò che la persona aspettava e non vede più. Non si sa che cosa, né di chi.
+ *
+ * @property persi per sempre. Resta finché non lo si chiude.
+ * @property illeggibili sono ancora sul telefono, che adesso non riesce ad aprirli.
+ */
+data class Mancanti(val persi: Boolean = false, val illeggibili: Boolean = false)
+
 data class StatoCoda(val inCorso: Boolean = false, val fermo: Fermo? = null)
 
 /**
@@ -103,7 +114,8 @@ data class StatoCoda(val inCorso: Boolean = false, val fermo: Fermo? = null)
  * @param connesso se il telefono ha la rete: allora un'attesa scaduta non è colpa sua.
  * @param cifra per le voci, con i nomi dei file e i testi delle note. Le copie dei file non sono cifrate.
  * @param pazienza quanto un'altra app può restare ferma mentre dà un file. Può doverlo prima scaricare.
- * @param pianifica chiede che qualcuno chiami [carica], anche se l'app si chiude.
+ * @param pianifica chiede che qualcuno chiami [carica], anche se l'app si chiude. Con `subito` lo vuole una
+ * persona, che non aspetta la fine di una pausa tra due tentativi.
  */
 class Caricamenti(
     cartella: File,
@@ -112,7 +124,7 @@ class Caricamenti(
     private val connesso: () -> Boolean,
     cifra: Cifra = cifraCaricamenti(),
     private val pazienza: Duration = Duration.ofMinutes(2),
-    private val pianifica: () -> Unit,
+    private val pianifica: (subito: Boolean) -> Unit,
 ) {
     private val archivio = ArchivioCaricamenti(cartella, cifra)
 
@@ -130,7 +142,21 @@ class Caricamenti(
 
     /** Qualcosa è cambiato mentre [carica] girava: prima di finire deve riguardare tutto. */
     private var altro = false
+
+    /** Una persona ha chiesto di ripartire, e nessun giro è ancora cominciato da allora. */
+    private var chiesto = false
+
+    /** Questo giro l'ha chiesto una persona. */
+    private var suRichiesta = false
+
+    /** I file per cui questo giro ha già contato un tentativo. */
+    private val contati = mutableSetOf<String>()
     private val ciclo = Mutex()
+
+    private val _mancanti = MutableStateFlow(Mancanti())
+
+    /** Si sa dopo aver letto il disco: vedi [file]. */
+    val mancanti: StateFlow<Mancanti> = _mancanti.asStateFlow()
 
     /** I contenuti che si stanno eliminando: vedi [Contenuti.eliminando]. */
     private val inEliminazione = MutableStateFlow<Set<String>>(emptySet())
@@ -159,7 +185,31 @@ class Caricamenti(
     // Da qui in poi le funzioni con `Bloccante` si chiamano su Dispatchers.IO.
 
     private fun lette(): Map<String, VoceCaricamento> = synchronized(serratura) {
-        voci.value ?: archivio.leggi().associateBy { it.id }.also { voci.value = it }
+        voci.value ?: archivio.leggi().associateBy { it.id }.also {
+            voci.value = it
+            guardaMancanti()
+        }
+    }
+
+    /** Un guasto passeggero alla prima lettura non deve nascondere i file fino al prossimo avvio. */
+    private fun rileggi() = synchronized(serratura) {
+        lette()
+        val ritrovate = archivio.rileggi().associateBy { it.id }
+        if (ritrovate.isNotEmpty()) voci.update { it.orEmpty() + ritrovate }
+        guardaMancanti()
+    }
+
+    /** Con [serratura]. */
+    private fun guardaMancanti() {
+        _mancanti.value = Mancanti(archivio.persi, archivio.illeggibili)
+    }
+
+    /** La persona ha visto che qualcosa è andato perso: non si dice più. */
+    suspend fun dimenticaPersi() = withContext(Dispatchers.IO) {
+        synchronized(serratura) {
+            archivio.dimenticaPersi()
+            guardaMancanti()
+        }
     }
 
     /** @return nullo se intanto è stata tolta. Se il telefono non riesce a scrivere vale solo in memoria. */
@@ -201,15 +251,20 @@ class Caricamenti(
     }
 
     /** Con [serratura]: così chi finisce il ciclo e chi aggiunge non si mancano. */
-    private fun avvia() = synchronized(serratura) {
-        if (_coda.value.inCorso) altro = true else pianifica()
+    private fun avvia(persona: Boolean = true) = synchronized(serratura) {
+        if (persona) chiesto = true
+        if (_coda.value.inCorso) altro = true else pianifica(persona)
     }
 
     /**
      * Da chiamare quando si sa chi è dentro: riparte ciò che aspettava. Elimina i file di chi non rientra
      * da [ATTESA_PADRONE] e quelli preparati e mai confermati.
+     *
+     * @param persona vero se qualcuno ha l'app davanti: si riparte subito, senza consumare tentativi. Falso
+     * se Android l'ha svegliata da sola: allora la pausa tra due tentativi continua.
      */
-    suspend fun riprendi() = withContext(Dispatchers.IO) {
+    suspend fun riprendi(persona: Boolean) = withContext(Dispatchers.IO) {
+        rileggi()
         val adesso = OffsetDateTime.now(orologio)
         val utente = foresta.utente.value
         togliDove { it.stato == StatoCaricamento.PREPARATO && it.quando < adesso - ATTESA_CONFERMA }
@@ -225,7 +280,7 @@ class Caricamenti(
                 cambia(voce.id) { copy(senzaPadroneDal = adesso) }
             }
         }
-        if (lette().values.any { it.utente == utente && it.stato == StatoCaricamento.IN_ATTESA }) avvia()
+        if (lette().values.any { it.utente == utente && it.stato == StatoCaricamento.IN_ATTESA }) avvia(persona)
     }
 
     /**
@@ -314,6 +369,8 @@ class Caricamenti(
                 EsitoCopia.Riuscita(id)
             } catch (e: NonPresa) {
                 e.esito
+            } catch (_: NonCifrataIO) {
+                EsitoCopia.NonProtetto
             } catch (_: IOException) {
                 EsitoCopia.SenzaSpazio
             } finally {
@@ -459,6 +516,9 @@ class Caricamenti(
         ciclo.withLock {
             synchronized(serratura) {
                 altro = false
+                suRichiesta = chiesto
+                chiesto = false
+                contati.clear()
                 _coda.value = StatoCoda(inCorso = true)
             }
             var fermo: Fermo? = null
@@ -475,8 +535,9 @@ class Caricamenti(
                         invia(mio, voce)
                     } catch (_: ScritturaInterrotta) {
                         if (attuale == null || !lette().containsKey(attuale)) continue // Tolto apposta.
-                        fermo = if (connesso()) Fermo.SERVIZIO else Fermo.RETE
-                        if (fermo == Fermo.RETE) break
+                        val risponde = connesso() && risponde()
+                        fermo = perche()
+                        if (!risponde) break
                         conta(attuale, CausaCaricamento.SERVIZIO)
                     } catch (e: ErroreForesta) {
                         currentCoroutineContext().ensureActive() // Chi è stato fermato non ha avuto un errore.
@@ -485,8 +546,15 @@ class Caricamenti(
                             provate.clear()
                             continue // È entrato qualcun altro, o nessuno: `prossima` guarda i suoi.
                         }
-                        fermo = if (e is ErroreForesta.ReteAssente && !connesso()) Fermo.RETE else Fermo.SERVIZIO
-                        if (attuale == null || fermo == Fermo.RETE || (e as? ErroreForesta.Rifiutato)?.stato == 429) break
+                        val stato = (e as? ErroreForesta.Rifiutato)?.stato
+                        // 502, 503 e 504 li dà anche ciò che sta davanti al server, quando il server non c'è.
+                        val risponde = when {
+                            e is ErroreForesta.ReteAssente -> connesso() && risponde()
+                            stato in 502..504 -> risponde()
+                            else -> true
+                        }
+                        fermo = if (risponde) Fermo.SERVIZIO else perche()
+                        if (!risponde || attuale == null || stato == 429) break
                         conta(attuale, CausaCaricamento.SERVIZIO)
                     }
                 }
@@ -496,6 +564,15 @@ class Caricamenti(
             lette().values.any { it.utente == foresta.utente.value && it.stato == StatoCaricamento.IN_ATTESA }
         }
     }
+
+    /**
+     * Se Foresta risponde ad altro, il guasto è di quel file, e conta come tentativo. Se no gli altri non
+     * avrebbero miglior sorte: ci si ferma, e si riprova finché serve. Il telefono può accorgersi tardi di
+     * non avere più rete, quindi non basta [connesso].
+     */
+    private suspend fun risponde() = foresta.risponde().also { currentCoroutineContext().ensureActive() }
+
+    private fun perche() = if (connesso()) Fermo.SERVIZIO else Fermo.RETE
 
     /** Nullo se non c'è altro da fare adesso. Da quel momento chi aggiunge un file deve pianificare di nuovo. */
     private suspend fun prossima(mio: Turno, provate: MutableSet<String>): VoceCaricamento? {
@@ -511,8 +588,16 @@ class Caricamenti(
         }
     }
 
+    /**
+     * Al massimo un tentativo per giro. Riaprire l'app o aggiungere altro fa ripartire subito, ma non
+     * consuma quelli che restano a un file già andato male.
+     */
     private fun conta(id: String, causa: CausaCaricamento) = cambia(id) {
-        if (tentativi + 1 < TENTATIVI) copy(tentativi = tentativi + 1) else copy(stato = StatoCaricamento.FALLITO, causa = causa, tentativi = 0)
+        when {
+            tentativi > 0 && (suRichiesta || chiesto) || !contati.add(id) -> this
+            tentativi + 1 < TENTATIVI -> copy(tentativi = tentativi + 1)
+            else -> copy(stato = StatoCaricamento.FALLITO, causa = causa, tentativi = 0)
+        }
     }
 
     private fun fallisce(id: String, causa: CausaCaricamento) = cambia(id) { copy(stato = StatoCaricamento.FALLITO, causa = causa) }

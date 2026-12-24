@@ -41,6 +41,7 @@ import app.foresta.dati.StatoCaricamento
 import app.foresta.dati.StatoCoda
 import app.foresta.dati.nuovoUlid
 import app.foresta.famiglia.caricamento.AvvisoCoda
+import app.foresta.famiglia.caricamento.ChiudiPersi
 import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.caricamento.CondividiModello
 import app.foresta.famiglia.caricamento.FabbricaLavori
@@ -70,6 +71,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -401,6 +403,60 @@ class CondividiTest {
         assertEquals(StatoCaricamento.IN_ATTESA, coda().single().stato)
         reteCeLavora()
         finche("arrivato") { finto.caricamenti.accettati.size == 1 }
+    }
+
+    @Test
+    fun `F-ACQ-15 i file persi si dicono anche con una notifica, che scartata non torna`() {
+        aggiungiEChiudi("Ricetta.jpg")
+        app.ferma()
+        app.cifra.chiave = 2 // La chiave di prima non c'è più.
+        app.riavvia()
+        finche("notifica") { titoli() == listOf("Alcuni file in attesa sono andati persi") }
+        val notifica = notifiche().single()
+        assertFalse("Ricetta" in notifica.extras.toString())
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        finche("in Aggiungi") { modello.stato.value.mancanti.persi }
+        assertEquals(ChiudiPersi::class.java.name, shadowOf(notifica.deleteIntent).savedIntent.component!!.className)
+        app.sendBroadcast(Intent(app, ChiudiPersi::class.java))
+        finche("notifica tolta") { titoli().isEmpty() && !modello.stato.value.mancanti.persi }
+        app.riavvia()
+        assertEquals(0, coda().size)
+        assertFalse(app.dipendenze.caricamenti.mancanti.value.persi)
+    }
+
+    @Test
+    fun `F-ACQ-15 una nota che il telefono non riesce a proteggere non si dice senza spazio`() {
+        app.cifra.guasta = true
+        condividi(Intent(app, CondividiActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Testo inventato"))
+        aspetta("Il telefono non riesce a proteggere il file")
+    }
+
+    /** La pausa tra due tentativi cresce anche se Android chiude e risveglia l'app; una persona non l'aspetta. */
+    @Test
+    fun `F-ACQ-08 il lavoro si sostituisce solo se l'app e davanti`() {
+        aggiungiEChiudi("Ricetta.jpg")
+        fun lavoro() = WorkManager.getInstance(app).getWorkInfosForUniqueWork(LAVORO_CARICAMENTI).get().single { !it.state.isFinished }.id
+        val prima = lavoro()
+        app.riavvia()
+        val coda = app.dipendenze.caricamenti
+        runBlocking { app.dipendenze.foresta.avvia() }
+        repeat(3) {
+            shadowOf(app.mainLooper).idle()
+            runBlocking { coda.riprendi(persona = false) }
+        }
+        assertEquals(prima, lavoro())
+        runBlocking { coda.riprendi(persona = true) }
+        assertNotEquals(prima, lavoro())
+        val aperta = lavoro()
+        // Entrare di nuovo con l'app davanti fa ripartire subito.
+        app.dipendenze.notifiche.appDavanti()
+        runBlocking { app.dipendenze.foresta.esci(app.dipendenze.foresta.turno) }
+        shadowOf(app.mainLooper).idle() // Chi osserva la sessione vede l'uscita.
+        runBlocking {
+            app.dipendenze.foresta.accedi("token-inventato")
+            app.dipendenze.foresta.aggiorna()
+        }
+        finche("ripartito") { lavoro() != aperta }
     }
 
     @Test

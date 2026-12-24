@@ -118,7 +118,20 @@ fun RigaCarico(file: FileInCarico, fermo: Fermo?, azioni: AzioniCarico) =
         }
     }
 
-/** F-ACQ-07. Il telefono non ha spazio per la copia: le pagine ci sono ancora. */
+/** Ciò che si aspettava e non si vede più. Non si sa quali file: non si dice. */
+@Composable
+fun RigaPersi(chiudi: () -> Unit) = RigaFile(
+    IconaVoce.DOCUMENTO,
+    stringResource(R.string.file_persi),
+    comandi = { Comandi { Pulsante(stringResource(R.string.chiudi), chiudi) } },
+) {}
+
+@Composable
+fun RigaIlleggibili() = RigaFile(IconaVoce.DOCUMENTO, stringResource(R.string.file_illeggibili)) {
+    Dettaglio(stringResource(R.string.file_illeggibili_testo))
+}
+
+/** F-ACQ-07. Il telefono non riesce a prenderla: le pagine ci sono ancora. */
 @Composable
 fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togli: (ScansioneFerma) -> Unit) =
     RigaFile(IconaVoce.DOCUMENTO, scansione.nome, comandi = {
@@ -126,7 +139,7 @@ fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togl
             Pulsante(stringResource(R.string.riprova), { riprova(scansione) })
             AzioneDistruttiva(stringResource(R.string.togli_file), { togli(scansione) })
         }
-    }) { Dettaglio(stringResource(R.string.scansione_ferma), errore = true) }
+    }) { Dettaglio(stringResource(if (scansione.protezione) R.string.scansione_non_protetta else R.string.scansione_ferma), errore = true) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -117,7 +117,7 @@ class CondividiModello(
         val testo = ricevuto.testo
         if (testo != null) {
             val errore = erroreNota(testo)
-                ?: R.string.rifiutato_spazio.takeIf { _ -> coda.copiaTesto(turno, lottoId, testo) !is EsitoCopia.Riuscita }
+                ?: coda.copiaTesto(turno, lottoId, testo).rifiutato("")?.motivo
             if (errore != null) return impedisci(Impedimento(R.string.condividi_nulla, errore, apriForesta = false))
         } else if (ricevuto.file.isEmpty()) {
             return impedisci(NULLA)

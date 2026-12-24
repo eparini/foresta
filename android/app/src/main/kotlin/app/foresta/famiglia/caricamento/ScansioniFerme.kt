@@ -10,8 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 
-/** Una scansione che non è entrata nella coda perché manca lo spazio. È solo di [utente], nel suo turno. */
-class ScansioneFerma(val pdf: File, val nome: String, val mio: Turno, val utente: Utente)
+/**
+ * Una scansione che il telefono non è riuscito a mettere in coda. È solo di [utente], nel suo turno.
+ *
+ * @property protezione vero se non riesce a cifrarla; falso se manca lo spazio.
+ */
+class ScansioneFerma(val pdf: File, val nome: String, val mio: Turno, val utente: Utente, val protezione: Boolean = false)
 
 /**
  * Aspettano che si faccia posto, anche se si lascia Aggiungi. Solo in memoria: per ricordarle altrove

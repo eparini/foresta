@@ -301,6 +301,7 @@ class ScannerTest {
     fun `senza spazio la scansione aspetta, e si riprova senza rifarla`() {
         val primo = AggiungiModello(app.dipendenze, SavedStateHandle())
         val ferma = ferma(primo)
+        assertFalse(ferma.protezione)
         assertEquals(emptyList<Any>(), primo.stato.value.rifiutati)
         // Ancora niente spazio: resta.
         primo.riprovaScansione(ferma)
@@ -347,6 +348,7 @@ class ScannerTest {
         app.cifra.guasta = true
         modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
         finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        assertTrue(modello.stato.value.ferme.single().protezione)
         assertEquals(listOf("123.pdf"), scansioni())
         assertEquals(0, coda().size + copie().size)
         app.cifra.guasta = false

@@ -1,6 +1,7 @@
 package app.foresta.dati
 
 import app.foresta.contratto.apis.AccessoApi
+import app.foresta.contratto.apis.ServizioApi
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Famiglia
@@ -88,6 +89,16 @@ class Foresta(
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val contenuti = Contenuti(this, client)
+
+    private val servizio: ServizioApi = retrofit(this.client).create()
+
+    /** Vero se il server c'è e risponde, qualunque sia la sessione. */
+    internal suspend fun risponde(): Boolean = try {
+        esito { servizio.verificaSalute() }
+        true
+    } catch (_: ErroreForesta) {
+        false
+    }
 
     val statoSessione: StateFlow<StatoSessione> get() = sessione.stato
 

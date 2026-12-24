@@ -3,6 +3,7 @@ package app.foresta.dati
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -15,7 +16,36 @@ interface Cifra {
 }
 
 /** Per le voci di [Caricamenti]: cambiare chiave farebbe perdere quelle già scritte. */
-fun cifraCaricamenti(): Cifra = Cifrario("foresta.caricamenti", sostituibile = false)
+fun cifraCaricamenti(): Cifra =
+    CifraConRiserva(Cifrario("foresta.caricamenti", sostituibile = false), Cifrario("foresta.caricamenti.riserva", sostituibile = false))
+
+/**
+ * Se con [prima] non si riesce a cifrare nemmeno riprovando, si usa [riserva]: così una chiave guasta non
+ * impedisce di aggiungere altri file, e non si elimina, perché può servire ancora a leggere quelli di prima.
+ */
+class CifraConRiserva(private val prima: Cifra, private val riserva: Cifra) : Cifra {
+    override fun cifra(testo: String): ByteArray = try {
+        prima.cifra(testo)
+    } catch (_: Exception) {
+        Thread.sleep(PAUSA)
+        try {
+            prima.cifra(testo)
+        } catch (_: Exception) {
+            riserva.cifra(testo)
+        }
+    }
+
+    /** Lancia [AEADBadTagException] solo se nessuna delle due la aprirà mai: un guasto può passare. */
+    override fun decifra(dati: ByteArray): String = try {
+        prima.decifra(dati)
+    } catch (e: Exception) {
+        try {
+            riserva.decifra(dati)
+        } catch (altra: Exception) {
+            throw if (altra is AEADBadTagException) e else altra
+        }
+    }
+}
 
 /**
  * SPEC 11: la chiave non esce da Android Keystore.
@@ -38,17 +68,24 @@ internal class Cifrario(private val alias: String, private val sostituibile: Boo
         return cifrario.iv + cifrario.doFinal(testo.encodeToByteArray())
     }
 
-    /** Un guasto passeggero del Keystore non fa perdere nulla: si riprova. Fallisce al secondo. */
+    /**
+     * Un guasto passeggero del Keystore non fa perdere nulla: si riprova. Fallisce al secondo, con
+     * [AEADBadTagException] se i dati sono rovinati o la chiave non c'è più.
+     */
     override fun decifra(dati: ByteArray): String = try {
+        // Android direbbe IllegalBlockSizeException, che usa anche per i guasti passeggeri.
+        if (dati.size < BYTE_VETTORE + BIT_ETICHETTA / 8) throw AEADBadTagException("Troppo corti")
         leggi(dati)
-    } catch (_: Exception) { // Il tipo cambia da un telefono all'altro: ProviderException, KeyStoreException…
+    } catch (e: Exception) { // Il tipo cambia da un telefono all'altro: ProviderException, KeyStoreException…
+        if (e is AEADBadTagException) throw e
         Thread.sleep(PAUSA)
         leggi(dati)
     }
 
     private fun leggi(dati: ByteArray): String {
+        val chiave = esistente() ?: throw AEADBadTagException("Chiave persa")
         val cifrario = Cipher.getInstance(TRASFORMAZIONE)
-        cifrario.init(Cipher.DECRYPT_MODE, chiave(), GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
+        cifrario.init(Cipher.DECRYPT_MODE, chiave, GCMParameterSpec(BIT_ETICHETTA, dati, 0, BYTE_VETTORE))
         return cifrario.doFinal(dati, BYTE_VETTORE, dati.size - BYTE_VETTORE).decodeToString()
     }
 
@@ -60,8 +97,10 @@ internal class Cifrario(private val alias: String, private val sostituibile: Boo
         // Non c'è altro da tentare: chi chiama prova comunque a crearne una nuova.
     }
 
+    private fun esistente() = archivio().getKey(alias, null) as? SecretKey
+
     private fun chiave(): SecretKey {
-        (archivio().getKey(alias, null) as? SecretKey)?.let { return it }
+        esistente()?.let { return it }
         val generatore = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ARCHIVIO)
         generatore.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -78,6 +117,7 @@ internal class Cifrario(private val alias: String, private val sostituibile: Boo
         const val TRASFORMAZIONE = "AES/GCM/NoPadding"
         const val BIT_ETICHETTA = 128
         const val BYTE_VETTORE = 12
-        const val PAUSA = 100L
     }
 }
+
+private const val PAUSA = 100L

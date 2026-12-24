@@ -47,6 +47,7 @@ import app.foresta.dati.Fermo
 import app.foresta.dati.FileInCarico
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Lettura
+import app.foresta.dati.Mancanti
 import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoCaricamento
 import app.foresta.dati.StatoSessione
@@ -72,6 +73,8 @@ import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.caricamento.Preparazione
 import app.foresta.famiglia.caricamento.RigaCarico
 import app.foresta.famiglia.caricamento.RigaFerma
+import app.foresta.famiglia.caricamento.RigaIlleggibili
+import app.foresta.famiglia.caricamento.RigaPersi
 import app.foresta.famiglia.caricamento.RigaRifiutata
 import app.foresta.famiglia.caricamento.Rifiutato
 import app.foresta.famiglia.caricamento.ScansioneFerma
@@ -115,6 +118,7 @@ data class StatoAggiungi(
     val oltre: Boolean = false,
     val scanner: StatoScanner = StatoScanner.FERMO,
     val ferme: List<ScansioneFerma> = emptyList(),
+    val mancanti: Mancanti = Mancanti(),
 )
 
 /** F-ACQ-02, F-ACQ-14. Qui chi sceglie un file ha già detto di aggiungerlo. */
@@ -126,11 +130,12 @@ class AggiungiModello(
     private val coda = dipendenze.caricamenti
     private val ferme = dipendenze.scansioniFerme
     private val _stato = MutableStateFlow(StatoAggiungi())
-    val stato: StateFlow<StatoAggiungi> = combine(_stato, coda.file, coda.coda, ferme.tutte) { stato, file, coda, ferme ->
+    val stato: StateFlow<StatoAggiungi> = combine(_stato, coda.file, coda.coda, ferme.tutte, coda.mancanti) { stato, file, coda, ferme, mancanti ->
         stato.copy(
             file = file.filter { it.stato != StatoCaricamento.CARICATO && it.stato != StatoCaricamento.PREPARATO }.reversed(),
             fermo = coda.fermo,
             ferme = ferme,
+            mancanti = mancanti,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, _stato.value)
 
@@ -157,6 +162,7 @@ class AggiungiModello(
 
     fun aggiungiComunque(file: FileInCarico) = nellaCoda { aggiungiComunque(it, file.id) }
     fun riprova() = nellaCoda { riprova(it) }
+    fun chiudiPersi() = nellaCoda { dimenticaPersi() }
     fun togli(file: FileInCarico) = nellaCoda { togli(it, file.id) }
 
     /** Chi ha toccato Scansiona, finché lo scanner non ha finito. */
@@ -222,7 +228,7 @@ class AggiungiModello(
         return false
     }
 
-    /** La copia arriva in fondo anche se si torna indietro. Il PDF dello scanner resta solo se manca lo spazio. */
+    /** La copia arriva in fondo anche se si torna indietro. Il PDF dello scanner resta solo se il telefono non riesce a prenderlo. */
     private fun accoda(pdf: File, nome: String, mio: Turno?, utente: Utente?) {
         _stato.update { it.copy(copio = it.copio + 1, rifiutati = emptyList(), oltre = false) }
         dipendenze.operazioni.ambito.launch {
@@ -231,8 +237,8 @@ class AggiungiModello(
                 val suo = turnoDi(mio, utente) ?: return@launch
                 // Un passo solo: o è in coda, o il PDF è ancora qui, anche se Android chiude l'app a metà.
                 val esito = coda.aggiungi(suo, nuovoUlid(), Origine.scanner, Sorgente(nome, "application/pdf", pdf) { pdf.inputStream() })
-                if (esito == EsitoCopia.SenzaSpazio && utente != null) {
-                    ferma = ScansioneFerma(pdf, nome, suo, utente)
+                if ((esito == EsitoCopia.SenzaSpazio || esito == EsitoCopia.NonProtetto) && utente != null) {
+                    ferma = ScansioneFerma(pdf, nome, suo, utente, protezione = esito == EsitoCopia.NonProtetto)
                 } else {
                     _stato.update { it.copy(rifiutati = it.rifiutati + listOfNotNull(esito.rifiutato(nome, R.string.scansione_illeggibile))) }
                 }
@@ -342,6 +348,7 @@ fun Aggiungi(
             riprova = modello::riprovaScansione,
             togli = modello::togliScansione,
         ),
+        modello::chiudiPersi,
     )
 }
 
@@ -357,6 +364,7 @@ fun AggiungiContenuto(
     apri: (String) -> Unit,
     azioni: AzioniCarico,
     scanner: AzioniScanner,
+    chiudiPersi: () -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -385,13 +393,17 @@ fun AggiungiContenuto(
         Nota(stringResource(R.string.aggiungi_suggerimento))
         if (stato.copio > 0) Nota(stringResource(R.string.condividi_preparo))
         if (stato.oltre) Nota(stringResource(R.string.scelti_troppi, FormatoFile.FILE_MASSIMI))
-        if (aggiunti.isEmpty() && stato.file.isEmpty() && stato.rifiutati.isEmpty() && stato.ferme.isEmpty()) return@Pagina
+        val righe = buildList<@Composable () -> Unit> {
+            if (stato.mancanti.persi) add { RigaPersi(chiudiPersi) }
+            if (stato.mancanti.illeggibili) add { RigaIlleggibili() }
+            stato.rifiutati.forEach { add { RigaRifiutata(it) } }
+            stato.ferme.forEach { add { RigaFerma(it, scanner.riprova, scanner.togli) } }
+            stato.file.forEach { add { RigaCarico(it, stato.fermo, azioni) } }
+            aggiunti.forEach { add { RigaContenuto(it, famiglia, { apri(it.id) }) } }
+        }
+        if (righe.isEmpty()) return@Pagina
         TitoloSezione(stringResource(R.string.appena_aggiunti))
         SchedaElenco {
-            val righe: List<@Composable () -> Unit> = stato.rifiutati.map { r -> @Composable { RigaRifiutata(r) } } +
-                stato.ferme.map { f -> @Composable { RigaFerma(f, scanner.riprova, scanner.togli) } } +
-                stato.file.map { f -> @Composable { RigaCarico(f, stato.fermo, azioni) } } +
-                aggiunti.map { v -> @Composable { RigaContenuto(v, famiglia, { apri(v.id) }) } }
             righe.forEachIndexed { indice, riga ->
                 if (indice > 0) Divisorio()
                 riga()

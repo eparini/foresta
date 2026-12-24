@@ -5,6 +5,9 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.dati.Caricamenti
+import app.foresta.dati.Cifra
+import app.foresta.dati.CifraConRiserva
+import app.foresta.dati.Mancanti
 import app.foresta.dati.CausaCaricamento
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.EsitoCopia
@@ -25,6 +28,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import javax.crypto.AEADBadTagException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +67,7 @@ class CaricamentiTest {
     }
     private val cartella get() = File(temporanea.root, "caricamenti")
     private var pianificati = 0
+    private val subiti = mutableListOf<Boolean>()
     private val ambito = CoroutineScope(Dispatchers.IO)
     private lateinit var foresta: Foresta
     private lateinit var coda: Caricamenti
@@ -73,13 +78,13 @@ class CaricamentiTest {
     private var connesso = true
     private val cifra = CifraFinta()
     private fun nuova(pazienza: Duration = Duration.ofMinutes(2)) =
-        Caricamenti(cartella, foresta, orologio, { connesso && !finto.offline }, cifra, pazienza) { pianificati++ }
+        Caricamenti(cartella, foresta, orologio, { connesso && !finto.offline }, cifra, pazienza) { subito -> pianificati++; subiti += subito }
 
     private suspend fun avvia() {
         foresta = finto.foresta(deposito)
         coda = nuova()
         foresta.avvia()
-        coda.riprendi()
+        coda.riprendi(persona = true)
     }
 
     private fun prova(blocco: suspend () -> Unit) = runBlocking {
@@ -247,15 +252,85 @@ class CaricamentiTest {
         coda.conferma(foresta.turno, lotto)
         voce(id).writeBytes(prima)
         cifra.guasta = true
-        assertEquals(EsitoCopia.SenzaSpazio, coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, file()))
+        assertEquals(EsitoCopia.NonProtetto, coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, file()))
         avvia()
         assertEquals(0, tutti().size)
+        assertEquals(Mancanti(illeggibili = true), coda.mancanti.value)
         cifra.guasta = false
-        avvia()
+        coda.riprendi(persona = true) // Basta riaprire l'app: non serve che riparta il processo.
         assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        assertEquals(Mancanti(), coda.mancanti.value)
         voce(id).writeBytes(byteArrayOf(1, 2, 3))
         avvia()
-        assertEquals("una voce illeggibile per sempre non resta", emptyList<File>(), suDisco())
+        assertEquals("una voce illeggibile per sempre non resta", listOf("persi"), suDisco().map { it.name })
+    }
+
+    @Test
+    fun `F-ACQ-15 se la chiave e persa la persona lo sa, finche non chiude l'avviso`() = prova {
+        aggiungi(file())
+        prepara(file("due"))
+        cifra.chiave = 2
+        avvia()
+        assertEquals(0, tutti().size)
+        assertEquals(Mancanti(persi = true), coda.mancanti.value)
+        avvia()
+        assertEquals("resta anche dopo un riavvio", Mancanti(persi = true), coda.mancanti.value)
+        aggiungi(file("tre"))
+        assertFalse(coda.carica())
+        assertEquals("e dopo altri caricamenti", Mancanti(persi = true), coda.mancanti.value)
+        coda.dimenticaPersi()
+        assertEquals(Mancanti(), coda.mancanti.value)
+        avvia()
+        assertEquals("e poi non torna", Mancanti(), coda.mancanti.value)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-15 di cio che non era confermato non si dice nulla`() = prova {
+        prepara(file())
+        cifra.chiave = 2
+        avvia()
+        assertEquals(0, tutti().size)
+        assertEquals(Mancanti(), coda.mancanti.value)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-15 confermato con il Keystore guasto e poi perso si dice lo stesso`() = prova {
+        val lotto = prepara(file())
+        cifra.guasta = true
+        coda.conferma(foresta.turno, lotto)
+        cifra.guasta = false
+        cifra.chiave = 2
+        avvia()
+        assertEquals(Mancanti(persi = true), coda.mancanti.value)
+    }
+
+    @Test
+    fun `SPEC 11 con una chiave guasta si usa la riserva, senza perdere cio che c'era`() {
+        val prima = CifraFinta()
+        val riserva = CifraFinta().apply { chiave = 9 }
+        val cifra = CifraConRiserva(prima, riserva)
+        val vecchia = cifra.cifra("vecchia")
+        assertEquals("vecchia", prima.decifra(vecchia))
+        prima.guasta = true
+        val nuova = cifra.cifra("nuova")
+        assertEquals("nuova", cifra.decifra(nuova))
+        val errore = runCatching { cifra.decifra(vecchia) }.exceptionOrNull()
+        assertTrue("è un guasto, non una perdita: $errore", errore is IllegalStateException)
+        prima.guasta = false
+        assertEquals("vecchia" to "nuova", cifra.decifra(vecchia) to cifra.decifra(nuova))
+        riserva.guasta = true
+        assertTrue(runCatching { cifra.decifra(nuova) }.exceptionOrNull() is IllegalStateException)
+        riserva.guasta = false
+        riserva.chiave = 8
+        assertTrue(runCatching { cifra.decifra(nuova) }.exceptionOrNull() is AEADBadTagException)
+        // Un guasto di un momento non fa cambiare chiave.
+        var volte = 0
+        val incerta = object : Cifra by prima {
+            override fun cifra(testo: String) = if (volte++ == 0) throw IllegalStateException("inventato") else prima.cifra(testo)
+        }
+        assertEquals("x", prima.decifra(CifraConRiserva(incerta, riserva).cifra("x")))
     }
 
     @Test
@@ -289,6 +364,84 @@ class CaricamentiTest {
         repeat(Caricamenti.TENTATIVI + 1) { assertTrue(coda.carica()) }
         assertEquals(List(2) { StatoCaricamento.IN_ATTESA }, stati())
         assertEquals(Fermo.RETE, coda.coda.value.fermo)
+    }
+
+    @Test
+    fun `F-ACQ-13 con il server giu non si consumano tentativi, e poi si riprende`() = prova {
+        aggiungi(file("uno", "uno"), file("due", "due"))
+        for (stato in listOf(null, 502, 503, 504)) {
+            finto.spento = stato == null
+            finto.davanti = stato
+            repeat(Caricamenti.TENTATIVI + 1) { assertTrue(coda.carica()) }
+            assertEquals("$stato", List(2) { StatoCaricamento.IN_ATTESA }, stati())
+            assertEquals("$stato", Fermo.SERVIZIO, coda.coda.value.fermo)
+        }
+        finto.davanti = null
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+    }
+
+    @Test
+    fun `F-ACQ-13 una connessione che cade a meta non conta, anche se Android non lo sa ancora`() = prova {
+        aggiungi(file("uno", "uno"))
+        finto.caricamenti.interrotti = setOf("uno")
+        finto.primaDiRispondere = { if (it.method == "PUT") finto.spento = true }
+        repeat(Caricamenti.TENTATIVI + 1) {
+            finto.spento = false
+            assertTrue(coda.carica())
+        }
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        assertEquals(Fermo.SERVIZIO, coda.coda.value.fermo)
+    }
+
+    @Test
+    fun `F-ACQ-13 un file solo a cui Foresta non risponde mai arriva a Riprova`() = prova {
+        aggiungi(file("uno", "uno"))
+        finto.caricamenti.muti = setOf("uno")
+        repeat(Caricamenti.TENTATIVI - 1) { assertTrue(coda.carica()) }
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        assertFalse(coda.carica())
+        assertEquals(StatoCaricamento.FALLITO to CausaCaricamento.SERVIZIO, solo().stato to solo().causa)
+    }
+
+    @Test
+    fun `F-ACQ-13 riaprire l'app o aggiungere altro fa ripartire subito, ma non consuma tentativi`() = prova {
+        aggiungi(file("uno", "uno"))
+        finto.caricamenti.muti = setOf("uno")
+        assertTrue(coda.carica())
+        repeat(Caricamenti.TENTATIVI) {
+            coda.riprendi(persona = true)
+            assertTrue(coda.carica())
+            adesso += Duration.ofSeconds(1)
+            aggiungi(file("altro $it", "altro $it"))
+            assertTrue(coda.carica())
+        }
+        assertEquals(StatoCaricamento.IN_ATTESA, tutti().first().stato)
+        assertTrue(subiti.all { it })
+        // Da soli, invece, si contano.
+        repeat(Caricamenti.TENTATIVI - 2) { assertTrue(coda.carica()) }
+        assertFalse(coda.carica())
+        assertEquals(StatoCaricamento.FALLITO, tutti().first().stato)
+    }
+
+    @Test
+    fun `F-ACQ-13 se Android sveglia l'app i tentativi si contano, uno per giro`() = prova {
+        aggiungi(file("uno", "uno"))
+        finto.caricamenti.muti = setOf("uno")
+        repeat(Caricamenti.TENTATIVI - 1) {
+            finto.modifiche = CountDownLatch(1)
+            val prima = finto.inAttesa
+            val lavoro = ambito.async { coda.carica() }
+            while (finto.inAttesa == prima) delay(5)
+            coda.riprendi(persona = false) // Mentre gira: il file si prova due volte.
+            finto.modifiche.countDown()
+            assertTrue(lavoro.await())
+        }
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        coda.riprendi(persona = false)
+        assertFalse(subiti.last())
+        assertFalse(coda.carica())
+        assertEquals(StatoCaricamento.FALLITO, solo().stato)
     }
 
     @Test
@@ -654,7 +807,7 @@ class CaricamentiTest {
                     finto.modifiche.countDown()
                     lavoro.await()
                     foresta.aggiorna()
-                    coda.riprendi()
+                    coda.riprendi(persona = true)
                     coda.carica()
                     assertEquals("punto $punto", emptyList<FileInCarico>(), coda.file.first())
                     assertTrue(finto.contenuti.tutti.all { it.creatoDa.membroId == a.membroId })
@@ -669,7 +822,7 @@ class CaricamentiTest {
                     finto.io = a
                     foresta.accedi("token-inventato")
                     foresta.aggiorna()
-                    coda.riprendi()
+                    coda.riprendi(persona = true)
                     assertFalse(coda.carica())
                     val contenuto = finto.contenuti.tutti.single()
                     assertEquals(a.membroId, contenuto.creatoDa.membroId)
@@ -688,7 +841,7 @@ class CaricamentiTest {
         finto.famiglia = finto.famiglia!!.copy(id = BackendFinto.ulid('G'))
         foresta.accedi("token-inventato")
         foresta.aggiorna()
-        coda.riprendi()
+        coda.riprendi(persona = true)
         assertFalse(coda.carica())
         assertEquals(0, tutti().size)
         assertEquals(0, finto.contenuti.tutti.size)
@@ -702,10 +855,10 @@ class CaricamentiTest {
         assertEquals(1, tutti().size)
         foresta.esci(foresta.turno)
         assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
-        coda.riprendi()
+        coda.riprendi(persona = true)
         adesso += Duration.ofDays(29)
         avvia()
-        assertEquals("copia, voce e conferma", 3, suDisco().size)
+        assertEquals("copia, voce, segno e conferma", 4, suDisco().size)
         adesso += Duration.ofDays(2)
         avvia()
         assertEquals(emptyList<File>(), suDisco())

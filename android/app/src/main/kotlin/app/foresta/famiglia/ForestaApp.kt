@@ -56,7 +56,7 @@ class Dipendenze(
     val contesto: Context,
     connesso: () -> Boolean = contesto::connesso,
     cifra: Cifra = cifraCaricamenti(),
-    pianifica: () -> Unit = { pianificaCaricamenti(contesto) },
+    pianifica: (Boolean) -> Unit = { subito -> pianificaCaricamenti(contesto, subito) },
     val scanner: ScannerDocumenti = ScannerGoogle(contesto),
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
@@ -83,8 +83,10 @@ class Dipendenze(
             foresta.statoSessione.collect { if (it is StatoSessione.Assente) scanner.svuota() }
         }
         operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { scansioniFerme.controlla() } }
-        // F-ACQ-08: quando si sa chi è entrato, riparte ciò che aveva lasciato.
-        operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi() } }
+        // F-ACQ-08: quando si sa chi è entrato, riparte ciò che aveva lasciato. Se nessuno ha aperto l'app, l'ha svegliata Android.
+        operazioni.ambito.launch {
+            combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi(persona = notifiche.aperture.value > 0) }
+        }
         notifiche.osserva(operazioni.ambito)
     }
 

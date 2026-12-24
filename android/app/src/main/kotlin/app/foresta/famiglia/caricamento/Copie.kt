@@ -66,6 +66,7 @@ fun EsitoCopia.rifiutato(nome: String, @StringRes illeggibile: Int = R.string.ri
     EsitoCopia.Vuoto -> Rifiutato(nome, R.string.rifiutato_vuoto)
     EsitoCopia.NonLeggibile -> Rifiutato(nome, illeggibile)
     EsitoCopia.SenzaSpazio -> Rifiutato(nome, R.string.rifiutato_spazio)
+    EsitoCopia.NonProtetto -> Rifiutato(nome, R.string.rifiutato_protezione)
 }
 
 /**

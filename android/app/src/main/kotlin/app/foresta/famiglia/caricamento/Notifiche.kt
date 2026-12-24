@@ -23,6 +23,7 @@ import app.foresta.dati.StatoCaricamento
 import app.foresta.dati.StatoCoda
 import app.foresta.dati.riprovabile
 import app.foresta.famiglia.ConDipendenze
+import app.foresta.famiglia.Dipendenze
 import app.foresta.famiglia.MainActivity
 import app.foresta.famiglia.R
 import app.foresta.famiglia.Verso
@@ -100,8 +101,8 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
     fun davanti(si: Boolean) = schermate.update { if (si) it + 1 else it - 1 }
 
     fun osserva(ambito: CoroutineScope) = ambito.launch(Dispatchers.Default) {
-        combine(caricamenti.file, caricamenti.coda, nascosto) { file, coda, nascosto ->
-            if (nascosto) file to coda else null
+        combine(caricamenti.file, caricamenti.coda, caricamenti.mancanti, nascosto) { file, coda, mancanti, nascosto ->
+            if (nascosto) Triple(file, coda, mancanti.persi) else null
         }.distinctUntilChanged().conflate().collect { stato ->
             val file = stato?.first.orEmpty()
             val avviso = stato?.let { avvisoDi(file, it.second, connesso()) }
@@ -118,6 +119,7 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
             mostra(FALLITI, if (falliti == 0) null else falliti(falliti, riprovabili))
             val doppioni = file.count { it.stato == StatoCaricamento.DOPPIONE }
             mostra(DOPPIONI, if (doppioni == 0) null else doppioni(doppioni))
+            mostra(PERSI, if (stato?.third == true) persi() else null)
             if (avviso is AvvisoCoda.Avanzamento) delay(PAUSA) // L'avanzamento cambia di continuo, e Android scarta le notifiche troppo fitte.
         }
     }
@@ -161,6 +163,13 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
     private fun doppioni(quanti: Int) =
         base(plurale(R.plurals.notifica_doppioni, quanti), contesto.getString(R.string.notifica_scegli)).build()
 
+    /** Chi la scarta l'ha vista: non torna, nemmeno in Aggiungi. */
+    private fun persi(): Notification {
+        val chiudi = PendingIntent.getBroadcast(contesto, 0, Intent(contesto, ChiudiPersi::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return base(contesto.getString(R.string.notifica_persi), contesto.getString(R.string.notifica_persi_testo))
+            .setDeleteIntent(chiudi).build()
+    }
+
     private fun base(titolo: String, testo: String): NotificationCompat.Builder {
         val apri = PendingIntent.getActivity(
             contesto,
@@ -190,6 +199,7 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
 
         /** Il lavoro è fermo e riprende da solo. Deve restare quando il servizio finisce. */
         const val FERMO = 4
+        const val PERSI = 5
         private const val PAUSA = 500L
     }
 }
@@ -209,15 +219,22 @@ fun MostraAvanzamento(notifiche: Notifiche) = LifecycleStartEffect(notifiche) {
 
 /** "Riprova" nella notifica. */
 class RiprovaCaricamenti : BroadcastReceiver() {
-    override fun onReceive(contesto: Context, intento: Intent) {
-        val dipendenze = (contesto.applicationContext as ConDipendenze).dipendenze
-        val attesa = goAsync()
-        dipendenze.operazioni.ambito.launch {
-            try {
-                dipendenze.riprovaCaricamenti()
-            } finally {
-                attesa.finish()
-            }
+    override fun onReceive(contesto: Context, intento: Intent) = esegui(contesto) { riprovaCaricamenti() }
+}
+
+/** La persona ha scartato la notifica dei file persi. */
+class ChiudiPersi : BroadcastReceiver() {
+    override fun onReceive(contesto: Context, intento: Intent) = esegui(contesto) { caricamenti.dimenticaPersi() }
+}
+
+private fun BroadcastReceiver.esegui(contesto: Context, azione: suspend Dipendenze.() -> Unit) {
+    val dipendenze = (contesto.applicationContext as ConDipendenze).dipendenze
+    val attesa = goAsync()
+    dipendenze.operazioni.ambito.launch {
+        try {
+            dipendenze.azione()
+        } finally {
+            attesa.finish()
         }
     }
 }

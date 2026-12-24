@@ -27,6 +27,7 @@ import app.foresta.contratto.models.OrdineAree
 import app.foresta.contratto.models.PaginaContenuti
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.Cifra
@@ -44,6 +45,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import javax.crypto.AEADBadTagException
 import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.KSerializer
@@ -80,6 +82,14 @@ class BackendFinto : AutoCloseable {
     /** Le connessioni cadono, come senza rete. */
     @Volatile
     var offline = false
+
+    /** Il server non c'è, anche se il telefono ha la rete. */
+    @Volatile
+    var spento = false
+
+    /** Lo stesso, ma chi gli sta davanti risponde con questo stato. */
+    @Volatile
+    var davanti: Int? = null
 
     /**
      * Quante delle prossime modifiche sono eseguite, ma con la risposta persa. OkHttp ripete da solo
@@ -158,7 +168,8 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun esito(request: RecordedRequest): MockResponse {
-        if (offline) return caduta
+        if (offline || spento) return caduta
+        davanti?.let { return MockResponse.Builder().code(it).body("<html>").build() }
         richieste += request
         val risposta = rispondi(request)
         if (request.url.encodedPath.endsWith("/completa") && caricamenti.muto(request.url.pathSegments.let { it[it.size - 2] })) return caduta
@@ -254,6 +265,7 @@ class BackendFinto : AutoCloseable {
         }
         val percorso = r.url.encodedPath.removePrefix("/v1/").split('/')
         val chiamata = "${r.method} ${percorso.joinToString("/")}"
+        if (chiamata == "GET salute") return json(Salute.serializer(), Salute(Salute.Stato.attivo, "prova"))
         when (chiamata) {
             "POST auth/google" -> {
                 leggi(CorpoGoogle.serializer(), r)
@@ -521,9 +533,21 @@ class CifraFinta : Cifra {
     /** Il Keystore ha un guasto passeggero. */
     @Volatile
     var guasta = false
-    private fun gira(dati: ByteArray) = if (guasta) throw IllegalStateException("inventato") else ByteArray(dati.size) { (dati[it].toInt() xor 0x5A).toByte() }
-    override fun cifra(testo: String) = gira(testo.encodeToByteArray())
-    override fun decifra(dati: ByteArray) = gira(dati).decodeToString()
+
+    /** Con un'altra non si leggono più le voci di prima. */
+    @Volatile
+    var chiave: Byte = 1
+    private fun gira(dati: ByteArray) = ByteArray(dati.size) { (dati[it].toInt() xor 0x5A).toByte() }
+    private fun controlla() = check(!guasta) { "inventato" }
+    override fun cifra(testo: String): ByteArray {
+        controlla()
+        return byteArrayOf(chiave) + gira(testo.encodeToByteArray())
+    }
+    override fun decifra(dati: ByteArray): String {
+        controlla()
+        if (dati[0] != chiave) throw AEADBadTagException()
+        return gira(dati.copyOfRange(1, dati.size)).decodeToString()
+    }
 }
 
 class DepositoFinto(private var token: String? = null) : DepositoToken {

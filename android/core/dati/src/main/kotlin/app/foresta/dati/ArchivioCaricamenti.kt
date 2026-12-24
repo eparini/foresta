@@ -62,6 +62,9 @@ internal data class VoceCaricamento(
     @Contextual val senzaPadroneDal: OffsetDateTime? = null,
 )
 
+/** Il telefono non riesce a cifrare: non è lo spazio che manca. */
+internal class NonCifrataIO(causa: Exception) : IOException(causa)
+
 /**
  * Una cartella per voce: `dati` è la copia, `voce` ciò che se ne sa, cifrato. Prima si scrive la copia
  * e per ultima la voce, che si sostituisce in un colpo solo: una cartella senza voce è rimasta a metà.
@@ -69,29 +72,52 @@ internal data class VoceCaricamento(
  * La conferma è un file solo per tutto l'invio, accanto alle cartelle: o c'è o non c'è. Una voce ancora
  * `PREPARATO` di un invio confermato vale come in attesa.
  *
+ * Di una voce che non si legge non si sa nulla: il segno vuoto `confermata`, accanto, dice che la persona
+ * la aspettava. Se è persa per sempre lo ricorda il file [PERSI], finché la persona non lo ha visto.
+ *
  * Tutto è bloccante e lancia [IOException].
  */
 internal class ArchivioCaricamenti(private val cartella: File, private val cifra: Cifra) {
     fun dati(id: String) = File(File(cartella, id), "dati")
     private fun voce(id: String) = File(File(cartella, id), "voce")
+    private fun segno(id: String) = File(File(cartella, id), "confermata")
+    private val avvisoPersi = File(cartella, PERSI)
     private fun conferma(lottoId: String) = File(cartella, lottoId + CONFERMA)
 
     fun crea(id: String): File = dati(id).also { Files.createDirectories(it.parentFile!!.toPath()) }
 
-    /** Finché una voce non si legge, non si sa di quale invio sia: le conferme restano tutte. */
-    private var tutteLette = true
+    /** Ci sono, ma il Keystore o il disco adesso non le fa leggere. Le conferme restano tutte: non si sa di quale invio siano. */
+    private val nonLette = mutableSetOf<String>()
+
+    /** Vero se la persona aspetta qualcosa che adesso non si legge. */
+    val illeggibili get() = nonLette.any { segno(it).exists() }
+
+    /** Vero se qualcosa che la persona aspettava non si leggerà mai più. */
+    val persi get() = avvisoPersi.exists()
+
+    fun dimenticaPersi() {
+        avvisoPersi.delete()
+    }
 
     /** Le voci intere. Ciò che è rimasto a metà si elimina. */
     fun leggi(): List<VoceCaricamento> {
         val lette = cartella.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.sorted().mapNotNull(::leggi)
         val lotti = lette.map { it.lottoId }.toSet()
-        cartella.listFiles().orEmpty().filter { it.isFile }.forEach {
-            if (tutteLette && it.name.removeSuffix(CONFERMA) !in lotti) it.delete()
+        cartella.listFiles().orEmpty().filter { it.isFile && it != avvisoPersi }.forEach {
+            if (nonLette.isEmpty() && it.name.removeSuffix(CONFERMA) !in lotti) it.delete()
         }
-        return lette.map {
-            if (it.stato == StatoCaricamento.PREPARATO && conferma(it.lottoId).exists()) it.copy(stato = StatoCaricamento.IN_ATTESA) else it
-        }
+        return lette.map(::conConferma)
     }
+
+    /** Quelle che prima non si leggevano, e adesso sì. */
+    fun rileggi(): List<VoceCaricamento> {
+        val ids = nonLette.sorted()
+        nonLette.clear()
+        return ids.mapNotNull(::leggi).map(::conConferma)
+    }
+
+    private fun conConferma(voce: VoceCaricamento) =
+        if (voce.stato == StatoCaricamento.PREPARATO && conferma(voce.lottoId).exists()) voce.copy(stato = StatoCaricamento.IN_ATTESA) else voce
 
     private fun leggi(id: String): VoceCaricamento? {
         val file = voce(id)
@@ -102,18 +128,28 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
         } catch (_: IllegalArgumentException) {
             // Rovinata. SerializationException ne è un caso.
         } catch (_: Exception) {
-            tutteLette = false
+            nonLette += id
             return null // Un guasto passeggero del disco o del Keystore non deve costare il file.
+        }
+        if (segno(id).exists()) {
+            try {
+                avvisoPersi.createNewFile()
+            } catch (_: IOException) {
+                nonLette += id
+                return null // Meglio dopo che in silenzio.
+            }
         }
         elimina(id)
         return null
     }
 
+    /** Lancia [NonCifrataIO] se il guasto è del Keystore. */
     fun scrivi(voce: VoceCaricamento) {
+        if (voce.stato != StatoCaricamento.PREPARATO) segno(voce.id).createNewFile() // Prima: cifrare può non riuscire.
         val cifrata = try {
             cifra.cifra(FormatoJson.encodeToString(VoceCaricamento.serializer(), voce))
         } catch (e: Exception) { // Il tipo cambia da un telefono all'altro.
-            throw IOException(e)
+            throw NonCifrataIO(e)
         }
         sostituisci(voce(voce.id), cifrata)
     }
@@ -140,10 +176,11 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
 
     /** Dopo aver eliminato l'ultima voce dell'invio. */
     fun eliminaConferma(lottoId: String) {
-        if (tutteLette) conferma(lottoId).delete()
+        if (nonLette.isEmpty()) conferma(lottoId).delete()
     }
 
     private companion object {
         const val CONFERMA = ".confermato"
+        const val PERSI = "persi"
     }
 }

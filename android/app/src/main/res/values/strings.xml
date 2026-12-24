@@ -379,6 +379,10 @@
     <string name="rifiutato_vuoto">Il file è vuoto</string>
     <string name="rifiutato_illeggibile">Non riesco a leggerlo dall’altra app</string>
     <string name="rifiutato_spazio">Non c’è abbastanza spazio sul telefono</string>
+    <string name="rifiutato_protezione">Il telefono non riesce a proteggere il file. Riprova; se non basta, riavvia il telefono</string>
+    <string name="file_persi">Alcuni file in attesa sono andati persi: aggiungili di nuovo</string>
+    <string name="file_illeggibili">Alcuni file in attesa adesso non si aprono</string>
+    <string name="file_illeggibili_testo">Sono ancora sul telefono: ci riprovo quando riapri Foresta</string>
     <string name="nota_tipo">Nota</string>
     <string name="foto_tipo">Foto</string>
     <string name="audio_tipo">Audio</string>
@@ -407,6 +411,7 @@
     <string name="scansione_nome">Scansione %1$s.pdf</string>
     <string name="scansione_illeggibile">Non riesco a leggere la scansione. Prova a rifarla</string>
     <string name="scansione_ferma">Non c’è abbastanza spazio sul telefono. Fai posto e riprova: la tengo finché non chiudi Foresta</string>
+    <string name="scansione_non_protetta">Il telefono non riesce a proteggere la scansione. Riprova tra poco: la tengo finché non chiudi Foresta</string>
     <string name="scanner_avviso">Prima di scansionare</string>
     <string name="scanner_avviso_testo">Lo scanner è di Google. Le pagine si elaborano sul telefono e Google non le riceve. Riceve però dati tecnici sul telefono, sull’app e sull’uso dello scanner, con un identificativo dell’installazione. Poi il PDF arriva in Foresta come ogni altro file.</string>
     <string name="scanner_non_supportato">Lo scanner non va su questo telefono</string>
@@ -456,5 +461,7 @@
         <item quantity="many">%1$d file ci sono già in Foresta</item>
         <item quantity="other">%1$d file ci sono già in Foresta</item>
     </plurals>
+    <string name="notifica_persi">Alcuni file in attesa sono andati persi</string>
+    <string name="notifica_persi_testo">Aggiungili di nuovo</string>
     <string name="notifica_scegli">Tocca per scegliere</string>
 </resources>

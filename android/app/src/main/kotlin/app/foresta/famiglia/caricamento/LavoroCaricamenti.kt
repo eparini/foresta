@@ -71,11 +71,20 @@ class FabbricaLavori(private val dipendenze: () -> Dipendenze) : WorkerFactory()
 
 const val LAVORO_CARICAMENTI = "caricamenti"
 
-/** Sostituisce quello che aspettava: chi aggiunge un file o riapre l'app non deve attendere la fine di una pausa. */
-fun pianificaCaricamenti(contesto: Context) {
+/**
+ * La pausa tra due giri cresce di mezzo minuto ogni volta, senza un numero massimo di giri.
+ *
+ * @param subito sostituisce il lavoro che aspettava, e la pausa ricomincia da capo: chi aggiunge un file o
+ * riapre l'app non deve attendere. Se no quello che c'è già basta.
+ */
+fun pianificaCaricamenti(contesto: Context, subito: Boolean = true) {
     val lavoro = OneTimeWorkRequestBuilder<LavoroCaricamenti>()
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
         .build()
-    WorkManager.getInstance(contesto).enqueueUniqueWork(LAVORO_CARICAMENTI, ExistingWorkPolicy.REPLACE, lavoro)
+    WorkManager.getInstance(contesto).enqueueUniqueWork(
+        LAVORO_CARICAMENTI,
+        if (subito) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+        lavoro,
+    )
 }

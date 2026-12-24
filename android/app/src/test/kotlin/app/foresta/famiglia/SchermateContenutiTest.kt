@@ -49,6 +49,7 @@ import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.Lettura
+import app.foresta.dati.Mancanti
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.archivio.Archivio
@@ -500,6 +501,29 @@ class SchermateContenutiTest(private val scala: Float) {
         assertEquals(listOf(ferma) to emptyList<ScansioneFerma>(), riprovate to tolte)
         compose.onNodeWithText("Togli").performScrollTo().performClick()
         assertEquals(listOf(ferma) to listOf(ferma), riprovate to tolte)
+    }
+
+    @Test
+    fun `F-ACQ-15 i file persi si dicono, senza nomi, e l'avviso si chiude`() {
+        val mio = Foresta("http://localhost/v1/", DepositoFinto(null)).turno
+        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", mio, Utente(ulid('U'), ulid('F')), protezione = true)
+        var chiusi = 0
+        val stato = StatoAggiungi(
+            rifiutati = listOf(Rifiutato("Ricetta.jpg", R.string.rifiutato_protezione)),
+            ferme = listOf(ferma),
+            mancanti = Mancanti(persi = true, illeggibili = true),
+        )
+        verifica { AggiungiContenuto(lettura, vuoto, stato, {}, {}, {}, {}, {}, niente, fermi) { chiusi++ } }
+        listOf(
+            "Alcuni file in attesa sono andati persi: aggiungili di nuovo",
+            "Alcuni file in attesa adesso non si aprono",
+            "Il telefono non riesce a proteggere il file. Riprova; se non basta, riavvia il telefono",
+            "Il telefono non riesce a proteggere la scansione. Riprova tra poco: la tengo finché non chiudi Foresta",
+        ).forEach { c(it) }
+        nonC("spazio")
+        compose.fotografa("E-Aggiungi-$scala")
+        compose.onNodeWithText("Chiudi").performScrollTo().performClick()
+        assertEquals(1, chiusi)
     }
 
     @Test
