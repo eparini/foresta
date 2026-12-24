@@ -222,8 +222,9 @@ fun LazyListScope.voci(
     }
 }
 
+/** Righe di un elenco lungo che insieme sembrano una `SchedaElenco`. */
 @Composable
-private fun ParteScheda(prima: Boolean, ultima: Boolean, contenuto: @Composable ColumnScope.() -> Unit) {
+fun ParteScheda(prima: Boolean, ultima: Boolean, contenuto: @Composable ColumnScope.() -> Unit) {
     val tondo = Forme.scheda.topStart
     val dritto = CornerSize(0)
     Column(

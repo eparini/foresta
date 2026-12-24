@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -91,7 +93,11 @@ fun Pagina(
     )
 }
 
-/** Come [Pagina], per un elenco che può essere lungo. Ogni blocco distanzia da sé il seguente: vedi [blocco]. */
+/**
+ * Come [Pagina], per un elenco che può essere lungo. Ogni blocco distanzia da sé il seguente: vedi [blocco].
+ *
+ * @param dalBasso il primo elemento è l'ultimo in basso, e da lì si parte: per una conversazione.
+ */
 @Composable
 fun PaginaElenco(
     titolo: String,
@@ -100,9 +106,18 @@ fun PaginaElenco(
     azioni: @Composable RowScope.() -> Unit = {},
     avviso: @Composable () -> Unit = {},
     piede: @Composable (ColumnScope.() -> Unit)? = null,
+    dalBasso: Boolean = false,
+    scorrimento: LazyListState = rememberLazyListState(),
     contenuto: LazyListScope.() -> Unit,
 ) = Cornice(titolo, indietro, modifier, azioni, avviso, piede) {
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = MargineElenco, content = contenuto)
+    LazyColumn(
+        Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = MargineElenco,
+        state = scorrimento,
+        reverseLayout = dalBasso,
+        verticalArrangement = Arrangement.Top, // Se c'è poco si parte comunque dall'alto.
+        content = contenuto,
+    )
 }
 
 /** Gli elementi hanno già sotto 12 dp. */

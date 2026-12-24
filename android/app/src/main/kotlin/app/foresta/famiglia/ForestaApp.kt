@@ -17,6 +17,9 @@ import app.foresta.dati.Turno
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
 import app.foresta.famiglia.caricamento.AvvisoScanner
+import app.foresta.famiglia.chat.AvvisoVoce
+import app.foresta.famiglia.chat.RiconoscimentoVocale
+import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.ScannerDocumenti
@@ -58,6 +61,7 @@ class Dipendenze(
     cifra: Cifra = cifraCaricamenti(),
     pianifica: (Boolean) -> Unit = { subito -> pianificaCaricamenti(contesto, subito) },
     val scanner: ScannerDocumenti = ScannerGoogle(contesto),
+    val voce: RiconoscimentoVocale = VoceDelTelefono(contesto, contesto.getString(R.string.voce_invito)),
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
 ) {
@@ -68,6 +72,7 @@ class Dipendenze(
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, connesso = connesso, cifra = cifra, pianifica = pianifica)
     val avvisoScanner = AvvisoScanner(contesto)
+    val avvisoVoce = AvvisoVoce(contesto)
     val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, orologioLocale)
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val verso = MutableStateFlow<Verso?>(null)

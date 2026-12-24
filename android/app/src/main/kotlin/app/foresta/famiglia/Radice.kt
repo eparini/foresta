@@ -82,6 +82,10 @@ import app.foresta.famiglia.contenuti.Correggi
 import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
+import app.foresta.famiglia.chat.Chat
+import app.foresta.famiglia.chat.ChatModello
+import app.foresta.famiglia.chat.Cronologia
+import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
@@ -276,6 +280,13 @@ internal data class RottaNota(val incolla: Boolean = false)
 @Serializable
 internal data object RottaCestino
 
+/** @property parla dal pulsante della voce: si comincia ascoltando. */
+@Serializable
+internal data class RottaChat(val parla: Boolean = false)
+
+@Serializable
+internal data object RottaCronologia
+
 private const val DURATA = 200
 
 @Composable
@@ -295,6 +306,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     fun apriContenuto(id: String) = apri(RottaContenuto(id))
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
+    val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
 
     val verso by dipendenze.verso.collectAsStateWithLifecycle()
     LaunchedEffect(verso, voce == null) {
@@ -328,6 +340,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
                         archivio = { apri(RottaArchivio) },
+                        chiedi = { apri(RottaChat()) },
+                        parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
                 )
             }
@@ -396,6 +410,32 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             }
             composable<RottaNota> { voce ->
                 ScriviNota(nota, lettura, voce.toRoute<RottaNota>().incolla, indietro)
+            }
+            composable<RottaChat> { voce ->
+                Chat(
+                    chat,
+                    dipendenze.voce,
+                    dipendenze.avvisoVoce,
+                    lettura,
+                    voce.toRoute<RottaChat>().parla,
+                    indietro,
+                    cronologia = { apri(RottaCronologia) },
+                    fonte = ::apriContenuto,
+                )
+            }
+            composable<RottaCronologia> {
+                Cronologia(
+                    viewModel { CronologiaModello(foresta, dipendenze.operazioni) },
+                    indietro,
+                    apri = {
+                        chat.apri(it)
+                        indietro()
+                    },
+                    nuova = {
+                        chat.nuova()
+                        indietro()
+                    },
+                )
             }
             composable<RottaCestino> {
                 Cestino(

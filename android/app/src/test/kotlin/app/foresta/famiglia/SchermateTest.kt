@@ -107,7 +107,7 @@ class SchermateTest(private val scala: Float) {
 
     @Composable
     private fun Casa(daVerificare: StatoElenco = StatoElenco(null), arrivi: StatoElenco = StatoElenco(null, emptyList())) = HomeContenuto(
-        Lettura(dati), daVerificare, arrivi, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {},
+        Lettura(dati), daVerificare, arrivi, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {},
     )
 
     private fun scheda(m: Membro, chi: Dati = dati): @Composable () -> Unit = {
