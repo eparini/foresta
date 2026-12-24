@@ -1,0 +1,20 @@
+using Foresta.Application;
+using Foresta.Worker.Lettura;
+
+namespace Foresta.Worker;
+
+public static class RegistrazioneWorker
+{
+    public static IServiceCollection AggiungiElaborazione(this IServiceCollection servizi, IConfiguration configurazione)
+    {
+        var limiti = (configurazione.GetSection("Elaborazione").Get<ImpostazioniElaborazione>() ?? new()).Verifica();
+        var inParallelo = configurazione.GetValue("Worker:InParallelo", 2);
+        return servizi
+            .AddSingleton(limiti)
+            .AddSingleton<ILetturaLocale>(new LetturaIsolata(new LimitiLettura()))
+            .AddSingleton<Etichette>()
+            .AddSingleton<BudgetAi>()
+            .AddSingleton<Elaboratore>()
+            .AddSingleton(s => ActivatorUtilities.CreateInstance<CicloCoda>(s, Math.Max(1, inParallelo)));
+    }
+}

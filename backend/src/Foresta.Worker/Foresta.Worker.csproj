@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <ItemGroup>
     <ProjectReference Include="../Foresta.Infrastructure/Foresta.Infrastructure.csproj" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <!-- Testo dei PDF digitali: Apache 2.0, solo codice .NET. -->
+    <PackageReference Include="PdfPig" />
   </ItemGroup>
 </Project>
