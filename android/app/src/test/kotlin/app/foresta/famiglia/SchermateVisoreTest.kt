@@ -1,9 +1,16 @@
 package app.foresta.famiglia
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -16,9 +23,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.foresta.dati.ErroreForesta
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.comuni.StatoAzione
@@ -188,6 +198,54 @@ class SchermateVisoreTest(private val scala: Float) {
         ricrea.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
         assertEquals(normale * 1.5f, larga().toFloat(), 1f)
+    }
+
+    /** Pagina 1 ingrandita e scorsa quasi fino in fondo con il telefono girato, poi raddrizzato: con e senza ricreare la schermata. */
+    @Test
+    fun `girando il telefono si resta sulla stessa pagina, allo stesso punto`() {
+        val ricrea = StateRestorationTester(compose)
+        val girato = DpSize(780.dp, 360.dp)
+        val dritto = DpSize(360.dp, 780.dp)
+        // Come con un telefono vero, la schermata ricreata nasce già della misura nuova: lo scorrimento è salvato con quella di prima.
+        var allaNascita = girato
+        lateinit var misura: MutableState<DpSize>
+        finte.quante = 12
+        finte.larghe = (1..11).toSet() // Le proporzioni di una pagina non valgono per le altre.
+        val contenuto = schermata(StatoVisore("Bolletta della luce", 12))
+        ricrea.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
+                misura = remember { mutableStateOf(allaNascita) }
+                TemaForesta { Box(Modifier.requiredSize(misura.value)) { contenuto() } }
+            }
+        }
+        fun punto(): Float {
+            compose.waitForIdle()
+            val pagina = compose.onNodeWithContentDescription("Pagina 1 di 12", substring = true).fetchSemanticsNode()
+            val elenco = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode()
+            return (elenco.positionInRoot.y - pagina.positionInRoot.y) / pagina.size.height
+        }
+        for (ingrandimenti in 0..2) for (ricreata in listOf(false, true)) {
+            val caso = "ingrandita $ingrandimenti volte, ricreata $ricreata"
+            compose.runOnIdle { misura.value = girato }
+            compose.waitForIdle()
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+            repeat(3) { if (compose.onAllNodes(hasContentDescription("Riduci")).fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithContentDescription("Riduci").performClick() }
+            repeat(ingrandimenti) { compose.onNodeWithContentDescription("Ingrandisci").performClick() }
+            compose.waitForIdle()
+            val alta = compose.onNodeWithContentDescription("Pagina 1 di 12", substring = true).fetchSemanticsNode().size.height
+            compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) {
+                val _ = it(0f, 0.92f * alta)
+            }
+            val prima = punto()
+            assertTrue("$caso: $prima", prima in 0.9f..0.99f)
+            if (ricreata) {
+                allaNascita = dritto
+                ricrea.emulateSavedInstanceStateRestore()
+            } else {
+                compose.runOnIdle { misura.value = dritto }
+            }
+            assertEquals(caso, prima, punto(), 0.02f)
+        }
     }
 
     @Test
