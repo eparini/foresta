@@ -4,7 +4,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
-import app.foresta.contratto.models.DomandaVerifica
 import app.foresta.contratto.models.FileContenuto
 import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.StatoContenuto
@@ -20,6 +19,7 @@ import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.centesimiDa
 import app.foresta.famiglia.comuni.importo
 import app.foresta.famiglia.comuni.importoLetto
+import app.foresta.famiglia.contenuti.CampoInDubbio
 import app.foresta.famiglia.contenuti.CestinoModello
 import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.DettaglioModello
@@ -28,15 +28,21 @@ import app.foresta.famiglia.contenuti.NotaModello
 import app.foresta.famiglia.contenuti.Uso
 import app.foresta.famiglia.contenuti.VerificaModello
 import app.foresta.famiglia.contenuti.correzione
+import app.foresta.famiglia.contenuti.deciso
 import app.foresta.famiglia.contenuti.nomeSicuro
 import app.foresta.famiglia.contenuti.risposta
 import app.foresta.famiglia.contenuti.sintesi
+import app.foresta.famiglia.contenuti.valore
 import java.io.File
+import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -249,7 +255,7 @@ class ContenutiModelliTest {
         finche("di nuovo in rete") { modello.stato.value.errore == null && !modello.stato.value.inCorso }
     }
 
-    private fun nota() = NotaModello(foresta, operazioni, dipendenze.bozze).also { m -> finche("bozza letta") { m.stato.value.pronta } }
+    private fun nota() = NotaModello(foresta, operazioni, dipendenze.bozze, orologio).also { m -> finche("bozza letta") { m.stato.value.pronta } }
 
     @Test
     fun `F-ACQ-05 una nota di esito incerto si ripete uguale anche dopo un riavvio`() {
@@ -367,6 +373,83 @@ class ContenutiModelliTest {
         assertTrue(backend.contenuti.tutti.single().personeIds.isEmpty())
     }
 
+    @Test
+    fun `F-ACQ-05 le etichette restano nella bozza anche se la sessione finisce, e la nota e una sola`() {
+        entra()
+        val modello = nota()
+        modello.testo.setTextAndPlaceCursorAtEnd("Visita")
+        modello.scegliPersone(setOf(giulia.id))
+        modello.scegliAree(setOf("area-casa"))
+        backend.rispostePerse = Int.MAX_VALUE
+        modello.salva()
+        modello.fino()
+        backend.rispostePerse = 0
+        runBlocking { foresta.esci() }
+        gira()
+        modello.conserva()
+        // Le bozze passano in ordine: quando arriva questa lettura l'altra è scritta.
+        val scritta = operazioni.ambito.async { dipendenze.bozze.leggi("nessuna") }
+        finche("bozza scritta") { scritta.isCompleted }
+        runBlocking {
+            foresta.accedi("token-inventato")
+            foresta.aggiorna()
+        }
+        nota().run {
+            assertEquals(setOf(giulia.id), stato.value.persone)
+            assertEquals(setOf("area-casa"), stato.value.aree)
+            salva()
+            fino()
+        }
+        val unica = backend.contenuti.tutti.single()
+        assertEquals(setOf(giulia.id) to setOf("area-casa"), unica.personeIds to unica.areeIds)
+    }
+
+    private val orologio = object : Clock() {
+        var adesso: Instant = Instant.now()
+        override fun instant() = adesso
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId?) = this
+    }
+
+    @Test
+    fun `F-ACQ-05 se non e partito nulla non c'e niente da controllare, nemmeno domani`() {
+        entra()
+        val modello = nota()
+        modello.testo.setTextAndPlaceCursorAtEnd("Visita")
+        backend.close()
+        runBlocking { foresta.aggiorna() } // Consuma la connessione rimasta aperta: da qui nessuna richiesta parte.
+        repeat(2) {
+            modello.salva()
+            modello.fino()
+            assertEquals(R.string.errore_rete, modello.azione.value.avviso)
+            orologio.adesso += Duration.ofHours(25)
+        }
+    }
+
+    @Test
+    fun `F-ACQ-05 dopo un giorno di incertezza si avvisa prima di inviare di nuovo`() {
+        entra()
+        val prima = nota()
+        prima.testo.setTextAndPlaceCursorAtEnd("Visita")
+        backend.rispostePerse = Int.MAX_VALUE
+        prima.salva()
+        prima.fino()
+        assertEquals(R.string.errore_esito_incerto, prima.azione.value.avviso)
+        backend.rispostePerse = 0
+        orologio.adesso += Duration.ofHours(25)
+        backend.dimenticaChiavi()
+        val dopo = nota()
+        val partite = note().size
+        dopo.salva()
+        assertEquals(R.string.nota_forse_arrivata, dopo.azione.value.avviso)
+        assertFalse(dopo.azione.value.inCorso)
+        assertEquals(partite, note().size)
+        dopo.salva()
+        dopo.fino()
+        assertEquals(1, dopo.stato.value.salvate)
+        assertEquals(2, backend.contenuti.tutti.size)
+    }
+
     private fun correggi(id: String) =
         CorreggiModello(foresta, operazioni, dipendenze.bozze, id).also { m -> finche("letto") { m.stato.value.modulo != null } }
 
@@ -393,24 +476,102 @@ class ContenutiModelliTest {
     }
 
     @Test
-    fun `F-CAT-03 salvare com'e il campo della domanda vuol dire confermarlo`() {
+    fun `F-CAT-05 correggere il titolo non conferma il campo in dubbio`() {
+        entra()
+        val id = backend.contenuti.aggiungi("scan0001", domande = listOf(DomandaFinta("scadenza", "Quando scade?"))).id
+        correggi(id).run {
+            salva() // Senza cambiare nulla.
+            assertTrue(stato.value.concluso)
+        }
+        assertTrue(backend.richieste.none { it.method == "PATCH" })
+        correggi(id).run {
+            titolo.setTextAndPlaceCursorAtEnd("Bolletta")
+            salva()
+            fino()
+            assertTrue(stato.value.concluso)
+        }
+        assertEquals(listOf("titolo"), backend.contenuti.di(id).campiCorretti)
+        assertEquals("Quando scade?", backend.contenuti.di(id).domandaVerifica?.domanda)
+    }
+
+    @Test
+    fun `F-CAT-03 confermare un valore com'e, anche vuoto, chiude la domanda`() {
         entra()
         val id = backend.contenuti.aggiungi(
             "Fattura",
-            domande = listOf(DomandaFinta(DomandaVerifica.Campo.scadenza, "Quando scade?"), DomandaFinta(DomandaVerifica.Campo.personeIds, "Per chi è?")),
-        ).id
+            domande = listOf(DomandaFinta("scadenza", "Quando scade?"), DomandaFinta("importoCentesimi", "84 euro?")),
+        ) { copy(datiEstratti = datiEstratti.copy(importoCentesimi = 8_400, valuta = "EUR")) }.id
+        correggi(id).run {
+            cambia { deciso(CampoInDubbio.SCADENZA, CampoInDubbio.SCADENZA) }
+            conserva()
+            finche("conservata") { deposito.scritte.size == 1 }
+        }
         correggi(id).run {
             salva()
             fino()
             assertTrue(stato.value.concluso)
         }
-        assertEquals("Per chi è?", backend.contenuti.di(id).domandaVerifica?.domanda)
         assertEquals(listOf("scadenza"), backend.contenuti.di(id).campiCorretti)
+        assertEquals("84 euro?", backend.contenuti.di(id).domandaVerifica?.domanda)
         correggi(id).run {
+            cambia { copy(confermato = valore(CampoInDubbio.IMPORTO)) }
             salva()
             fino()
         }
         assertEquals(StatoContenuto.pronto, backend.contenuti.di(id).stato)
+        assertEquals(8_400L, backend.contenuti.di(id).datiEstratti.importoCentesimi)
+    }
+
+    private fun dubbioSulImporto(id: String, centesimi: Long) =
+        backend.contenuti.cambiaAltrove(id, listOf(DomandaFinta("importoCentesimi", "84 o 48 euro?"))) {
+            copy(stato = StatoContenuto.da_verificare, datiEstratti = datiEstratti.copy(importoCentesimi = centesimi, valuta = "EUR"))
+        }
+
+    @Test
+    fun `F-CAT-05 una domanda arrivata dopo l'apertura resta aperta`() {
+        entra()
+        val id = backend.contenuti.aggiungi("scan0001", stato = StatoContenuto.in_elaborazione).id
+        val modello = correggi(id)
+        modello.titolo.setTextAndPlaceCursorAtEnd("Bolletta")
+        dubbioSulImporto(id, 4_800)
+        modello.salva()
+        modello.fino()
+        assertEquals("84 o 48 euro?", modello.stato.value.base?.domandaVerifica?.domanda)
+        assertEquals("48,00", modello.importo.text.toString())
+        modello.salva()
+        modello.fino()
+        assertEquals(listOf("titolo"), backend.contenuti.di(id).campiCorretti)
+        assertEquals(StatoContenuto.da_verificare, backend.contenuti.di(id).stato)
+    }
+
+    @Test
+    fun `F-CAT-05 chi aveva gia scritto il valore in dubbio lo ha deciso`() {
+        entra()
+        val id = backend.contenuti.aggiungi("scan0001", stato = StatoContenuto.in_elaborazione).id
+        val modello = correggi(id)
+        modello.importo.setTextAndPlaceCursorAtEnd("48")
+        dubbioSulImporto(id, 4_800)
+        repeat(2) {
+            modello.salva()
+            modello.fino()
+        }
+        assertEquals(listOf("importoCentesimi"), backend.contenuti.di(id).campiCorretti)
+        assertEquals(StatoContenuto.pronto, backend.contenuti.di(id).stato)
+    }
+
+    @Test
+    fun `F-CAT-03 una conferma non vale per il valore arrivato dopo`() {
+        entra()
+        val id = backend.contenuti.aggiungi("scan0001").id
+        dubbioSulImporto(id, 8_400)
+        val modello = correggi(id)
+        modello.cambia { deciso(CampoInDubbio.IMPORTO, CampoInDubbio.IMPORTO) }
+        dubbioSulImporto(id, 4_800)
+        repeat(2) {
+            modello.salva()
+            modello.fino()
+        }
+        assertTrue(backend.contenuti.di(id).campiCorretti.isEmpty())
     }
 
     @Test
@@ -550,6 +711,40 @@ class ContenutiModelliTest {
     }
 
     @Test
+    fun `F-SEZ-04 se il telefono non riesce a scrivere non si da la colpa alla rete`() {
+        entra()
+        val id = backend.contenuti.aggiungi("Bolletta").id
+        val modello = dettaglio(id)
+        File(contesto.cacheDir, "aperti").run {
+            deleteRecursively()
+            writeText("al posto della cartella")
+        }
+        modello.prepara(Uso.APRI)
+        modello.fino()
+        assertEquals(R.string.errore_copia, modello.azione.value.avviso)
+    }
+
+    @Test
+    fun `F-SEZ-04 all'avvio con la sessione aperta i file di prima spariscono`() {
+        val vecchio = File(contesto.cacheDir, "aperti/vecchio.pdf").apply { parentFile!!.mkdirs() }.apply { writeText("inventato") }
+        entra()
+        finche("svuotata") { !vecchio.exists() }
+    }
+
+    @Test
+    fun `F-ELI-02 eliminare cio che e gia cancellato per sempre non e un errore`() {
+        entra()
+        val id = backend.contenuti.aggiungi("Volantino").id
+        val modello = dettaglio(id)
+        backend.contenuti.elimina(id)
+        backend.contenuti.svuota()
+        modello.elimina()
+        modello.fino()
+        assertNull(modello.azione.value.avviso)
+        assertTrue(modello.stato.value.concluso)
+    }
+
+    @Test
     fun `F-SEZ-04 un contenuto cancellato per sempre non c'e piu`() {
         entra()
         val modello = dettaglio(BackendFinto.ulid('X'))
@@ -559,7 +754,7 @@ class ContenutiModelliTest {
     @Test
     fun `F-CAT-03 una risposta chiude la domanda, e se e tardi si dice`() {
         entra()
-        val domanda = DomandaFinta(DomandaVerifica.Campo.personeIds, "Per chi è?", OpzioneFinta("Giulia", listOf(giulia.id)))
+        val domanda = DomandaFinta("personeIds", "Per chi è?", OpzioneFinta("Giulia", listOf(giulia.id)))
         val voce = backend.contenuti.aggiungi("Circolare", domande = listOf(domanda)).sintesi()
         val incerti = elenco(FiltroContenuti(stati = listOf(StatoContenuto.da_verificare)))
         val modello = VerificaModello(foresta, operazioni)
@@ -598,6 +793,11 @@ class ContenutiModelliTest {
         assertEquals("_etc_passwd", nomeSicuro("../etc/passwd").trimStart('.'))
         assertEquals("documento", nomeSicuro(" .. "))
         assertEquals("a_b.pdf", nomeSicuro("a\u202Eb.pdf"))
-        assertTrue(nomeSicuro("x".repeat(300) + ".pdf").let { it.length <= 90 && it.endsWith(".pdf") })
+        // Il file system conta i byte: 255 al massimo.
+        listOf("x", "字", "🌲").forEach { c ->
+            val nome = nomeSicuro(c.repeat(300) + ".pdf")
+            assertTrue(nome, nome.encodeToByteArray().size in 190..200 && nome.endsWith(".pdf"))
+            assertEquals(nome, nome.encodeToByteArray().decodeToString())
+        }
     }
 }

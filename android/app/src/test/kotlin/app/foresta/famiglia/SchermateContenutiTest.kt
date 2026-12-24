@@ -2,24 +2,36 @@ package app.foresta.famiglia
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.ContenutoSintesi
 import app.foresta.contratto.models.DatiEstratti
-import app.foresta.contratto.models.DomandaVerifica
 import app.foresta.contratto.models.Elaborazione
 import app.foresta.contratto.models.ErroreElaborazione
 import app.foresta.contratto.models.StatoContenuto
@@ -40,6 +52,8 @@ import app.foresta.famiglia.archivio.Sezione
 import app.foresta.famiglia.archivio.SezioneContenuto
 import app.foresta.famiglia.archivio.VersoArchivio
 import app.foresta.famiglia.comuni.Nota
+import app.foresta.famiglia.comuni.Pillola
+import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.contenuti.Cestino
 import app.foresta.famiglia.contenuti.CestinoContenuto
@@ -93,7 +107,7 @@ class SchermateContenutiTest(private val scala: Float) {
     )
     private val lettura = Lettura(dati)
     private val domanda = DomandaFinta(
-        DomandaVerifica.Campo.personeIds,
+        "personeIds",
         "Per chi è questa circolare?",
         OpzioneFinta("Giulia", listOf(giulia.id)),
         OpzioneFinta("Per tutta la famiglia", emptyList()),
@@ -216,7 +230,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-CAT-03 una domanda senza risposte pronte si corregge`() {
-        val aperta = finto.contenuti.aggiungi("Ricevuta", domande = listOf(DomandaFinta(DomandaVerifica.Campo.scadenza, "Quando scade?")))
+        val aperta = finto.contenuti.aggiungi("Ricevuta", domande = listOf(DomandaFinta("scadenza", "Quando scade?")))
         verifica(dettaglio(aperta))
         assertEquals(2, compose.onAllNodes(hasText("Correggi")).fetchSemanticsNodes().size)
     }
@@ -283,6 +297,63 @@ class SchermateContenutiTest(private val scala: Float) {
             TextFieldState(), StatoNota(true, setOf(giulia.id)), dati.famiglia!!, StatoAzione(avviso = R.string.errore_nota_vuota),
             {}, {}, {}, {}, {},
         )
+    }
+
+    @Test
+    fun `F-ACQ-05 mentre la nota parte non si cambia nulla`() {
+        verifica {
+            ScriviNotaContenuto(
+                TextFieldState("Visita"), StatoNota(true, setOf(giulia.id)), dati.famiglia!!, StatoAzione(inCorso = true), {}, {}, {}, {}, {},
+            )
+        }
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        listOf("Giulia", "Casa").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    @Test
+    fun `le pillole che vanno a capo non si toccano`() {
+        val nomi = listOf("Per tutta la famiglia", "Solo per chi va a scuola")
+        verifica { PilloleMultiple(nomi.map { Pillola(it, false) {} }, Modifier.width(100.dp * scala)) }
+        val (sopra, sotto) = nomi.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("$sopra $sotto", sotto.top - sopra.bottom >= with(compose.density) { 8.dp.toPx() } - 1)
+    }
+
+    @Test
+    fun `F-CAT-03 mentre la risposta parte le altre sono spente`() {
+        verifica(dettaglio(incerto, azione = StatoAzione(inCorso = true)))
+        listOf("Giulia", "Per tutta la famiglia").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    @Test
+    fun `F-CAT-03 una domanda su un campo sconosciuto porta a Correggi`() {
+        val nuova = finto.contenuti.aggiungi("Garanzia", domande = listOf(DomandaFinta("garanzia", "Quanto dura?", OpzioneFinta("Due anni", listOf("2")))))
+        var corretti = 0
+        verifica { DettaglioContenuto(nuova, null, dati.famiglia!!, fermo, {}, { corretti++ }, {}, {}, {}, {}, {}) }
+        c("Quanto dura?")
+        nonC("Due anni")
+        compose.onAllNodes(hasText("Correggi")).onFirst().performClick()
+        assertEquals(1, corretti)
+    }
+
+    @Test
+    fun `F-CAT-05 si puo dire che un campo in dubbio e giusto vuoto`() {
+        val foresta = finto.foresta(DepositoFinto(null))
+        val dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication())
+        val modello = CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, incerto.id)
+        val nomi = mapOf(
+            "scadenza" to "Nessuna scadenza", "dataDocumento" to "Nessuna data", "importoCentesimi" to "Nessun importo",
+            "personeIds" to "Per tutta la famiglia", "areeIds" to "Nessuna area",
+        )
+        val basi = nomi.mapValues { finto.contenuti.aggiungi("Ricevuta", domande = listOf(DomandaFinta(it.key, "È giusto?"))) }
+        var campo by mutableStateOf("scadenza")
+        verifica {
+            val base = basi.getValue(campo)
+            Column { CorreggiCampi(modello, base, moduloDi(base), ErroriCorreggi(), dati.famiglia!!) }
+        }
+        nomi.forEach { (chiave, nome) ->
+            campo = chiave
+            compose.onNode(hasText(nome) and isToggleable()).assertIsOff()
+        }
     }
 
     @Test
