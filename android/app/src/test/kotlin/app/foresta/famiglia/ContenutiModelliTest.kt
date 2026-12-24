@@ -141,6 +141,24 @@ class ContenutiModelliTest {
     }
 
     @Test
+    fun `F-SEZ-03 tolta la ricerca, la risposta in ritardo non riempie l'elenco`() {
+        entra()
+        backend.contenuti.aggiungi("Pagella")
+        val modello = ElencoModello(foresta, FiltroContenuti(testo = "pagella"))
+        val lente = CountDownLatch(1)
+        backend.letture = lente
+        modello.davanti(true)
+        gira()
+        Thread.sleep(100)
+        modello.filtra(null)
+        lente.countDown()
+        Thread.sleep(200)
+        gira()
+        assertNull(modello.titoli)
+        assertNull(modello.stato.value.filtro)
+    }
+
+    @Test
     fun `F-SEZ-03 anche una pagina vecchia arrivata dopo si scarta`() {
         entra()
         (1..15).forEach { backend.contenuti.aggiungi("Voce $it", quando = fa(100L - it)) }
@@ -179,6 +197,22 @@ class ContenutiModelliTest {
         val finora = elenchi()
         shadowOf(contesto.mainLooper).idleFor(Duration.ofMinutes(5))
         assertEquals("non c'è più nulla da aspettare", finora, elenchi())
+    }
+
+    @Test
+    fun `F-ACQ-14 chi se ne va durante una lettura non ne fa partire altre`() {
+        entra()
+        backend.contenuti.aggiungi("Bolletta", stato = StatoContenuto.in_elaborazione)
+        val modello = ElencoModello(foresta, FiltroContenuti())
+        val lente = CountDownLatch(1)
+        backend.letture = lente
+        modello.davanti(true)
+        modello.davanti(false)
+        lente.countDown()
+        modello.fino()
+        shadowOf(contesto.mainLooper).idleFor(Duration.ofMinutes(5))
+        Thread.sleep(100)
+        assertEquals(1, elenchi())
     }
 
     @Test
@@ -246,14 +280,15 @@ class ContenutiModelliTest {
         entra()
         val modello = nota()
         modello.testo.setTextAndPlaceCursorAtEnd("Uno")
-        backend.offline = true
+        backend.rispostePerse = Int.MAX_VALUE // È arrivata, ma qui non si sa.
         modello.salva()
         modello.fino()
-        backend.offline = false
+        backend.rispostePerse = 0
         modello.testo.setTextAndPlaceCursorAtEnd("Due")
         modello.salva()
         modello.fino()
-        assertEquals(listOf("Due"), backend.contenuti.tutti.map { it.testo })
+        assertNull(modello.azione.value.avviso)
+        assertEquals(listOf("Uno", "Due"), backend.contenuti.tutti.map { it.testo })
     }
 
     @Test

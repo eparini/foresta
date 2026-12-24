@@ -130,7 +130,7 @@ class ElencoModello(
             try {
                 val letta = foresta.contenuti.elenca(filtro, cursore, pagina)
                 _stato.update {
-                    // Fra una pagina e l'altra l'elenco può essere scorso: una voce non compare due volte.
+                    // Il cursore è una posizione e non dovrebbe ripetere voci, ma due uguali farebbero chiudere l'app.
                     it.copy(voci = (it.voci.orEmpty() + letta.voci).distinctBy { v -> v.id }, cursore = letta.cursoreSuccessivo)
                 }
             } catch (e: ErroreForesta) {
