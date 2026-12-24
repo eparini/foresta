@@ -1,0 +1,349 @@
+package app.foresta.famiglia
+
+import android.content.Context
+import app.foresta.contratto.models.AccessoGoogle as CorpoGoogle
+import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Conteggi
+import app.foresta.contratto.models.Famiglia
+import app.foresta.contratto.models.IconaArea
+import app.foresta.contratto.models.Invito
+import app.foresta.contratto.models.InvitoRicevuto
+import app.foresta.contratto.models.InvitoRicevutoMembriInner
+import app.foresta.contratto.models.Io
+import app.foresta.contratto.models.Membro
+import app.foresta.contratto.models.ModificaArea
+import app.foresta.contratto.models.ModificaMembro
+import app.foresta.contratto.models.NuovaArea
+import app.foresta.contratto.models.NuovaFamiglia
+import app.foresta.contratto.models.NuovoInvito
+import app.foresta.contratto.models.NuovoMembro
+import app.foresta.contratto.models.OrdineAree
+import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.Sessione
+import app.foresta.dati.DepositoToken
+import app.foresta.dati.Foresta
+import app.foresta.dati.FormatoJson
+import app.foresta.famiglia.accesso.AccessoGoogle
+import app.foresta.famiglia.accesso.EsitoGoogle
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketAddress
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.net.SocketFactory
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.OkHttpClient
+
+/**
+ * Il server del contratto, in memoria e con dati inventati. Copia le regole di
+ * `backend/src/Foresta.Application` che l'app deve saper trattare.
+ */
+class BackendFinto : AutoCloseable {
+    private val server = MockWebServer()
+    val richieste = CopyOnWriteArrayList<RecordedRequest>()
+
+    var io = Io(ulid('U'), "ema@example.com", null, null, emptyList(), puoCreareFamiglia = true)
+    var famiglia: Famiglia? = null
+    var conteggi: Conteggi? = null
+
+    /** Le connessioni cadono, come senza rete. */
+    @Volatile
+    var offline = false
+
+    /** La richiesta è eseguita, ma la risposta si perde: una volta sola. */
+    @Volatile
+    var perdiProssimaRisposta = false
+
+    private val creazioni = mutableMapOf<String, Pair<String, MockResponse>>()
+    private var contatore = 0
+    private var versione = 0
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = synchronized(this@BackendFinto) {
+                if (offline) return caduta
+                richieste += request
+                val risposta = rispondi(request)
+                if (perdiProssimaRisposta && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+                    perdiProssimaRisposta = false
+                    return caduta
+                }
+                return risposta
+            }
+        }
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
+    }
+
+    override fun close() = server.close()
+
+    /**
+     * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
+     * a questo server, senza toccare la configurazione di rete.
+     */
+    fun foresta(deposito: DepositoToken) = Foresta(
+        "http://10.0.2.2:8080/v1/",
+        deposito,
+        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).retryOnConnectionFailure(false).build(),
+    )
+
+    fun conFamiglia(vararg altri: Membro): BackendFinto {
+        io = io.copy(membroId = ulid('E'), ruolo = Ruolo.amministratore, puoCreareFamiglia = false)
+        famiglia = Famiglia(
+            ulid('F'),
+            "Casa nostra",
+            listOf(membro('E', "Ema", Colore.bosco, Ruolo.amministratore)) + altri,
+            emptyList(),
+            areeIniziali(),
+        )
+        return this
+    }
+
+    fun conInvito(): BackendFinto {
+        io = io.copy(
+            email = "paola@example.com",
+            puoCreareFamiglia = false,
+            invitiRicevuti = listOf(
+                InvitoRicevuto(
+                    ulid('P'),
+                    "Casa nostra",
+                    "Ema",
+                    listOf(
+                        InvitoRicevutoMembriInner("Ema", Colore.bosco),
+                        InvitoRicevutoMembriInner("Sara", Colore.sole),
+                        InvitoRicevutoMembriInner("Giulia", Colore.petalo),
+                        InvitoRicevutoMembriInner("Marco", Colore.germoglio),
+                    ),
+                    OffsetDateTime.now(ZoneOffset.UTC).plusDays(5),
+                ),
+            ),
+        )
+        return this
+    }
+
+    /** Un altro amministratore cambia un membro. */
+    @Synchronized
+    fun cambiaAltrove(id: String, cambia: Membro.() -> Membro) = aggiorna {
+        copy(membri = membri.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
+    }
+
+    private fun rispondi(r: RecordedRequest): MockResponse {
+        val percorso = r.url.encodedPath.removePrefix("/v1/").split('/')
+        val chiamata = "${r.method} ${percorso.joinToString("/")}"
+        when (chiamata) {
+            "POST auth/google" -> {
+                leggi(CorpoGoogle.serializer(), r)
+                return sessione()
+            }
+            "POST auth/rinnova" -> return sessione()
+        }
+        if (r.headers["Authorization"] != "Bearer accesso") return problema(401, "sessione_non_valida")
+        if (chiamata == "POST auth/esci") return VUOTA
+        if (chiamata == "GET io") return json(Io.serializer(), io)
+        r.headers["Idempotency-Key"]?.let { chiave ->
+            val corpo = r.body?.utf8().orEmpty()
+            creazioni[chiave]?.let { (prima, risposta) ->
+                return if (prima == corpo) risposta else problema(409, "chiave_riutilizzata")
+            }
+            return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
+        }
+        if (percorso[0] == "inviti") return rispostaInvito(percorso[1], percorso[2])
+        val nucleo = famiglia ?: return problema(404, "non_trovato")
+        val id = percorso.getOrNull(2)
+        return when ("${r.method} ${percorso.take(2).joinToString("/")}") {
+            "GET famiglia" -> json(Famiglia.serializer(), nucleo)
+            "GET archivio/conteggi" -> conteggi?.let { json(Conteggi.serializer(), it) } ?: problema(404, "non_trovato")
+            "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
+            "DELETE famiglia/membri" -> {
+                aggiorna { copy(membri = membri.filter { it.id != id }, inviti = inviti.filter { it.membroId != id }) }
+                VUOTA
+            }
+            "DELETE famiglia/inviti" -> {
+                if (nucleo.inviti.none { it.id == id }) return problema(404, "non_trovato")
+                aggiorna { copy(inviti = inviti.filter { it.id != id }) }
+                VUOTA
+            }
+            "PATCH famiglia/aree" -> modificaArea(nucleo, id!!, r)
+            "PUT famiglia/ordine-aree" -> {
+                val ids = leggi(OrdineAree.serializer(), r).areeIds.toList()
+                val attive = nucleo.aree.filter { !it.archiviata }
+                if (ids.toSet() != attive.map { it.id }.toSet()) return problema(409, "elenco_aree_superato")
+                aggiorna {
+                    copy(aree = ids.map { i -> attive.single { it.id == i }.copy(etag = etag()) } + aree.filter { it.archiviata })
+                }
+                json(ListSerializer(Area.serializer()), famiglia!!.aree)
+            }
+            else -> problema(404, "non_trovato")
+        }
+    }
+
+    private fun crea(chiamata: String, r: RecordedRequest): MockResponse = when (chiamata) {
+        "POST famiglia" -> {
+            val corpo = leggi(NuovaFamiglia.serializer(), r)
+            conFamiglia()
+            aggiorna {
+                copy(
+                    nome = corpo.nome,
+                    membri = listOf(membri[0].copy(nome = corpo.nomeMembro, colore = corpo.colore)),
+                    aree = aree.filter { a -> a.protetta || corpo.areeIniziali!!.any { it.value == a.id } },
+                )
+            }
+            json(Famiglia.serializer(), famiglia!!, 201)
+        }
+        "POST famiglia/membri" -> {
+            val corpo = leggi(NuovoMembro.serializer(), r)
+            val nuovo = Membro(nuovoId(), corpo.nome, corpo.soprannomi.orEmpty(), corpo.colore, false, null, null, etag())
+            aggiorna { copy(membri = membri + nuovo) }
+            json(Membro.serializer(), nuovo, 201)
+        }
+        "POST famiglia/inviti" -> {
+            val corpo = leggi(NuovoInvito.serializer(), r)
+            val esistente = famiglia!!.membri.find { it.id == corpo.membroId }
+            if (famiglia!!.inviti.any { it.email == corpo.email }) {
+                problema(409, "gia_presente")
+            } else {
+                val invito = Invito(
+                    nuovoId(),
+                    esistente?.nome ?: corpo.nome!!,
+                    esistente?.colore ?: corpo.colore!!,
+                    corpo.email,
+                    corpo.membroId,
+                    OffsetDateTime.now(ZoneOffset.UTC).plusDays(7),
+                )
+                aggiorna { copy(inviti = inviti + invito) }
+                json(Invito.serializer(), invito, 201)
+            }
+        }
+        "POST famiglia/aree" -> {
+            val corpo = leggi(NuovaArea.serializer(), r)
+            if (famiglia!!.aree.any { it.nome.equals(corpo.nome, ignoreCase = true) }) {
+                problema(409, "nome_gia_usato")
+            } else {
+                val area = Area(nuovoId(), corpo.nome, IconaArea.altro, false, false, etag())
+                aggiorna { copy(aree = aree.filter { !it.protetta } + area + aree.filter { it.protetta }) }
+                json(Area.serializer(), area, 201)
+            }
+        }
+        else -> problema(404, "non_trovato")
+    }
+
+    private fun rispostaInvito(id: String, azione: String): MockResponse {
+        if (io.invitiRicevuti.none { it.id == id }) return problema(410, "invito_non_valido")
+        io = io.copy(invitiRicevuti = emptyList())
+        if (azione == "rifiuta") return VUOTA
+        val email = io.email
+        conFamiglia(
+            membro('S', "Sara", Colore.sole, Ruolo.membro),
+            membro('P', "Paola", Colore.lilla, Ruolo.membro),
+        )
+        io = io.copy(email = email, membroId = ulid('P'), ruolo = Ruolo.membro)
+        return json(Famiglia.serializer(), famiglia!!)
+    }
+
+    private fun modificaMembro(nucleo: Famiglia, id: String, r: RecordedRequest): MockResponse {
+        val membro = nucleo.membri.find { it.id == id } ?: return problema(404, "non_trovato")
+        val corpo = leggi(ModificaMembro.serializer(), r)
+        if (r.headers["If-Match"] != membro.etag) return problema(412, "versione_superata")
+        val nuovo = membro.copy(
+            nome = corpo.nome ?: membro.nome,
+            soprannomi = corpo.soprannomi ?: membro.soprannomi,
+            colore = corpo.colore ?: membro.colore,
+            ruolo = corpo.ruolo ?: membro.ruolo,
+            etag = etag(),
+        )
+        aggiorna { copy(membri = membri.map { if (it.id == id) nuovo else it }) }
+        return json(Membro.serializer(), nuovo)
+    }
+
+    private fun modificaArea(nucleo: Famiglia, id: String, r: RecordedRequest): MockResponse {
+        val area = nucleo.aree.find { it.id == id } ?: return problema(404, "non_trovato")
+        val corpo = leggi(ModificaArea.serializer(), r)
+        if (r.headers["If-Match"] != area.etag) return problema(412, "versione_superata")
+        val nuova = area.copy(
+            nome = corpo.nome ?: area.nome,
+            archiviata = corpo.archiviata ?: area.archiviata,
+            etag = etag(),
+        )
+        aggiorna { copy(aree = aree.map { if (it.id == id) nuova else it }) }
+        return json(Area.serializer(), nuova)
+    }
+
+    private fun aggiorna(cambia: Famiglia.() -> Famiglia) {
+        famiglia = famiglia!!.cambia()
+    }
+
+    private fun etag() = "\"v${++versione}\""
+    private fun nuovoId() = "01JFRX" + (++contatore).toString().padStart(20, '0')
+
+    private fun sessione(): MockResponse {
+        val adesso = OffsetDateTime.now(ZoneOffset.UTC)
+        return json(Sessione.serializer(), Sessione("accesso", adesso.plusMinutes(30), "refresh", adesso.plusDays(60)))
+    }
+
+    companion object {
+        private val VUOTA = MockResponse.Builder().code(204).build()
+        private val caduta = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+
+        fun ulid(lettera: Char) = "01JFRX" + "0".repeat(19) + lettera
+
+        fun membro(
+            lettera: Char,
+            nome: String,
+            colore: Colore,
+            ruolo: Ruolo? = null,
+            soprannomi: List<String> = emptyList(),
+        ) = Membro(ulid(lettera), nome, soprannomi, colore, ruolo != null, ruolo, null, "\"$lettera\"")
+
+        fun areeIniziali() = listOf("Casa", "Auto", "Salute", "Scuola", "Redditi", "Bollette", "Altro").map {
+            Area("area-${it.lowercase()}", it, IconaArea.valueOf(it.lowercase()), false, it == "Altro", "\"$it\"")
+        }
+
+        private fun <T> leggi(tipo: KSerializer<T>, r: RecordedRequest): T =
+            FormatoJson.decodeFromString(tipo, r.body!!.utf8())
+
+        private fun <T> json(tipo: KSerializer<T>, valore: T, stato: Int = 200) = MockResponse.Builder().code(stato)
+            .addHeader("Content-Type", "application/json").body(FormatoJson.encodeToString(tipo, valore)).build()
+
+        private fun problema(stato: Int, codice: String) = MockResponse.Builder().code(stato)
+            .addHeader("Content-Type", "application/problem+json")
+            .body("""{"title":"Errore","status":$stato,"codice":"$codice"}""").build()
+    }
+}
+
+private class Deviazione(private val porta: Int) : SocketFactory() {
+    override fun createSocket(): Socket = object : Socket() {
+        override fun connect(endpoint: SocketAddress?, timeout: Int) =
+            super.connect(InetSocketAddress("127.0.0.1", porta), timeout)
+    }
+    override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
+    override fun createSocket(host: String?, port: Int, l: InetAddress?, lp: Int) = throw UnsupportedOperationException()
+    override fun createSocket(host: InetAddress?, port: Int) = throw UnsupportedOperationException()
+    override fun createSocket(a: InetAddress?, p: Int, l: InetAddress?, lp: Int) = throw UnsupportedOperationException()
+}
+
+class DepositoFinto(private var token: String? = null) : DepositoToken {
+    override fun leggi() = token
+    override fun scrivi(token: String) {
+        this.token = token
+    }
+    override fun cancella() {
+        token = null
+    }
+}
+
+/** Al posto della finestra di Google: esiste solo nelle prove. */
+class GoogleFinto(var esito: EsitoGoogle = EsitoGoogle.Riuscito("token-inventato", "Ema")) : AccessoGoogle {
+    var dimenticato = false
+    override suspend fun chiedi(attivita: Context) = esito
+    override suspend fun dimentica() {
+        dimenticato = true
+    }
+}

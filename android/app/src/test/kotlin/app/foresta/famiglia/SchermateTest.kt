@@ -1,0 +1,294 @@
+package app.foresta.famiglia
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Conteggi
+import app.foresta.contratto.models.Invito
+import app.foresta.contratto.models.InvitoRicevuto
+import app.foresta.contratto.models.InvitoRicevutoMembriInner
+import app.foresta.contratto.models.Membro
+import app.foresta.contratto.models.Ruolo
+import app.foresta.dati.Dati
+import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Lettura
+import app.foresta.design.TemaForesta
+import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.accesso.AccessoContenuto
+import app.foresta.famiglia.accesso.AttesaContenuto
+import app.foresta.famiglia.accesso.CreaFamigliaContenuto
+import app.foresta.famiglia.accesso.InvitoContenuto
+import app.foresta.famiglia.accesso.ModuloFamiglia
+import app.foresta.famiglia.aree.AreaContenuto
+import app.foresta.famiglia.aree.AreeContenuto
+import app.foresta.famiglia.comuni.DatiMancanti
+import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.giornoBreve
+import app.foresta.famiglia.comuni.persona
+import app.foresta.famiglia.comuni.scadenza
+import app.foresta.famiglia.membri.CollegaContenuto
+import app.foresta.famiglia.membri.InvitoMandatoContenuto
+import app.foresta.famiglia.membri.MembroContenuto
+import app.foresta.famiglia.membri.ModuloMembro
+import app.foresta.famiglia.membri.ModuloScheda
+import app.foresta.famiglia.membri.NuovoMembroContenuto
+import app.foresta.famiglia.nucleo.Home
+import app.foresta.famiglia.nucleo.ImpostazioniContenuto
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Schermo stretto e molto alto: l'area toccabile si misura solo sui comandi visibili. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h3000dp-mdpi")
+class SchermateTest(private val scala: Float) {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val fraSeiGiorni = OffsetDateTime.now(ZoneOffset.UTC).plusDays(6)
+    private val fermo = StatoAzione()
+    private val giulia = membro('G', "Giulia", Colore.petalo, soprannomi = listOf("Giuli"))
+    private val sara = membro('S', "Sara", Colore.sole, Ruolo.membro)
+    private val dati = BackendFinto().use { b ->
+        b.conFamiglia(sara, giulia)
+        val inviti = listOf(
+            Invito(ulid('P'), "Paola", Colore.lilla, "paola@example.com", null, fraSeiGiorni),
+            Invito(ulid('Q'), "Giulia", Colore.petalo, "giulia@example.com", giulia.id, fraSeiGiorni),
+        )
+        Dati(
+            b.io,
+            b.famiglia!!.copy(inviti = inviti),
+            Conteggi(mapOf("area-casa" to 1), mapOf(giulia.id to 1), 0, 0, 0),
+            Instant.parse("2026-12-24T09:00:00Z"),
+        )
+    }
+
+    private fun mostra(schermata: @Composable () -> Unit) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
+            TemaForesta(schermata)
+        }
+    }
+
+    /** Aree da 48 dp, un nome per ogni comando, nessun testo tagliato. */
+    private fun verifica(schermata: @Composable () -> Unit) {
+        mostra(schermata)
+        val minimo = with(compose.density) { 48.dp.toPx() } - 1
+        val comandi = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue(comandi.isNotEmpty())
+        comandi.forEach { nodo ->
+            val nome = nodo.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } +
+                nodo.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+            assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
+            assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
+            assertTrue("$nome largo ${nodo.touchBoundsInRoot.width}", nodo.touchBoundsInRoot.width >= minimo)
+        }
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes().forEach { nodo ->
+                val esiti = mutableListOf<TextLayoutResult>()
+                assertTrue(nodo.config[SemanticsActions.GetTextLayoutResult].action!!(esiti))
+                esiti.forEach {
+                    // `hasVisualOverflow` è vero anche per una frazione di pixel.
+                    val largo = (0 until it.lineCount).maxOf { riga -> it.getLineRight(riga) - it.getLineLeft(riga) }
+                    assertTrue("tagliato: ${it.layoutInput.text}", largo <= it.size.width + 1)
+                    assertTrue("tagliato sotto: ${it.layoutInput.text}", it.multiParagraph.height <= it.size.height + 1)
+                    assertTrue("riga nascosta: ${it.layoutInput.text}", !it.multiParagraph.didExceedMaxLines)
+                }
+            }
+    }
+
+    private fun scheda(m: Membro, chi: Dati = dati): @Composable () -> Unit = {
+        MembroContenuto(
+            m, chi, TextFieldState(m.nome), TextFieldState(), ModuloScheda(m.colore.persona, m.ruolo), fermo,
+            {}, {}, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test
+    fun `Accesso`() = verifica { AccessoContenuto(StatoAzione(avviso = R.string.accesso_nessun_account), false) {} }
+
+    @Test
+    fun `Accesso dopo una sessione finita`() {
+        mostra { AccessoContenuto(fermo, scaduta = true) {} }
+        compose.onNodeWithText("La sessione è finita. Accedi di nuovo").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Accesso in corso non si può ripetere`() {
+        mostra { AccessoContenuto(StatoAzione(inCorso = true), false) {} }
+        compose.onNodeWithText("Sto accedendo…").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `F-NUC-11 Invito dice che cosa vedranno tutti`() {
+        val invito = InvitoRicevuto(
+            ulid('P'), "Casa nostra", "Ema",
+            listOf(InvitoRicevutoMembriInner("Ema", Colore.bosco), InvitoRicevutoMembriInner("Sara", Colore.sole)),
+            fraSeiGiorni,
+        )
+        verifica { InvitoContenuto(invito, "paola@example.com", fermo, {}, {}) }
+        compose.onNodeWithText("Solo le tue conversazioni con Foresta restano private.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Casa nostra: Ema, Sara").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Attesa`() = verifica { AttesaContenuto("paola@example.com", fermo, {}, {}) }
+
+    @Test
+    fun `CreaFamiglia`() = verifica {
+        CreaFamigliaContenuto(
+            TextFieldState(), TextFieldState(), ModuloFamiglia(erroreNome = R.string.errore_nome_vuoto), fermo,
+            { }, { _, _ -> }, {}, {}, {},
+        )
+    }
+
+    @Test
+    fun `Home`() = verifica { Home(Lettura(dati), {}, {}) }
+
+    @Test
+    fun `F-IMP-02 Impostazioni mostra lo stato di ognuno, una volta sola`() {
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}) }
+        listOf("Ema", "Sara", "Giulia", "Paola").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        compose.onNodeWithText("Amministratore").assertIsDisplayed()
+        compose.onNodeWithText("Usa l’app").assertIsDisplayed()
+        assertEquals(2, compose.onAllNodes(hasText("Invito in attesa", substring = true)).fetchSemanticsNodes().size)
+        listOf("Notifiche", "Cestino", "Esporta tutto").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    @Test
+    fun `NuovoMembro con account`() = verifica { Nuovo(ModuloMembro(erroreEmail = R.string.errore_email)) }
+
+    @Test
+    fun `NuovoMembro senza account`() {
+        verifica { Nuovo(ModuloMembro(usaApp = false)) }
+        compose.onNodeWithText("Aggiungi alla famiglia").assertIsDisplayed()
+        compose.onNodeWithText("Email Google").assertDoesNotExist()
+    }
+
+    @Composable
+    private fun Nuovo(modulo: ModuloMembro) = NuovoMembroContenuto(
+        TextFieldState(), TextFieldState(), TextFieldState(), modulo,
+        StatoAzione(avviso = R.string.errore_gia_presente), {}, {}, {}, {},
+    )
+
+    @Test
+    fun `Collega`() = verifica { CollegaContenuto("Giulia", TextFieldState(), ModuloMembro(), fermo, {}, {}) }
+
+    @Test
+    fun `F-IMP-06 InvitoMandato condivide un testo completo`() {
+        var testo = ""
+        verifica { InvitoMandatoContenuto(dati.famiglia!!.inviti[0], fermo, {}, { testo = it }, {}) }
+        compose.onNodeWithText("Condividi l’invito").performClick()
+        assertTrue(testo, "Paola" in testo && "paola@example.com" in testo)
+    }
+
+    @Test
+    fun `F-IMP-05 Membro senza account chiede conferma con il numero dei contenuti`() {
+        verifica(scheda(giulia))
+        compose.onNodeWithText("Ruolo").assertDoesNotExist()
+        compose.onNodeWithText("Rimuovi dalla famiglia").performClick()
+        compose.onNodeWithText("1 contenuto e i suoi eventi perderanno l’etichetta, ma non si cancellano.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `F-NUC-12 Membro con account ha la scelta del ruolo`() {
+        verifica(scheda(sara))
+        compose.onNodeWithText("Gestisce membri, inviti e aree", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Collega un account Google").assertDoesNotExist()
+    }
+
+    @Test
+    fun `F-NUC-09 l'unico amministratore non si toglie`() {
+        verifica(scheda(dati.mioMembro!!))
+        compose.onNodeWithText("Rimuovi dalla famiglia").assertDoesNotExist()
+        compose.onNodeWithText("È l’unico amministratore", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `F-IMP-07 chi non è amministratore ha solo il proprio profilo`() {
+        val diSara = dati.copy(io = dati.io.copy(membroId = sara.id, ruolo = Ruolo.membro))
+        verifica(scheda(sara, diSara))
+        listOf("Rimuovi dalla famiglia", "Ruolo").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    @Test
+    fun `Aree con archiviate`() {
+        val famiglia = dati.famiglia!!
+        val aree = famiglia.aree.map { if (it.nome == "Auto") it.copy(archiviata = true) else it }
+        verifica { AreeContenuto(Lettura(dati.copy(famiglia = famiglia.copy(aree = aree))), null, fermo, {}, {}, {}, {}) }
+        compose.onNodeWithText("Archiviate").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Area`() {
+        val aree = dati.famiglia!!.aree
+        verifica { AreaContenuto(aree[0], aree, TextFieldState("Casa"), null, fermo, {}, {}, {}, {}) }
+        compose.onNodeWithText("1 di 6").assertIsDisplayed()
+        compose.onNodeWithText("Sposta su").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `Area protetta non si archivia`() {
+        val aree = dati.famiglia!!.aree
+        verifica { AreaContenuto(aree.last(), aree, TextFieldState("Altro"), null, fermo, {}, {}, {}, {}) }
+        listOf("Archivia l’area", "Sposta su").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    @Test
+    fun `lettura fallita con causa e Riprova`() {
+        var riprovato = false
+        verifica { DatiMancanti(Lettura(errore = ErroreForesta.ReteAssente(IOException())), { riprovato = true }) }
+        compose.onNodeWithText("Riprova").performClick()
+        assertTrue(riprovato)
+    }
+
+    @Test
+    fun `le scadenze si dicono come si parla`() {
+        val oggi = LocalDate.of(2026, 12, 28)
+        assertEquals("30", giornoBreve(LocalDate.of(2026, 12, 30), oggi))
+        assertEquals("3 gennaio 2027", giornoBreve(LocalDate.of(2027, 1, 3), oggi))
+        assertEquals("2 dicembre", giornoBreve(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 11, 28)))
+        val testi = mutableListOf<String>()
+        mostra {
+            testi.clear()
+            listOf(0L, 1L, 2L).forEach {
+                val giorno = oggi.plusDays(it).atTime(LocalTime.NOON).atZone(ZoneId.systemDefault()).toOffsetDateTime()
+                testi += scadenza(giorno, oggi)
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("oggi", "domani", "il 30"), testi)
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "scala {0}")
+        fun scale() = listOf(1f, 2f)
+    }
+}
