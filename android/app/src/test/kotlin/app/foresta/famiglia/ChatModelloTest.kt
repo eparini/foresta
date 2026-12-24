@@ -524,6 +524,40 @@ class ChatModelloTest {
         assertEquals(listOf("Quando?"), backend.chat.domande)
     }
 
+    /** Domanda senza rete, app uccisa, conversazione eliminata da un altro telefono, app riaperta con la rete. */
+    private fun eliminataMentreEraChiusa(ferma: Boolean, senzaRete: (Boolean) -> Unit) {
+        val prima = entra()
+        prima.chiedi("Prima?")
+        prima.fino()
+        senzaRete(true)
+        prima.chiedi("Quando?")
+        prima.fermo()
+        assertEquals(ferma, prima.stato.value.arrivo!!.ferma)
+        finche("salvata") { deposito.scritte.values.any { "Quando?" in it && ("\"inviata\":false" in it) == ferma } }
+        magazzino.clear()
+        backend.chat.tutte.clear()
+        senzaRete(false)
+        val dopo = entra()
+        finche("eliminata") { dopo.stato.value.arrivo?.errore?.codice == CodiceErrore.non_trovato && !dopo.stato.value.leggo }
+        mai("resta un riquadro solo") {
+            val stato = dopo.stato.value
+            !stato.letta || stato.errore != null || stato.arrivo?.ferma != true || stato.messaggi.isNotEmpty()
+        }
+        assertTrue("non riparte da sola", backend.chat.domande.isEmpty())
+        dopo.riprova()
+        dopo.fino()
+        assertEquals(listOf("Quando?", "Non trovo niente."), dopo.testi)
+        assertEquals(listOf("Quando?"), backend.chat.domande)
+    }
+
+    @Test
+    fun `F-CHA-03 domanda fatta in aereo e conversazione eliminata altrove, un riquadro solo`() =
+        eliminataMentreEraChiusa(ferma = true) { backend.aereo = it }
+
+    @Test
+    fun `F-CHA-03 domanda dall'esito ignoto e conversazione eliminata altrove, un riquadro solo`() =
+        eliminataMentreEraChiusa(ferma = false) { backend.offline = it }
+
     @Test
     fun `F-CHA-03 chi esce senza aver mai aperto la chat non lascia cio che aveva scritto`() {
         backend.conFamiglia()
