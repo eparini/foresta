@@ -383,6 +383,9 @@
     <string name="file_persi">Alcuni file in attesa sono andati persi: aggiungili di nuovo</string>
     <string name="file_illeggibili">Alcuni file in attesa adesso non si aprono</string>
     <string name="file_illeggibili_testo">Sono ancora sul telefono: ci riprovo quando riapri Foresta</string>
+    <string name="elimina">Elimina</string>
+    <string name="elimina_illeggibili">Eliminare questi file?</string>
+    <string name="elimina_illeggibili_testo">Elimino dal telefono tutti i file in attesa che non si aprono, anche di altre persone che lo usano. Non sono ancora in Foresta: per averli andranno aggiunti di nuovo.</string>
     <string name="nota_tipo">Nota</string>
     <string name="foto_tipo">Foto</string>
     <string name="audio_tipo">Audio</string>
@@ -413,6 +416,7 @@
     <string name="scansione_ferma">Non c’è abbastanza spazio sul telefono. Fai posto e riprova: intanto la tengo qui</string>
     <string name="scansione_non_protetta">Il telefono non riesce a proteggere la scansione. Riprova; se non basta, riavvia il telefono: intanto la tengo qui</string>
     <string name="scansione_interrotta">Non è ancora in Foresta, ma è sul telefono. Riprova ad aggiungerla</string>
+    <string name="scansione_non_al_sicuro">Non sono riuscito a metterla al sicuro. Fai posto e riprova senza chiudere Foresta, altrimenti si perde</string>
     <string name="scanner_avviso">Prima di scansionare</string>
     <string name="scanner_avviso_testo">Lo scanner è di Google. Le pagine si elaborano sul telefono e Google non le riceve. Riceve però dati tecnici sul telefono, sull’app e sull’uso dello scanner, con un identificativo dell’installazione. Poi il PDF arriva in Foresta come ogni altro file.</string>
     <string name="scanner_non_supportato">Lo scanner non va su questo telefono</string>

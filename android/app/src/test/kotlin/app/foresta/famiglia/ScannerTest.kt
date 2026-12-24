@@ -333,6 +333,28 @@ class ScannerTest {
         assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
     }
 
+    /** Con il telefono pieno non si potrebbe più creare. */
+    @Test
+    fun `F-ACQ-07 la cartella delle scansioni c'e dall'avvio`() = finche("cartella") { tenuta.isDirectory }
+
+    @Test
+    fun `F-ACQ-07 se la scansione non si puo mettere al sicuro non lo si promette`() {
+        finche("cartella") { tenuta.isDirectory }
+        tenuta.delete()
+        tenuta.writeText("al posto della cartella")
+        senzaSpazio()
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
+        finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        val ferma = modello.stato.value.ferme.single()
+        assertFalse(ferma.alSicuro)
+        assertEquals(listOf("123.pdf"), scansioni())
+        modello.togliScansione(ferma)
+        finche("tolta") { scansioni().isEmpty() }
+        tenuta.delete()
+        assertTrue(ferma().alSicuro)
+    }
+
     @Test
     fun `una scansione che aspetta si puo togliere`() {
         val modello = AggiungiModello(app.dipendenze, SavedStateHandle())

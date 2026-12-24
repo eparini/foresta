@@ -204,6 +204,18 @@ class Caricamenti(
         _mancanti.value = Mancanti(archivio.persi, archivio.illeggibili)
     }
 
+    /**
+     * La persona ha rinunciato ai file che il telefono non riesce ad aprire. Prima si prova un'ultima
+     * volta: quelli che adesso si leggono restano.
+     */
+    suspend fun eliminaIlleggibili() = withContext(Dispatchers.IO) {
+        synchronized(serratura) {
+            rileggi()
+            archivio.eliminaIlleggibili()
+            guardaMancanti()
+        }
+    }
+
     /** La persona ha visto che qualcosa è andato perso: non si dice più. */
     suspend fun dimenticaPersi() = withContext(Dispatchers.IO) {
         synchronized(serratura) {
@@ -539,7 +551,10 @@ class Caricamenti(
                         if (attuale == null || !lette().containsKey(attuale)) continue // Tolto apposta.
                         val risponde = connesso() && risponde()
                         fermo = perche()
-                        if (!risponde) break
+                        if (!risponde) {
+                            rimanda(attuale)
+                            break
+                        }
                         conta(attuale, CausaCaricamento.SERVIZIO)
                     } catch (e: ErroreForesta) {
                         currentCoroutineContext().ensureActive() // Chi è stato fermato non ha avuto un errore.
@@ -556,6 +571,7 @@ class Caricamenti(
                             else -> true
                         }
                         fermo = if (risponde) Fermo.SERVIZIO else perche()
+                        if (!risponde && attuale != null) rimanda(attuale)
                         if (!risponde || attuale == null || stato == 429) break
                         conta(attuale, CausaCaricamento.SERVIZIO)
                     }
@@ -585,9 +601,18 @@ class Caricamenti(
                 provate.clear()
             }
             lette().values.filter { it.utente == mio.utente && it.stato == StatoCaricamento.IN_ATTESA && it.id !in provate }
-                .minByOrNull { it.id }
+                .minWithOrNull(compareBy({ it.rimandata }, { it.id }))
                 .also { if (it == null) _coda.value = StatoCoda() }
         }
+    }
+
+    /**
+     * Ha fermato il giro: al prossimo va in fondo. Può essere proprio lui a far tacere il server, e senza
+     * questo gli altri non partirebbero mai. Sta nella voce, così vale anche dopo una chiusura dell'app.
+     */
+    private fun rimanda(id: String) = synchronized(serratura) {
+        val ultimo = lette().values.maxOfOrNull { it.rimandata } ?: 0
+        cambia(id) { copy(rimandata = ultimo + 1) }
     }
 
     /**
