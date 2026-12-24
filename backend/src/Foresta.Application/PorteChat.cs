@@ -44,6 +44,12 @@ public interface IRicercaConversazioni
     /// <param name="prima">Solo quelli con un `numero` minore.</param>
     Task<IReadOnlyList<MessaggioChat>> Messaggi(string membroId, string conversazioneId, int? prima, int massimo, CancellationToken annulla);
 
+    /// <summary>
+    /// Tutti i contenuti che gli strumenti hanno restituito in quella conversazione, anche per risposte non riuscite,
+    /// con il `numero` della risposta. Uno stesso contenuto può tornare più volte.
+    /// </summary>
+    Task<IReadOnlyList<(string ContenutoId, int Numero)>> Visti(string membroId, string conversazioneId, CancellationToken annulla);
+
     Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla);
 
     /// <summary>Di qualunque stato, anche quelle in corso di eliminazione.</summary>

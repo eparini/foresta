@@ -116,7 +116,9 @@ public sealed class MotoreChat(
                     OperationCanceledException when tempo.IsCancellationRequested => ("chat_non_disponibile", "tempo_scaduto"),
                     _ => ("errore_interno", e.GetType().Name),
                 };
-                conclusa = accolta.Risposta.Fallito(codice);
+
+                // Una parte del testo può essere già stata mostrata: anche ciò che la persona scrive dopo può derivarne.
+                conclusa = accolta.Risposta.Fallito(codice) with { Visti = Visti(lavoro) };
             }
 
             if (await Salva(conclusa) is { } errore)
@@ -288,7 +290,7 @@ public sealed class MotoreChat(
             Stato = StatoMessaggio.Completo,
             Testo = scritta.Testo,
             Fonti = citate,
-            Visti = [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))],
+            Visti = Visti(lavoro),
             TestoDiContenuti = lavoro.Letti.Count > 0 || precedenti.Any(p => p.Risposta.TestoDiContenuti),
             Modello = modello.Modello,
             VersionePrompt = modello.VersionePrompt,
@@ -304,6 +306,9 @@ public sealed class MotoreChat(
         lavoro.EvidenzaScartata = scritta.Evidenza is not null && evidenza is null;
         return risposta with { Fonti = fonti, Evidenza = evidenza };
     }
+
+    private static List<ContenutoVisto> Visti(Lavoro lavoro) =>
+        [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))];
 
     /// <returns>Nullo se è salvata.</returns>
     private async Task<(string Codice, string? Motivo)?> Salva(MessaggioChat conclusa)

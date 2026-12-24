@@ -237,6 +237,11 @@ public sealed class ServizioConversazioni(
         return true;
     });
 
+    /// <summary>
+    /// Ciò che il modello può rileggere. Si ferma alla prima risposta preparata con un contenuto che adesso non si può
+    /// aprire (F-ELI-02, F-ELI-03): tutto ciò che è stato scritto dopo, domande comprese, può ripeterne i dati senza
+    /// citarlo. Si guarda ogni volta l'intera conversazione, perché quella risposta può non essere più tra le ultime.
+    /// </summary>
     private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(Conversazione conversazione, DateTimeOffset adesso, CancellationToken annulla)
     {
         if (conversazione.Messaggi == 0 || impostazioni.Interazioni == 0)
@@ -244,11 +249,15 @@ public sealed class ServizioConversazioni(
             return [];
         }
 
+        var visti = await ricerca.Visti(conversazione.MembroId, conversazione.Id, annulla);
+        var consultabili = await Consultabili(conversazione.FamigliaId, [.. visti.Select(v => v.ContenutoId).Distinct()], annulla);
+        var limite = visti.Where(v => !consultabili.ContainsKey(v.ContenutoId)).Select(v => v.Numero).DefaultIfEmpty(int.MaxValue).Min();
+
         // Una risposta non riuscita non dice nulla al modello, e la sua domanda sembrerebbe ancora aperta.
         var ultimi = (await ricerca.Messaggi(conversazione.MembroId, conversazione.Id, null, impostazioni.Interazioni * 2, annulla)).ToDictionary(m => m.Numero);
         return
         [
-            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
+            .. ultimi.Values.Where(m => m.Autore == AutoreMessaggio.Foresta && m.Numero < limite && m.Attuale(adesso).Stato == StatoMessaggio.Completo)
                 .OrderBy(m => m.Numero)
                 .Where(m => ultimi.ContainsKey(m.Numero - 1))
                 .Select(m => (ultimi[m.Numero - 1], m)),

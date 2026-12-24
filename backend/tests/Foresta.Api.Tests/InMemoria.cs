@@ -120,6 +120,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && (prima is null || m.Numero < prima)))
             .Select(d => d.Valore).OrderByDescending(m => m.Numero).Take(massimo)];
 
+    public async Task<IReadOnlyList<(string ContenutoId, int Numero)>> Visti(string membroId, string conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).SelectMany(d => d.Valore.Visti.Select(v => (v.ContenutoId, d.Valore.Numero)))];
+
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
 
@@ -496,8 +499,15 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }
 
-    public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento =>
-        vero.Leggi<T>(partizione, id, annulla);
+    /// <summary>Le prossime scritture di un documento di quel tipo falliscono, senza lasciare nulla.</summary>
+    public (Type Tipo, int Volte)? Guasto { get; set; }
+
+    public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
+    {
+        // Come un database vero.
+        annulla.ThrowIfCancellationRequested();
+        return vero.Leggi<T>(partizione, id, annulla);
+    }
 
     public Task<IReadOnlyList<Documento<T>>> Elenca<T>(string partizione, CancellationToken annulla) where T : class, IDocumento =>
         vero.Elenca<T>(partizione, annulla);
@@ -509,6 +519,12 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     {
         if (Interrotta)
         {
+            throw new IOException(Messaggio);
+        }
+
+        if (Guasto is var (guasto, volte) && volte > 0 && scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == guasto))
+        {
+            Guasto = (guasto, volte - 1);
             throw new IOException(Messaggio);
         }
 

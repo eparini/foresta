@@ -26,6 +26,13 @@ public sealed class ConversazioniCosmos(Database database) : IRicercaConversazio
                 .WithParameter("@massimo", massimo).WithParameter("@conversazioneId", conversazioneId).WithParameter("@prima", prima ?? int.MaxValue),
             new PartitionKey(membroId), r => DepositoCosmos.Converti<MessaggioChat>(r).Valore, annulla);
 
+    public Task<IReadOnlyList<(string ContenutoId, int Numero)>> Visti(string membroId, string conversazioneId, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition("""
+                SELECT v.contenutoId, c.numero FROM c JOIN v IN c.visti WHERE c.tipo = 'messaggio' AND c.conversazioneId = @conversazioneId
+                """).WithParameter("@conversazioneId", conversazioneId),
+            new PartitionKey(membroId), r => (Testo(r, "contenutoId"), r.GetProperty("numero").GetInt32()), annulla);
+
     public Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition("SELECT c.id FROM c WHERE c.tipo = 'messaggio' AND c.conversazioneId = @conversazioneId").WithParameter("@conversazioneId", conversazioneId),

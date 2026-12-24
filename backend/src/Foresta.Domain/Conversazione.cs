@@ -84,7 +84,10 @@ public sealed record MessaggioChat : IDocumento
     public string? Evidenza { get; init; }
     public IReadOnlyList<FonteMessaggio> Fonti { get; init; } = [];
 
-    /// <summary>Che cosa hanno restituito gli strumenti per questa risposta: solo questo si può citare.</summary>
+    /// <summary>
+    /// Che cosa hanno restituito gli strumenti per questa risposta: solo questo si può citare. Se poi uno di questi
+    /// contenuti finisce nel cestino, da qui in avanti la conversazione non torna al modello.
+    /// </summary>
     public IReadOnlyList<ContenutoVisto> Visti { get; init; } = [];
 
     /// <summary>
