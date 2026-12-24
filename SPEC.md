@@ -554,9 +554,12 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 
 Il codice legge importi e date una volta sola dal testo intero. La citazione del modello indica solo dove guardare: un ritaglio non può mai confermare un valore diverso da quello scritto.
 
-- Un importo o una data vale solo se si trova intero nel testo; un importo, solo se è in euro e senza segno meno. Se il valore è ambiguo si chiede.
+- Un importo o una data è incerto, salvo che sia scritto in una forma nota. Ciò che è incerto si propone in una domanda e non si conferma mai.
+- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), senza segno meno né parentesi, e se niente di vicino può farne parte: cifre, separatori, "mila", "%" o unità, anche oltre spazi, a capo e pagine. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
+- Una data è certa se è scritta con giorno, mese e anno e se niente di vicino può farne parte.
 - Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
-- Se la data del documento cambierebbe una scadenza relativa o senza anno, si chiede: per esempio "entro il 15 gennaio" in una bolletta del 2024 aggiunta nel 2026.
+- Una data senza anno, o relativa, è certa solo se ogni altra data, mese con anno o anno scritto nel testo porta allo stesso giorno, qualunque cosa dica il modello. "Entro il 15 gennaio" in una bolletta del 2024 aggiunta nel 2026 fa nascere una domanda.
+- Se un numero sembra spezzato, la domanda propone anche il numero intero.
 - Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
 Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
