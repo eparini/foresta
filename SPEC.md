@@ -183,7 +183,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 - **F-ELI-01** Ogni membro con account può modificare o eliminare qualsiasi contenuto, evento o pagamento.
 - **F-ELI-02** L'eliminazione sposta nel cestino per 30 giorni. Poi la cancellazione è definitiva e riguarda file, testo, frammenti e proposte collegate.
-- **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat.
+- **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat. Le risposte già scritte nella cronologia restano leggibili; la fonte risulta non disponibile e non si apre.
 - **F-ELI-05** Il cestino si può svuotare subito, con conferma.
 - **F-ELI-04** Se il contenuto ha eventi o pagamenti confermati, l'app chiede se eliminare anche quelli.
 - **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e un indice CSV [A].
@@ -866,3 +866,4 @@ Confermate dal committente il 23 dicembre 2026.
 9. Limiti: 50 MB per file, 60 minuti per audio, 30 file per invio.
 10. Esportazione ed eliminazione del nucleo riservate all'amministratore.
 11. Gli inviti si condividono a mano: Foresta non invia email.
+12. Se un documento viene eliminato, le vecchie risposte della chat che lo citano restano leggibili, senza collegamento al documento (25 dicembre 2026).
