@@ -38,7 +38,7 @@ public sealed class ConversazioniCosmos(Database database) : IRicercaConversazio
                 [.. r.GetProperty("visti").EnumerateArray().Select(v => Testo(v, "contenutoId"))],
 
                 // I primi messaggi non l'avevano.
-                r.TryGetProperty("escluse", out var escluse) ? [.. escluse.EnumerateArray().Select(n => n.GetInt32())] : []),
+                r.TryGetProperty("escluse", out var escluse) && escluse.ValueKind == System.Text.Json.JsonValueKind.Array ? [.. escluse.EnumerateArray().Select(n => n.GetInt32())] : []),
             annulla);
 
     public Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>

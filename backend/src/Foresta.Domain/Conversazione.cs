@@ -86,7 +86,8 @@ public sealed record MessaggioChat : IDocumento
 
     /// <summary>
     /// Che cosa hanno restituito gli strumenti per questa risposta: solo questo si può citare. Se poi uno di questi
-    /// contenuti finisce nel cestino, questa risposta e ciò che può derivarne non tornano al modello.
+    /// contenuti finisce nel cestino, questa risposta e ciò che può derivarne non tornano al modello. Si scrive già
+    /// mentre la risposta è in corso, prima di mostrarne il testo.
     /// </summary>
     public IReadOnlyList<ContenutoVisto> Visti { get; init; } = [];
 

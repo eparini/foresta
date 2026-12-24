@@ -116,6 +116,11 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
             new QueryDefinition($"SELECT * {Contenuti} AND ARRAY_CONTAINS(@ids, c.id)").WithParameter("@ids", ids),
             new PartitionKey(famigliaId), r => DepositoCosmos.Converti<Contenuto>(r).Valore, annulla);
 
+    public Task<IReadOnlyList<string>> Consultabili(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT c.id {Attivi} AND c.stato != 'in_caricamento' AND ARRAY_CONTAINS(@ids, c.id)").WithParameter("@ids", ids),
+            new PartitionKey(famigliaId), Id, annulla);
+
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition($"SELECT c.id {Contenuti} AND ARRAY_CONTAINS(c.personeIds, @membroId)").WithParameter("@membroId", membroId),
