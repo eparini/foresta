@@ -440,6 +440,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Conteggi' }
         '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
 
   /contenuti:
     get:
@@ -503,6 +504,7 @@ paths:
               schema: { $ref: '#/components/schemas/PaginaContenuti' }
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
         '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
     post:
       tags: [Contenuti]
       operationId: creaContenuto
@@ -530,6 +532,7 @@ paths:
               schema: { $ref: '#/components/schemas/ContenutoCreato' }
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
         '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
         '409': { $ref: '#/components/responses/Conflitto' }
         '413': { $ref: '#/components/responses/TroppoGrande' }
         '429': { $ref: '#/components/responses/TroppeRichieste' }
@@ -651,6 +654,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UrlLettura' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
         '401': { $ref: '#/components/responses/NonAutenticato' }
         '404': { $ref: '#/components/responses/NonTrovato' }
 
@@ -661,7 +665,9 @@ paths:
       tags: [Contenuti]
       operationId: riprovaElaborazione
       summary: Nuova elaborazione dopo un errore (F-CAT-06)
-      description: Ammessa solo nello stato `errore`, altrimenti `409 stato_non_compatibile`.
+      description: |
+        Ammessa nello stato `errore`, oppure se l'elaborazione è ancora `in_coda`: in quel caso
+        rimanda solo il messaggio. Altrimenti `409 stato_non_compatibile`.
       responses:
         '202':
           description: Rimesso in coda
@@ -700,6 +706,7 @@ paths:
       responses:
         '202': { description: Cancellazione avviata }
         '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
 
   /salute:
     get:

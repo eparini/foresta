@@ -287,11 +287,14 @@ Job orario (.NET): briefing, promemoria, pulizia
 Contenitore privato `contenuti`:
 
 ```
-{famigliaId}/{contenutoId}/originale.{estensione}
+{famigliaId}/{contenutoId}/caricamento
+{famigliaId}/{contenutoId}/originale-{versione}.{estensione}
 {famigliaId}/{contenutoId}/testo.json
 {famigliaId}/{contenutoId}/anteprima.jpg
 {famigliaId}/membri/{membroId}/{fotoVersione}.jpg
 ```
+
+L'app può scrivere solo `caricamento`. Dopo la verifica il server ne fa una copia con un nome nuovo, mai sovrascritta, e la indica nel contenuto: un URL ancora valido non può cambiare un file già accettato.
 
 Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome originale del file è un metadato, mai parte del percorso. Contenitore separato `esportazioni`, con eliminazione automatica dopo 2 giorni.
 
@@ -304,7 +307,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
 | `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; impronte dei file in arrivo, TTL 1 ora (campo `tipo`) |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -641,7 +644,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 |---|---|
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
-| 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
+| 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti, rimette in coda i contenuti fermi da oltre 1 ora |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
