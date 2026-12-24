@@ -27,8 +27,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -109,13 +112,18 @@ class Foresta(
     /** Chi è dentro, e in quale nucleo. Resta noto anche senza rete e dopo un riavvio. */
     val utente: StateFlow<Utente?> get() = sessione.utente
 
+    private val _uscite = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** L'`utenteId` di chi ha scelto di uscire, da qualunque schermata. Non quando la sessione scade da sola. */
+    val uscite: SharedFlow<String> = _uscite.asSharedFlow()
+
     suspend fun avvia() = withContext(Dispatchers.IO) { sessione.leggiDeposito() }
 
     suspend fun accedi(idToken: String) = withContext(Dispatchers.IO) { sessione.accedi(idToken) }
 
     /** Immediato: la sessione sul server si chiude dopo e, senza rete, scadrà da sola. Se [mio] è già finito non fa nulla. */
     suspend fun esci(mio: Turno) {
-        val chiuso = withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false, mio) } ?: return
+        val chiuso = chiudi(mio) ?: return
         ambito.launch {
             try {
                 sessione.congeda(chiuso) { accesso, refresh -> con(accesso).esci(RefreshToken(refresh)).code() }
@@ -124,6 +132,14 @@ class Foresta(
             } catch (_: IllegalArgumentException) {
                 // Risposta illeggibile: come senza rete.
             }
+        }
+    }
+
+    /** Per scelta di chi è dentro. */
+    private suspend fun chiudi(mio: Turno): Turno? {
+        val chi = mio.utente?.utenteId ?: lettura.value.dati?.io?.utenteId // Dopo, non si sa più.
+        return withContext(NonCancellable + Dispatchers.IO) {
+            sessione.chiudi(scaduta = false, mio)?.also { if (chi != null) _uscite.tryEmit(chi) }
         }
     }
 
@@ -195,8 +211,7 @@ class Foresta(
     private suspend fun rimuoviSeStesso(mio: Turno, id: String) = aTurno(mio) {
         chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
         // La risposta può arrivare quando è già entrato qualcun altro: la sua sessione non si tocca.
-        withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false, mio) }
-            ?: throw ErroreForesta.SessioneFinita()
+        chiudi(mio) ?: throw ErroreForesta.SessioneFinita()
     }
 
     suspend fun creaInvito(mio: Turno, chiave: String, corpo: NuovoInvito): Invito = cambia(mio) {

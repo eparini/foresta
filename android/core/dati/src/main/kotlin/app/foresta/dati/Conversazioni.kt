@@ -116,10 +116,13 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
      * Fallisce con [ErroreForesta.EsitoIncerto] se il server può averla presa: ripetere con la stessa
      * [Domanda] è sicuro. Con ogni altro errore non è stata presa, tranne che con
      * [ErroreForesta.SessioneFinita], che non lo dice, e con `non_trovato`: la conversazione non c'è più.
+     *
+     * @param vale falso quando il server può aver dimenticato la chiave. Si chiede prima di ogni invio: Android può
+     * fermare l'app per ore a metà di un'attesa. Da allora non si manda più nulla.
      */
-    fun chiedi(mio: Turno, domanda: Domanda): Flow<EventoRisposta> = flusso(mio) {
+    fun chiedi(mio: Turno, domanda: Domanda, vale: () -> Boolean = { true }): Flow<EventoRisposta> = flusso(mio) {
         var rispostaId = domanda.rispostaId
-        insisti(mio, incerta = domanda.incerta || rispostaId != null) {
+        insisti(mio, incerta = domanda.incerta || rispostaId != null, puo = { rispostaId != null || vale() }) {
             val attesa = rispostaId
             if (attesa != null) {
                 ricontrolla(mio, domanda.conversazioneId, attesa)
@@ -167,13 +170,20 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
 
     /**
      * @param incerta come in [Domanda].
+     * @param puo falso se non si deve più provare.
      * @param prova vero se la risposta è arrivata, o se si sa che non arriverà.
      */
-    private suspend fun ProducerScope<EventoRisposta>.insisti(mio: Turno, incerta: Boolean, prova: suspend () -> Boolean) {
+    private suspend fun ProducerScope<EventoRisposta>.insisti(
+        mio: Turno,
+        incerta: Boolean,
+        puo: () -> Boolean = { true },
+        prova: suspend () -> Boolean,
+    ) {
         var ultimo: ErroreForesta = ErroreForesta.Rifiutato(409, CodiceErrore.risposta_in_corso)
         for ((tentativo, attesa) in (listOf(0L) + ATTESE).withIndex()) {
             if (tentativo > 0) pausa(attesa)
             foresta.richiedi(mio)
+            if (!puo()) break
             try {
                 if (prova()) return
             } catch (e: ErroreForesta) {

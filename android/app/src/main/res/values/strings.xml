@@ -328,7 +328,7 @@
     <string name="cerca">Cerca</string>
     <string name="cerca_testo">Che cosa cerchi?</string>
     <string name="cerca_esempio">Cerca documenti e note</string>
-    <string name="cerca_aiuto">Cerco nei titoli, nei riassunti, nei fornitori e nelle note. Non ancora dentro i file.</string>
+    <string name="cerca_aiuto">Cerco nei titoli, nei riassunti, nei fornitori, nelle note e dentro i file.</string>
     <string name="cerca_inizio">Scrivi almeno due lettere, oppure scegli un filtro.</string>
     <string name="niente_trovato">Non trovo nulla</string>
     <string name="filtri">Filtri</string>

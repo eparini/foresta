@@ -36,6 +36,7 @@ import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.EsitoGoogle
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -55,6 +56,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 
 /**
@@ -87,6 +89,20 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var offline = false
 
+    /** In aereo: nessuna connessione si apre e le richieste non partono, mentre con [offline] non si sa. */
+    @Volatile
+    var aereo = false
+        set(valore) {
+            field = valore
+            // Una connessione rimasta aperta farebbe partire la richiesta. Quelle in uso si aspettano.
+            val limite = System.nanoTime() + 10_000_000_000
+            while (valore && pozzi.sumOf { it.evictAll(); it.connectionCount() } > 0) {
+                check(System.nanoTime() < limite) { "Connessioni ancora in uso" }
+                Thread.sleep(5)
+            }
+        }
+    private val pozzi = CopyOnWriteArrayList<ConnectionPool>()
+
     /** Il server non c'è, anche se il telefono ha la rete. */
     @Volatile
     var spento = false
@@ -113,6 +129,10 @@ class BackendFinto : AutoCloseable {
     /** Lo stesso per l'archivio dei file. */
     @Volatile
     var archivio = CountDownLatch(0)
+
+    /** Mentre la chat aspetta di ricontrollare: per esempio Android ferma l'app per un giorno. */
+    @Volatile
+    var durantePausa: () -> Unit = {}
 
     /** Dopo aver eseguito una richiesta, prima che la risposta parta. */
     @Volatile
@@ -199,8 +219,11 @@ class BackendFinto : AutoCloseable {
     fun foresta(deposito: DepositoToken) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
-        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).build(),
-        pausa = { pause += it },
+        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
+        pausa = {
+            pause += it
+            durantePausa()
+        },
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -524,10 +547,12 @@ class BackendFinto : AutoCloseable {
     }
 }
 
-private class Deviazione(private val porta: Int) : SocketFactory() {
+private class Deviazione(private val porta: Int, private val aereo: () -> Boolean) : SocketFactory() {
     override fun createSocket(): Socket = object : Socket() {
-        override fun connect(endpoint: SocketAddress?, timeout: Int) =
+        override fun connect(endpoint: SocketAddress?, timeout: Int) {
+            if (aereo()) throw ConnectException("in aereo")
             super.connect(InetSocketAddress("127.0.0.1", porta), timeout)
+        }
     }
     override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
     override fun createSocket(host: String?, port: Int, l: InetAddress?, lp: Int) = throw UnsupportedOperationException()

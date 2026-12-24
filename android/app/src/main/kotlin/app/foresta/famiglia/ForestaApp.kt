@@ -18,6 +18,7 @@ import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
 import app.foresta.famiglia.caricamento.AvvisoScanner
 import app.foresta.famiglia.chat.AvvisoVoce
+import app.foresta.famiglia.chat.ChatModello
 import app.foresta.famiglia.chat.RiconoscimentoVocale
 import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.caricamento.FabbricaLavori
@@ -81,6 +82,7 @@ class Dipendenze(
     val verso = MutableStateFlow<Verso?>(null)
 
     init {
+        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(ChatModello.bozzaTesto(it), null) } }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }

@@ -137,6 +137,17 @@ class SchermateChatTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CHA-03 di una conversazione eliminata altrove si parla una volta sola`() {
+        val errore = ErroreForesta.Rifiutato(404, CodiceErrore.non_trovato)
+        verifica { Mostra(StatoChat(arrivo = InArrivo("Quando?", errore = errore, ferma = true))) }
+        c("Questa conversazione è stata eliminata")
+        nonC("Non riesco a leggere i dati")
+        nonC("qualcun altro")
+        compose.onNodeWithText("Riprova").performClick() // Fallisce se ce n'è più di uno.
+        assertEquals(listOf("riprova"), toccate)
+    }
+
+    @Test
     fun `F-CHA-03 le domande in sospeso si ritrovano nella cronologia`() {
         val sospese = listOf(DomandaSospesa("chiave", null, "Quando scade il passaporto?"))
         verifica {
