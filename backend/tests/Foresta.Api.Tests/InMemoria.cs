@@ -256,6 +256,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 
     public int ScrittureRimaste { set => rimaste = value; }
 
+    /// <summary>Messaggio dell'errore quando le scritture sono finite.</summary>
+    public string Messaggio { get; set; } = "Interrotto";
+
     private bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
 
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
@@ -274,7 +277,7 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     {
         if (Interrotta)
         {
-            throw new IOException("Interrotto");
+            throw new IOException(Messaggio);
         }
 
         var etags = await vero.Scrivi(partizione, scritture, annulla);
@@ -289,7 +292,7 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     }
 
     public Task Elimina<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento =>
-        Interrotta ? throw new IOException("Interrotto") : vero.Elimina<T>(partizione, id, annulla);
+        Interrotta ? throw new IOException(Messaggio) : vero.Elimina<T>(partizione, id, annulla);
 }
 
 /// <summary>Ricorda che cosa è stato accodato e può smettere di funzionare.</summary>

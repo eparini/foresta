@@ -39,6 +39,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     /// prove del job e del worker, che lavorano su tutti i nuclei, ne usano uno a parte.
     /// </summary>
     public string Database { get; init; } = "foresta-prove";
+
+    /// <summary>Se vale solo per questo ambiente la coda si elimina alla fine: nessuna prova tratta i messaggi di un'altra.</summary>
+    public string? CodaPropria { get; init; }
     private static readonly bool Emulatori = Environment.GetEnvironmentVariable("FORESTA_EMULATORI") == "1";
 
     public OrologioFinto Orologio { get; } = new();
@@ -55,7 +58,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Code:Endpoint", "http://localhost:11001/devstoreaccount1");
         builder.UseSetting("Cosmos:Database", Database);
         builder.UseSetting("File:Contenitore", Database);
-        builder.UseSetting("Code:Nome", Database);
+        builder.UseSetting("Code:Nome", CodaPropria ?? Database);
         builder.ConfigureTestServices(servizi =>
         {
             servizi.AddSingleton<TimeProvider>(Orologio);
@@ -100,8 +103,21 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
                 servizi.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>(),
                 CancellationToken.None,
-                Database, Database, Database);
+                Database, Database, CodaPropria ?? Database);
         }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (Emulatori && CodaPropria is not null)
+        {
+            var code = Services.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>();
+            await code.DeleteQueueAsync(CodaPropria);
+            await code.DeleteQueueAsync(CodaAzure.Errori(CodaPropria));
+        }
+
+        await base.DisposeAsync();
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Il worker vero con i fornitori simulati. Non parte da solo: lo muovono le prove.</summary>

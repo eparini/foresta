@@ -46,15 +46,6 @@ public class ElaborazioneTest
             Assert.True(Ambiente.Modello.Chiamate > prima, id);
         }
 
-        /// <summary>Sugli emulatori la coda resta: ciò che non è concluso lo elaborerebbe la prova successiva.</summary>
-        public async Task Cestina(params string[] ids)
-        {
-            foreach (var id in ids)
-            {
-                await Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
-            }
-        }
-
         public Task<JsonObject> Vedi(string id) => Anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}");
 
         public async Task<string> Nota(string testo) =>
@@ -101,7 +92,7 @@ public class ElaborazioneTest
 
     private static async Task<Scena> Prepara()
     {
-        var ambiente = new Ambiente { Database = "foresta-prove-worker" };
+        var ambiente = new Ambiente { Database = "foresta-prove-worker", CodaPropria = $"foresta-prove-{Guid.NewGuid():N}" };
         await ambiente.InitializeAsync();
         var (anna, famiglia) = await ambiente.EntraConFamiglia();
         return new Scena(ambiente, anna, (string)famiglia["id"]!);
@@ -591,7 +582,6 @@ public class ElaborazioneTest
             scena.FamigliaId, passato, c => c with { Elaborazione = c.Elaborazione with { Presa = "un'altra" } });
         Assert.Equal(TipoEsito.Superato, (await scena.Elabora(passato)).Tipo);
         Assert.Equal((1, 0, 0), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Descrizione.Chiamate, scena.Ambiente.Modello.Chiamate));
-        await scena.Cestina(passato);
     }
 
     [Fact] // SPEC 8.3
@@ -728,15 +718,15 @@ public class ElaborazioneTest
         var perso = await scena.Bolletta();
         scena.Ambiente.Modello.Durante = () =>
         {
-            scena.Ambiente.Deposito.ScrittureRimaste = 0;
+            (scena.Ambiente.Deposito.ScrittureRimaste, scena.Ambiente.Deposito.Messaggio) = (0, "Conflitto su Luce Inventata, 84,30 euro");
             throw new InvalidOperationException("Luce Inventata, 84,30 euro");
         };
         await scena.Elabora(perso, ciclo);
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
-        await scena.Cestina(rotto, perso);
 
         var righe = string.Join('\n', log.Righe);
         Assert.All([id, protetto, rotto, perso], i => Assert.Contains(i, righe));
+        Assert.Contains($"{perso}: esito non salvato, {nameof(IOException)}", righe);
         Assert.All(
             ["Luce", "Inventata", "energia", "84,30", "84.30", "importo", "scansione", "segreto", scena.Anna.Email, "sig="],
             vietato => Assert.DoesNotContain(vietato, righe, StringComparison.OrdinalIgnoreCase));
