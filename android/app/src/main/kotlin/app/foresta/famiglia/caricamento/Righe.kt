@@ -14,6 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +38,7 @@ import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.IconaSuFondo
 import app.foresta.design.componenti.Pulsante
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.DialogoConferma
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -126,9 +131,25 @@ fun RigaPersi(chiudi: () -> Unit) = RigaFile(
     comandi = { Comandi { Pulsante(stringResource(R.string.chiudi), chiudi) } },
 ) {}
 
+/** Se il guasto del telefono non passa, solo la persona può decidere di rinunciarci. */
 @Composable
-fun RigaIlleggibili() = RigaFile(IconaVoce.DOCUMENTO, stringResource(R.string.file_illeggibili)) {
-    Dettaglio(stringResource(R.string.file_illeggibili_testo))
+fun RigaIlleggibili(elimina: () -> Unit) {
+    var chiede by rememberSaveable { mutableStateOf(false) }
+    RigaFile(
+        IconaVoce.DOCUMENTO,
+        stringResource(R.string.file_illeggibili),
+        comandi = { Comandi { AzioneDistruttiva(stringResource(R.string.elimina), { chiede = true }) } },
+    ) { Dettaglio(stringResource(R.string.file_illeggibili_testo)) }
+    if (chiede) {
+        DialogoConferma(
+            stringResource(R.string.elimina_illeggibili),
+            stringResource(R.string.elimina_illeggibili_testo),
+            stringResource(R.string.elimina),
+            confermabile = true,
+            confermato = elimina,
+            chiudi = { chiede = false },
+        )
+    }
 }
 
 @StringRes
@@ -146,7 +167,7 @@ fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togl
             Pulsante(stringResource(R.string.riprova), { riprova(scansione) })
             AzioneDistruttiva(stringResource(R.string.togli_file), { togli(scansione) })
         }
-    }) { Dettaglio(stringResource(motivo(scansione.motivo)), errore = true) }
+    }) { Dettaglio(stringResource(if (scansione.alSicuro) motivo(scansione.motivo) else R.string.scansione_non_al_sicuro), errore = true) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

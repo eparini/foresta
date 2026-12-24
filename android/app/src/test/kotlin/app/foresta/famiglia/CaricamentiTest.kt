@@ -403,6 +403,51 @@ class CaricamentiTest {
         assertEquals(Fermo.SERVIZIO, coda.coda.value.fermo)
     }
 
+    /** Un file che fa cadere il server a ogni invio, anche se tra un giro e l'altro l'app si chiude. */
+    private fun unoFermaTutto(passo: String) = prova {
+        for (nome in listOf("uno", "due", "tre")) {
+            aggiungi(file(nome, nome))
+            adesso += Duration.ofSeconds(1)
+        }
+        if (passo == "PUT") finto.caricamenti.interrotti = setOf("uno") else finto.caricamenti.muti = setOf("uno")
+        finto.primaDiRispondere = { r ->
+            val uno = finto.contenuti.tutti.find { it.titolo == "uno" }?.id
+            if (r.method == passo && uno in r.url.pathSegments) finto.spento = true
+        }
+        repeat(2) {
+            avvia()
+            assertTrue(coda.carica())
+            finto.spento = false
+        }
+        assertEquals(listOf(StatoCaricamento.IN_ATTESA, StatoCaricamento.CARICATO, StatoCaricamento.CARICATO), stati().sorted())
+    }
+
+    @Test
+    fun `F-ACQ-08 il file che ferma il giro mentre si scrive va in fondo, e gli altri partono`() = unoFermaTutto("PUT")
+
+    @Test
+    fun `F-ACQ-08 il file che ferma il giro mentre si completa va in fondo, e gli altri partono`() = unoFermaTutto("POST")
+
+    @Test
+    fun `F-ACQ-15 ai file che non si aprono si puo rinunciare, ma non a quelli che intanto si aprono`() = prova {
+        aggiungi(file())
+        cifra.guasta = true
+        avvia()
+        cifra.guasta = false
+        coda.eliminaIlleggibili()
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        cifra.guasta = true
+        avvia()
+        assertEquals(Mancanti(illeggibili = true), coda.mancanti.value)
+        coda.eliminaIlleggibili()
+        assertEquals(Mancanti(), coda.mancanti.value)
+        cifra.guasta = false
+        avvia()
+        assertEquals(0, tutti().size)
+        assertEquals(Mancanti(), coda.mancanti.value)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
     @Test
     fun `F-ACQ-13 un file solo a cui Foresta non risponde mai arriva a Riprova`() = prova {
         aggiungi(file("uno", "uno"))

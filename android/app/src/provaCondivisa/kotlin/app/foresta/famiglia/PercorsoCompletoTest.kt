@@ -75,7 +75,7 @@ class PercorsoCompletoTest {
     }
 
     private fun aspetta(testo: String) =
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(testo).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(LIMITE) { compose.onAllNodesWithText(testo).fetchSemanticsNodes().isNotEmpty() }
 
     private fun tocca(testo: String) {
         aspetta(testo)
@@ -93,7 +93,7 @@ class PercorsoCompletoTest {
     /** Come una persona: finché un'altra azione non finisce, il pulsante è spento. */
     private fun conferma(testo: String) {
         val pulsante = pulsanteConferma(testo) and isEnabled()
-        compose.waitUntil(10_000) { compose.onAllNodes(pulsante).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(LIMITE) { compose.onAllNodes(pulsante).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(pulsante).performClick()
     }
 
@@ -227,13 +227,13 @@ class PercorsoCompletoTest {
             repeat(10) { moveBy(Offset(0f, height / 10f)) }
             up()
         }
-        compose.waitUntil(10_000) { backend.famiglia!!.aree.take(2).map { it.nome } == listOf("Auto", "Casa") }
+        compose.waitUntil(LIMITE) { backend.famiglia!!.aree.take(2).map { it.nome } == listOf("Auto", "Casa") }
         // L'azione di TalkBack sulla riga, che torna appena il server ha risposto.
         fun azioni() = compose.onNodeWithText("Casa").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        compose.waitUntil(10_000) { azioni().isNotEmpty() }
+        compose.waitUntil(LIMITE) { azioni().isNotEmpty() }
         assertEquals(listOf("Sposta su", "Sposta giù"), azioni().map { it.label })
         compose.runOnUiThread { azioni()[0].action() }
-        compose.waitUntil(10_000) { backend.famiglia!!.aree.first().nome == "Casa" }
+        compose.waitUntil(LIMITE) { backend.famiglia!!.aree.first().nome == "Casa" }
         // I pulsanti nella scheda dell'area.
         tocca("Casa")
         aspetta("Sposta giù")
@@ -276,11 +276,11 @@ class PercorsoCompletoTest {
         tocca("Sposta giù")
         compose.onNodeWithContentDescription("Indietro").performClick()
         aspetta("Aggiungi un’area")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Sposta giù").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(LIMITE) { compose.onAllNodesWithText("Sposta giù").fetchSemanticsNodes().isEmpty() }
         backend.modifiche.countDown()
         // Non basta che il server l'abbia eseguita: anche l'app deve averne avuto l'esito.
         fun altezza(area: String) = compose.onNodeWithText(area).fetchSemanticsNode().positionInRoot.y
-        compose.waitUntil(10_000) { altezza("Auto") < altezza("Casa") }
+        compose.waitUntil(LIMITE) { altezza("Auto") < altezza("Casa") }
         assertEquals(listOf("Auto", "Casa"), backend.famiglia!!.aree.take(2).map { it.nome })
     }
 
@@ -329,8 +329,8 @@ class PercorsoCompletoTest {
         compose.waitForIdle()
         assertFalse(google.dimenticato)
         google.risposta.complete(Unit)
-        compose.waitUntil(10_000) { google.dimenticato }
-        compose.waitUntil(10_000) { !backend.sessioneAperta }
+        compose.waitUntil(LIMITE) { google.dimenticato }
+        compose.waitUntil(LIMITE) { !backend.sessioneAperta }
     }
 
     @Test
@@ -341,7 +341,7 @@ class PercorsoCompletoTest {
         tocca("Usa un altro account")
         aspetta("Accedi con Google")
         google.risposta.complete(Unit)
-        compose.waitUntil(10_000) { google.dimenticato }
+        compose.waitUntil(LIMITE) { google.dimenticato }
     }
 
     @Test
@@ -368,7 +368,7 @@ class PercorsoCompletoTest {
         aspetta("Ciao, Ema")
         backend.offline = true
         runBlocking { dipendenze.foresta.aggiorna() }
-        compose.waitUntil(10_000) {
+        compose.waitUntil(LIMITE) {
             compose.onAllNodesWithText("Sei offline", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         fotografa("Offline")

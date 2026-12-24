@@ -27,8 +27,18 @@ enum class MotivoFerma {
     INTERROTTA,
 }
 
-/** Una scansione che non è ancora nella coda. È solo di [utente]. */
-data class ScansioneFerma(val pdf: File, val nome: String, val utente: Utente, val motivo: MotivoFerma = MotivoFerma.INTERROTTA)
+/**
+ * Una scansione che non è ancora nella coda. È solo di [utente].
+ *
+ * @property alSicuro falso se non si è potuta spostare: se l'app si chiude non si ritrova.
+ */
+data class ScansioneFerma(
+    val pdf: File,
+    val nome: String,
+    val utente: Utente,
+    val motivo: MotivoFerma = MotivoFerma.INTERROTTA,
+    val alSicuro: Boolean = true,
+)
 
 /**
  * Le scansioni dal ritorno dello scanner alla coda. Ognuna si sposta subito in [cartella], fuori dai
@@ -55,14 +65,19 @@ class ScansioniFerme(
     fun prendi(pdf: File, nome: String, utente: Utente): ScansioneFerma = synchronized(serratura) {
         val qui = File(cartella, listOf(utente.utenteId, utente.famigliaId, nuovoUlid(orologio()), nome).joinToString("."))
         val dove = try {
-            Files.createDirectories(cartella.toPath())
+            creaCartella()
             Files.move(pdf.toPath(), qui.toPath(), StandardCopyOption.ATOMIC_MOVE)
             qui
         } catch (_: IOException) {
             pdf
         }
         inCorso += dove
-        ScansioneFerma(dove, nome, utente)
+        ScansioneFerma(dove, nome, utente, alSicuro = dove == qui)
+    }
+
+    /** Lancia [IOException]. Anche una cartella vuota vuole un po' di spazio, uno spostamento no. */
+    private fun creaCartella() {
+        Files.createDirectories(cartella.toPath())
     }
 
     fun tieni(scansione: ScansioneFerma, motivo: MotivoFerma) = synchronized(serratura) {
@@ -90,6 +105,11 @@ class ScansioniFerme(
 
     /** Da chiamare all'avvio e quando cambia chi è dentro: ritrova quelle rimaste ed elimina quelle di chi non rientra. */
     suspend fun controlla() = withContext(Dispatchers.IO) {
+        try {
+            creaCartella() // Ora, perché quando servirà lo spazio può essere finito.
+        } catch (_: IOException) {
+            // Si riprova quando serve: vedi [prendi].
+        }
         synchronized(serratura) {
             val note = tutte.value.map { it.pdf }.toSet() + inCorso
             tutte.update { prima -> prima + cartella.listFiles().orEmpty().filter { it !in note }.sorted().mapNotNull(::ritrovata) }

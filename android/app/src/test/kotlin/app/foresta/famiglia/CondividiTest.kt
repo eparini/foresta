@@ -78,6 +78,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import app.foresta.famiglia.caricamento.PAUSA_MASSIMA
+import app.foresta.dati.Sorgente
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -652,6 +654,37 @@ class CondividiTest {
         assertEquals(1, finto.contenuti.tutti.map { it.lottoId }.toSet().size)
         assertEquals(setOf(Origine.file), finto.contenuti.tutti.map { it.origine }.toSet())
         finche("coda vuota") { modello.stato.value.file.isEmpty() }
+    }
+
+    /** WorkManager da solo arriverebbe a cinque ore. */
+    @Test
+    fun `F-ACQ-08 la pausa tra due giri non passa la mezz'ora`() {
+        runBlocking {
+            val turno = app.dipendenze.foresta.turno
+            val lotto = nuovoUlid()
+            app.dipendenze.caricamenti.copia(turno, lotto, Origine.file, Sorgente("a.txt", null) { "a".byteInputStream() })
+            app.dipendenze.caricamenti.conferma(turno, lotto)
+        }
+        val lavori = WorkManager.getInstance(app)
+        lavori.cancelUniqueWork(LAVORO_CARICAMENTI).result.get()
+        finto.spento = true
+        app.rete = true
+        fun giro(numero: Int) = runBlocking {
+            TestListenableWorkerBuilder<LavoroCaricamenti>(app).setWorkerFactory(FabbricaLavori { app.dipendenze })
+                .setRunAttemptCount(numero - 1).build().doWork()
+        }
+        fun aperti() = lavori.getWorkInfosForUniqueWork(LAVORO_CARICAMENTI).get().filter { !it.state.isFinished }
+        assertEquals(ListenableWorker.Result.retry(), giro(59)) // Dopo 29 minuti e mezzo.
+        assertEquals(0, aperti().size)
+        assertEquals(ListenableWorker.Result.success(), giro(60))
+        val primo = aperti().single()
+        assertEquals(PAUSA_MASSIMA.toMillis(), primo.initialDelayMillis)
+        // Anche quello dopo, che riparte a contare da zero.
+        val prova = WorkManagerTestInitHelper.getTestDriver(app)!!
+        prova.setInitialDelayMet(primo.id)
+        prova.setAllConstraintsMet(primo.id)
+        finche("un altro") { aperti().singleOrNull()?.let { it.id != primo.id } == true }
+        assertEquals(PAUSA_MASSIMA.toMillis(), aperti().single().initialDelayMillis)
     }
 
     @Test

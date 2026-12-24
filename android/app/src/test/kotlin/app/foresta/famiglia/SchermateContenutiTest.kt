@@ -25,7 +25,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -507,23 +509,32 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-ACQ-15 i file persi si dicono, senza nomi, e l'avviso si chiude`() {
         val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", Utente(ulid('U'), ulid('F')), MotivoFerma.PROTEZIONE)
         var chiusi = 0
+        var eliminati = 0
         val stato = StatoAggiungi(
             rifiutati = listOf(Rifiutato("Ricetta.jpg", R.string.rifiutato_protezione)),
-            ferme = listOf(ferma, ferma.copy(motivo = MotivoFerma.INTERROTTA)),
+            ferme = listOf(ferma, ferma.copy(motivo = MotivoFerma.INTERROTTA), ferma.copy(motivo = MotivoFerma.SPAZIO, alSicuro = false)),
             mancanti = Mancanti(persi = true, illeggibili = true),
         )
-        verifica { AggiungiContenuto(lettura, vuoto, stato, {}, {}, {}, {}, {}, niente, fermi) { chiusi++ } }
+        verifica { AggiungiContenuto(lettura, vuoto, stato, {}, {}, {}, {}, {}, niente, fermi, { chiusi++ }, { eliminati++ }) }
         listOf(
             "Alcuni file in attesa sono andati persi: aggiungili di nuovo",
             "Alcuni file in attesa adesso non si aprono",
             "Il telefono non riesce a proteggere il file. Riprova; se non basta, riavvia il telefono",
             "Il telefono non riesce a proteggere la scansione. Riprova; se non basta, riavvia il telefono: intanto la tengo qui",
             "Non è ancora in Foresta, ma è sul telefono. Riprova ad aggiungerla",
+            "Non sono riuscito a metterla al sicuro. Fai posto e riprova senza chiudere Foresta, altrimenti si perde",
         ).forEach { c(it) }
         nonC("spazio")
+        assertEquals(1, compose.onAllNodes(hasText("la tengo qui", substring = true)).fetchSemanticsNodes().size)
         compose.fotografa("E-Aggiungi-$scala")
         compose.onNodeWithText("Chiudi").performScrollTo().performClick()
         assertEquals(1, chiusi)
+        compose.onNodeWithText("Elimina").performScrollTo().performClick()
+        assertEquals(0, eliminati)
+        c("Eliminare questi file?")
+        compose.onNode(hasText("Elimina") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(1, eliminati)
+        nonC("Eliminare questi file?")
     }
 
     @Test

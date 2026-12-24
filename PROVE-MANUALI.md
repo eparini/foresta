@@ -28,5 +28,11 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 ## Fase 2
 
 - [ ] Domande 1, 3 e 5 di SPEC 4.5 con l'AI vera (richiede le risorse Azure)
-- [ ] Domanda a voce (F-CHA-07)
+- [ ] Domanda a voce dalla Home e dalla chat: avviso solo la prima volta, testo nel campo, nessun invio da solo; anche senza rete (F-CHA-07)
 - [ ] App chiusa mentre la risposta arriva: riaprendola la risposta c'è (F-CHA-02)
+- [ ] Rete spenta mentre la risposta cresce, poi riaccesa: la risposta arriva e la domanda è una sola (F-CHA-02)
+- [ ] TalkBack: la risposta che cresce non viene letta a pezzi, quella finita una volta (F-CHA-02)
+- [ ] Tastiera aperta con una conversazione lunga: ultimo messaggio e campo restano visibili
+- [ ] Fonte aperta alla pagina giusta; fonte spostata nel cestino: risulta non disponibile (F-CHA-02)
+- [ ] Uscita e accesso con un altro account: nessuna conversazione dell'altro (F-CHA-03)
+- [ ] Conversazione eliminata: non torna dopo il riavvio, i contenuti citati restano (F-CHA-03)

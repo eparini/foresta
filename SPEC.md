@@ -78,15 +78,15 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ACQ-04** "Incolla in Foresta": pulsante che legge gli appunti e crea una nota generica. Persona e area sono facoltative.
 - **F-ACQ-05** Nota scritta a mano, con la stessa struttura della nota incollata.
 - **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento.
-- **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF. Una scansione che non entra in coda resta sul telefono, legata a chi l'ha fatta in quella famiglia, con Riprova e Togli. Si elimina dopo 30 giorni se quella persona non rientra [A].
+- **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF. Una scansione che non entra in coda resta sul telefono, legata a chi l'ha fatta in quella famiglia, con Riprova e Togli. Si elimina dopo 30 giorni se quella persona non rientra [A]. Se non c'è spazio nemmeno per metterla da parte, l'app avvisa che chiudendola si perde.
 - **F-ACQ-08** L'invio continua in background e riprende quando torna la rete. Nessun file va perso se l'app viene chiusa o resta offline a lungo: l'URL di caricamento si rinnova e, se il record non esiste più, l'app lo ricrea dalla copia locale.
 - **F-ACQ-09** I file dello stesso invio condividono un `lottoId`.
 - **F-ACQ-10** Un file già presente (stesso SHA-256) viene segnalato, con le scelte "Apri quello esistente" e "Aggiungi comunque". Dal pannello di condivisione l'apertura richiede lo sblocco; se il telefono non ha un blocco schermo si apre direttamente [A]. Un file nel cestino non conta.
 - **F-ACQ-11** La condivisione apre un pannello sopra l'app di origine, senza lasciarla: anteprima dei file, poi avanzamento, poi conferma. Dopo la conferma si chiude da solo in 3 secondi, salvo che TalkBack sia attivo.
 - **F-ACQ-12** Il pannello mostra l'avanzamento di ogni file e si può chiudere in qualsiasi momento: il caricamento continua in background.
-- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici (5 [A]; non contano i giri in cui Foresta non risponde affatto, né le ripartenze chieste riaprendo l'app: in quei casi si riprova con attesa crescente, senza limite) offre "Riprova".
+- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici (5 [A]; non contano i giri in cui Foresta non risponde affatto, né le ripartenze chieste riaprendo l'app: in quei casi si riprova con attesa crescente fino a 30 minuti [A], senza un numero massimo di tentativi; il file che ha fermato un giro va in fondo alla coda) offre "Riprova".
 - **F-ACQ-14** Finito il caricamento, il contenuto compare in "Appena aggiunti" con lo stato di lettura. Caricato e letto sono due momenti distinti: il pannello non aspetta il secondo.
-- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito, oppure dopo 30 giorni se chi ha aggiunto il file non rientra [A]. I file in attesa appartengono a quella persona in quella famiglia: chi entra dopo non li vede e non li invia. Se i file in attesa non si possono più leggere, un avviso senza nomi lo dice in Aggiungi e con una notifica, finché non viene chiuso.
+- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito, oppure dopo 30 giorni se chi ha aggiunto il file non rientra [A]. I file in attesa appartengono a quella persona in quella famiglia: chi entra dopo non li vede e non li invia. Se i file in attesa non si possono più leggere, un avviso senza nomi lo dice in Aggiungi e con una notifica, finché non viene chiuso. Se il telefono non riesce ad aprirli ma ci sono ancora, Aggiungi lo dice e permette di eliminarli, con conferma.
 
 **Accettazione:** dal menu Condividi alla conferma "Aggiunto" servono al massimo due tocchi. L'utente non aspetta mai la fine dell'elaborazione.
 
@@ -405,6 +405,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "areeIds": ["area-bollette"],
   "tipoDocumento": "bolletta",
   "dataDocumento": "2026-12-10",
+  "giorno": "2026-12-10",
+  "impronta": "…",
   "attivo": true
 }
 ```
@@ -413,7 +415,11 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 - Escludere `/vettore/*` dall'indice normale.
 - Indice full-text su `/testo` in italiano (`it-IT`) [V: stato del supporto e funzionalità da abilitare]. Se non disponibile, usare solo la ricerca vettoriale più un filtro testuale.
 - La policy dei vettori non si modifica dopo la creazione del contenitore: un nuovo modello richiede `frammenti-v2` e una rielaborazione dai `testo.json`.
-- Quando cambiano i tag di un contenuto si aggiornano i frammenti, senza ricalcolare i vettori.
+- `giorno` è `dataDocumento` o, se manca, il giorno di creazione a Roma. `impronta` riassume ciò che entra nel vettore. `vettore` e `modelloVettore` mancano finché non sono calcolati: il documento si trova comunque per testo.
+- Un documento `indice-{contenutoId}` tiene lo stato dell'indicizzazione, così l'ETag del contenuto non cambia.
+- Quando cambiano persone, aree o cestino si aggiornano i frammenti senza ricalcolare i vettori. Si ricalcolano solo se cambiano titolo, tipo o data, che danno contesto al brano; nel frattempo vale il vettore vecchio.
+- Un contenuto senza testo ha un frammento con titolo, tipo, data e riassunto, così la chat lo trova.
+- Ogni risultato della ricerca rilegge il contenuto attuale: cestino, etichette e correzioni valgono subito, anche con l'indice in ritardo.
 - Nel cestino `attivo` diventa `false`.
 
 ### 7.5 Evento
@@ -486,8 +492,9 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 4. L'API verifica dimensione, tipo reale e hash, passa a `in_elaborazione` e accoda il lavoro.
 5. Il worker crea l'anteprima, poi estrae il testo e salva `testo.json`. L'anteprima è un JPEG con lato massimo 1280 px [A], per JPEG, PNG, WebP e prima pagina dei PDF, raddrizzato e senza metadati. HEIC e gli altri formati non ce l'hanno. Se non riesce, il contenuto prosegue senza.
 6. Il modello cataloga ed estrae i dati in formato strutturato.
-7. Il worker crea frammenti e vettori, poi le proposte di eventi e pagamenti.
+7. Il worker crea le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
+9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario.
 
 Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
@@ -502,7 +509,7 @@ Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si
 | Audio | Azure Speech in italiano, con marcatori di tempo |
 | Note | Testo così com'è |
 
-I frammenti sono di circa 500 token con sovrapposizione di 80, senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
+I frammenti sono di 1800 caratteri (circa 500 token) con sovrapposizione di 290 (circa 80) [A], senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
 
 ### 8.3 Dati estratti e incertezza
 
@@ -675,7 +682,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, elimina i file dei contenuti cancellati e i resti dei caricamenti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
