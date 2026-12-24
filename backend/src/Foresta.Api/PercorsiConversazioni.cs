@@ -57,19 +57,26 @@ internal static class PercorsiConversazioni
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["X-Accel-Buffering"] = "no";
         http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        Task<bool>? attesa = null;
         try
         {
             while (true)
             {
-                var prossimo = eventi.WaitToReadAsync(annulla).AsTask();
-                while (await Task.WhenAny(prossimo, Task.Delay(silenzio, annulla)) != prossimo)
+                bool altri;
+                try
                 {
-                    annulla.ThrowIfCancellationRequested();
+                    attesa ??= eventi.WaitToReadAsync(annulla).AsTask();
+                    altri = await attesa.WaitAsync(silenzio, annulla);
+                    attesa = null;
+                }
+                catch (TimeoutException)
+                {
                     await http.Response.WriteAsync(": in corso\n\n", annulla);
                     await http.Response.Body.FlushAsync(annulla);
+                    continue;
                 }
 
-                if (!await prossimo)
+                if (!altri)
                 {
                     return;
                 }

@@ -384,7 +384,7 @@ public class ChatTest
     [MemberData(nameof(Guasti))]
     public async Task Un_guasto_diventa_un_errore_salvato_che_ripetuto_non_costa(string guasto, string codice)
     {
-        await using var scena = guasto == "tempo" ? await Prepara(("Chat:TempoMassimo", "00:00:00.3")) : await Prepara();
+        await using var scena = guasto == "tempo" ? await Prepara(("Chat:TempoMassimo", "00:00:04")) : await Prepara();
         var conversazione = await Apri(scena.Anna);
         scena.Ambiente.Chat.Durante = (_, annulla) => guasto switch
         {
