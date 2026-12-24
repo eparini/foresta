@@ -11,5 +11,7 @@ public static class Roma
         return new DateTimeOffset(locale, Fuso.GetUtcOffset(locale)).ToUniversalTime();
     }
 
+    public static DateOnly Giorno(DateTimeOffset istante) => DateOnly.FromDateTime(Locale(istante).DateTime);
+
     public static DateTimeOffset Locale(DateTimeOffset istante) => TimeZoneInfo.ConvertTime(istante, Fuso);
 }
