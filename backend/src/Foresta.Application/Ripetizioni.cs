@@ -44,6 +44,21 @@ public static class Ripetizioni
         });
     }
 
+    /// <summary>Vero se <see cref="SegnaNata"/> è già riuscita: se la risorsa non c'è, qualcuno l'ha eliminata.</summary>
+    public static async Task<bool> RisorsaNata(this IDeposito deposito, string utenteId, ChiaveRichiesta richiesta, CancellationToken annulla) =>
+        await deposito.Leggi<RichiestaEseguita>(utenteId, richiesta.Chiave, annulla) is { Valore.Nata: true };
+
+    /// <summary>Il segno scade con la chiave.</summary>
+    public static Task SegnaNata(this IDeposito deposito, string utenteId, ChiaveRichiesta richiesta, CancellationToken annulla) => SuConflitto(async () =>
+    {
+        if (await deposito.Leggi<RichiestaEseguita>(utenteId, richiesta.Chiave, annulla) is { Valore.Nata: false } letta)
+        {
+            await deposito.Scrivi(utenteId, [new Scrittura.Sostituisci(letta.Valore with { Nata = true }, letta.Etag)], annulla);
+        }
+
+        return true;
+    });
+
     /// <summary>Rilegge e riprova quando un'altra scrittura è arrivata prima. L'azione deve ripartire dalle letture.</summary>
     public static async Task<T> SuConflitto<T>(Func<Task<T>> azione, int massimo = Massimo)
     {

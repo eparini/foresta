@@ -108,6 +108,48 @@ public class ChatTest
         Assert.Equal("fine", (await Chiedi(scena.Anna, conversazione, domanda))[^1].Nome);
     }
 
+    [Fact] // F-CHA-03, SPEC 9: la chiave vale 24 ore, la conversazione può essere eliminata prima
+    public async Task Ripetere_la_creazione_non_fa_rinascere_una_conversazione_eliminata()
+    {
+        await using var scena = await Prepara();
+        var membroId = scena.Chi.Membro!.Id;
+        var (creazione, domanda) = (Persona.NuovaChiave(), Persona.NuovaChiave());
+        var id = (string)(await scena.Anna.Ok(HttpMethod.Post, Conversazioni, chiave: creazione))["id"]!;
+        await Chiedi(scena.Anna, id, "Ciao?", domanda);
+        var pagate = scena.Ambiente.Chat.Chiamate;
+
+        // L'eliminazione è iniziata: il segno c'è, la conversazione anche.
+        scena.Ambiente.Deposito.ScrittureRimaste = 1;
+        Assert.Equal(HttpStatusCode.InternalServerError, (await scena.Anna.Invia(HttpMethod.Delete, $"{Conversazioni}/{id}")).StatusCode);
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        await Ripeti();
+
+        // Finita.
+        await scena.Anna.Ok(HttpMethod.Delete, $"{Conversazioni}/{id}");
+        await Ripeti();
+        Assert.Empty(await scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>().IdConversazioni(membroId, Annulla));
+        Assert.Equal(pagate, scena.Ambiente.Chat.Chiamate);
+        Assert.NotEqual(id, await Apri(scena.Anna));
+
+        // Interrotta prima di rispondere: qui la conversazione c'è, o non c'è ancora, e la ripetizione la dà.
+        for (var scritture = 1; scritture <= 2; scritture++)
+        {
+            var chiave = Persona.NuovaChiave();
+            scena.Ambiente.Deposito.ScrittureRimaste = scritture;
+            Assert.Equal(HttpStatusCode.InternalServerError, (await scena.Anna.Invia(HttpMethod.Post, Conversazioni, null, chiave)).StatusCode);
+            scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+            var nata = (string)(await scena.Anna.Ok(HttpMethod.Post, Conversazioni, chiave: chiave))["id"]!;
+            await scena.Anna.Ok(HttpMethod.Delete, $"{Conversazioni}/{nata}");
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, Conversazioni, chiave: chiave);
+        }
+
+        async Task Ripeti()
+        {
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, Conversazioni, chiave: creazione);
+            await Rifiutata(scena.Anna, id, HttpStatusCode.NotFound, "non_trovato", "Ciao?", domanda);
+        }
+    }
+
     [Fact] // SPEC 8.5: dentro gli stessi limiti di chiamate e token
     public async Task Una_pagina_lunghissima_si_legge_tutta_a_parti()
     {
