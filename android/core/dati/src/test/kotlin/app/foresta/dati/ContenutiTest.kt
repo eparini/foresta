@@ -170,13 +170,13 @@ class ContenutiTest {
         prova {
             coroutineScope {
                 val lettura = async(Dispatchers.IO) { errore { foresta.contenuti.leggi(NOTA) } }
-                val eliminazione = async(Dispatchers.IO) { runCatching { foresta.contenuti.elimina(NOTA) } }
+                val eliminazione = async(Dispatchers.IO) { errore { foresta.contenuti.elimina(NOTA) } }
                 arrivata.await(10, TimeUnit.SECONDS)
                 foresta.esci()
                 foresta.accedi("token-google")
                 rispondi.countDown()
                 assertTrue(lettura.await() is ErroreForesta.SessioneFinita)
-                eliminazione.await()
+                assertTrue(eliminazione.await() is ErroreForesta.SessioneFinita)
             }
             assertEquals(emptyList<Cambiamento>(), cambiamenti)
         }

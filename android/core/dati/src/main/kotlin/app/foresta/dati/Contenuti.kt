@@ -86,7 +86,7 @@ class Contenuti internal constructor(
     /** F-ACQ-04, F-ACQ-05. A parità di [chiave] il corpo deve essere identico, `dataRiferimento` compresa. */
     suspend fun creaNota(chiave: String, corpo: NuovoContenuto): Contenuto = avvisando {
         foresta.cambia(conConteggi = true) { mio ->
-            foresta.crea(mio) { api.creaContenuto(chiave, corpo) }.contenuto.also { avvisa(mio, Cambiamento(it.id, it)) }
+            foresta.crea(mio) { api.creaContenuto(chiave, corpo) }.contenuto.also { annuncia(mio, Cambiamento(it.id, it)) }
         }
     }
 
@@ -142,12 +142,14 @@ class Contenuti internal constructor(
 
     private suspend fun <T> cambia(cambiamento: (T) -> Cambiamento, chiamata: suspend () -> Response<T>): T = avvisando {
         foresta.cambia(conConteggi = true) { mio ->
-            foresta.chiamaERileggi(mio, chiamata).also { avvisa(mio, cambiamento(it)) }
+            foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
         }
     }
 
-    private fun avvisa(mio: Turno, cambiamento: Cambiamento) {
-        if (foresta.valido(mio)) _cambiamenti.tryEmit(cambiamento)
+    /** Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima. */
+    private fun annuncia(mio: Turno, cambiamento: Cambiamento) {
+        foresta.richiedi(mio)
+        _cambiamenti.tryEmit(cambiamento)
     }
 
     /** Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. */

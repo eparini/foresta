@@ -254,7 +254,6 @@ class Foresta(
         }
     }
 
-    internal fun valido(mio: Turno) = turno === mio
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
     private suspend fun <T> aTurno(mio: Turno = turno, operazione: suspend (Turno) -> T): T = mio.modifiche.withLock {
@@ -266,7 +265,7 @@ class Foresta(
         }
     }
 
-    private fun richiedi(mio: Turno) {
+    internal fun richiedi(mio: Turno) {
         if (turno !== mio) throw ErroreForesta.SessioneFinita()
     }
 
