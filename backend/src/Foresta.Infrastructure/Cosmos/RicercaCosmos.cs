@@ -109,6 +109,11 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
                 .WithParameter("@sha256", sha256).WithParameter("@lettore", lettore).WithParameter("@escluso", escluso).WithParameter("@adesso", Testo(adesso)),
             new PartitionKey(famigliaId), Id, annulla)).Order(StringComparer.Ordinal).FirstOrDefault();
 
+    public Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT * {Contenuti} AND ARRAY_CONTAINS(@ids, c.id)").WithParameter("@ids", ids),
+            new PartitionKey(famigliaId), r => DepositoCosmos.Converti<Contenuto>(r).Valore, annulla);
+
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition($"SELECT c.id {Contenuti} AND ARRAY_CONTAINS(c.personeIds, @membroId)").WithParameter("@membroId", membroId),

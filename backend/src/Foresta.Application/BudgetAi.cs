@@ -82,6 +82,24 @@ public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impost
         return risultato;
     }
 
+    /// <summary>Senza prenotare: per dire subito di no, prima di salvare una domanda.</summary>
+    /// <exception cref="TettoSuperato" />
+    public async Task Verifica(string famigliaId, long stima, CancellationToken annulla)
+    {
+        var giorno = Roma.Giorno(orologio.GetUtcNow());
+        Controlla(giorno, (await deposito.Leggi<SpesaAi>(famigliaId, SpesaAi.IdDi(giorno), annulla))?.Valore.MicroEuro ?? 0, stima);
+    }
+
+    /// <summary>Un documento che da solo costa più del tetto passa se è il primo del giorno: altrimenti non passerebbe mai.</summary>
+    private void Controlla(DateOnly giorno, long spesi, long stima)
+    {
+        var tetto = impostazioni.TettoGiornalieroCentesimi * MicroEuroPerCentesimo;
+        if (tetto <= 0 || (spesi > 0 && spesi + stima > tetto))
+        {
+            throw new TettoSuperato(Roma.InizioDi(giorno.AddDays(1)));
+        }
+    }
+
     /// <summary>Il servizio non ha ricevuto la richiesta, o l'ha rifiutata prima di lavorarci.</summary>
     public static bool NonPagata(Exception errore) => errore is ServizioNonDisponibile { ForsePagato: false } or FileNonLeggibile { ForsePagato: false };
 
@@ -96,12 +114,9 @@ public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impost
         {
             var letta = await deposito.Leggi<SpesaAi>(famigliaId, SpesaAi.IdDi(giorno), annulla);
             var spesi = letta?.Valore.MicroEuro ?? 0;
-
-            // Un documento che da solo costa più del tetto passa se è il primo del giorno: altrimenti non passerebbe mai.
-            var tetto = impostazioni.TettoGiornalieroCentesimi * MicroEuroPerCentesimo;
-            if (controlla && (tetto <= 0 || (spesi > 0 && spesi + microEuro > tetto)))
+            if (controlla)
             {
-                throw new TettoSuperato(Roma.InizioDi(giorno.AddDays(1)));
+                Controlla(giorno, spesi, microEuro);
             }
 
             var nuova = (letta?.Valore ?? new SpesaAi { Id = SpesaAi.IdDi(giorno), FamigliaId = famigliaId, MicroEuro = 0 })

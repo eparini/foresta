@@ -42,6 +42,7 @@ public static class Registrazione
             .AddSingleton(_ => CreaCosmos(cosmos))
             .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IRicercaConversazioni>(s => new ConversazioniCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IArchivioFrammenti>(s => new FrammentiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database), testoItaliano))
             .AddSingleton(_ => CreaBlob(file))
             .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), contenitore))

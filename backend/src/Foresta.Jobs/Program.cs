@@ -15,11 +15,11 @@ using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILogger<Pulizia>>();
 var esito = await host.Services.GetRequiredService<Pulizia>().Esegui(CancellationToken.None);
 log.LogInformation(
-    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati, {DaIndicizzare} da indicizzare",
-    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati, esito.DaIndicizzare);
-foreach (var (contenutoId, errore) in esito.Falliti)
+    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati, {DaIndicizzare} da indicizzare, {Conversazioni} conversazioni",
+    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati, esito.DaIndicizzare, esito.Conversazioni);
+foreach (var (id, errore) in esito.Falliti)
 {
-    log.LogError("Pulizia non riuscita per {ContenutoId}: {Errore}", contenutoId, errore);
+    log.LogError("Pulizia non riuscita per {Id}: {Errore}", id, errore);
 }
 
 return esito.Falliti.Count == 0 ? 0 : 1;

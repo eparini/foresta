@@ -97,7 +97,7 @@ public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, IV
     private static bool Corrisponde(Contenuto contenuto, Domanda domanda)
     {
         var giorno = contenuto.DataDocumento ?? Roma.Giorno(contenuto.CreatoIl);
-        return contenuto is { EliminatoIl: null, Stato: not StatoContenuto.InCaricamento }
+        return contenuto.Consultabile
             && (domanda.MembroId is null || contenuto.PersoneIds.Count == 0 || contenuto.PersoneIds.Contains(domanda.MembroId))
             && (domanda.AreaId is null || contenuto.AreeIds.Contains(domanda.AreaId))
             && (domanda.TipoDocumento is null || contenuto.TipoDocumento == domanda.TipoDocumento)

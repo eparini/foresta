@@ -2,16 +2,24 @@ using Foresta.Domain;
 
 namespace Foresta.Application;
 
-/// <param name="Falliti">Contenuti saltati per un errore: li riprende l'esecuzione successiva.</param>
+/// <param name="Conversazioni">Quelle eliminate, e i membri rimossi a cui ne erano rimaste.</param>
+/// <param name="Falliti">Elementi saltati per un errore: li riprende l'esecuzione successiva.</param>
 public sealed record EsitoPulizia(
-    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
+    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, int Conversazioni, IReadOnlyList<(string Id, string Errore)> Falliti);
 
 /// <summary>
-/// Lavori di SPEC 10 sui contenuti, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
+/// Lavori di SPEC 10 su contenuti e conversazioni, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
 /// che trova nel database: non serve ricordare che cosa è già stato fatto.
 /// </summary>
 public sealed class Pulizia(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, ServizioCestino cestino, TimeProvider orologio)
+    IDeposito deposito,
+    IRicercaContenuti ricerca,
+    IRicercaConversazioni conversazioni,
+    IArchivioFrammenti frammenti,
+    IArchivioFile file,
+    ICodaElaborazione coda,
+    ServizioCestino cestino,
+    TimeProvider orologio)
 {
     /// <summary>Ora di Roma. Dopo quest'ora ogni esecuzione ripete il controllo e recupera quelle saltate.</summary>
     private const int OraPulizia = 3;
@@ -107,21 +115,41 @@ public sealed class Pulizia(
             return true;
         });
 
-        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, falliti);
+        // Eliminazioni interrotte a metà, e ciò che un membro rimosso stava ancora scrivendo mentre lo si rimuoveva.
+        var eliminate = await Ciascuno(await conversazioni.InEliminazione(annulla), c => c.Id, async c =>
+        {
+            await ServizioConversazioni.Cancella(deposito, conversazioni, c.MembroId, c.Id, annulla);
+            return true;
+        });
+        var orfane = await Ciascuno(await conversazioni.Proprietari(annulla), p => p.MembroId, async p =>
+        {
+            if (await deposito.Leggi<Membro>(p.FamigliaId, p.MembroId, annulla) is { Valore.RimossoIl: null })
+            {
+                return false;
+            }
 
-        async Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione)
+            await ServizioConversazioni.CancellaTutte(deposito, conversazioni, p.MembroId, annulla);
+            return true;
+        });
+
+        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, eliminate + orfane, falliti);
+
+        Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione) =>
+            Ciascuno(contenuti, c => c.Id, azione);
+
+        async Task<int> Ciascuno<T>(IReadOnlyList<T> elementi, Func<T, string> id, Func<T, Task<bool>> azione)
         {
             var fatti = 0;
-            foreach (var contenuto in contenuti)
+            foreach (var elemento in elementi)
             {
                 try
                 {
-                    fatti += await azione(contenuto) ? 1 : 0;
+                    fatti += await azione(elemento) ? 1 : 0;
                 }
                 catch (Exception e) when (!annulla.IsCancellationRequested)
                 {
-                    // Un contenuto che non si riesce a trattare non deve fermare gli altri.
-                    falliti.Add((contenuto.Id, e.GetType().Name));
+                    // Un elemento che non si riesce a trattare non deve fermare gli altri.
+                    falliti.Add((id(elemento), e.GetType().Name));
                 }
             }
 

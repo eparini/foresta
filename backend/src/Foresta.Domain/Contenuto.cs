@@ -101,6 +101,9 @@ public sealed record Contenuto : IDocumento
             }
             : throw RegolaViolata.StatoNonCompatibile();
 
+    /// <summary>Si può mostrare a tutto il nucleo: non è nel cestino né ancora in arrivo.</summary>
+    public bool Consultabile => EliminatoIl is null && Stato != StatoContenuto.InCaricamento;
+
     public bool InCarico(DateTimeOffset adesso) => Elaborazione.Presa is not null && Elaborazione.PresaFinoAl > adesso;
 
     /// <summary>Falso se nel frattempo il contenuto è passato a un'altra esecuzione o è tornato in coda.</summary>

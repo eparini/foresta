@@ -10,7 +10,7 @@ public sealed record Nucleo(
 
 /// <summary>Creazione e lettura del nucleo, gestione dei membri.</summary>
 public sealed class ServizioFamiglia(
-    IDeposito deposito, IArchivioFile file, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
+    IDeposito deposito, IArchivioFile file, IRicercaConversazioni conversazioni, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
 {
     public const int MassimoByteFoto = 1024 * 1024;
 
@@ -180,6 +180,8 @@ public sealed class ServizioFamiglia(
             }
         }
 
+        // Erano solo sue: nessun altro può vederle né eliminarle (F-CHA-03).
+        await ServizioConversazioni.CancellaTutte(deposito, conversazioni, membroId, annulla);
         await file.EliminaCartella(CartellaFoto(membro), annulla);
         foreach (var invito in await deposito.InvitiInAttesa(famigliaId, annulla))
         {

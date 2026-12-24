@@ -55,6 +55,9 @@ public interface IRicercaContenuti
     /// </summary>
     Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla);
 
+    /// <summary>Quelli che esistono, senza ordine, in qualunque stato e cestino compreso.</summary>
+    Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla);
+
     /// <summary>Contenuti con l'etichetta di quel membro, cestino compreso.</summary>
     Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla);
 
