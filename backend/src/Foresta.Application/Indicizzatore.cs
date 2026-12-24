@@ -34,7 +34,7 @@ public sealed record EsitoIndice(
     TipoIndice Tipo, TimeSpan? Fra = null, string? Causa = null, int Frammenti = 0, int Vettori = 0, long Costo = 0, long CostoPossibile = 0);
 
 /// <summary>
-/// Passo 7 di SPEC 8.1: porta i frammenti di un contenuto a corrispondere al contenuto com'è adesso, qualunque
+/// Passo 9 di SPEC 8.1: porta i frammenti di un contenuto a corrispondere al contenuto com'è adesso, qualunque
 /// cosa sia cambiata. Si può interrompere e ripetere in qualsiasi punto. Lavora a contenuto già concluso e non lo
 /// tocca mai: un guasto qui non nasconde un documento. Prima si salvano testo ed etichette, che non costano, poi
 /// si pagano i vettori che mancano, a gruppi, salvando ogni gruppo prima di chiedere il successivo.
@@ -260,6 +260,7 @@ public sealed class Indicizzatore(
         var perImpronta = conVettore.DistinctBy(f => f.Impronta).ToDictionary(f => f.Impronta!);
         var perTesto = conVettore.DistinctBy(f => f.Testo).ToDictionary(f => f.Testo);
         var attesi = pezzi.Select(p => Frammentazione.PerVettore(contenuto, p)).ToList();
+        var titolo = Frammentazione.Cercabile(Riscontri.Riga(contenuto.Titolo, 255));
         var nuovi = pezzi.Select((p, i) =>
         {
             var usabile = perImpronta.GetValueOrDefault(Frammentazione.Impronta(vettori.Modello, attesi[i])) ?? perTesto.GetValueOrDefault(p.Testo);
@@ -271,6 +272,7 @@ public sealed class Indicizzatore(
                 Ordine = p.Ordine,
                 Pagina = p.Pagina,
                 Testo = p.Testo,
+                Titolo = titolo,
                 Scheda = scheda,
                 Vettore = usabile?.Vettore,
                 ModelloVettore = usabile?.ModelloVettore,

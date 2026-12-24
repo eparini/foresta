@@ -78,7 +78,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         var trovati = await Cerca<Contenuto>(k => k.Partizione == famigliaId, c =>
             c.EliminatoIl is not null == f.Cestino
             && Visibile(c, f.Lettore)
-            && f.Parole.Index().All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Contains(p.Item, StringComparison.OrdinalIgnoreCase) == true)
+            && f.Parole.Index().All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Replace('\u2019', '\'').Replace('\u2018', '\'').Contains(p.Item, StringComparison.OrdinalIgnoreCase) == true)
                 || (c.Categoria != Categoria.Nota && p.Index < f.NeiFile.Count && f.NeiFile[p.Index].Contains(c.Id)))
             && (f.Categoria is null || c.Categoria == f.Categoria)
             && (f.TipoDocumento is null || c.TipoDocumento == f.TipoDocumento)
@@ -228,13 +228,15 @@ internal sealed class FrammentiInMemoria : IArchivioFrammenti
             && (f.Dal is null || x.Giorno >= f.Dal)
             && (f.Al is null || x.Giorno <= f.Al)).ToDictionary(x => x.Id);
         IReadOnlyList<string> perVettore = f.Vettore is null ? [] :
-            [.. ammessi.Values.Where(x => x.Vettore is not null).OrderByDescending(x => x.Vettore!.Zip(f.Vettore, (a, b) => (double)a * b).Sum()).Take(f.Massimo).Select(x => x.Id)];
+            [.. ammessi.Values.Where(x => x.Vettore is not null && x.ModelloVettore == f.ModelloVettore).OrderByDescending(x => x.Vettore!.Zip(f.Vettore, (a, b) => (double)a * b).Sum()).Take(f.Massimo).Select(x => x.Id)];
         var radici = f.Termini.Select(TerminiRicerca.Radice).ToList();
         var perTesto = Fusione.PerTermini([.. ammessi.Values
-            .Select(x => (x.Id, Presenti: (IReadOnlyList<bool>)[.. radici.Select(r => x.Testo.Contains(r, StringComparison.OrdinalIgnoreCase))]))
-            .Where(x => x.Presenti.Any(p => p))]).Take(f.Massimo);
+            .Select(x => new TerminiTrovati(x.Id, Presenti(x.Testo), Presenti(x.Titolo)))
+            .Where(x => x.NelTesto.Concat(x.NelTitolo).Any(p => p))]).Take(f.Massimo);
         return Task.FromResult<IReadOnlyList<Frammento>>(
             [.. Fusione.Unisci(perVettore, [.. perTesto]).Take(f.Massimo).Select(id => ammessi[id] with { Vettore = null, Impronta = null, ModelloVettore = null })]);
+
+        bool[] Presenti(string? testo) => [.. radici.Select(r => testo?.Contains(r, StringComparison.OrdinalIgnoreCase) == true)];
     }
 
     public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>

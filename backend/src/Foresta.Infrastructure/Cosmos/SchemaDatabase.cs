@@ -114,9 +114,10 @@ public static class SchemaDatabase
             contenitore.FullTextPolicy = new FullTextPolicy
             {
                 DefaultLanguage = "it-IT",
-                FullTextPaths = [new FullTextPath { Path = "/testo", Language = "it-IT" }],
+                FullTextPaths = [new FullTextPath { Path = "/testo", Language = "it-IT" }, new FullTextPath { Path = "/titolo", Language = "it-IT" }],
             };
             indici.FullTextIndexes.Add(new FullTextIndexPath { Path = "/testo" });
+            indici.FullTextIndexes.Add(new FullTextIndexPath { Path = "/titolo" });
         }
 
         return contenitore;

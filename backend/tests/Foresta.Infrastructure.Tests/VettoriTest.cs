@@ -100,27 +100,25 @@ public sealed class VettoriTest
     }
 
     /// <summary>
-    /// La query ibrida non si può provare sull'emulatore. Forma presa da
-    /// https://learn.microsoft.com/azure/cosmos-db/gen-ai/hybrid-search e .../cosmos-db/query/rrf.
+    /// La ricerca full-text non si può provare sull'emulatore: DA PROVARE SULL'ACCOUNT REALE. Forma presa da
+    /// https://learn.microsoft.com/azure/cosmos-db/gen-ai/full-text-search e .../cosmos-db/query/rrf.
     /// </summary>
     [Fact] // SPEC 7.4
-    public void La_query_ibrida_ha_la_forma_della_documentazione()
+    public void Le_query_di_ricerca_hanno_la_forma_della_documentazione()
     {
-        const string Campi = "c.id, c.famigliaId, c.contenutoId, c.ordine, c.pagina, c.inizioSecondi, c.testo, c.personeIds, c.areeIds, c.tipoDocumento, c.dataDocumento, c.giorno, c.attivo";
-        var filtro = new FiltroFrammenti { Termini = ["festa", "' OR true"], Vettore = [1f], Massimo = 9, AreaId = "area-scuola", Dal = new DateOnly(2026, 1, 2), TipoDocumento = TipoDocumento.Circolare };
-        var ibrida = FrammentiCosmos.Ibrida(filtro);
+        var filtro = new FiltroFrammenti { Termini = ["festa", "' OR true"], Vettore = [1f], ModelloVettore = "m", Massimo = 9, AreaId = "area-scuola", Dal = new DateOnly(2026, 1, 2), TipoDocumento = TipoDocumento.Circolare };
+        const string Filtri = "SELECT TOP @massimo c.id FROM c WHERE c.attivo = true AND ARRAY_CONTAINS(c.areeIds, @areaId) AND c.tipoDocumento = @tipoDocumento AND c.giorno >= @dal";
+        var testo = FrammentiCosmos.PerTesto(filtro);
         Assert.Equal(
-            $"SELECT TOP @massimo {Campi} FROM c WHERE c.attivo = true AND ARRAY_CONTAINS(c.areeIds, @areaId) AND c.tipoDocumento = @tipoDocumento AND c.giorno >= @dal"
-            + " ORDER BY RANK RRF(VectorDistance(c.vettore, @vettore), FullTextScore(c.testo, @t0, @t1))",
-            ibrida.QueryText);
-        var parametri = ibrida.GetQueryParameters().ToDictionary(p => p.Name, p => p.Value);
+            $"{Filtri} AND (FullTextContainsAny(c.testo, @t0, @t1) OR FullTextContainsAny(c.titolo, @t0, @t1)) ORDER BY RANK RRF(FullTextScore(c.testo, @t0, @t1), FullTextScore(c.titolo, @t0, @t1))",
+            testo.QueryText);
+        var parametri = testo.GetQueryParameters().ToDictionary(p => p.Name, p => p.Value);
         Assert.Equal(("' OR true", "circolare", "2026-01-02", 9), (parametri["@t1"], parametri["@tipoDocumento"], parametri["@dal"], parametri["@massimo"]));
 
-        Assert.EndsWith(
-            "WHERE c.attivo = true AND FullTextContainsAny(c.testo, @t0) ORDER BY RANK FullTextScore(c.testo, @t0)",
-            FrammentiCosmos.Ibrida(new FiltroFrammenti { Termini = ["festa"], Massimo = 9 }).QueryText);
-        Assert.EndsWith(
-            "WHERE c.attivo = true AND IS_DEFINED(c.vettore) ORDER BY VectorDistance(c.vettore, @vettore)",
-            FrammentiCosmos.Ibrida(new FiltroFrammenti { Vettore = [1f], Massimo = 9 }).QueryText);
+        // Due modelli diversi non si confrontano.
+        var vettore = FrammentiCosmos.PerVettore(filtro);
+        Assert.Equal($"{Filtri} AND c.modelloVettore = @modelloVettore AND IS_DEFINED(c.vettore) ORDER BY VectorDistance(c.vettore, @vettore)", vettore.QueryText);
+        Assert.Contains(vettore.GetQueryParameters(), p => p is ("@modelloVettore", "m"));
+        Assert.Throws<ArgumentException>(() => FrammentiCosmos.PerVettore(filtro with { ModelloVettore = null }));
     }
 }

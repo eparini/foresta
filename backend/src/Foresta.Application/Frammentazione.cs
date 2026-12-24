@@ -9,7 +9,7 @@ namespace Foresta.Application;
 public static class Frammentazione
 {
     /// <summary>Da cambiare insieme alle regole di questa classe: il job rifà tutti i frammenti, un po' per volta.</summary>
-    public const string Versione = "frammenti-2";
+    public const string Versione = "frammenti-3";
 
     /// <summary>
     /// [A] Circa 500 token e 80 di sovrapposizione: in italiano un token è in media poco più di 3 caratteri e mezzo.
@@ -28,7 +28,7 @@ public static class Frammentazione
         {
             // Solo i PDF hanno pagine: per gli altri il numero è un foglio o la descrizione di un'immagine.
             int? numero = testo.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null;
-            foreach (var parte in Dividi(pagina.Testo).Where(t => Riscontri.CaratteriUtili(t) > 0))
+            foreach (var parte in Dividi(pagina.Testo).Select(Cercabile).Where(t => Riscontri.CaratteriUtili(t) > 0))
             {
                 pezzi.Add(new Pezzo(pezzi.Count, numero, parte, pagina.Nome));
             }
@@ -41,13 +41,19 @@ public static class Frammentazione
     /// Ciò che si sa di un contenuto senza testo, per esempio un audio o una fotografia: è il suo solo frammento, così
     /// la chat lo trova.
     /// </summary>
-    public static Pezzo Scheda(Contenuto contenuto) => new(0, null, string.Join('\n', new[]
+    public static Pezzo Scheda(Contenuto contenuto) => new(0, null, Cercabile(string.Join('\n', new[]
     {
         Riscontri.Riga(contenuto.Titolo, 255),
         contenuto.TipoDocumento?.ToString().ToLowerInvariant(),
         contenuto.DataDocumento?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         contenuto.Riassunto is { } riassunto ? Riscontri.Riga(riassunto, Caratteri / 2) : null,
-    }.Where(r => !string.IsNullOrEmpty(r))), null);
+    }.Where(r => !string.IsNullOrEmpty(r)))), null);
+
+    /// <summary>
+    /// La forma in cui stanno i frammenti e le parole da cercarci: la stessa lettera accentata si può scrivere in due
+    /// modi, e così l'apostrofo. Gli accenti restano: "caffe" non trova "caffè".
+    /// </summary>
+    public static string Cercabile(string testo) => Riscontri.Composto(testo).Replace('\u2019', '\'').Replace('\u2018', '\'');
 
     private static IEnumerable<string> Dividi(string testo)
     {

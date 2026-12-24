@@ -40,11 +40,28 @@ public static class Riscontri
         var riga = string.Join(' ', Pulisci(testo).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (riga.Length <= massimo)
         {
-            return riga;
+            return Composto(riga) is { } composta && composta.Length <= massimo ? composta : riga;
         }
 
         var fine = char.IsHighSurrogate(riga[massimo - 2]) ? massimo - 2 : massimo - 1;
         return $"{riga[..fine].TrimEnd()}…";
+    }
+
+    /// <summary>
+    /// Le lettere accentate in un carattere solo (NFC): alcuni programmi le scrivono come lettera e accento. Solo per
+    /// testi brevi: con molti segni combinati di seguito il tempo non è lineare.
+    /// </summary>
+    public static string Composto(string testo)
+    {
+        try
+        {
+            return testo.Normalize(NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            // Mezzo carattere spaiato: resta com'è.
+            return testo;
+        }
     }
 
     /// <summary>Lettere e cifre: gli altri caratteri non dicono se una pagina è leggibile.</summary>

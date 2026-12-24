@@ -52,6 +52,7 @@ public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, IV
         {
             Termini = TerminiRicerca.Di(domanda.Testo),
             Vettore = vettore,
+            ModelloVettore = vettori.Modello,
             MembroId = domanda.MembroId,
             AreaId = domanda.AreaId,
             TipoDocumento = domanda.TipoDocumento,

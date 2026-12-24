@@ -81,7 +81,11 @@ public class FrammentazioneTest
     [InlineData("Quando è la festa della scuola?", "festa scuola")]
     [InlineData("Cosa devo comprare in farmacia secondo l'ultima ricetta di Giulia?", "comprare farmacia ultima ricetta giulia")]
     [InlineData("Quali spese mediche del 2026 posso portare al commercialista?", "spese mediche 2026 portare commercialista")]
-    [InlineData("il 7 il 7 TV?!", "7")]
+    [InlineData("il 7 il 7 TV?!", "7 tv")]
+    [InlineData("Dov'è la CU? E quant\u2019è l\u2019IVA dell'auto?", "cu iva auto")]
+    [InlineData("All'asilo c'era un po' di caffe\u0300, cos'è?", "asilo caffè")]
+    [InlineData("Quand'è la visita al Sant'Anna?", "visita sant anna")]
+    [InlineData("la scritta 'all' tra apici", "scritta all apici")]
     [InlineData("?!", "")]
     public void Dalla_domanda_restano_le_parole_che_contano(string domanda, string attese) =>
         Assert.Equal(attese, string.Join(' ', TerminiRicerca.Di(domanda)));
@@ -103,7 +107,12 @@ public class FrammentazioneTest
 
         // Il termine raro vale più di quello comune.
         Assert.Equal(["tutti", "raro", "comune1", "comune2"], Fusione.PerTermini(
-            [("comune2", [true, false]), ("comune1", [true, false]), ("raro", [false, true]), ("tutti", [true, true])]));
+            [Trovati("comune2", [true, false]), Trovati("comune1", [true, false]), Trovati("raro", [false, true]), Trovati("tutti", [true, true])]));
+
+        // Nel titolo vale meno che nel brano, ma più di niente.
+        Assert.Equal(["b", "a", "c"], Fusione.PerTermini([Trovati("a", [false], true), Trovati("b", [true]), Trovati("c", [false])]));
         Assert.Empty(Fusione.PerTermini([]));
+
+        static TerminiTrovati Trovati(string id, bool[] testo, bool titolo = false) => new(id, testo, [.. testo.Select(_ => titolo)]);
     }
 }

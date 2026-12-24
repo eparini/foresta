@@ -9,10 +9,15 @@ using Microsoft.Azure.Cosmos;
 namespace Foresta.Infrastructure.Cosmos;
 
 /// <summary>Il testo delle query è fisso: ogni valore che arriva da fuori è un parametro.</summary>
+/// <remarks>
+/// La ricerca ibrida fonde qui due classifiche: per vettore e per testo. Cosmos DB saprebbe fonderle da solo
+/// (https://learn.microsoft.com/azure/cosmos-db/gen-ai/hybrid-search, letta il 24 dicembre 2026), ma la documentazione non
+/// dice che cosa fa dei frammenti senza vettore, e i suoi filtri toglierebbero anche dalla ricerca per testo chi ha
+/// ancora il vettore di un modello precedente.
+/// </remarks>
 /// <param name="testoItaliano">
-/// Il contenitore ha l'indice full-text: allora classifica e fonde Cosmos DB. È la forma ibrida di
-/// https://learn.microsoft.com/azure/cosmos-db/gen-ai/hybrid-search, letta il 24 dicembre 2026 e MAI PROVATA:
-/// l'emulatore non la supporta. Senza, si cercano le radici delle parole e si fonde qui.
+/// Il contenitore ha l'indice full-text: allora per testo classifica Cosmos DB. DA PROVARE SULL'ACCOUNT REALE:
+/// l'emulatore non lo supporta. Senza, si cercano le radici delle parole.
 /// </param>
 public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IArchivioFrammenti
 {
@@ -59,22 +64,15 @@ public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IAr
         }
 
         var partizione = new PartitionKey(famigliaId);
-        if (testoItaliano)
-        {
-            return await Contenitore.Cerca(Ibrida(filtro), partizione, Converti, annulla);
-        }
-
         var perVettore = filtro.Vettore is null
             ? Task.FromResult<IReadOnlyList<string>>([])
-            : Contenitore.Cerca(PerVettore("c.id", filtro), partizione, r => r.GetProperty("id").GetString()!, annulla);
-        var perTesto = filtro.Termini.Count == 0
-            ? Task.FromResult<IReadOnlyList<(string, IReadOnlyList<bool>)>>([])
-            : Contenitore.Cerca(PerRadici(filtro), partizione, r => (
-                r.GetProperty("id").GetString()!,
-                (IReadOnlyList<bool>)[.. r.GetProperty("presenti").EnumerateArray().Select(p => p.ValueKind == JsonValueKind.True)]), annulla);
+            : Contenitore.Cerca(PerVettore(filtro), partizione, Id, annulla);
+        var perTesto = filtro.Termini.Count == 0 ? Task.FromResult<IReadOnlyList<string>>([])
+            : testoItaliano ? Contenitore.Cerca(PerTesto(filtro), partizione, Id, annulla)
+            : InOrdine(Contenitore.Cerca(PerRadici(filtro), partizione, r => new TerminiTrovati(Id(r), Presenti(r, "testo"), Presenti(r, "titolo")), annulla));
         await Task.WhenAll(perVettore, perTesto);
 
-        var scelti = Fusione.Unisci(await perVettore, [.. Fusione.PerTermini(await perTesto).Take(filtro.Massimo)]).Take(filtro.Massimo).ToList();
+        var scelti = Fusione.Unisci(await perVettore, [.. (await perTesto).Take(filtro.Massimo)]).Take(filtro.Massimo).ToList();
         if (scelti.Count == 0)
         {
             return [];
@@ -84,42 +82,42 @@ public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IAr
             new QueryDefinition($"SELECT {Campi} FROM c WHERE ARRAY_CONTAINS(@ids, c.id)").WithParameter("@ids", scelti),
             partizione, Converti, annulla)).ToDictionary(f => f.Id);
         return [.. scelti.Where(letti.ContainsKey).Select(id => letti[id])];
+
+        static string Id(JsonElement riga) => riga.GetProperty("id").GetString()!;
+
+        static bool[] Presenti(JsonElement riga, string dove) => [.. riga.GetProperty(dove).EnumerateArray().Select(p => p.ValueKind == JsonValueKind.True)];
+
+        static async Task<IReadOnlyList<string>> InOrdine(Task<IReadOnlyList<TerminiTrovati>> trovati) => Fusione.PerTermini(await trovati);
     }
 
-    /// <summary>TOP è necessario: senza, la ricerca vettoriale legge quasi tutto.</summary>
-    private static QueryDefinition PerVettore(string campi, FiltroFrammenti filtro) => Query(
-        filtro, $"SELECT TOP @massimo {campi} FROM c", "IS_DEFINED(c.vettore)", "ORDER BY VectorDistance(c.vettore, @vettore)",
-        ("@massimo", filtro.Massimo), ("@vettore", filtro.Vettore!));
+    /// <summary>TOP è necessario: senza, la ricerca vettoriale legge quasi tutto. Vettori di modelli diversi non si confrontano.</summary>
+    internal static QueryDefinition PerVettore(FiltroFrammenti filtro) => Query(
+        filtro, "SELECT TOP @massimo c.id FROM c", "c.modelloVettore = @modelloVettore AND IS_DEFINED(c.vettore)", "ORDER BY VectorDistance(c.vettore, @vettore)",
+        ("@massimo", filtro.Massimo), ("@vettore", filtro.Vettore!), ("@modelloVettore", filtro.ModelloVettore ?? throw new ArgumentException("Vettore senza modello", nameof(filtro))));
 
     private static QueryDefinition PerRadici(FiltroFrammenti filtro)
     {
-        var condizioni = filtro.Termini.Select((_, i) => $"CONTAINS(c.testo, @t{i}, true)").ToList();
+        string[] Condizioni(string campo) => [.. filtro.Termini.Select((_, i) => $"CONTAINS({campo}, @t{i}, true)")];
+        var (testo, titolo) = (Condizioni("c.testo"), Condizioni("c.titolo"));
         return Query(
-            filtro, $"SELECT c.id, [{string.Join(", ", condizioni)}] AS presenti FROM c", $"({string.Join(" OR ", condizioni)})", "",
+            filtro, $"SELECT c.id, [{string.Join(", ", testo)}] AS testo, [{string.Join(", ", titolo)}] AS titolo FROM c", $"({string.Join(" OR ", testo.Concat(titolo))})", "",
             [.. filtro.Termini.Select((t, i) => ($"@t{i}", (object)TerminiRicerca.Radice(t)))]);
     }
 
     /// <summary>
-    /// La fusione è la RRF di Cosmos DB. Le parole vuote sono già tolte: per l'italiano non lo fa. Senza vettore
-    /// serve un filtro, perché FullTextScore da solo mette in fila anche chi non contiene nessun termine.
+    /// Le parole vuote sono già tolte: per l'italiano Cosmos DB non lo fa. Il filtro serve perché FullTextScore da solo
+    /// mette in fila anche chi non contiene nessun termine.
     /// </summary>
-    internal static QueryDefinition Ibrida(FiltroFrammenti filtro)
+    internal static QueryDefinition PerTesto(FiltroFrammenti filtro)
     {
-        if (filtro.Termini.Count == 0)
-        {
-            return PerVettore(Campi, filtro);
-        }
-
         var nomi = string.Join(", ", filtro.Termini.Select((_, i) => $"@t{i}"));
-        var punteggio = $"FullTextScore(c.testo, {nomi})";
-        var valori = filtro.Termini.Select((t, i) => ($"@t{i}", (object)t)).Append(("@massimo", filtro.Massimo));
-        var inizio = $"SELECT TOP @massimo {Campi} FROM c";
-        return filtro.Vettore is null
-            ? Query(filtro, inizio, $"FullTextContainsAny(c.testo, {nomi})", $"ORDER BY RANK {punteggio}", [.. valori])
-            : Query(filtro, inizio, null, $"ORDER BY RANK RRF(VectorDistance(c.vettore, @vettore), {punteggio})", [.. valori, ("@vettore", filtro.Vettore)]);
+        return Query(
+            filtro, "SELECT TOP @massimo c.id FROM c", $"(FullTextContainsAny(c.testo, {nomi}) OR FullTextContainsAny(c.titolo, {nomi}))",
+            $"ORDER BY RANK RRF(FullTextScore(c.testo, {nomi}), FullTextScore(c.titolo, {nomi}))",
+            [.. filtro.Termini.Select((t, i) => ($"@t{i}", (object)t)), ("@massimo", filtro.Massimo)]);
     }
 
-    private static QueryDefinition Query(FiltroFrammenti filtro, string inizio, string? condizione, string ordine, params (string Nome, object Valore)[] valori)
+    private static QueryDefinition Query(FiltroFrammenti filtro, string inizio, string condizione, string ordine, params (string Nome, object Valore)[] valori)
     {
         var testo = new StringBuilder(inizio).Append(" WHERE c.attivo = true");
         var parametri = new Dictionary<string, object>();
@@ -128,12 +126,7 @@ public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IAr
         Aggiungi("c.tipoDocumento = @tipoDocumento", "@tipoDocumento", filtro.TipoDocumento is { } tipo ? Testo(tipo) : null);
         Aggiungi("c.giorno >= @dal", "@dal", filtro.Dal is { } dal ? Testo(dal) : null);
         Aggiungi("c.giorno <= @al", "@al", filtro.Al is { } al ? Testo(al) : null);
-        if (condizione is not null)
-        {
-            testo.Append(" AND ").Append(condizione);
-        }
-
-        testo.Append(CultureInfo.InvariantCulture, $" {ordine}");
+        testo.Append(CultureInfo.InvariantCulture, $" AND {condizione} {ordine}");
         return parametri.Concat(valori.Select(v => KeyValuePair.Create(v.Nome, v.Valore)))
             .Aggregate(new QueryDefinition(testo.ToString().TrimEnd()), (query, p) => query.WithParameter(p.Key, p.Value));
 

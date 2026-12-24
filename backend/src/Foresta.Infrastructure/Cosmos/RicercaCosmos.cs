@@ -30,10 +30,12 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
                 parametri[$"@neiFile{i}"] = filtro.NeiFile[i];
             }
 
-            Aggiungi($"""
-                (CONTAINS(c.titolo, @parola{i}, true) OR CONTAINS(c.riassunto, @parola{i}, true)
-                OR CONTAINS(c.datiEstratti.fornitore, @parola{i}, true) OR CONTAINS(c.testo, @parola{i}, true){neiFile})
-                """, $"@parola{i}", filtro.Parole[i]);
+            // Qui il testo è com'è stato scritto: l'apostrofo può essere quello tipografico.
+            var parola = filtro.Parole[i];
+            var campi = new[] { "c.titolo", "c.riassunto", "c.datiEstratti.fornitore", "c.testo" }
+                .Select(c => parola.Contains('\'') ? $"REPLACE(REPLACE({c}, \"\u2019\", \"'\"), \"\u2018\", \"'\")" : c)
+                .Select(c => $"CONTAINS({c}, @parola{i}, true)");
+            Aggiungi($"({string.Join(" OR ", campi)}{neiFile})", $"@parola{i}", parola);
         }
 
         Aggiungi("c.categoria = @categoria", "@categoria", Nome(filtro.Categoria));

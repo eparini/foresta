@@ -402,6 +402,9 @@ public sealed record Frammento : IDocumento
     public double? InizioSecondi { get; init; }
     public required string Testo { get; init; }
 
+    /// <summary>Del contenuto. Si cerca anche qui: il brano da solo spesso non dice di che cosa parla.</summary>
+    public string? Titolo { get; init; }
+
     /// <summary>Il contenuto non ha testo: `Testo` dice solo titolo, tipo, data e riassunto.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Scheda { get; init; }

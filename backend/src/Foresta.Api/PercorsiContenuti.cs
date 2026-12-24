@@ -98,7 +98,7 @@ internal sealed record FiltriElenco(
     {
         var convalida = new Convalida();
         var testo = Testo is null ? null : convalida.Testo("testo", Testo, 200, minimo: 2);
-        var parole = testo?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+        var parole = (testo is null ? null : Frammentazione.Cercabile(testo))?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
         convalida.Richiedi("testo", parole.Length <= MassimoParole, $"Al massimo {MassimoParole} parole");
         convalida.Richiedi("membroId", MembroId is null || Identificativo.Valido(MembroId), "ULID non valido");
         convalida.Richiedi("areaId", AreaId is null || Etichette.AreaValida(AreaId), "Area non valida");

@@ -18,6 +18,9 @@ public interface IVettori
     Task<VettoriCalcolati> Calcola(IReadOnlyList<string> testi, CancellationToken annulla);
 }
 
+/// <summary>Per chi deve solo sapere quale modello si usa adesso, senza chiamarlo.</summary>
+public sealed record ModelloVettori(string Nome);
+
 /// <summary>Che cosa cercare tra i frammenti attivi. Il nucleo non è un filtro: è la partizione.</summary>
 public sealed record FiltroFrammenti
 {
@@ -26,6 +29,9 @@ public sealed record FiltroFrammenti
 
     /// <summary>Nullo per cercare solo per testo.</summary>
     public IReadOnlyList<float>? Vettore { get; init; }
+
+    /// <summary>Di `Vettore`: si confronta solo con i frammenti dello stesso modello.</summary>
+    public string? ModelloVettore { get; init; }
 
     /// <summary>Anche i contenuti senza persone: riguardano tutta la famiglia (F-CAT-02).</summary>
     public string? MembroId { get; init; }
