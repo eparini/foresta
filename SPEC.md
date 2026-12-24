@@ -312,7 +312,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
 | `liste` | `/famigliaId` | Liste e voci |
-| `conversazioni` | `/membroId` | Conversazioni e messaggi |
+| `conversazioni` | `/membroId` | Conversazioni e messaggi. Ogni risposta conserva i contenuti restituiti dagli strumenti: solo quelli si possono citare |
 | `notifiche` | `/famigliaId` | Gruppi in attesa e invii già fatti, TTL 60 giorni |
 | `briefing` | `/membroId` | Briefing del giorno, TTL 7 giorni |
 
@@ -398,6 +398,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "ordine": 3,
   "pagina": 2,
   "inizioSecondi": null,
+  "titolo": "…",
   "testo": "…",
   "vettore": [],
   "modelloVettore": "text-embedding-3-small",
@@ -413,10 +414,11 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 
 - Vettore di 1536 dimensioni, `float32`, distanza coseno, indice `quantizedFlat` [V].
 - Escludere `/vettore/*` dall'indice normale.
-- Indice full-text su `/testo` in italiano (`it-IT`) [V: stato del supporto e funzionalità da abilitare]. Se non disponibile, usare solo la ricerca vettoriale più un filtro testuale.
+- Indice full-text su `/testo` e `/titolo` in italiano (`it-IT`) [V: stato del supporto e funzionalità da abilitare]. Se non disponibile, usare solo la ricerca vettoriale più un filtro testuale.
 - La policy dei vettori non si modifica dopo la creazione del contenitore: un nuovo modello richiede `frammenti-v2` e una rielaborazione dai `testo.json`.
 - `giorno` è `dataDocumento` o, se manca, il giorno di creazione a Roma. `impronta` riassume ciò che entra nel vettore. `vettore` e `modelloVettore` mancano finché non sono calcolati: il documento si trova comunque per testo.
-- Un documento `indice-{contenutoId}` tiene lo stato dell'indicizzazione, così l'ETag del contenuto non cambia.
+- Un documento `indice-{contenutoId}` tiene lo stato dell'indicizzazione, così l'ETag del contenuto non cambia. Ricorda anche il modello dei vettori, i frammenti rifiutati e quando riprovarli, e se un messaggio è già in coda.
+- La ricerca fa due query, una per vettori e una per testo, e le fonde nel codice. Si confrontano solo vettori dello stesso modello; se il modello cambia, il job rifà l'indice e intanto i documenti si trovano per testo. Un termine nel titolo vale metà di uno nel brano [A].
 - Quando cambiano persone, aree o cestino si aggiornano i frammenti senza ricalcolare i vettori. Si ricalcolano solo se cambiano titolo, tipo o data, che danno contesto al brano; nel frattempo vale il vettore vecchio.
 - Un contenuto senza testo ha un frammento con titolo, tipo, data e riassunto, così la chat lo trova.
 - Ogni risultato della ricerca rilegge il contenuto attuale: cestino, etichette e correzioni valgono subito, anche con l'indice in ritardo.
@@ -494,7 +496,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 6. Il modello cataloga ed estrae i dati in formato strutturato.
 7. Il worker crea le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
-9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario.
+9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario. Una chiamata per i vettori scade dopo 30 secondi (10 nell'API) [A] e resta contata nella spesa. Dopo 3 guasti di seguito il servizio non si chiama per una pausa da 1 a 15 minuti [A]. Gli indici non occupano mai tutti i posti del worker: uno resta alla catalogazione. Un testo rifiutato si riprova una volta sola, dopo un giorno.
 
 Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
@@ -585,7 +587,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Tutto il codice usa `IChatClient` e `IEmbeddingGenerator`. Nessun tipo specifico di un fornitore fuori da `Foresta.Infrastructure`.
 - Ruoli configurabili separatamente: `Chat`, `Estrazione`, `Visione`, `Embedding`.
 - Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
-- Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
+- Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. L'API richiede `Ai:Fornitore`: con `nessuno` parte senza chat. Il job richiede `Ai:Fornitore` e `Ai:Embedding:Distribuzione`. Il tetto di spesa deve essere uguale in API e worker. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
 - Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
 - L'adattatore per la trascrizione è scritto ma si collega nella fase 4.
 - Secondo fornitore: Claude, da aggiungere solo implementando il client e la configurazione.
@@ -682,7 +684,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti, finisce di eliminare le conversazioni cancellate e quelle dei membri rimossi |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
