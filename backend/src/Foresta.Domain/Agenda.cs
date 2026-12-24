@@ -1,47 +1,168 @@
 namespace Foresta.Domain;
 
-public enum StatoEvento { Proposto, Confermato, Scartato }
-
-public enum TipoEvento { Evento, Scadenza, Pagamento, Promemoria }
-
-public enum Ripetizione { Settimanale, Mensile, Annuale }
-
-public sealed record Evento
+/// <summary>
+/// Ciò che eventi e pagamenti hanno in comune: possono nascere da un contenuto, come proposta che una persona
+/// conferma o scarta, si eliminano e si ripristinano (SPEC 4.6, 4.7, 4.11).
+/// </summary>
+public abstract record VoceAgenda : IDocumento
 {
+    public static readonly TimeSpan PermanenzaEliminati = Contenuto.PermanenzaCestino;
+
+    /// <summary>In <see cref="EliminatoCon"/>: la proposta non c'è più nell'ultima elaborazione del contenuto.</summary>
+    public const string Ritirata = "rielaborazione";
+
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
     public int SchemaVersione { get; init; } = 1;
-    public required StatoEvento Stato { get; init; }
-    public required TipoEvento Tipo { get; init; }
-    public required string Titolo { get; init; }
 
-    /// <summary>Ora locale: il fuso è in <see cref="FusoOrario"/> (SPEC 7.5).</summary>
-    public required DateTime Inizio { get; init; }
-    public DateTime? Fine { get; init; }
-    public bool InteraGiornata { get; init; }
-    public string FusoOrario { get; init; } = "Europe/Rome";
-    public Ripetizione? Ripetizione { get; init; }
+    /// <summary>Vuoto significa tutta la famiglia.</summary>
     public IReadOnlyList<string> PersoneIds { get; init; } = [];
-    public IReadOnlyList<string> AreeIds { get; init; } = [];
+
+    /// <summary>Il contenuto da cui nasce (F-CAL-10). Nullo anche dopo la cancellazione definitiva di quel contenuto.</summary>
     public string? ContenutoId { get; init; }
-    public string? PagamentoId { get; init; }
     public string? Citazione { get; init; }
+
+    /// <summary>Falso se la data è stata dedotta.</summary>
+    public bool DataCerta { get; init; } = true;
+
+    /// <summary>Nullo per ciò che nasce da una proposta di Foresta.</summary>
+    public string? CreatoDa { get; init; }
+    public DateTimeOffset CreatoIl { get; init; }
+
+    /// <summary>Che cosa diceva la proposta quando è nata: rielaborando si riconosce anche se una persona l'ha corretta.</summary>
+    public string? Impronta { get; init; }
+
+    /// <summary>Una persona l'ha modificata, riproposta o ripristinata: rielaborare il contenuto non la cambia più.</summary>
+    public bool Toccata { get; init; }
     public string? DecisoDa { get; init; }
     public DateTimeOffset? DecisoIl { get; init; }
     public DateTimeOffset? EliminatoIl { get; init; }
 
+    /// <summary>
+    /// Il contenuto insieme al quale è stata eliminata, che ripristinato la riporta, oppure <see cref="Ritirata"/>.
+    /// Nullo se l'ha eliminata una persona: in quel caso torna solo se lo chiede una persona.
+    /// </summary>
+    public string? EliminatoCon { get; init; }
+
+    /// <summary>
+    /// Cancellata in modo definitivo. Il documento, svuotato, resta finché esiste il contenuto: senza, rielaborarlo
+    /// farebbe tornare la proposta.
+    /// </summary>
+    public DateTimeOffset? CancellatoIl { get; init; }
+
+    /// <summary>Proposta ancora da decidere.</summary>
+    public abstract bool DaDecidere { get; }
+
+    public abstract bool Scartata { get; }
+
+    /// <summary>Confermata, o scritta a mano.</summary>
+    public bool Confermata => !DaDecidere && !Scartata;
+
+    public bool NataComeProposta => CreatoDa is null;
+
+    /// <summary>Oltre i 30 giorni non si ripristina più. Ciò che è stato eliminato con un contenuto ne segue la sorte.</summary>
+    public bool DaCancellare(DateTimeOffset adesso) =>
+        CancellatoIl is null && EliminatoCon is null or Ritirata
+        && adesso >= EliminatoIl + PermanenzaEliminati;
+
+    /// <summary>Le sue informazioni, tolte in modo definitivo. Restano solo gli identificativi.</summary>
+    public abstract VoceAgenda Svuota(DateTimeOffset adesso);
+
+    public void RichiediModificabile()
+    {
+        if (Scartata || EliminatoIl is not null)
+        {
+            throw RegolaViolata.StatoNonCompatibile();
+        }
+    }
+}
+
+public static class VociAgenda
+{
+    public static T Elimina<T>(this T voce, DateTimeOffset adesso, string? con = null) where T : VoceAgenda =>
+        voce.EliminatoIl is not null ? voce : voce with { EliminatoIl = adesso, EliminatoCon = con };
+
+    /// <summary>F-ELI-01. Dopo il ripristino chiesto da una persona, la voce non segue più il contenuto né le rielaborazioni.</summary>
+    public static T Ripristina<T>(this T voce) where T : VoceAgenda =>
+        voce.EliminatoIl is null ? voce : voce with { EliminatoIl = null, EliminatoCon = null, Toccata = true };
+
+    /// <summary>Il contenuto `contenutoId` è tornato dal cestino.</summary>
+    public static T Riporta<T>(this T voce, string contenutoId) where T : VoceAgenda =>
+        voce.EliminatoCon == contenutoId ? voce with { EliminatoIl = null, EliminatoCon = null } : voce;
+
+    /// <summary>F-ELI-02: il contenuto non c'è più, la voce confermata resta. La citazione era testo del contenuto.</summary>
+    public static T Sciogli<T>(this T voce, string contenutoId) where T : VoceAgenda
+    {
+        var sciolta = voce.ContenutoId == contenutoId ? voce with { ContenutoId = null, Citazione = null, Impronta = null } : voce;
+        return sciolta is Pagamento { RicevutaContenutoId: var ricevuta } p && ricevuta == contenutoId
+            ? (T)(VoceAgenda)(p with { RicevutaContenutoId = null })
+            : sciolta;
+    }
+}
+
+public enum StatoEvento { Proposto, Confermato, Scartato }
+
+public enum TipoEvento { Evento, Scadenza, Promemoria }
+
+public enum Frequenza { Settimana, Mese, Anno }
+
+/// <param name="FinoAl">Ultimo giorno in cui può cominciare una ricorrenza. Nullo se non finisce.</param>
+public sealed record Ripetizione(Frequenza Ogni, DateOnly? FinoAl = null);
+
+/// <summary>Giorni e ore sono locali, nel fuso di <see cref="FusoOrario"/> (SPEC 7.5).</summary>
+public sealed record Evento : VoceAgenda
+{
+    public required StatoEvento Stato { get; init; }
+    public required TipoEvento Tipo { get; init; }
+    public required string Titolo { get; init; }
+    public required DateOnly Giorno { get; init; }
+
+    /// <summary>Nulla per l'intera giornata.</summary>
+    public TimeOnly? Ora { get; init; }
+    public DateOnly? GiornoFine { get; init; }
+    public TimeOnly? OraFine { get; init; }
+    public string FusoOrario { get; init; } = "Europe/Rome";
+    public Ripetizione? Ripetizione { get; init; }
+    public IReadOnlyList<string> AreeIds { get; init; } = [];
+
+    public override bool DaDecidere => Stato == StatoEvento.Proposto;
+
+    public override bool Scartata => Stato == StatoEvento.Scartato;
+
+    /// <summary>Quanti giorni dopo l'inizio finisce ogni ricorrenza.</summary>
+    public int Durata => GiornoFine is { } fine ? Math.Max(0, fine.DayNumber - Giorno.DayNumber) : 0;
+
     public Evento Decidi(bool conferma, string membroId, DateTimeOffset adesso)
     {
         var stato = conferma ? StatoEvento.Confermato : StatoEvento.Scartato;
-        if (Stato == stato)
+        if (!DaDecidere)
         {
-            return this;
+            return !NataComeProposta ? throw RegolaViolata.StatoNonCompatibile()
+                : Stato == stato ? this : throw new RegolaViolata("gia_deciso");
         }
 
-        return Stato == StatoEvento.Proposto
-            ? this with { Stato = stato, DecisoDa = membroId, DecisoIl = adesso }
-            : throw RegolaViolata.StatoNonCompatibile();
+        RichiediModificabile();
+        return this with { Stato = stato, DecisoDa = membroId, DecisoIl = adesso };
     }
+
+    public Evento Riproponi() =>
+        !NataComeProposta || EliminatoIl is not null ? throw RegolaViolata.StatoNonCompatibile()
+        : DaDecidere ? this
+        : this with { Stato = StatoEvento.Proposto, DecisoDa = null, DecisoIl = null, Toccata = true };
+
+    public override VoceAgenda Svuota(DateTimeOffset adesso) => new Evento
+    {
+        Id = Id,
+        FamigliaId = FamigliaId,
+        Stato = StatoEvento.Scartato,
+        Tipo = Tipo,
+        Titolo = "",
+        Giorno = default,
+        ContenutoId = ContenutoId,
+        CreatoIl = CreatoIl,
+        EliminatoIl = EliminatoIl,
+        CancellatoIl = adesso,
+    };
 
     /// <summary>
     /// Giorni di inizio delle occorrenze che toccano il periodo, estremi compresi: un evento di più
@@ -50,23 +171,21 @@ public sealed record Evento
     /// </summary>
     public IEnumerable<DateOnly> Occorrenze(DateOnly dal, DateOnly al)
     {
-        var primo = DateOnly.FromDateTime(Inizio);
-        var durata = Fine is null ? 0 : Math.Max(0, DateOnly.FromDateTime(Fine.Value).DayNumber - primo.DayNumber);
-        for (var n = PrimoIndice(primo, dal.AddDays(-durata)); ; n++)
+        for (var n = PrimoIndice(dal.AddDays(-Durata)); ; n++)
         {
-            var giorno = Ripetizione switch
+            var giorno = Ripetizione?.Ogni switch
             {
-                Domain.Ripetizione.Settimanale => primo.AddDays(7 * n),
-                Domain.Ripetizione.Mensile => primo.AddMonths(n),
-                Domain.Ripetizione.Annuale => primo.AddYears(n),
-                _ => primo,
+                Frequenza.Settimana => Giorno.AddDays(7 * n),
+                Frequenza.Mese => Giorno.AddMonths(n),
+                Frequenza.Anno => Giorno.AddYears(n),
+                _ => Giorno,
             };
-            if (giorno > al)
+            if (giorno > al || giorno > Ripetizione?.FinoAl)
             {
                 yield break;
             }
 
-            if (giorno.AddDays(durata) >= dal)
+            if (giorno.AddDays(Durata) >= dal)
             {
                 yield return giorno;
             }
@@ -78,36 +197,40 @@ public sealed record Evento
         }
     }
 
-    private int PrimoIndice(DateOnly primo, DateOnly dal) => dal <= primo
+    private int PrimoIndice(DateOnly dal) => dal <= Giorno
         ? 0
-        : Ripetizione switch
+        : Ripetizione?.Ogni switch
         {
-            Domain.Ripetizione.Settimanale => (dal.DayNumber - primo.DayNumber) / 7,
-            Domain.Ripetizione.Mensile => Math.Max(0, ((dal.Year - primo.Year) * 12) + dal.Month - primo.Month - 1),
-            Domain.Ripetizione.Annuale => Math.Max(0, dal.Year - primo.Year - 1),
+            Frequenza.Settimana => (dal.DayNumber - Giorno.DayNumber) / 7,
+            Frequenza.Mese => Math.Max(0, ((dal.Year - Giorno.Year) * 12) + dal.Month - Giorno.Month - 1),
+            Frequenza.Anno => Math.Max(0, dal.Year - Giorno.Year - 1),
             _ => 0,
         };
 }
 
 public enum StatoPagamento { Proposto, DaPagare, Pagato, Scartato }
 
-public sealed record Pagamento
+/// <summary>Come è stata decisa una proposta. Serve a riconoscere chi ripete la stessa decisione.</summary>
+public enum EsitoProposta { DaPagare, Pagato, Abbina, Scarta }
+
+public sealed record Pagamento : VoceAgenda
 {
-    public required string Id { get; init; }
-    public required string FamigliaId { get; init; }
-    public int SchemaVersione { get; init; } = 1;
+    public const string Euro = "EUR";
+
     public required StatoPagamento Stato { get; init; }
-    public required string Fornitore { get; init; }
-    public required string FornitoreNormalizzato { get; init; }
+    public string? Fornitore { get; init; }
+
+    /// <summary>Su questo si filtra, si raggruppa e si abbina.</summary>
+    public string? FornitoreNormalizzato { get; init; }
     public string? Causale { get; init; }
     public required long ImportoCentesimi { get; init; }
-    public string Valuta { get; init; } = "EUR";
+    public string Valuta { get; init; } = Euro;
     public DateOnly? Scadenza { get; init; }
     public DateOnly? PeriodoDa { get; init; }
     public DateOnly? PeriodoA { get; init; }
+
+    /// <summary>Una sola, così i totali non contano due volte (SPEC 7.6).</summary>
     public required string AreaId { get; init; }
-    public IReadOnlyList<string> PersoneIds { get; init; } = [];
-    public string? ContenutoId { get; init; }
     public string? RicevutaContenutoId { get; init; }
     public string? PagatoDa { get; init; }
 
@@ -115,45 +238,157 @@ public sealed record Pagamento
     public DateOnly? PagatoIl { get; init; }
     public int? AnnoPagamento { get; init; }
     public int? MesePagamento { get; init; }
-    public DateTimeOffset? EliminatoIl { get; init; }
+
+    /// <summary>F-PAG-06: il documento è una ricevuta, o dice che è già saldato.</summary>
+    public bool PropostoPagato { get; init; }
+
+    /// <summary>Del documento. È la data di pagamento predefinita quando si conferma.</summary>
+    public DateOnly? DataDocumento { get; init; }
+
+    public EsitoProposta? Esito { get; init; }
+
+    /// <summary>Su una proposta abbinata: il pagamento che ne ha ricevuto la ricevuta (F-PAG-05).</summary>
+    public string? AbbinatoA { get; init; }
+
+    /// <summary>Il contrario di <see cref="AbbinatoA"/>: la proposta da cui viene l'essere pagato.</summary>
+    public string? AbbinatoCon { get; init; }
+
+    public override bool DaDecidere => Stato == StatoPagamento.Proposto;
+
+    public override bool Scartata => Stato == StatoPagamento.Scartato;
 
     /// <summary>F-PAG-03: calcolato, mai salvato.</summary>
     public bool InRitardo(DateOnly oggi) => Stato == StatoPagamento.DaPagare && Scadenza < oggi;
 
-    public Pagamento Conferma() => Stato switch
+    /// <summary>
+    /// F-PAG-05: solo una ricevuta si abbina. Due bollette uguali di mesi diversi sono due pagamenti.
+    /// </summary>
+    public bool SiAbbinaA(Pagamento altro) =>
+        DaDecidere && PropostoPagato && EliminatoIl is null && ContenutoId is not null && FornitoreNormalizzato is not null
+        && altro is { Stato: StatoPagamento.DaPagare, EliminatoIl: null, RicevutaContenutoId: null }
+        && altro.Id != Id && altro.ContenutoId != ContenutoId
+        && altro.FornitoreNormalizzato == FornitoreNormalizzato && altro.ImportoCentesimi == ImportoCentesimi && altro.Valuta == Valuta;
+
+    /// <summary>
+    /// Falso se è ancora da decidere, vero se questa stessa decisione è già stata presa.
+    /// </summary>
+    /// <exception cref="RegolaViolata">`gia_deciso` se ne è stata presa un'altra.</exception>
+    public bool GiaDeciso(EsitoProposta esito) =>
+        !DaDecidere && (!NataComeProposta ? throw RegolaViolata.StatoNonCompatibile()
+            : Esito == esito ? true : throw new RegolaViolata("gia_deciso"));
+
+    public Pagamento ConfermaDaPagare(string membroId, DateTimeOffset adesso) =>
+        Decidi(EsitoProposta.DaPagare, membroId, adesso) with { Stato = StatoPagamento.DaPagare };
+
+    public Pagamento ConfermaPagato(string membroId, DateTimeOffset adesso, string pagatoDa, DateOnly pagatoIl) =>
+        Decidi(EsitoProposta.Pagato, membroId, adesso).Paga(pagatoDa, pagatoIl);
+
+    public Pagamento Scarta(string membroId, DateTimeOffset adesso) =>
+        Decidi(EsitoProposta.Scarta, membroId, adesso) with { Stato = StatoPagamento.Scartato };
+
+    /// <summary>F-PAG-05. I due pagamenti vanno salvati nella stessa transazione.</summary>
+    public (Pagamento Proposta, Pagamento Abbinato) Abbina(Pagamento altro, string membroId, DateTimeOffset adesso, string pagatoDa, DateOnly pagatoIl) =>
+        SiAbbinaA(altro)
+            ? (Decidi(EsitoProposta.Abbina, membroId, adesso) with { Stato = StatoPagamento.Scartato, AbbinatoA = altro.Id },
+                altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id })
+            : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>Annulla la decisione. Un abbinamento va annullato anche sull'altro pagamento.</summary>
+    public Pagamento Riproponi() =>
+        !NataComeProposta || EliminatoIl is not null ? throw RegolaViolata.StatoNonCompatibile()
+        : DaDecidere ? this
+        : NonPagato() with { Stato = StatoPagamento.Proposto, DecisoDa = null, DecisoIl = null, Esito = null, AbbinatoA = null, Toccata = true };
+
+    /// <summary>
+    /// Toglie ciò che era venuto dall'abbinamento con `proposta`, e solo quello: se nel frattempo una persona ha
+    /// cambiato la ricevuta o segnato di nuovo il pagamento, la sua scelta resta.
+    /// </summary>
+    public Pagamento SciogliAbbinamento(Pagamento proposta)
     {
-        StatoPagamento.Proposto => this with { Stato = StatoPagamento.DaPagare },
-        StatoPagamento.DaPagare => this,
-        _ => throw RegolaViolata.StatoNonCompatibile(),
+        var senza = RicevutaContenutoId is not null && RicevutaContenutoId == proposta.ContenutoId ? this with { RicevutaContenutoId = null } : this;
+        return senza.AbbinatoCon == proposta.Id ? senza.NonPagato() with { Stato = StatoPagamento.DaPagare } : senza;
+    }
+
+    /// <summary>F-PAG-04, anche per correggere chi e quando. Una proposta si conferma, non si segna.</summary>
+    public Pagamento SegnaPagato(string membroId, DateOnly giorno)
+    {
+        RichiediConfermato();
+        return Paga(membroId, giorno);
+    }
+
+    public Pagamento AnnullaPagato()
+    {
+        RichiediConfermato();
+        return Stato == StatoPagamento.DaPagare ? this : NonPagato() with { Stato = StatoPagamento.DaPagare };
+    }
+
+    /// <summary>F-PAG-05. Con nullo la toglie. Non cambia lo stato.</summary>
+    public Pagamento ConRicevuta(string? contenutoId)
+    {
+        RichiediConfermato();
+        return this with { RicevutaContenutoId = contenutoId };
+    }
+
+    public override VoceAgenda Svuota(DateTimeOffset adesso) => new Pagamento
+    {
+        Id = Id,
+        FamigliaId = FamigliaId,
+        Stato = StatoPagamento.Scartato,
+        ImportoCentesimi = 0,
+        AreaId = "",
+        ContenutoId = ContenutoId,
+        CreatoIl = CreatoIl,
+        EliminatoIl = EliminatoIl,
+        CancellatoIl = adesso,
     };
 
-    /// <summary>F-PAG-04. Vale anche per una proposta (F-PAG-10) e per correggere chi e quando.</summary>
-    public Pagamento SegnaPagato(string membroId, DateOnly giorno) => Stato == StatoPagamento.Scartato
-        ? throw RegolaViolata.StatoNonCompatibile()
-        : this with
-        {
-            Stato = StatoPagamento.Pagato,
-            PagatoDa = membroId,
-            PagatoIl = giorno,
-            AnnoPagamento = giorno.Year,
-            MesePagamento = giorno.Month,
-        };
+    private Pagamento Decidi(EsitoProposta esito, string membroId, DateTimeOffset adesso) =>
+        DaDecidere && EliminatoIl is null
+            ? this with { Esito = esito, DecisoDa = membroId, DecisoIl = adesso }
+            : throw RegolaViolata.StatoNonCompatibile();
 
-    public Pagamento AnnullaPagato() => Stato != StatoPagamento.Pagato
-        ? throw RegolaViolata.StatoNonCompatibile()
-        : this with
-        {
-            Stato = StatoPagamento.DaPagare,
-            PagatoDa = null,
-            PagatoIl = null,
-            AnnoPagamento = null,
-            MesePagamento = null,
-        };
-
-    public Pagamento Scarta() => Stato switch
+    private Pagamento Paga(string membroId, DateOnly giorno) => this with
     {
-        StatoPagamento.Proposto => this with { Stato = StatoPagamento.Scartato },
-        StatoPagamento.Scartato => this,
-        _ => throw RegolaViolata.StatoNonCompatibile(),
+        Stato = StatoPagamento.Pagato,
+        PagatoDa = membroId,
+        PagatoIl = giorno,
+        AnnoPagamento = giorno.Year,
+        MesePagamento = giorno.Month,
     };
+
+    private Pagamento NonPagato() => this with { PagatoDa = null, PagatoIl = null, AnnoPagamento = null, MesePagamento = null, AbbinatoCon = null };
+
+    private void RichiediConfermato()
+    {
+        if (!Confermata || EliminatoIl is not null)
+        {
+            throw RegolaViolata.StatoNonCompatibile();
+        }
+    }
+}
+
+/// <param name="Al">Compreso.</param>
+public sealed record Periodo(DateOnly Dal, DateOnly Al)
+{
+    public static Periodo Di(int anno, int? mese) => mese is { } m
+        ? new(new DateOnly(anno, m, 1), UltimoDelMese(anno, m))
+        : new(new DateOnly(anno, 1, 1), new DateOnly(anno, 12, 31));
+
+    /// <summary>
+    /// SPEC 7.6, l'unico punto che lo decide. Un anno si confronta con quello prima, un mese con il mese prima. Se
+    /// il periodo è ancora in corso si confrontano gli stessi giorni, da quello iniziale fino a `oggi`; un giorno
+    /// che là non esiste (29 febbraio, 31) diventa l'ultimo del mese. Finito, si confronta per intero, anche se la
+    /// lunghezza è diversa.
+    /// </summary>
+    public static Periodo Precedente(int anno, int? mese, DateOnly oggi)
+    {
+        var prima = mese is { } m ? new DateOnly(anno, m, 1).AddMonths(-1) : new DateOnly(anno - 1, 1, 1);
+        var intero = Di(prima.Year, mese is null ? null : prima.Month);
+        var attuale = Di(anno, mese);
+        return oggi < attuale.Dal || oggi > attuale.Al
+            ? intero
+            : intero with { Al = mese is null ? oggi.AddYears(-1) : oggi.AddMonths(-1) };
+    }
+
+    private static DateOnly UltimoDelMese(int anno, int mese) => new(anno, mese, DateTime.DaysInMonth(anno, mese));
 }

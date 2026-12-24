@@ -262,6 +262,31 @@ public sealed record RiordinoFile : IDocumento
 }
 
 /// <summary>
+/// Nasce insieme all'eliminazione, al ripristino e alla cancellazione di un contenuto: eventi e pagamenti stanno in
+/// altri contenitori e si adeguano subito dopo. Se qualcosa si interrompe in mezzo, il job riprende da qui.
+/// </summary>
+public sealed record CollegatiDaAllineare : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "collegati";
+    public int SchemaVersione { get; init; } = 1;
+    public required DateTimeOffset CreatoIl { get; init; }
+
+    /// <summary>F-ELI-04: chi ha eliminato il contenuto ha scelto di eliminare anche ciò che è confermato.</summary>
+    public bool AncheConfermati { get; init; }
+    public bool Fatto { get; init; }
+
+    /// <summary>TTL di Cosmos DB, in secondi: -1 significa mai, finché c'è da fare.</summary>
+    public int Ttl { get; init; } = -1;
+
+    public static string IdDi(string contenutoId) => $"collegati-{contenutoId}";
+
+    public CollegatiDaAllineare Concludi() => this with { Fatto = true, Ttl = 24 * 60 * 60 };
+}
+
+/// <summary>
 /// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello
 /// stesso file entrano in conflitto e la seconda trova la prima (F-ACQ-10).
 /// </summary>
