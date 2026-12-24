@@ -31,7 +31,8 @@ public enum TipoEsito
 /// <param name="Fra">Dopo quanto riprovare, se serve.</param>
 /// <param name="Causa">Tipo dell'errore, senza il messaggio: potrebbe contenere testo del documento.</param>
 /// <param name="Costo">Milionesimi di euro spesi in questa esecuzione.</param>
-public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null);
+/// <param name="SenzaAnteprima">Come `Causa`, se l'anteprima non è riuscita. Non è un fallimento.</param>
+public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null);
 
 /// <summary>
 /// Passi 5, 6 e 8 di SPEC 8.1: testo, catalogazione, stato finale. Si può interrompere e ripetere in
@@ -42,6 +43,7 @@ public sealed class Elaboratore(
     IDeposito deposito,
     IArchivioFile file,
     ILetturaLocale lettura,
+    IAnteprime anteprime,
     IRiconoscimentoTesto ocr,
     IDescrizioneImmagini descrizione,
     ICatalogatore catalogatore,
@@ -73,6 +75,8 @@ public sealed class Elaboratore(
     private sealed class Spesa
     {
         public long Totale { get; set; }
+
+        public string? SenzaAnteprima { get; set; }
     }
 
     /// <summary>Fallisce solo se non riesce a salvare l'esito: allora il messaggio ricompare e si riparte da qui.</summary>
@@ -91,7 +95,7 @@ public sealed class Elaboratore(
         try
         {
             var concluso = await Esegui(preso, presa, spesa, tempo.Token);
-            return new EsitoLavoro(TipoEsito.Concluso, Costo: spesa.Totale, Stato: concluso.Stato);
+            return new EsitoLavoro(TipoEsito.Concluso, Costo: spesa.Totale, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima);
         }
         catch (PresaPersa)
         {
@@ -172,6 +176,7 @@ public sealed class Elaboratore(
     private async Task<Contenuto> Esegui(Contenuto contenuto, string presa, Spesa spesa, CancellationToken annulla)
     {
         var lavoro = new LavoroContenuto(contenuto.FamigliaId, contenuto.Id);
+        contenuto = await Anteprima(contenuto, lavoro, presa, spesa, annulla);
         var testo = await Testo(contenuto, spesa, annulla);
         contenuto = await AncoraMio(lavoro, presa, c => c.PassaACatalogazione(Adesso) with
         {
@@ -200,6 +205,32 @@ public sealed class Elaboratore(
         }
 
         return await Concludi(lavoro, presa, esito, risposta);
+    }
+
+    /// <summary>
+    /// Passo 5, prima di ogni spesa: così ce l'ha anche un contenuto che poi finisce in errore. Se non
+    /// riesce si va avanti senza, e non si riprova: manca solo un'immagine.
+    /// </summary>
+    private async Task<Contenuto> Anteprima(Contenuto contenuto, LavoroContenuto lavoro, string presa, Spesa spesa, CancellationToken annulla)
+    {
+        if (contenuto.HaAnteprima || contenuto.File is not { } dati || !FormatoFile.ConAnteprima(dati.Mime))
+        {
+            return contenuto;
+        }
+
+        try
+        {
+            await using var originale = await Originale(contenuto, annulla);
+            var jpeg = await anteprime.Crea(dati.Mime, originale, annulla);
+            await file.Salva(PercorsiFile.Anteprima(contenuto), jpeg, "image/jpeg", annulla);
+        }
+        catch (Exception e) when (!annulla.IsCancellationRequested)
+        {
+            spesa.SenzaAnteprima = e.GetType().Name;
+            return contenuto;
+        }
+
+        return await AncoraMio(lavoro, presa, c => c with { HaAnteprima = true });
     }
 
     /// <summary>Passo 5. Nullo se il formato si archivia soltanto.</summary>

@@ -231,7 +231,16 @@ public class LetturaTest
         var avvio = lettura.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromHours(1));
         using var figlio = Process.Start(avvio)!;
         using var mai = new AnonymousPipeServerStream(PipeDirection.In);
-        await Assert.ThrowsAsync<FileNonLeggibile>(() => lettura.Leggi(figlio, mai, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<FileNonLeggibile>(() => lettura.Esegui(figlio, mai, 1000, TestContext.Current.CancellationToken));
+        await Finisce(figlio);
+    }
+
+    [Fact] // La memoria delle librerie native .NET non la limita
+    public async Task Un_processo_di_lettura_che_occupa_troppa_memoria_si_ferma_da_solo()
+    {
+        var lettura = new LetturaIsolata(new LimitiLettura { ByteProcesso = 1024 });
+        using var figlio = Process.Start(lettura.Avvio(FormatoFile.Pdf, Environment.ProcessId, TimeSpan.FromHours(1)))!;
+        Assert.Equal('>', await Task.Run(figlio.StandardOutput.Read, TestContext.Current.CancellationToken));
         await Finisce(figlio);
     }
 

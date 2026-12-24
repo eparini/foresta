@@ -65,6 +65,14 @@ public interface ILetturaLocale
     Task<TestoLocale> Leggi(string mime, Stream file, CancellationToken annulla);
 }
 
+/// <summary>Anteprime di immagini e PDF, senza servizi esterni.</summary>
+public interface IAnteprime
+{
+    /// <returns>Un JPEG senza i metadati dell'originale.</returns>
+    /// <exception cref="FileNonLeggibile" />
+    Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla);
+}
+
 public sealed record TestoRiconosciuto(IReadOnlyList<PaginaTesto> Pagine, long Costo);
 
 /// <summary>OCR di immagini e PDF scansionati. Le conversioni di formato spettano a chi lo realizza.</summary>

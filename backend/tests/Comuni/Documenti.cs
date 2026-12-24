@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Text;
+using SkiaSharp;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
@@ -39,6 +41,65 @@ internal static class Documenti
     /// <summary>Un JPEG solo di nome, con in fondo ciò che l'OCR simulato "leggerà".</summary>
     public static byte[] Foto(params string[] righe) =>
         [0xFF, 0xD8, 0xFF, 0xE0, .. Guid.NewGuid().ToByteArray(), .. Encoding.UTF8.GetBytes($"TESTO-SIMULATO:{string.Join('\n', righe)}")];
+
+    /// <summary>Un'immagine vera, a quattro quadranti: rosso e verde sopra, blu e nero sotto.</summary>
+    public static byte[] Quadranti(int larghezza, int altezza, SKEncodedImageFormat formato = SKEncodedImageFormat.Jpeg, SKColor? ultimo = null)
+    {
+        using var immagine = new SKBitmap(larghezza, altezza);
+        using (var tela = new SKCanvas(immagine))
+        {
+            tela.Clear(ultimo ?? SKColors.Black);
+            Riempi(0, 0, SKColors.Red);
+            Riempi(larghezza / 2, 0, SKColors.Lime);
+            Riempi(0, altezza / 2, SKColors.Blue);
+
+            void Riempi(int x, int y, SKColor colore)
+            {
+                using var pennello = new SKPaint { Color = colore };
+                tela.DrawRect(x, y, larghezza / 2, altezza / 2, pennello);
+            }
+        }
+
+        using var dati = immagine.Encode(formato, 95);
+        return dati.ToArray();
+    }
+
+    public const string PostoSegreto = "POSTO-INVENTATO";
+
+    /// <summary>Aggiunge a un JPEG i metadati di un telefono: orientamento, posizione GPS e una descrizione.</summary>
+    public static byte[] ConExif(byte[] jpeg, ushort orientamento)
+    {
+        var descrizione = Encoding.ASCII.GetBytes($"{PostoSegreto}\0");
+        var tiff = new byte[80 + 24 + descrizione.Length];
+        "II*\0"u8.CopyTo(tiff);
+        BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(8), 3);
+        Voce(10, 0x010E, 2, (uint)descrizione.Length, 104);
+        Voce(22, 0x0112, 3, 1, orientamento);
+        Voce(34, 0x8825, 4, 1, 50);
+
+        // Tabella GPS: emisfero nord, 45 gradi.
+        BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(50), 2);
+        Voce(52, 1, 2, 2, 'N');
+        Voce(64, 2, 5, 3, 80);
+        for (var i = 0; i < 3; i++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(80 + (i * 8)), i == 0 ? 45u : 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(84 + (i * 8)), 1);
+        }
+
+        descrizione.CopyTo(tiff, 104);
+        var lunghezza = (ushort)(2 + 6 + tiff.Length);
+        return [0xFF, 0xD8, 0xFF, 0xE1, (byte)(lunghezza >> 8), (byte)lunghezza, .. "Exif\0\0"u8, .. tiff, .. jpeg[2..]];
+
+        void Voce(int dove, ushort nome, ushort tipo, uint quanti, uint valore)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(dove), nome);
+            BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(dove + 2), tipo);
+            BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(dove + 4), quanti);
+            BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(dove + 8), valore);
+        }
+    }
 
     /// <summary>Un PDF scritto a mano, per i casi che nessuna libreria vuole produrre.</summary>
     public static byte[] PdfGrezzo(string trailer, params string[] oggetti)

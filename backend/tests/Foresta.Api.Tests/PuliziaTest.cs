@@ -50,6 +50,11 @@ public class PuliziaTest
         var (vecchio, caricamento) = await Crea(anna, dati);
         await ambiente.Carica(caricamento, dati);
         await anna.Ok(HttpMethod.Post, $"/v1/contenuti/{vecchio}/completa");
+        foreach (var derivato in new[] { "anteprima.jpg", "testo.json" })
+        {
+            await ambiente.Archivio.Salva($"{famigliaId}/{vecchio}/{derivato}", [7], "application/x-prova", Annulla);
+        }
+
         await anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{vecchio}");
         var (incompleto, inSospeso) = await Crea(anna, RandomNumberGenerator.GetBytes(100));
         var tenuta = (string)(await anna.Crea("/v1/contenuti", new { origine = "scritta", nota = new { testo = "resta" } }))["contenuto"]!["id"]!;
