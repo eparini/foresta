@@ -88,16 +88,20 @@ fun CampoTesto(
     }
 }
 
-/** Campo della chat nella home: apre la conversazione, non si scrive qui. */
+/**
+ * Campo della chat nella home: apre la conversazione, non si scrive qui.
+ *
+ * @param parla nullo se il telefono non sa ascoltare: il microfono non c'è.
+ */
 @Composable
-fun CampoChat(suggerimento: String, apri: () -> Unit, parla: () -> Unit, modifier: Modifier = Modifier) {
+fun CampoChat(suggerimento: String, apri: () -> Unit, parla: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
             .clip(CircleShape)
             .background(Colori.carta)
             .heightIn(min = 56.dp)
-            .padding(end = 4.dp),
+            .padding(end = if (parla == null) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -110,6 +114,6 @@ fun CampoChat(suggerimento: String, apri: () -> Unit, parla: () -> Unit, modifie
         ) {
             Text(suggerimento, color = Colori.muschio)
         }
-        PulsanteIcona(Icone.voce, "Parla", parla, fondo = Colori.foglia)
+        if (parla != null) PulsanteIcona(Icone.voce, "Parla", parla, fondo = Colori.foglia)
     }
 }

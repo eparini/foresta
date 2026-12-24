@@ -28,6 +28,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     // Il server finto e il percorso completo girano sia con Robolectric sia sull'emulatore.

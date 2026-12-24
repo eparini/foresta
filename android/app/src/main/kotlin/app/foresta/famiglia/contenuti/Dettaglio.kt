@@ -47,6 +47,7 @@ import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
+import app.foresta.dati.FormatoFile
 import app.foresta.dati.Lettura
 import app.foresta.dati.documento
 import app.foresta.design.Colori
@@ -193,11 +194,7 @@ class DettaglioModello(
     fun prepara(uso: Uso) {
         val documento = _stato.value.contenuto?.documento ?: return
         esegui(continua = false) { mio ->
-            val indirizzo = try {
-                file.copia(foresta, mio, id, documento)
-            } catch (e: IllegalArgumentException) {
-                throw ErroreForesta.Imprevisto(e) // Il telefono non sa condividere quella cartella.
-            }
+            val indirizzo = file.copia(foresta, mio, id, documento)
             _stato.update { it.copy(pronto = FilePronto(indirizzo, documento.mime, uso)) }
         }
     }
@@ -220,6 +217,10 @@ private fun immagine(dati: InputStream): ImageBitmap? {
     return BitmapFactory.decodeByteArray(byte, 0, byte.size, opzioni)?.asImageBitmap()
 }
 
+/**
+ * @param subito arrivando da una fonte che dice la pagina, il visore si apre da sé (F-CHA-02).
+ * @param mostra apre il visore, per i file che sa mostrare.
+ */
 @Composable
 fun Dettaglio(
     modello: DettaglioModello,
@@ -228,6 +229,8 @@ fun Dettaglio(
     correggi: () -> Unit,
     passa: (FilePronto) -> Boolean,
     condividiTesto: (String) -> Unit,
+    subito: Boolean = false,
+    mostra: () -> Unit,
 ) {
     val azione by statoDi(modello)
     LifecycleResumeEffect(modello) {
@@ -239,6 +242,13 @@ fun Dettaglio(
     LaunchedEffect(stato.pronto) { stato.pronto?.let { modello.passato(passa(it)) } }
     val famiglia = lettura.dati?.famiglia
     val contenuto = stato.contenuto
+    val mostrabile = contenuto?.documento?.let { FormatoFile.mostrabile(it.mime) } == true
+    var daMostrare by rememberSaveable { mutableStateOf(subito) }
+    LaunchedEffect(contenuto != null) {
+        if (contenuto == null || !daMostrare) return@LaunchedEffect
+        daMostrare = false // Chi torna indietro resta nel dettaglio.
+        if (mostrabile && contenuto.eliminatoIl == null && contenuto.stato != StatoContenuto.in_caricamento) mostra()
+    }
     if (stato.sparito) {
         NonCePiu(indietro)
     } else if (famiglia == null || contenuto == null) {
@@ -257,7 +267,13 @@ fun Dettaglio(
             modello::riprova,
             modello::ripristina,
             modello::elimina,
-            usa = { uso -> contenuto.testo?.let(condividiTesto) ?: modello.prepara(uso) },
+            usa = { uso ->
+                when {
+                    contenuto.testo != null -> condividiTesto(contenuto.testo.orEmpty())
+                    uso == Uso.APRI && mostrabile -> mostra()
+                    else -> modello.prepara(uso)
+                }
+            },
             avviso = { NonAggiornati(stato.errore, stato.lettoAlle) },
         )
     }

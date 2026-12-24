@@ -44,6 +44,9 @@ object FormatoFile {
 
     fun immagine(mime: String) = mime.startsWith("image/")
 
+    /** F-SEZ-04. Ciò che si vede dentro Foresta: il resto si apre con un'altra app. */
+    fun mostrabile(mime: String) = mime == PDF || immagine(mime) && mime in nomi
+
     fun audio(mime: String) = mime.startsWith("audio/")
 
     fun massimo(mime: String) = if (audio(mime)) MASSIMO_AUDIO else MASSIMO_DOCUMENTO

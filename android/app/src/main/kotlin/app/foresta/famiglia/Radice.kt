@@ -104,6 +104,8 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.visore.Visore
+import app.foresta.famiglia.visore.VisoreModello
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -265,8 +267,12 @@ internal data class RottaSezione(
     }
 }
 
+/** [pagina] da 1, se si arriva da una fonte che la dice (F-CHA-02). */
 @Serializable
-internal data class RottaContenuto(val id: String)
+internal data class RottaContenuto(val id: String, val pagina: Int? = null)
+
+@Serializable
+internal data class RottaVisore(val id: String, val pagina: Int? = null)
 
 @Serializable
 internal data class RottaCorreggi(val id: String)
@@ -303,7 +309,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     // Due tocchi veloci non devono togliere anche la home né aprire due volte la stessa schermata.
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
     fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
-    fun apriContenuto(id: String) = apri(RottaContenuto(id))
+    fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
     val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
@@ -315,7 +321,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         dipendenze.verso.value = null
         when (dove) {
             is Verso.Aggiungi -> apri(RottaAggiungi)
-            is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id)
+            is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id, dove.pagina)
         }
     }
 
@@ -382,7 +388,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                 )
             }
             composable<RottaContenuto> { voce ->
-                val id = voce.toRoute<RottaContenuto>().id
+                val (id, pagina) = voce.toRoute<RottaContenuto>()
                 Dettaglio(
                     viewModel { DettaglioModello(foresta, dipendenze.operazioni, dipendenze.file, id) },
                     lettura,
@@ -390,6 +396,16 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     correggi = { apri(RottaCorreggi(id)) },
                     passa = contesto::passa,
                     condividiTesto = contesto::condividi,
+                    subito = pagina != null,
+                    mostra = { apri(RottaVisore(id, pagina)) },
+                )
+            }
+            composable<RottaVisore> { voce ->
+                val (id, pagina) = voce.toRoute<RottaVisore>()
+                Visore(
+                    viewModel { VisoreModello(foresta, dipendenze.operazioni, dipendenze.file, dipendenze.pagine, id, pagina) },
+                    indietro,
+                    contesto::passa,
                 )
             }
             composable<RottaCorreggi> { voce ->
