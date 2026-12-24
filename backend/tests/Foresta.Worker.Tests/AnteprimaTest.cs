@@ -70,6 +70,17 @@ public class AnteprimaTest
         }
     }
 
+    [Fact] // SPEC 8.2: l'OCR non legge WebP, e le lettere devono restare leggibili
+    public async Task Un_webp_per_l_ocr_diventa_jpeg_quasi_senza_perdere_misura()
+    {
+        var jpeg = await Isolata.InJpeg("image/webp", new MemoryStream(Documenti.Quadranti(3000, 2000, SKEncodedImageFormat.Webp)), TestContext.Current.CancellationToken);
+        using var codec = SKCodec.Create(new MemoryStream(jpeg));
+        Assert.Equal((SKEncodedImageFormat.Jpeg, 3000, 2000), (codec.EncodedFormat, codec.Info.Width, codec.Info.Height));
+        using var letta = SKBitmap.Decode(jpeg);
+        Assert.Equal("RVBN", Colori(letta));
+        await Assert.ThrowsAsync<FileNonLeggibile>(() => Isolata.InJpeg("image/webp", new MemoryStream([.. "RIFF"u8, .. new byte[50]]), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Di_un_pdf_si_vede_la_prima_pagina()
     {

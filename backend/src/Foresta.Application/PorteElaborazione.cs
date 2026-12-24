@@ -27,8 +27,24 @@ public sealed class FileNonLeggibile(ErroreElaborazione errore) : Exception(erro
     public ErroreElaborazione Errore { get; } = errore;
 }
 
-/// <summary>Un servizio esterno non risponde o rifiuta per troppe richieste, senza aver fatto pagare: si riprova più tardi.</summary>
-public sealed class ServizioNonDisponibile(Exception? causa = null) : Exception("servizio_non_disponibile", causa);
+/// <summary>Un servizio esterno non risponde o rifiuta la richiesta: si riprova più tardi.</summary>
+public sealed class ServizioNonDisponibile(Exception? causa = null) : Exception("servizio_non_disponibile", causa)
+{
+    /// <summary>Codice per i log, per esempio `http_429`. Mai testo del servizio, che può citare il documento.</summary>
+    public string? Motivo { get; init; }
+
+    /// <summary>Quanto chiede di aspettare il servizio.</summary>
+    public TimeSpan? Attesa { get; init; }
+
+    /// <summary>Il lavoro può essere già stato fatto e fatturato: la stima resta contata nel tetto.</summary>
+    public bool ForsePagato { get; init; }
+}
+
+/// <summary>Il filtro dei contenuti del fornitore, o il modello stesso, ha rifiutato. Riprovare costerebbe senza cambiare l'esito.</summary>
+public sealed class RichiestaRifiutata(long costo) : Exception("richiesta_rifiutata")
+{
+    public long Costo { get; } = costo;
+}
 
 /// <summary>Il modello non ha rispettato lo schema: la risposta si butta intera.</summary>
 public sealed class RispostaNonValida(string motivo) : Exception(motivo);
@@ -73,6 +89,14 @@ public interface IAnteprime
     Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla);
 }
 
+/// <summary>Per i servizi che non leggono il formato originale.</summary>
+public interface IConversioneImmagini
+{
+    /// <returns>Un JPEG abbastanza grande da leggerne il testo, senza i metadati dell'originale.</returns>
+    /// <exception cref="FileNonLeggibile" />
+    Task<byte[]> InJpeg(string mime, Stream file, CancellationToken annulla);
+}
+
 public sealed record TestoRiconosciuto(IReadOnlyList<PaginaTesto> Pagine, long Costo);
 
 /// <summary>OCR di immagini e PDF scansionati. Le conversioni di formato spettano a chi lo realizza.</summary>
@@ -98,6 +122,21 @@ public interface IDescrizioneImmagini
     Task<Descrizione> Descrivi(string mime, Stream file, CancellationToken annulla);
 }
 
+/// <param name="Inizio">Dall'inizio della registrazione.</param>
+public sealed record BranoAudio(TimeSpan Inizio, string Testo);
+
+public sealed record Trascrizione(IReadOnlyList<BranoAudio> Brani, TimeSpan Durata, long Costo);
+
+/// <summary>Audio in italiano (SPEC 8.2). L'elaborazione la userà dalla fase 4: prima gli audio si archiviano senza testo.</summary>
+public interface ITrascrizione
+{
+    long Stima(TimeSpan durata);
+
+    /// <exception cref="FileNonLeggibile" />
+    /// <exception cref="ServizioNonDisponibile" />
+    Task<Trascrizione> Trascrivi(string mime, Stream file, CancellationToken annulla);
+}
+
 public sealed record MembroNoto(string Id, string Nome, IReadOnlyList<string> Soprannomi);
 
 public sealed record AreaNota(string Id, string Nome);
@@ -121,5 +160,6 @@ public interface ICatalogatore
     long Stima(RichiestaCatalogo richiesta);
 
     /// <exception cref="ServizioNonDisponibile" />
+    /// <exception cref="RichiestaRifiutata" />
     Task<RispostaModello> Cataloga(RichiestaCatalogo richiesta, CancellationToken annulla);
 }

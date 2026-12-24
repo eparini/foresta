@@ -32,6 +32,12 @@ public sealed record LimitiLettura
     /// <summary>Qualità JPEG dell'anteprima, da 0 a 100.</summary>
     public int QualitaAnteprima { get; init; } = 80;
 
+    /// <summary>Lato più lungo di un'immagine convertita per l'OCR: un A4 a più di 300 punti per pollice.</summary>
+    public int LatoConversione { get; init; } = 4096;
+
+    /// <summary>Qualità JPEG di un'immagine convertita per l'OCR.</summary>
+    public int QualitaConversione { get; init; } = 92;
+
     /// <summary>Pixel dichiarati da un'immagine: basta per i telefoni da 200 megapixel. Oltre, niente anteprima.</summary>
     public long PixelImmagine { get; init; } = 210_000_000;
 

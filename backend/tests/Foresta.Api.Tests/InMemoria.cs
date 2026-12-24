@@ -429,13 +429,16 @@ internal sealed class OcrFragile(IRiconoscimentoTesto vero) : IRiconoscimentoTes
 
     public Func<Task>? Durante { get; set; }
 
+    public Func<TestoRiconosciuto, TestoRiconosciuto>? Cambia { get; set; }
+
     public long Stima(int pagine) => vero.Stima(pagine);
 
     public async Task<TestoRiconosciuto> Riconosci(string mime, Stream file, IReadOnlyList<int>? pagine, CancellationToken annulla)
     {
         Chiamate++;
         await (Durante?.Invoke() ?? Task.CompletedTask);
-        return Guasto is null ? await vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
+        var letto = Guasto is null ? await vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
+        return Cambia?.Invoke(letto) ?? letto;
     }
 }
 

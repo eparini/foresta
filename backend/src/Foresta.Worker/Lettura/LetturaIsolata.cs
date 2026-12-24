@@ -11,10 +11,11 @@ namespace Foresta.Worker.Lettura;
 /// possono esaurire lo stack o la memoria, e in .NET questo termina il processo senza rimedio: qui
 /// termina solo il figlio e il file risulta illeggibile. Il figlio non eredita la configurazione del worker.
 /// </summary>
-public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnteprime
+public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnteprime, IConversioneImmagini
 {
     internal const string LeggiTesto = "leggi-testo";
     internal const string CreaAnteprima = "crea-anteprima";
+    internal const string ConvertiImmagine = "converti-immagine";
 
     /// <summary>
     /// Primo byte scritto dal figlio, prima di aprire il file. Se non arriva il problema è di questo
@@ -36,6 +37,8 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
     /// <summary>Un'anteprima vera sta sotto il megabyte.</summary>
     private const int MassimaAnteprima = 8 * 1024 * 1024;
 
+    private const int MassimaConversione = 32 * 1024 * 1024;
+
     private static readonly TimeSpan MassimaPartenza = TimeSpan.FromSeconds(30);
 
     private static readonly JsonSerializerOptions Formato = JsonSerializerOptions.Web;
@@ -46,9 +49,13 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
         return JsonSerializer.Deserialize<TestoLocale>(letto, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
     }
 
-    public async Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla)
+    public Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla) => Jpeg(CreaAnteprima, mime, file, MassimaAnteprima, annulla);
+
+    public Task<byte[]> InJpeg(string mime, Stream file, CancellationToken annulla) => Jpeg(ConvertiImmagine, mime, file, MassimaConversione, annulla);
+
+    private async Task<byte[]> Jpeg(string comando, string mime, Stream file, int massimo, CancellationToken annulla)
     {
-        var jpeg = await Esegui(CreaAnteprima, mime, file, MassimaAnteprima, annulla);
+        var jpeg = await Esegui(comando, mime, file, massimo, annulla);
         return jpeg is [0xFF, 0xD8, 0xFF, ..] ? jpeg : throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
     }
 
@@ -94,7 +101,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
         }
     }
 
-    /// <summary>Lato figlio: file da standard input, testo in JSON, o anteprima in JPEG, su standard output.</summary>
+    /// <summary>Lato figlio: file da standard input, testo in JSON, o immagine in JPEG, su standard output.</summary>
     internal static async Task<int> Figlio(string comando, string mime, int padre, TimeSpan massimo, long byteMassimi)
     {
         var limiti = new LimitiLettura();
@@ -105,8 +112,9 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
         try
         {
             await using var ingresso = Console.OpenStandardInput();
-            if (comando == CreaAnteprima)
+            if (comando is CreaAnteprima or ConvertiImmagine)
             {
+                limiti = comando == CreaAnteprima ? limiti : limiti with { LatoAnteprima = limiti.LatoConversione, QualitaAnteprima = limiti.QualitaConversione };
                 using var dati = new MemoryStream();
                 await ingresso.CopyToAsync(dati);
                 await uscita.WriteAsync(CreatoreAnteprima.Crea(mime, dati.ToArray(), limiti));
@@ -121,7 +129,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
         {
             return e.Errore == ErroreElaborazione.FileProtetto ? UscitaProtetto : UscitaIlleggibile;
         }
-        catch (Exception) when (comando == CreaAnteprima)
+        catch (Exception) when (comando is CreaAnteprima or ConvertiImmagine)
         {
             return UscitaIlleggibile;
         }

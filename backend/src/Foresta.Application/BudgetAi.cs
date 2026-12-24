@@ -30,9 +30,14 @@ public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impost
         {
             risultato = await chiamata();
         }
-        catch (ServizioNonDisponibile)
+        catch (ServizioNonDisponibile e) when (!e.ForsePagato)
         {
             await Registra(famigliaId, giorno, -stima, controlla: false, CancellationToken.None);
+            throw;
+        }
+        catch (RichiestaRifiutata e)
+        {
+            await Registra(famigliaId, giorno, e.Costo - stima, controlla: false, CancellationToken.None);
             throw;
         }
 

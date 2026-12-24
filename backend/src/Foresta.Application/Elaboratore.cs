@@ -55,6 +55,9 @@ public sealed class Elaboratore(
     /// <summary>Anche un utente che corregge aggiorna il contenuto: perdere una catalogazione pagata per un conflitto sarebbe uno spreco.</summary>
     private const int RipetizioniSalvataggio = 10;
 
+    /// <summary>[A] Un servizio che chiede di aspettare di più si riprova comunque.</summary>
+    private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
+
     private static readonly JsonSerializerOptions FormatoTesto = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false) },
@@ -121,6 +124,11 @@ public sealed class Elaboratore(
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso));
             return new EsitoLavoro(TipoEsito.Fallito, Causa: e.Message, Costo: spesa.Totale);
         }
+        catch (RichiestaRifiutata)
+        {
+            await Aggiorna(lavoro, presa, c => c.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso));
+            return new EsitoLavoro(TipoEsito.Fallito, Causa: nameof(RichiestaRifiutata), Costo: spesa.Totale);
+        }
         catch (Exception) when (annulla.IsCancellationRequested)
         {
             // Il worker si sta spegnendo: un altro può riprendere subito.
@@ -130,11 +138,13 @@ public sealed class Elaboratore(
         catch (Exception e)
         {
             var tentativi = preso.Elaborazione.TentativiInvio;
-            var causa = e.GetType().Name;
+            var servizio = e as ServizioNonDisponibile;
+            var causa = servizio?.Motivo is { } motivo ? $"{e.GetType().Name} {motivo}" : e.GetType().Name;
             if (tentativi < impostazioni.Tentativi)
             {
                 await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: true, null, Adesso));
-                return new EsitoLavoro(TipoEsito.DaRiprovare, impostazioni.Attesa(tentativi), causa, spesa.Totale);
+                var attesa = TimeSpan.FromTicks(Math.Max(impostazioni.Attesa(tentativi).Ticks, Math.Min(servizio?.Attesa?.Ticks ?? 0, MassimaAttesa.Ticks)));
+                return new EsitoLavoro(TipoEsito.DaRiprovare, attesa, causa, spesa.Totale);
             }
 
             // La lettura dei file ha un suo limite di tempo: se scade quello generale non ha risposto un servizio.
@@ -319,10 +329,12 @@ public sealed class Elaboratore(
             await using var originale = await Originale(contenuto, annulla);
             return await ocr.Riconosci(mime, originale, pagine, annulla);
         }, r => r.Costo, annulla);
+        // Il piano gratuito di un servizio può leggere solo le prime pagine, senza dirlo.
+        var lette = riconosciuto.Pagine.Where(p => pagine.Contains(p.Numero)).ToList();
         return locale with
         {
-            Incompleto = locale.Incompleto || pagine.Count < locale.DaRiconoscere.Count,
-            Pagine = [.. locale.Pagine.Where(p => !pagine.Contains(p.Numero)).Concat(riconosciuto.Pagine.Where(p => pagine.Contains(p.Numero))).OrderBy(p => p.Numero)],
+            Incompleto = locale.Incompleto || lette.Count < locale.DaRiconoscere.Count,
+            Pagine = [.. locale.Pagine.Where(p => !pagine.Contains(p.Numero)).Concat(lette).OrderBy(p => p.Numero)],
         };
     }
 
@@ -343,9 +355,17 @@ public sealed class Elaboratore(
     private async Task<T> Spendi<T>(Contenuto contenuto, Spesa spesa, long stima, Func<Task<T>> chiamata, Func<T, long> costo, CancellationToken annulla)
     {
         await AncoraMio(new LavoroContenuto(contenuto.FamigliaId, contenuto.Id), contenuto.Elaborazione.Presa!, null);
-        var risultato = await budget.Spendi(contenuto.FamigliaId, stima, chiamata, costo, annulla);
-        spesa.Totale += costo(risultato);
-        return risultato;
+        try
+        {
+            var risultato = await budget.Spendi(contenuto.FamigliaId, stima, chiamata, costo, annulla);
+            spesa.Totale += costo(risultato);
+            return risultato;
+        }
+        catch (RichiestaRifiutata e)
+        {
+            spesa.Totale += e.Costo;
+            throw;
+        }
     }
 
     private async Task<RichiestaCatalogo> Richiesta(Contenuto contenuto, TestoEstratto testo, CancellationToken annulla)
