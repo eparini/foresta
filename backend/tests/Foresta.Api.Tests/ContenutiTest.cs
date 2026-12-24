@@ -698,6 +698,8 @@ public class ContenutiTest(Ambiente ambiente)
 
         foreach (var id in ids)
         {
+            // Nello stesso millisecondo varrebbe l'ordine degli identificativi.
+            ambiente.Orologio.Avanza(TimeSpan.FromMilliseconds(1));
             await anna.Ok(HttpMethod.Delete, $"{Contenuti}/{id}");
         }
 
