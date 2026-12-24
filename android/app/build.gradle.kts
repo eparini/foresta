@@ -23,7 +23,7 @@ android {
         versionName = "0.1.0"
         val clientId = providers.gradleProperty("foresta.googleServerClientId").get()
         buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"$clientId\"")
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "app.foresta.famiglia.Corridore"
     }
     buildFeatures {
         compose = true
