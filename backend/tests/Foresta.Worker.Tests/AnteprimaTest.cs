@@ -104,6 +104,18 @@ public class AnteprimaTest
         Assert.Equal((1280, 1280, "RVBN"), (letta.Width, letta.Height, Colori(letta)));
     }
 
+    [Theory] // Una foto arrivata a metà vale più di niente: la parte mancante non si inventa
+    [InlineData("image/jpeg", SKEncodedImageFormat.Jpeg)]
+    [InlineData("image/png", SKEncodedImageFormat.Png)]
+    public async Task Di_una_immagine_troncata_si_vede_la_parte_arrivata(string mime, SKEncodedImageFormat formato)
+    {
+        var intera = Documenti.Quadranti(1000, 1000, formato);
+        using var letta = SKBitmap.Decode(await Crea(mime, intera[..(intera.Length * 6 / 10)]));
+        Assert.Equal((1000, 1000), (letta.Width, letta.Height));
+        Assert.StartsWith("RV", Colori(letta));
+        Assert.DoesNotContain("BN", Colori(letta));
+    }
+
     [Fact]
     public async Task Un_pdf_smisurato_o_rovinato_non_fa_danni()
     {
