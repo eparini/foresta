@@ -26,29 +26,32 @@ class Operazioni(sessione: StateFlow<StatoSessione>) {
     /** Il primo è quello da mostrare. */
     val avvisi: StateFlow<List<AvvisoGenerale>> = _avvisi.asStateFlow()
 
-    /** Un segno per ogni modifica in corso nella sessione aperta. */
-    private val modifiche = mutableSetOf<Any>()
+    /** @property chiudeSessione la fine della sessione può essere proprio il suo esito. */
+    class Modifica(val chiudeSessione: Boolean)
+
+    /** Quelle in corso di cui si può ancora dire l'esito a chi le ha chieste. */
+    private val modifiche = mutableSetOf<Modifica>()
 
     init {
         ambito.launch {
             sessione.collect {
                 when (it) {
                     // Si dice subito, a chi c'è: quando la modifica finirà potrebbe essere entrato qualcun altro.
-                    is StatoSessione.Assente -> if (modifiche.isNotEmpty()) {
+                    is StatoSessione.Assente -> if (modifiche.removeAll { m -> !m.chiudeSessione }) segnala(INTERROTTA)
+                    StatoSessione.Aperta -> {
                         modifiche.clear()
-                        segnala(INTERROTTA)
+                        _avvisi.value = emptyList()
                     }
-                    StatoSessione.Aperta -> _avvisi.value = emptyList()
                     StatoSessione.DaLeggere -> Unit
                 }
             }
         }
     }
 
-    fun inizia(): Any = Any().also { modifiche += it }
+    fun inizia(chiudeSessione: Boolean) = Modifica(chiudeSessione).also { modifiche += it }
 
-    /** @return falso se la sessione in cui era iniziata è finita: chi c'era lo sa già. */
-    fun concludi(modifica: Any): Boolean = modifiche.remove(modifica)
+    /** @return falso se chi l'ha chiesta lo sa già, o se intanto è entrato qualcun altro. */
+    fun concludi(modifica: Modifica): Boolean = modifiche.remove(modifica)
 
     fun segnala(avviso: AvvisoGenerale) = _avvisi.update { if (avviso in it) it else it + avviso }
 

@@ -57,7 +57,7 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
     /**
      * @param continua l'azione arriva in fondo anche se la schermata si chiude, e allora un errore si
      * vede altrove. Falso se senza la schermata non ha senso.
-     * @param chiudeSessione la fine della sessione è ciò che si voleva, non un'interruzione.
+     * @param chiudeSessione la fine della sessione può essere l'esito voluto: l'interruzione si dice solo se l'azione fallisce.
      * @param rimedio per gli errori che la schermata sa trattare; restituisce vero se l'ha fatto.
      */
     protected fun esegui(
@@ -68,7 +68,7 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
     ) {
         if (_azione.value.inCorso) return
         _azione.value = StatoAzione(inCorso = true)
-        val modifica = if (continua && !chiudeSessione) operazioni.inizia() else null
+        val modifica = if (continua) operazioni.inizia(chiudeSessione) else null
         (if (continua) operazioni.ambito else viewModelScope).launch {
             var errore: ErroreForesta? = null
             try {

@@ -62,7 +62,10 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var offline = false
 
-    /** Quante delle prossime modifiche sono eseguite, ma con la risposta persa. */
+    /**
+     * Quante delle prossime modifiche sono eseguite, ma con la risposta persa. OkHttp ripete da solo
+     * una volta se la connessione era già aperta: perché l'app se ne accorga ne servono due.
+     */
     @Volatile
     var rispostePerse = 0
 
@@ -73,6 +76,11 @@ class BackendFinto : AutoCloseable {
     /** Lo stesso per le modifiche: il server le riceve, ma non le ha ancora eseguite. */
     @Volatile
     var modifiche = CountDownLatch(0)
+
+    /** Le modifiche ricevute, anche se non ancora eseguite. */
+    @Volatile
+    var inAttesa = 0
+        private set
 
     /** La sessione vera: ogni refresh token vale una volta, l'ultimo ruotato si può ripresentare. */
     private class SessioneFinta(var refresh: String, var precedente: String? = null, var accesso: String? = null)
@@ -88,7 +96,12 @@ class BackendFinto : AutoCloseable {
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.method == "GET") letture.await() else if ("auth/" !in request.url.encodedPath) modifiche.await()
+                if (request.method == "GET") {
+                    letture.await()
+                } else if ("auth/" !in request.url.encodedPath) {
+                    inAttesa++
+                    modifiche.await()
+                }
                 return synchronized(this@BackendFinto) { esito(request) }
             }
         }
@@ -119,7 +132,7 @@ class BackendFinto : AutoCloseable {
     fun foresta(deposito: DepositoToken) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
-        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).retryOnConnectionFailure(false).build(),
+        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).build(),
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {

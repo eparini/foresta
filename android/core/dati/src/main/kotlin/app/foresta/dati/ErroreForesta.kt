@@ -3,9 +3,6 @@ package app.foresta.dati
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Problema
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
 import kotlinx.serialization.SerializationException
 import retrofit2.Response
 
@@ -13,13 +10,9 @@ import retrofit2.Response
 sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     open val codice: CodiceErrore? get() = null
 
-    class ReteAssente(causa: IOException) : ErroreForesta(causa) {
-        /** Il server non è stato raggiunto: di sicuro non ha eseguito nulla. */
-        internal val nonPartita =
-            causa is ConnectException || causa is UnknownHostException || causa is NoRouteToHostException
-    }
+    class ReteAssente(causa: IOException) : ErroreForesta(causa)
 
-    /** Creazione di cui si è persa la risposta, anche al secondo tentativo: può esserci oppure no. */
+    /** Creazione di cui non si conosce l'esito, nemmeno dopo il secondo tentativo: può esserci oppure no. */
     class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
 
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
@@ -30,10 +23,21 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
 
     /** Risposta che non rispetta il contratto. */
     class Imprevisto(causa: Throwable) : ErroreForesta(causa)
+
+    /** Di sicuro questa richiesta non ha cambiato nulla sul server. */
+    internal val senzaEffetto: Boolean
+        get() = when (this) {
+            is ReteAssente -> cause is NonPartitaIO
+            is Rifiutato -> stato < 500 && stato != 408
+            is SessioneFinita -> true
+            is EsitoIncerto, is Imprevisto -> false
+        }
 }
 
 // OkHttp lascia passare dagli intercettori solo le IOException.
 internal class SessioneFinitaIO : IOException()
+
+internal class NonPartitaIO(causa: IOException) : IOException(causa)
 
 internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
 

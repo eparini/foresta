@@ -117,10 +117,11 @@ class ModelliTest {
         modello.nome.setTextAndPlaceCursorAtEnd(" Casa nostra ")
         modello.cambiaArea(AreeIniziali.areaMinusAuto, false)
         modello.scegliColore(ColorePersona.LILLA)
-        backend.rispostePerse = 2
+        backend.rispostePerse = Int.MAX_VALUE
         modello.crea()
         modello.fino()
         assertEquals(R.string.errore_esito_incerto, modello.azione.value.avviso)
+        backend.rispostePerse = 0
         // Anche dopo che Android ha chiuso e riaperto l'app.
         val ripreso = SavedStateHandle.createHandle(salvato.savedStateProvider().saveState(), null)
         val riaperto = CreaFamigliaModello(foresta, operazioni, google, ripreso, null)
@@ -129,7 +130,6 @@ class ModelliTest {
         riaperto.fino()
         assertNull(riaperto.azione.value.avviso)
         val inviate = creazioni("famiglia")
-        assertEquals(3, inviate.size)
         assertEquals(1, inviate.map { it.headers["Idempotency-Key"] }.toSet().size)
         val famiglia = foresta.lettura.value.dati!!.famiglia!!
         assertEquals("Casa nostra", famiglia.nome)
@@ -145,16 +145,17 @@ class ModelliTest {
         modello.scegliUso(false)
         modello.nome.setTextAndPlaceCursorAtEnd("Giulia")
         modello.soprannomi.setTextAndPlaceCursorAtEnd("Giuli, la piccola, , giuli")
-        backend.rispostePerse = 2
+        backend.rispostePerse = Int.MAX_VALUE
         modello.conferma()
         modello.fino()
+        backend.rispostePerse = 0
         modello.nome.setTextAndPlaceCursorAtEnd("Marco")
         modello.conferma()
         modello.fino()
         assertEquals(EsitoMembro.Aggiunto, modello.esito.value)
-        val (prima, ripetuta, seconda) = creazioni("famiglia/membri").map { it.headers["Idempotency-Key"] }
-        assertEquals(prima, ripetuta)
-        assertNotEquals(prima, seconda)
+        val chiavi = creazioni("famiglia/membri").map { it.headers["Idempotency-Key"] }
+        assertEquals("tutti i tentativi di Giulia, poi Marco", 1, chiavi.dropLast(1).toSet().size)
+        assertNotEquals(chiavi.first(), chiavi.last())
         assertEquals(listOf("Giuli", "la piccola"), backend.famiglia!!.membri.first { it.nome == "Marco" }.soprannomi)
     }
 
@@ -288,6 +289,13 @@ class ModelliTest {
         modello.fino()
         assertEquals(R.string.errore_ordine_aree, modello.azione.value.avviso)
         assertNull(modello.provvisorio.value)
+
+        // Trascinata sotto un'area che nel frattempo non è più attiva: non si indovina il posto.
+        val prima = ordine()
+        modello.ordina("area-salute", listOf("area-casa", "area-auto", "area-salute"))
+        modello.fino()
+        assertEquals(R.string.errore_ordine_aree, modello.azione.value.avviso)
+        assertEquals(prima, ordine())
     }
 
     @Test
@@ -428,7 +436,7 @@ class ModelliTest {
         val modello = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), null)
         modello.scegliUso(false)
         modello.nome.setTextAndPlaceCursorAtEnd("Giulia")
-        backend.rispostePerse = 1
+        backend.rispostePerse = 2
         modello.conferma()
         modello.fino()
         assertEquals(EsitoMembro.Aggiunto, modello.esito.value)
@@ -444,7 +452,7 @@ class ModelliTest {
         val modello = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), null)
         modello.scegliUso(false)
         modello.nome.setTextAndPlaceCursorAtEnd("Giulia")
-        backend.rispostePerse = 2
+        backend.rispostePerse = Int.MAX_VALUE
         modello.conferma()
         modello.fino()
         assertEquals(R.string.errore_esito_incerto, modello.azione.value.avviso)
@@ -507,18 +515,56 @@ class ModelliTest {
         assertEquals(listOf(secondo), operazioni.avvisi.value)
     }
 
-    @Test
-    fun `F-IMP-05 rimuovere se stessi riesce anche se la prima risposta si perde`() {
+    private fun entraConSara() {
         backend.conFamiglia(membro('S', "Sara", Colore.sole, Ruolo.amministratore))
         entra()
+    }
+
+    @Test
+    fun `F-IMP-05 un 401 non prova di essere usciti dalla famiglia`() {
+        entraConSara()
         val modello = MembroModello(foresta, operazioni, SavedStateHandle(), ulid('E'))
-        backend.rispostePerse = 1
+        backend.offline = true
         modello.rimuovi()
         modello.fino()
         assertEquals(R.string.errore_rete, modello.azione.value.avviso)
+        backend.offline = false
+        backend.revocaSessione()
         modello.rimuovi()
         modello.fino()
+        assertEquals(StatoSessione.Assente(true), foresta.statoSessione.value)
+        assertEquals(listOf(Operazioni.INTERROTTA), operazioni.avvisi.value)
+    }
+
+    @Test
+    fun `F-IMP-05 chi si rimuove legge solo che è uscito`() {
+        entraConSara()
+        MembroModello(foresta, operazioni, SavedStateHandle(), ulid('E')).apply { rimuovi() }.fino()
         assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
         assertEquals(listOf(AvvisoGenerale(R.string.uscito_testo, R.string.uscito_titolo)), operazioni.avvisi.value)
     }
+
+    /** Ema si rimuove, la risposta tarda, Ema esce ed entra qualcun altro. */
+    private fun rimozioneInRitardo(cadeLaRete: Boolean) {
+        entraConSara()
+        backend.modifiche = CountDownLatch(1)
+        val modello = MembroModello(foresta, operazioni, SavedStateHandle(), ulid('E'))
+        modello.rimuovi()
+        modello.davanti(false)
+        finche("richiesta arrivata") { backend.inAttesa > 0 }
+        ImpostazioniModello(foresta, operazioni, google).apply { esci() }.fino()
+        finche("uscita arrivata al server") { !backend.sessioneAperta }
+        runBlocking { foresta.accedi("token-inventato") }
+        backend.offline = cadeLaRete
+        backend.modifiche.countDown()
+        modello.fino()
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        assertTrue(operazioni.avvisi.value.isEmpty())
+    }
+
+    @Test
+    fun `F-IMP-05 la rimozione di chi è uscito non tocca chi entra dopo`() = rimozioneInRitardo(cadeLaRete = false)
+
+    @Test
+    fun `F-IMP-05 l'errore di chi è uscito non compare a chi entra dopo`() = rimozioneInRitardo(cadeLaRete = true)
 }

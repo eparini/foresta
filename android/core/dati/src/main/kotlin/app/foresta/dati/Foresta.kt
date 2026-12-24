@@ -97,7 +97,9 @@ class Foresta(
 
     // Una coda propria: le richieste ferme ad aspettare un rinnovo non devono togliergli il posto.
     private val autenticato = retrofit(
-        clientBase.newBuilder().dispatcher(Dispatcher()).addInterceptor(sessione).authenticator(sessione).build(),
+        clientBase.newBuilder().dispatcher(Dispatcher()).authenticator(sessione)
+            .addInterceptor(sessione).addInterceptor(Invio.controlla).addNetworkInterceptor(Invio.segna)
+            .build(),
     )
     private val accesso = autenticato.create<AccessoApi>()
     private val famiglie = autenticato.create<FamigliaApi>()
@@ -191,17 +193,12 @@ class Foresta(
     }
 
     private suspend fun rimuoviSeStesso(id: String) = aTurno { mio ->
-        try {
-            chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
-            withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) }
-        } catch (e: ErroreForesta.ReteAssente) {
-            mio.uscitaIncerta = true
-            throw e
-        } catch (e: ErroreForesta.SessioneFinita) {
-            // Al secondo tentativo vuol dire che il primo era arrivato.
-            if (!mio.uscitaIncerta) throw e
-            sessione.nonScaduta()
-        }
+        val mie = sessione.correnti()
+        richiedi(mio) // Le credenziali lette sono di questa sessione.
+        chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
+        // La risposta può arrivare quando è già entrato qualcun altro: la sua sessione non si tocca.
+        withContext(NonCancellable + Dispatchers.IO) { mie?.let { sessione.chiudi(scaduta = false, it) } }
+            ?: throw ErroreForesta.SessioneFinita()
     }
 
     suspend fun creaInvito(chiave: String, corpo: NuovoInvito): Invito = cambia { mio ->
@@ -282,22 +279,20 @@ class Foresta(
         throw e
     }
 
-    /** Se la risposta si perde riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
+    /** Se l'esito è ignoto riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
     private suspend fun <T> crea(mio: Turno, chiamata: suspend () -> Response<T>): T = try {
         chiamaERileggi(mio, chiamata)
-    } catch (prima: ErroreForesta.ReteAssente) {
+    } catch (prima: ErroreForesta) {
+        if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente) throw prima
         withContext(Dispatchers.IO) { delay(PAUSA) }
         richiedi(mio)
         try {
             chiamaERileggi(mio, chiamata)
         } catch (dopo: ErroreForesta) {
-            val certo = when (dopo) {
-                is ErroreForesta.ReteAssente -> prima.nonPartita && dopo.nonPartita
-                is ErroreForesta.Rifiutato -> prima.nonPartita || dopo.stato < 500
-                is ErroreForesta.SessioneFinita -> true
-                else -> prima.nonPartita
-            }
-            if (certo) throw dopo
+            // Con la stessa chiave un rifiuto vale anche per il primo tentativo, tranne un 429: non l'ha guardata.
+            val chiarito = dopo.senzaEffetto &&
+                (prima.senzaEffetto || dopo !is ErroreForesta.ReteAssente && (dopo as? ErroreForesta.Rifiutato)?.stato != 429)
+            if (chiarito) throw dopo
             rileggiDopo(mio)
             throw ErroreForesta.EsitoIncerto(dopo)
         }
@@ -378,9 +373,6 @@ private class Turno {
     /** Quante modifiche sono finite. */
     @Volatile
     var versione = 0
-
-    /** Si è chiesto di uscire dalla famiglia, ma la risposta si è persa. */
-    var uscitaIncerta = false
 
     /**
      * Per ogni risorsa, gli etag vecchi che valgono come quello attuale: da allora sono cambiate solo

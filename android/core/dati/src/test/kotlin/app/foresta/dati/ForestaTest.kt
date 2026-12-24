@@ -21,6 +21,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -62,6 +63,8 @@ private fun json(corpo: String, stato: Int = 200) =
 private fun problema(stato: Int, codice: String) = MockResponse.Builder().code(stato)
     .addHeader("Content-Type", "application/problem+json")
     .body("""{"title":"x","status":$stato,"codice":"$codice"}""").build()
+
+private val caduta = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
 
 /** Server con la rotazione vera: ogni token vale una volta sola. */
 class ForestaTest {
@@ -283,8 +286,8 @@ class ForestaTest {
     @Test
     fun `una pagina di errore che non e un problema diventa un errore del server`() = runBlocking {
         foresta.avvia()
-        altre["POST famiglia/membri"] = { MockResponse.Builder().code(502).body("<html>").build() }
-        val errore = errore { foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo)) }
+        altre["PATCH famiglia/membri/$MEMBRO"] = { MockResponse.Builder().code(502).body("<html>").build() }
+        val errore = errore { foresta.modificaMembro(MEMBRO, "\"1\"", ModificaMembro(nome = "Emanuela")) }
         assertEquals(CodiceErrore.errore_interno, errore.codice)
         assertEquals(502, (errore as ErroreForesta.Rifiutato).stato)
     }
@@ -449,5 +452,89 @@ class ForestaTest {
         foresta.rimuoviMembro(MEMBRO)
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
         assertNull(deposito.token)
+    }
+
+    /** Le risposte, nell'ordine, a ogni tentativo della stessa creazione; l'ultima si ripete. */
+    private fun creando(vararg risposte: MockResponse): ErroreForesta? = runBlocking {
+        val restanti = ArrayDeque(risposte.toList())
+        altre["POST famiglia/membri"] = { synchronized(restanti) { if (restanti.size > 1) restanti.removeFirst() else restanti.first() } }
+        try {
+            foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo))
+            null
+        } catch (e: ErroreForesta) {
+            e
+        }
+    }
+
+    @Test
+    fun `F-NUC-07 di una creazione si dice che non e riuscita solo se e sicuro`() {
+        runBlocking { foresta.avvia() }
+        val html = MockResponse.Builder().code(504).body("<html>").build()
+        val troppe = problema(429, "troppe_richieste")
+        assertNull(creando(html, json(membro("Giulia", 1), 201)))
+        assertTrue(creando(html) is ErroreForesta.EsitoIncerto)
+        assertTrue("un 429 non toglie il dubbio", creando(html, troppe) is ErroreForesta.EsitoIncerto)
+        assertEquals(CodiceErrore.troppe_richieste, creando(troppe)?.codice)
+        assertEquals(CodiceErrore.gia_presente, creando(html, problema(409, "gia_presente"))?.codice)
+    }
+
+    @Test
+    fun `F-NUC-07 se la rete sparisce dopo l'invio il dubbio resta`() {
+        runBlocking {
+            foresta.avvia()
+            foresta.aggiorna()
+        }
+        // OkHttp ripete da solo, e il suo ultimo errore dice soltanto che non si e collegato.
+        altre["POST famiglia/membri"] = {
+            Thread { server.close() }.start()
+            Thread.sleep(300)
+            caduta
+        }
+        assertTrue(errore() is ErroreForesta.EsitoIncerto)
+    }
+
+    private fun errore() = runBlocking { errore { foresta.creaMembro("chiave-di-prova-0001", NuovoMembro("Giulia", Colore.petalo)) } }
+
+    @Test
+    fun `senza rete la creazione non e partita`() {
+        // Nessuna connessione resta aperta: su una gia aperta la richiesta potrebbe essere partita.
+        altre["POST auth/google"] = { json(sessione()).newBuilder().addHeader("Connection", "close").build() }
+        runBlocking { foresta.accedi("token-google") }
+        server.close()
+        assertTrue(errore() is ErroreForesta.ReteAssente)
+    }
+
+    @Test
+    fun `F-IMP-05 un 401 dopo una rimozione mai partita e una sessione scaduta`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        generazione++ // Il server ha ruotato, ma l'app non lo sapra.
+        altre["POST auth/rinnova"] = { caduta }
+        assertTrue(errore { foresta.rimuoviMembro(MEMBRO) } is ErroreForesta.ReteAssente)
+        altre.clear()
+        assertTrue(errore { foresta.rimuoviMembro(MEMBRO) } is ErroreForesta.SessioneFinita)
+        assertEquals(StatoSessione.Assente(scaduta = true), foresta.statoSessione.value)
+    }
+
+    @Test
+    fun `F-IMP-05 la risposta a chi si e rimosso non chiude la sessione di chi entra dopo`() = runBlocking {
+        foresta.avvia()
+        foresta.aggiorna()
+        val arrivata = CountDownLatch(1)
+        val libera = CountDownLatch(1)
+        altre["DELETE famiglia/membri/$MEMBRO"] = {
+            arrivata.countDown()
+            libera.await(10, TimeUnit.SECONDS)
+            MockResponse.Builder().code(204).build()
+        }
+        val rimozione = async(Dispatchers.IO) { errore { foresta.rimuoviMembro(MEMBRO) } }
+        assertTrue(arrivata.await(5, TimeUnit.SECONDS))
+        foresta.esci()
+        foresta.accedi("token-google")
+        val scritto = deposito.token
+        libera.countDown()
+        assertTrue(rimozione.await() is ErroreForesta.SessioneFinita)
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        assertEquals(scritto, deposito.token)
     }
 }
