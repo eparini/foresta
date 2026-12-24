@@ -71,4 +71,20 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew assembleDebug testDebugUnitTest lintDebug
+      - run: |
+          set -o pipefail
+          ./gradlew assembleDebug testDebugUnitTest lintDebug --continue 2>&1 | tee "$RUNNER_TEMP/gradle.txt"
+      # Le annotazioni dicono cosa è fallito senza aprire i log.
+      - if: failure()
+        run: |
+          python3 - <<'FINE'
+          import glob, os, xml.etree.ElementTree as X
+          def annota(titolo, testo):
+              print(f"::error title={titolo}::" + testo[:1500].replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          for f in glob.glob("**/build/test-results/**/*.xml", recursive=True):
+              for caso in X.parse(f).iter("testcase"):
+                  for errore in caso.findall("failure"):
+                      annota(f"{caso.get('classname').split('.')[-1]}.{caso.get('name')}".replace(",", " ").replace(":", " "), errore.text or "")
+          righe = open(os.environ["RUNNER_TEMP"] + "/gradle.txt", encoding="utf-8").read()
+          annota("Gradle", righe[righe.find("FAILURE:"):] if "FAILURE:" in righe else righe[-1500:])
+          FINE
