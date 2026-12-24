@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -108,6 +108,33 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
         (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Id != escluso && c.File?.Sha256 == sha256
             && (c.Stato != StatoContenuto.InCaricamento || (c.CreatoDa == lettore && c.CaricamentoScadeIl > adesso))))
             .Select(d => d.Valore.Id).Order(StringComparer.Ordinal).FirstOrDefault();
+
+    public async Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => ids.Contains(c.Id))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Conversazione>> Conversazioni(string membroId, string? dopo, int massimo, CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(k => k.Partizione == membroId, c => !c.Eliminata && c.Messaggi > 0 && (dopo is null || string.CompareOrdinal(c.Ordine, dopo) < 0)))
+            .Select(d => d.Valore).OrderByDescending(c => c.Ordine, StringComparer.Ordinal).Take(massimo)];
+
+    public async Task<IReadOnlyList<MessaggioChat>> Messaggi(string membroId, string conversazioneId, int? prima, int massimo, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && (prima is null || m.Numero < prima)))
+            .Select(d => d.Valore).OrderByDescending(m => m.Numero).Take(massimo)];
+
+    public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<string>> IdConversazioni(string membroId, CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(_ => true, c => c.Eliminata)).Select(d => (d.Valore.MembroId, d.Valore.Id))];
+
+    public async Task<IReadOnlyList<(string FamigliaId, string MembroId)>> Proprietari(CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId))
+            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
 
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Id(k => k.Partizione == famigliaId, c => c.PersoneIds.Contains(membroId));
@@ -249,6 +276,74 @@ internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile 
 
     public async Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
         [.. InPiu, .. await vero.ConParola(famigliaId, parola, annulla)];
+}
+
+/// <summary>Il modello simulato della chat, a cui si può far dire e fare altro.</summary>
+internal sealed class ChatFragile(IModelloChat vero) : IModelloChat
+{
+    private int chiamate;
+
+    /// <summary>Quante volte si è pagato.</summary>
+    public int Chiamate => chiamate;
+
+    public ConcurrentQueue<RichiestaChat> Richieste { get; } = [];
+
+    public bool Spenta { get; set; }
+
+    /// <summary>Prima di rispondere. Riceve il numero della chiamata, da uno.</summary>
+    public Func<int, CancellationToken, Task>? Durante { get; set; }
+
+    /// <summary>Al posto del simulatore: il JSON della risposta oppure le chiamate a strumenti. Nullo per lasciar fare a lui.</summary>
+    public Func<int, (string Json, ChiamataStrumento[] Chiamate)?>? Copione { get; set; }
+
+    public bool Disponibile => !Spenta;
+
+    public string Modello => vero.Modello;
+
+    public string VersionePrompt => vero.VersionePrompt;
+
+    public long Token(RichiestaChat richiesta) => vero.Token(richiesta);
+
+    public long Stima(RichiestaChat richiesta) => vero.Stima(richiesta);
+
+    public async Task<EsitoModelloChat> Rispondi(RichiestaChat richiesta, Action<string> pezzo, CancellationToken annulla)
+    {
+        // I turni sono un elenco che cresce: qui serve com'è adesso.
+        Richieste.Enqueue(richiesta with { Turni = [.. richiesta.Turni] });
+        var numero = Interlocked.Increment(ref chiamate);
+        await (Durante?.Invoke(numero, annulla) ?? Task.CompletedTask);
+        if (Copione?.Invoke(numero) is not { } scritta)
+        {
+            return await vero.Rispondi(richiesta, pezzo, annulla);
+        }
+
+        foreach (var parte in scritta.Json.Chunk(5))
+        {
+            pezzo(new string(parte));
+        }
+
+        return new EsitoModelloChat(scritta.Json, scritta.Chiamate, 1000, 1000);
+    }
+}
+
+internal sealed class RegistroLog : Microsoft.Extensions.Logging.ILoggerProvider, Microsoft.Extensions.Logging.ILogger
+{
+    public ConcurrentQueue<string> Righe { get; } = [];
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Righe.Enqueue($"{formatter(state, exception)} {exception}");
+
+    public void Dispose()
+    {
+        // Niente da liberare.
+    }
 }
 
 internal sealed class VettoriFragili(IVettori veri) : IVettori

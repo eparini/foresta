@@ -48,6 +48,12 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 
     public int AccessiAlMinuto { get; init; } = 100_000;
 
+    /// <summary>Configurazione solo di questo ambiente.</summary>
+    public IReadOnlyDictionary<string, string> Valori { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Tutto ciò che si scrive nei log.</summary>
+    internal RegistroLog Log { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Prova");
@@ -59,8 +65,17 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cosmos:Database", Database);
         builder.UseSetting("File:Contenitore", Database);
         builder.UseSetting("Code:Nome", CodaPropria ?? Database);
+
+        // Qui non è Development: i simulati li mette AggiungiWorker.
+        builder.UseSetting("Ai:Fornitore", "nessuno");
+        foreach (var (nome, valore) in Valori)
+        {
+            builder.UseSetting(nome, valore);
+        }
+
         builder.ConfigureTestServices(servizi =>
         {
+            servizi.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(Log);
             servizi.AddSingleton<TimeProvider>(Orologio);
             servizi.AddSingleton<IVerificaGoogle, GoogleFinto>();
             servizi.AddSingleton(s => new Impostazioni
@@ -87,6 +102,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(fragile);
                 servizi.AddSingleton<IArchivioFrammenti>(new FrammentiFragile(new FrammentiInMemoria(), fragile));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
+                servizi.AddSingleton<IRicercaConversazioni>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
                 servizi.AddSingleton<ICodaLavori>(coda);
@@ -134,13 +150,14 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             ["Cosmos:Endpoint"] = "http://localhost",
             ["File:Endpoint"] = "http://localhost",
             ["Code:Endpoint"] = "http://localhost",
+            ["Ai:Simulato:PausaMs"] = "0",
         }).Build();
-        servizi.AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione);
+        servizi.AggiungiAiChat(configurazione, "Development").AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione);
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
         servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));
         servizi.AddSingleton<IVettori>(new VettoriFragili(Simulato<IVettori>()));
-        servizi.AddSingleton<Ricerca>();
+        servizi.AddSingleton<IModelloChat>(new ChatFragile(Simulato<IModelloChat>()));
 
         T Simulato<T>() => (T)servizi.Last(s => s.ServiceType == typeof(T)).ImplementationInstance!;
     }
@@ -154,6 +171,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
 
     internal DescrizioneFragile Descrizione => (DescrizioneFragile)Services.GetRequiredService<IDescrizioneImmagini>();
+
+    internal ChatFragile Chat => (ChatFragile)Services.GetRequiredService<IModelloChat>();
 
     internal VettoriFragili Vettori => (VettoriFragili)Services.GetRequiredService<IVettori>();
 
@@ -253,7 +272,8 @@ public sealed class Persona(HttpClient client, string email)
     }
 
     public async Task<HttpResponseMessage> Invia(
-        HttpMethod metodo, string percorso, object? corpo = null, string? chiave = null, string? etag = null)
+        HttpMethod metodo, string percorso, object? corpo = null, string? chiave = null, string? etag = null,
+        HttpCompletionOption fino = HttpCompletionOption.ResponseContentRead)
     {
         var richiesta = new HttpRequestMessage(metodo, percorso)
         {
@@ -269,7 +289,7 @@ public sealed class Persona(HttpClient client, string email)
             richiesta.Headers.TryAddWithoutValidation("If-Match", etag);
         }
 
-        return await client.SendAsync(richiesta, Annulla);
+        return await client.SendAsync(richiesta, fino, Annulla);
     }
 
     public async Task<JsonObject> Ok(HttpMethod metodo, string percorso, object? corpo = null, string? chiave = null, string? etag = null)

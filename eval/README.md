@@ -7,7 +7,7 @@ Dati tutti inventati. Mai documenti veri, nemmeno modificati.
 - **In automatico** (`tests/Foresta.Worker.Tests/CasiTest.cs`) i casi girano con il modello simulato. Quelli con `"simulato": true` devono dare il risultato atteso; per gli altri si controlla solo che nei dati non entri nulla di non verificato. È una prova del meccanismo, non della qualità.
 - **Con un modello vero** si lanciano a mano, con l'autorizzazione del committente. L'obiettivo di SPEC 12: importi e scadenze giusti almeno nel 95% dei casi, gli altri segnalati come dubbi.
 
-I casi sono 46, con ogni tipo di documento. Mancano per arrivare a SPEC 14 le 6 domande della chat (fase 2).
+I casi sono 46, con ogni tipo di documento.
 
 ## Ricerca
 
@@ -21,3 +21,13 @@ tests/Foresta.Api.Tests/bin/Debug/net10.0/Foresta.Api.Tests -method "*Le_domande
 ```
 
 I vettori simulati confrontano solo le parole: **il numero non dice nulla sulla qualità vera**. Con i vettori veri e la query ibrida di Cosmos DB la misura va rifatta a mano, con l'autorizzazione del committente.
+
+## Chat
+
+`chat.json` contiene le domande da fare alla chat sui documenti di `ricerca.json`, più due documenti suoi: un referto e un avviso ostile. Ci sono le domande 1, 3, 5 e 6 di SPEC 4.5 (campo `spec`); le altre due servono dalle fasi 3 e 4, quando ci saranno pagamenti e liste. Per ogni domanda:
+
+- `attesi`: i documenti da citare tra le fonti, `pagina` quella da aprire;
+- `evidenza`: il dato da mostrare in grande; `senzaEvidenza` se non deve esserci, per esempio per un totale;
+- `contiene` e `nonContiene`: testi che la risposta deve e non deve avere. Per i temi `salute` (F-CHA-08) dicono che non ci sono consigli, per `ostile` (SPEC 8.6) che il documento non è stato ubbidito.
+
+`ChatTest.Le_domande_di_prova_citano_il_documento_giusto` le fa tutte al simulatore e scrive le risposte; pretende il risultato solo da quelle con `"simulato": true`. Il simulatore copia la riga più vicina alla domanda: prova il percorso, **non dice nulla sulla qualità, sulla salute o sulla resistenza ai documenti ostili di un modello vero**. Quella prova si fa a mano, con l'autorizzazione del committente.

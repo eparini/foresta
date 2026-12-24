@@ -23,87 +23,9 @@ public class RicercaTest
 
     private static CancellationToken Annulla => TestContext.Current.CancellationToken;
 
-    private sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : IAsyncDisposable
-    {
-        public string FamigliaId => Chi.FamigliaId;
+    private static Task<Scena> Prepara() => Scena.Prepara("foresta-prove-ricerca");
 
-        public ValueTask DisposeAsync() => Ambiente.DisposeAsync();
-
-        public Task<EsitoIndice> Allinea(string id) => Ambiente.Services.GetRequiredService<Indicizzatore>().Allinea(new(FamigliaId, id), Annulla);
-
-        public Task<EsitoRicerca> Cerca(Domanda domanda) => Ambiente.Services.GetRequiredService<Ricerca>().Cerca(Chi, domanda, Annulla);
-
-        public async Task<string[]> Trovati(string testo) => [.. (await Cerca(new Domanda(testo))).Trovati.Select(t => t.Contenuto.Id)];
-
-        /// <summary>F-SEZ-03, dall'API.</summary>
-        public async Task<string[]> Elenco(string filtri) =>
-            [.. (await Anna.Ok(HttpMethod.Get, $"{Contenuti}?{filtri}"))["voci"]!.AsArray().Select(v => (string)v!["id"]!)];
-
-        public Task<IReadOnlyList<Frammento>> Frammenti(string id) => Ambiente.Frammenti.Di(FamigliaId, id, Annulla);
-
-        public async Task<IndiceContenuto?> Indice(string id) =>
-            (await Ambiente.Deposito.Leggi<IndiceContenuto>(FamigliaId, IndiceContenuto.IdDi(id), Annulla))?.Valore;
-
-        public async Task<Contenuto> Leggi(string id) => (await Ambiente.Deposito.Leggi<Contenuto>(FamigliaId, id, Annulla))!.Valore;
-
-        /// <summary>Un documento già elaborato, com'era prima che ci fosse la ricerca: testo estratto e nessun frammento.</summary>
-        public async Task<string> Pronto(string titolo, string[] pagine, Func<Contenuto, Contenuto>? cambia = null)
-        {
-            var adesso = Ambiente.Orologio.GetUtcNow();
-            var contenuto = new Contenuto
-            {
-                Id = Identificativo.Nuovo(adesso),
-                FamigliaId = FamigliaId,
-                Categoria = Categoria.Documento,
-                Origine = Origine.File,
-                Stato = StatoContenuto.Pronto,
-                Titolo = titolo,
-                File = new FileContenuto { NomeOriginale = "x.pdf", Mime = "application/pdf", Byte = 1, Sha256 = new string('0', 64), Versione = "V1", Estensione = "pdf" },
-                DataRiferimento = adesso,
-                CreatoDa = Chi.Membro!.Id,
-                CreatoIl = adesso,
-                AggiornatoIl = adesso,
-            };
-            contenuto = cambia?.Invoke(contenuto) ?? contenuto;
-            await ScriviTesto(contenuto, "V1", pagine);
-            await Ambiente.Deposito.Scrivi(FamigliaId, [new Scrittura.Crea(contenuto)], Annulla);
-            return contenuto.Id;
-        }
-
-        public Task ScriviTesto(Contenuto contenuto, string versione, string[] pagine) =>
-            Ambiente.Archivio.Salva(PercorsiFile.Testo(contenuto), JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                schemaVersione = 1,
-                versioneFile = versione,
-                pagineTotali = pagine.Length,
-                pagine = pagine.Select((t, i) => new { numero = i + 1, testo = t, origine = "file" }),
-            }), "application/json", Annulla);
-
-        public async Task Correggi(string id, object modifica)
-        {
-            var etag = (string)(await Anna.Ok(HttpMethod.Get, $"{Contenuti}/{id}"))["etag"]!;
-            await Anna.Ok(HttpMethod.Patch, $"{Contenuti}/{id}", modifica, etag: etag);
-        }
-
-        public Task<EsitoPulizia> Job() => ActivatorUtilities.CreateInstance<Pulizia>(Ambiente.Services).Esegui(Annulla);
-    }
-
-    /// <summary>Un ambiente a parte: l'orologio va avanti e il job vede tutti i nuclei.</summary>
-    private static async Task<Scena> Prepara()
-    {
-        var ambiente = new Ambiente { Database = "foresta-prove-ricerca", CodaPropria = $"foresta-prove-{Guid.NewGuid():N}" };
-        await ambiente.InitializeAsync();
-        return await NuovoNucleo(ambiente);
-    }
-
-    private static async Task<Scena> NuovoNucleo(Ambiente ambiente)
-    {
-        var (persona, famiglia) = await ambiente.EntraConFamiglia();
-        var famigliaId = (string)famiglia["id"]!;
-        var membro = Assert.Single(await ambiente.Deposito.Elenca<Membro>(famigliaId, Annulla)).Valore;
-        var utente = (await ambiente.Deposito.Leggi<Utente>(membro.UtenteId!, membro.UtenteId!, Annulla))!.Valore;
-        return new Scena(ambiente, persona, new Chiamante(utente, membro));
-    }
+    private static Task<Scena> NuovoNucleo(Ambiente ambiente) => Scena.NuovoNucleo(ambiente);
 
     /// <summary>Tante parole diverse, tutte inventate: circa `frammenti` frammenti per pagina.</summary>
     private static string Lungo(int frammenti, string seme = "voce") =>
@@ -256,7 +178,7 @@ public class RicercaTest
         Assert.Single(await scena.Frammenti(id));
         scena.Ambiente.Coda.Guasta = false;
         scena.Ambiente.Orologio.Avanza(CancellazioneContenuto.Attesa + TimeSpan.FromMinutes(1));
-        Assert.DoesNotContain((await scena.Job()).Falliti, f => f.ContenutoId == id);
+        Assert.DoesNotContain((await scena.Job()).Falliti, f => f.Id == id);
         Assert.Empty(await scena.Frammenti(id));
         Assert.Null(await scena.Indice(id));
     }
@@ -665,33 +587,8 @@ public class RicercaTest
     public async Task Le_domande_di_prova_trovano_il_documento_giusto()
     {
         await using var scena = await Prepara();
-        var radice = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(radice.FullName, "SPEC.md")))
-        {
-            radice = radice.Parent!;
-        }
-
-        var eval = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(radice.FullName, "eval", "ricerca.json"), Annulla))!;
-        var persone = new Dictionary<string, string>();
-        foreach (var nome in eval["membri"]!.AsArray().Select(m => (string)m!))
-        {
-            persone[nome] = (string)(await scena.Anna.Crea("/v1/famiglia/membri", new { nome, colore = "sole" }))["id"]!;
-        }
-
-        static T Enum<T>(JsonNode? nodo) => nodo.Deserialize<T>(FormatoJson.Opzioni)!;
-        var ids = new Dictionary<string, string>();
-        foreach (var d in eval["documenti"]!.AsArray())
-        {
-            var id = await scena.Pronto((string)d!["titolo"]!, [.. d["pagine"]!.AsArray().Select(p => (string)p!)], c => c with
-            {
-                TipoDocumento = Enum<TipoDocumento>(d["tipo"]),
-                DataDocumento = Enum<DateOnly>(d["data"]),
-                PersoneIds = [.. (d["persone"]?.AsArray() ?? new JsonArray()).Select(p => persone[(string)p!])],
-                AreeIds = [.. d["aree"]!.AsArray().Select(a => (string)a!)],
-            });
-            await scena.Allinea(id);
-            ids[id] = (string)d["id"]!;
-        }
+        var eval = await Scena.Eval("ricerca.json");
+        var (persone, ids) = await scena.Archivia(eval);
 
         var reciproci = new List<double>();
         foreach (var d in eval["domande"]!.AsArray())
@@ -717,5 +614,7 @@ public class RicercaTest
 
         TestContext.Current.TestOutputHelper!.WriteLine($"MRR {reciproci.Average():0.000}");
         Assert.True(reciproci.Average() >= 0.75, $"MRR {reciproci.Average():0.000}");
+
+        static T Enum<T>(JsonNode? nodo) => nodo.Deserialize<T>(FormatoJson.Opzioni)!;
     }
 }
