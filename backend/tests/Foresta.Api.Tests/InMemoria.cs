@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -70,6 +70,69 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
         return Task.CompletedTask;
     }
+
+    public async Task<IReadOnlyList<Evento>> EventiTra(string famigliaId, DateOnly dal, DateOnly al, string? membroId, string? areaId, CancellationToken annulla) =>
+        [.. (await Cerca<Evento>(k => k.Partizione == famigliaId, e => e is { EliminatoIl: null, Stato: StatoEvento.Confermato } && e.Occorrenze(dal, al).Any()
+            && (membroId is null || e.PersoneIds.Contains(membroId)) && (areaId is null || e.AreeIds.Contains(areaId)))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Pagamento>> ScadenzeTra(string famigliaId, DateOnly dal, DateOnly al, string? membroId, string? areaId, CancellationToken annulla) =>
+        [.. (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => p is { EliminatoIl: null, Confermata: true } && p.Scadenza >= dal && p.Scadenza <= al
+            && (membroId is null || p.PersoneIds.Contains(membroId)) && (areaId is null || p.AreaId == areaId))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Documento<Pagamento>>> Pagamenti(string famigliaId, FiltroPagamenti filtro, PosizionePagamento? dopo, int massimo, CancellationToken annulla)
+    {
+        var cresce = filtro.Stato == StatoPagamento.DaPagare;
+        var ordinati = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro)))
+            .Select(d => (Documento: d, Ordine: $"{PosizionePagamento.ChiaveDi(d.Valore) ?? "~"}|{d.Valore.Id}"))
+            .OrderBy(d => d.Ordine, StringComparer.Ordinal).ToList();
+        if (!cresce)
+        {
+            ordinati.Reverse();
+        }
+
+        var da = dopo is null ? null : $"{dopo.Chiave ?? "~"}|{dopo.Id}";
+        return [.. ordinati.Where(d => da is null || string.CompareOrdinal(d.Ordine, da) * (cresce ? 1 : -1) > 0).Take(massimo).Select(d => d.Documento)];
+    }
+
+    public async Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla)
+    {
+        var tutti = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro))).Select(d => d.Valore).ToLookup(p => p.Valuta == Pagamento.Euro);
+        return new Totale(tutti[true].Sum(p => p.ImportoCentesimi), tutti[true].Count(), tutti[false].Count());
+    }
+
+    public async Task<IReadOnlyList<GruppoSpesa>> Raggruppa(string famigliaId, FiltroPagamenti filtro, Raggruppamento per, CancellationToken annulla) =>
+        [.. (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro) && p.Valuta == Pagamento.Euro)).Select(d => d.Valore)
+            .GroupBy(p => per switch
+            {
+                Raggruppamento.Area => p.AreaId,
+                Raggruppamento.Fornitore => p.FornitoreNormalizzato,
+                _ => p.MesePagamento.ToString(),
+            }).Select(g => new GruppoSpesa(
+                g.Key, per == Raggruppamento.Fornitore ? g.Select(p => p.Fornitore).Max(StringComparer.Ordinal) : null, g.Sum(p => p.ImportoCentesimi)))];
+
+    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla) =>
+        Cerca<Pagamento>(k => k.Partizione == famigliaId, p =>
+            p is { EliminatoIl: null, Stato: StatoPagamento.DaPagare, RicevutaContenutoId: null, FornitoreNormalizzato: { } f } && fornitori.Contains(f));
+
+    public Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda =>
+        Cerca<T>(k => k.Partizione == famigliaId, v => v.ContenutoId == contenutoId || (v as Pagamento)?.RicevutaContenutoId == contenutoId);
+
+    public async Task<IReadOnlyList<string>> ConEtichetta<T>(string famigliaId, string membroId, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(k => k.Partizione == famigliaId, v => v.PersoneIds.Contains(membroId))).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<RiferimentoVoce>> EliminatiEntro<T>(DateTimeOffset istante, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(_ => true, v => v.DaCancellare(istante + VoceAgenda.PermanenzaEliminati))).Select(d => new RiferimentoVoce(d.Valore.FamigliaId, d.Valore.Id))];
+
+    private static bool Rientra(Pagamento p, FiltroPagamenti f) =>
+        p.EliminatoIl is null && p.Stato == f.Stato
+        && (f.MembroId is null || p.PersoneIds.Contains(f.MembroId))
+        && (f.AreaId is null || p.AreaId == f.AreaId)
+        && (f.Fornitore is null || p.FornitoreNormalizzato == f.Fornitore)
+        && (f.GiaPagateAncheSenzaData is { } senza
+            ? p.PropostoPagato && (p.DataDocumento is { } data ? data >= f.Dal && data <= f.Al : senza)
+            : (f.Dal is null || Data(p) >= f.Dal) && (f.Al is null || Data(p) <= f.Al));
+
+    private static DateOnly? Data(Pagamento p) => p.Stato == StatoPagamento.Pagato ? p.PagatoIl : p.Scadenza;
 
     async Task<IReadOnlyList<Documento<Contenuto>>> IRicercaContenuti.Cerca(string famigliaId, FiltroContenuti f, CancellationToken annulla)
     {
@@ -166,6 +229,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<CollegatiDaAllineare>(_ => true, r => !r.Fatto && r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
     public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))

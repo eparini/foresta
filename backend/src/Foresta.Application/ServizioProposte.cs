@@ -1,0 +1,218 @@
+using System.Globalization;
+using System.Text.Json;
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Un evento trovato in un contenuto. Valori e riscontri nel testo li ha già controllati il chiamante.</summary>
+/// <param name="Citazione">Il punto del testo da cui viene, ritrovato dal codice e non dettato dal modello.</param>
+/// <param name="DataCerta">Falso se la data è stata dedotta.</param>
+public sealed record PropostaEvento(NuovoEvento Dati, string? Citazione, bool DataCerta);
+
+/// <param name="Dati">Senza `Pagato`: quello lo decide chi conferma.</param>
+/// <param name="GiaPagato">F-PAG-06: è una ricevuta, o il documento dice che è già saldato.</param>
+/// <param name="DataDocumento">Diventa la data di pagamento se chi conferma non ne sceglie un'altra.</param>
+public sealed record PropostaPagamento(
+    NuovoPagamento Dati, string? Citazione, bool DataCerta, string Valuta = Pagamento.Euro, bool GiaPagato = false, DateOnly? DataDocumento = null);
+
+/// <param name="Rifiutate">Proposte con valori impossibili: non sono entrate nei dati.</param>
+public sealed record EsitoProposte(int Create, int Aggiornate, int Ritirate, int Rifiutate);
+
+/// <summary>
+/// Le proposte che nascono da un contenuto (F-CAL-03, F-PAG-02). Per il worker: si può ripetere quante volte si
+/// vuole, anche con un risultato diverso. Ciò che una persona ha modificato, deciso o eliminato non cambia e non
+/// torna; le altre proposte diventano quelle dell'ultima elaborazione.
+/// </summary>
+public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca, Etichette etichette, Collegati collegati, TimeProvider orologio)
+{
+    /// <summary>[A] Per tipo. Con l'evento più lungo restano lontani dai limiti di una transazione.</summary>
+    public const int Massimo = 40;
+
+    /// <summary>L'identificativo viene dal contenuto e dalla posizione nell'elenco.</summary>
+    public static string IdDi<T>(string contenutoId, int posizione) where T : VoceAgenda =>
+        Identificativo.DaChiave($"{contenutoId}:{(typeof(T) == typeof(Evento) ? "evento" : "pagamento")}:{posizione}");
+
+    /// <summary>Tutte le proposte del contenuto: quelle che non ci sono più si ritirano.</summary>
+    public async Task<EsitoProposte> Allinea(
+        string famigliaId, string contenutoId, IReadOnlyList<PropostaEvento> eventi, IReadOnlyList<PropostaPagamento> pagamenti, CancellationToken annulla)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(eventi.Count, Massimo);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(pagamenti.Count, Massimo);
+        var persone = await etichette.PersoneAttive(famigliaId, annulla);
+        var aree = await etichette.AreeAttive(famigliaId, annulla);
+        var adesso = orologio.GetUtcNow();
+        var rifiutate = 0;
+
+        var esitoEventi = await Allinea(famigliaId, contenutoId, Valide(eventi, p =>
+        {
+            var e = (p.Dati with { Titolo = Riscontri.Riga(p.Dati.Titolo, 200) }).Convalida(famigliaId, adesso);
+            return e with
+            {
+                Stato = StatoEvento.Proposto,
+                ContenutoId = contenutoId,
+                Citazione = Citazione(p.Citazione),
+                DataCerta = p.DataCerta,
+                PersoneIds = [.. e.PersoneIds.Where(persone.Contains).Distinct()],
+                AreeIds = [.. e.AreeIds.Where(aree.Contains).Distinct()],
+                Impronta = Impronta(e.Giorno, e.Ora, Riscontri.Normalizza(e.Titolo)),
+            };
+        }), annulla);
+        var esitoPagamenti = await Allinea(famigliaId, contenutoId, Valide(pagamenti, p =>
+        {
+            var dati = p.Dati with { Fornitore = Riga(p.Dati.Fornitore), Causale = Riga(p.Dati.Causale), Pagato = null };
+            var d = p.Valuta.Length == 3 && p.Valuta.All(char.IsAsciiLetterUpper) ? dati.Convalida(famigliaId, adesso) : throw new DatiNonValidi("valuta", "Codice sconosciuto");
+            return d with
+            {
+                Stato = StatoPagamento.Proposto,
+                Valuta = p.Valuta,
+                ContenutoId = contenutoId,
+                Citazione = Citazione(p.Citazione),
+                DataCerta = p.DataCerta,
+                PersoneIds = [.. d.PersoneIds.Where(persone.Contains).Distinct()],
+                AreaId = aree.Contains(d.AreaId) ? d.AreaId : Area.IdAltro,
+                PropostoPagato = p.GiaPagato,
+                DataDocumento = p.DataDocumento is { } giorno && DateAmmesse.Contiene(giorno.Year) && giorno <= Roma.Giorno(adesso) ? giorno : null,
+                Impronta = Impronta(d.ImportoCentesimi, p.Valuta, d.FornitoreNormalizzato, d.Scadenza),
+            };
+        }), annulla);
+
+        return new EsitoProposte(
+            esitoEventi.Create + esitoPagamenti.Create, esitoEventi.Aggiornate + esitoPagamenti.Aggiornate, esitoEventi.Ritirate + esitoPagamenti.Ritirate, rifiutate);
+
+        List<(int Posizione, T Voce)> Valide<P, T>(IReadOnlyList<P> proposte, Func<P, T> converti)
+        {
+            var valide = new List<(int, T)>();
+            foreach (var (posizione, proposta) in proposte.Index())
+            {
+                try
+                {
+                    valide.Add((posizione, converti(proposta)));
+                }
+                catch (DatiNonValidi)
+                {
+                    rifiutate++;
+                }
+            }
+
+            return valide;
+        }
+
+        static string? Riga(string? testo) => testo is null || Riscontri.Riga(testo, 200) is not { Length: > 0 } riga ? null : riga;
+
+        static string? Citazione(string? testo) => testo is null ? null : Riscontri.Riga(testo, 500);
+
+        static string Impronta(params object?[] parti) => string.Join('|', parti.Select(p => Convert.ToString(p, CultureInfo.InvariantCulture)));
+    }
+
+    private async Task<(int Create, int Aggiornate, int Ritirate)> Allinea<T>(
+        string famigliaId, string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, CancellationToken annulla) where T : VoceAgenda
+    {
+        var (salvate, esito) = await Ripetizioni.SuConflitto(async () =>
+        {
+            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { Valore.EliminatoIl: null })
+            {
+                return ([], (0, 0, 0));
+            }
+
+            var esistenti = (await ricerca.Di<T>(famigliaId, contenutoId, annulla))
+                .Where(v => v.Valore.ContenutoId == contenutoId && v.Valore.NataComeProposta).ToDictionary(v => v.Valore.Id);
+            var scritture = new List<(T Voce, string? Etag)>();
+            var ritirate = 0;
+            foreach (var (voce, attuale) in Assegna(contenutoId, nuove, esistenti))
+            {
+                if (attuale is null)
+                {
+                    scritture.Add((voce, null));
+                }
+                else if (!DiPersone(attuale.Valore) && !Uguali(voce with { Id = attuale.Valore.Id, CreatoIl = attuale.Valore.CreatoIl }, attuale.Valore))
+                {
+                    scritture.Add((voce with { Id = attuale.Valore.Id, CreatoIl = attuale.Valore.CreatoIl }, attuale.Etag));
+                }
+
+                if (attuale is not null)
+                {
+                    esistenti.Remove(attuale.Valore.Id);
+                }
+            }
+
+            foreach (var superata in esistenti.Values.Where(v => !DiPersone(v.Valore) && v.Valore.EliminatoIl is null))
+            {
+                scritture.Add((superata.Valore.Elimina(orologio.GetUtcNow(), VoceAgenda.Ritirata), superata.Etag));
+                ritirate++;
+            }
+
+            if (scritture.Count > 0)
+            {
+                await deposito.Scrivi(
+                    famigliaId, [.. scritture.Select(s => s.Etag is { } etag ? (Scrittura)new Scrittura.Sostituisci(s.Voce, etag) : new Scrittura.Crea(s.Voce))], annulla);
+            }
+
+            var create = scritture.Count(s => s.Etag is null);
+            return (scritture.Select(s => s.Voce).ToList(), (create, scritture.Count - create - ritirate, ritirate));
+        });
+
+        if (salvate.Count > 0)
+        {
+            // Mentre si salvava, il contenuto può essere stato eliminato o un membro rimosso.
+            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, CancellationToken.None) is not { Valore.EliminatoIl: null })
+            {
+                await collegati.Allinea(famigliaId, contenutoId, CancellationToken.None);
+            }
+
+            foreach (var voce in salvate.Where(v => v.PersoneIds.Count > 0))
+            {
+                await etichette.Ricontrolla(new Documento<T>(voce, ""), CancellationToken.None);
+            }
+        }
+
+        return esito;
+    }
+
+    /// <summary>
+    /// A quale proposta già salvata corrisponde ognuna di quelle nuove, o nessuna se è da creare. Prima si guarda che
+    /// cosa diceva: se in un testo cambiato un evento è scivolato di posto, resta lo stesso. Poi la posizione: il
+    /// modello può aver scritto lo stesso evento con altre parole. Se il posto è già di un'altra, se ne prende uno libero.
+    /// </summary>
+    private static List<(T Voce, Documento<T>? Attuale)> Assegna<T>(
+        string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, IReadOnlyDictionary<string, Documento<T>> esistenti) where T : VoceAgenda
+    {
+        var prese = new HashSet<string>();
+        var scelte = new Documento<T>?[nuove.Count];
+        foreach (var (i, (posizione, voce)) in nuove.Index())
+        {
+            var propria = IdDi<T>(contenutoId, posizione);
+            scelte[i] = esistenti.Values.Where(v => v.Valore.Impronta == voce.Impronta && !prese.Contains(v.Valore.Id))
+                .OrderByDescending(v => v.Valore.Id == propria).ThenBy(v => v.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
+            if (scelte[i] is { } trovata)
+            {
+                prese.Add(trovata.Valore.Id);
+            }
+        }
+
+        var assegnate = new List<(T, Documento<T>?)>();
+        var libera = nuove.Count == 0 ? 0 : nuove.Max(n => n.Posizione) + 1;
+        foreach (var (i, (posizione, voce)) in nuove.Index())
+        {
+            var id = IdDi<T>(contenutoId, posizione);
+            if (scelte[i] is null && prese.Contains(id))
+            {
+                do
+                {
+                    id = IdDi<T>(contenutoId, libera++);
+                }
+                while (esistenti.ContainsKey(id));
+            }
+
+            assegnate.Add((voce with { Id = id }, scelte[i] ?? esistenti.GetValueOrDefault(id)));
+        }
+
+        return assegnate;
+    }
+
+    /// <summary>Una persona l'ha vista e ha scelto: non si tocca più.</summary>
+    private static bool DiPersone(VoceAgenda voce) =>
+        !voce.DaDecidere || voce.Toccata || voce.CancellatoIl is not null || (voce.EliminatoIl is not null && voce.EliminatoCon != VoceAgenda.Ritirata);
+
+    /// <summary>Riscrivere una proposta uguale farebbe fallire la decisione di chi la sta guardando.</summary>
+    private static bool Uguali<T>(T a, T b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
+}
