@@ -101,3 +101,4 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Anteprime:** PDFtoImage e SkiaSharp (MIT), con PDFium. In Linux serve un'immagine glibc: niente Alpine. HEIC non ha anteprima.
 - **Processo di lettura:** `DOTNET_GCHeapHardLimit` non limita la memoria nativa. Il processo si ferma da solo oltre 768 MB.
 - **Robolectric con JDK 17:** le prove di schermata girano con `sdk = 35`.
+- **PDF nell'app:** `androidx.pdf` è in beta; si usa `PdfRenderer` in un processo isolato. Il testo delle pagine si legge solo da Android 15.

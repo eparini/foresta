@@ -22,7 +22,7 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] Rotazione del telefono con la richiesta di sblocco aperta (F-ACQ-10)
 - [ ] Invito a un secondo account e accesso da un altro telefono (F-NUC-03)
 - [ ] TalkBack con la voce in Aggiungi, scanner e pannello Condividi
-- [ ] "Accesso annullato" al primo tentativo con Google: capire se ricapita e perché
+- [ ] "Accesso non completato" (prima "Accesso annullato") al primo tentativo con Google: capire se ricapita e perché (F-NUC-01)
 - [ ] Una bolletta vera catalogata nella sezione giusta, con l'AI vera (richiede le risorse Azure)
 
 ## Fase 2
@@ -34,5 +34,7 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] TalkBack: la risposta che cresce non viene letta a pezzi, quella finita una volta (F-CHA-02)
 - [ ] Tastiera aperta con una conversazione lunga: ultimo messaggio e campo restano visibili
 - [ ] Fonte aperta alla pagina giusta; fonte spostata nel cestino: risulta non disponibile (F-CHA-02)
+- [ ] PDF e foto nel lettore: ingrandire con due dita, scorrere, "Apri con un'altra app" (F-SEZ-04)
+- [ ] TalkBack nel lettore: un PDF con testo e uno scansionato (F-SEZ-04)
 - [ ] Uscita e accesso con un altro account: nessuna conversazione dell'altro (F-CHA-03)
 - [ ] Conversazione eliminata: non torna dopo il riavvio, i contenuti citati restano (F-CHA-03)
