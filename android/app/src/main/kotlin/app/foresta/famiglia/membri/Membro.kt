@@ -145,8 +145,8 @@ class MembroModello(
                 if (e.codice == CodiceErrore.versione_superata) riparti(partenza)
                 false // L'avviso serve comunque.
             },
-        ) {
-            foresta.modificaMembro(id, partenza.etag, modifica)
+        ) { mio ->
+            foresta.modificaMembro(mio, id, partenza.etag, modifica)
             _concluso.value = true
         }
     }
@@ -165,8 +165,8 @@ class MembroModello(
 
     fun rimuovi() {
         val seStesso = id == foresta.lettura.value.dati?.io?.membroId
-        esegui(chiudeSessione = seStesso) {
-            foresta.rimuoviMembro(id)
+        esegui(chiudeSessione = seStesso) { mio ->
+            foresta.rimuoviMembro(mio, id)
             // La sessione è già chiusa: senza dirlo sembrerebbe un errore.
             if (seStesso) segnala(R.string.uscito_testo, R.string.uscito_titolo)
             _concluso.value = true

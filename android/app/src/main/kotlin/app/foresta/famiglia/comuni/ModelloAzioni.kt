@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Turno
 import app.foresta.famiglia.R
 import java.security.MessageDigest
 import java.util.UUID
@@ -59,20 +60,22 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
      * vede altrove. Falso se senza la schermata non ha senso.
      * @param chiudeSessione la fine della sessione può essere l'esito voluto: l'interruzione si dice solo se l'azione fallisce.
      * @param rimedio per gli errori che la schermata sa trattare; restituisce vero se l'ha fatto.
+     * @param blocco riceve il turno del momento del tocco, da passare a ogni richiesta anche dopo un'attesa.
      */
     protected fun esegui(
         continua: Boolean = true,
         chiudeSessione: Boolean = false,
         rimedio: (ErroreForesta) -> Boolean = { false },
-        blocco: suspend () -> Unit,
+        blocco: suspend (Turno) -> Unit,
     ) {
         if (_azione.value.inCorso) return
         _azione.value = StatoAzione(inCorso = true)
+        val mio = operazioni.turno
         val modifica = if (continua) operazioni.inizia(chiudeSessione) else null
         (if (continua) operazioni.ambito else viewModelScope).launch {
             var errore: ErroreForesta? = null
             try {
-                blocco()
+                blocco(mio)
             } catch (e: ErroreForesta) {
                 errore = e
             } finally {

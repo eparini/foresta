@@ -119,6 +119,9 @@ class DettaglioModello(
 ) : ModelloAzioni(operazioni) {
     private val _stato = MutableStateFlow(StatoDettaglio())
     val stato: StateFlow<StatoDettaglio> = _stato.asStateFlow()
+
+    /** Quello di chi ha aperto la schermata, che non gli sopravvive. */
+    private val mio = foresta.turno
     private var lavoro: Job? = null
     private var anteprima: Job? = null
     private val riletture = Riletture(viewModelScope, ::aggiorna)
@@ -142,7 +145,7 @@ class DettaglioModello(
         _stato.update { it.copy(inCorso = true, errore = it.errore.takeIf { _ -> it.contenuto != null }) }
         lavoro = viewModelScope.launch {
             try {
-                mostra(foresta.contenuti.leggi(id))
+                mostra(foresta.contenuti.leggi(mio, id))
                 _stato.update { it.copy(inCorso = false, errore = null, lettoAlle = Instant.now()) }
             } catch (e: ErroreForesta) {
                 _stato.update { it.copy(inCorso = false, errore = e) }
@@ -159,7 +162,7 @@ class DettaglioModello(
         if (!contenuto.haAnteprima || _stato.value.anteprima != null || anteprima?.isActive == true) return
         anteprima = viewModelScope.launch {
             try {
-                val immagine = foresta.contenuti.scarica(id, VarianteLeggiUrlFile.anteprima, ::immagine)
+                val immagine = foresta.contenuti.scarica(mio, id, VarianteLeggiUrlFile.anteprima, ::immagine)
                 _stato.update { it.copy(anteprima = immagine) }
             } catch (_: ErroreForesta) {
                 // Resta l'icona: il documento si può comunque aprire.
@@ -170,18 +173,18 @@ class DettaglioModello(
     fun rispondi(opzioneId: String) {
         val contenuto = _stato.value.contenuto ?: return
         val domanda = contenuto.domandaVerifica ?: return
-        esegui { foresta.contenuti.modifica(id, contenuto.etag, risposta(domanda, opzioneId)) }
+        esegui { foresta.contenuti.modifica(it, id, contenuto.etag, risposta(domanda, opzioneId)) }
     }
 
-    fun riprova() = esegui { foresta.contenuti.riprova(id) }
+    fun riprova() = esegui { foresta.contenuti.riprova(it, id) }
 
-    fun ripristina() = esegui { foresta.contenuti.ripristina(id) }
+    fun ripristina() = esegui { foresta.contenuti.ripristina(it, id) }
 
     fun elimina() {
         // Un invio in corso non passa dal cestino: non c'è nulla da ripristinare.
         val nelCestino = _stato.value.contenuto?.stato != StatoContenuto.in_caricamento
-        esegui {
-            foresta.contenuti.elimina(id)
+        esegui { mio ->
+            foresta.contenuti.elimina(mio, id)
             if (nelCestino) operazioni.eliminato(id)
             _stato.update { it.copy(concluso = true) }
         }
@@ -189,9 +192,9 @@ class DettaglioModello(
 
     fun prepara(uso: Uso) {
         val documento = _stato.value.contenuto?.documento ?: return
-        esegui(continua = false) {
+        esegui(continua = false) { mio ->
             val indirizzo = try {
-                file.copia(foresta.contenuti, id, documento)
+                file.copia(foresta, mio, id, documento)
             } catch (e: IllegalArgumentException) {
                 throw ErroreForesta.Imprevisto(e) // Il telefono non sa condividere quella cartella.
             }

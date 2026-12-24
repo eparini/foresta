@@ -33,9 +33,9 @@ class VerificaModello(private val foresta: Foresta, operazioni: Operazioni) : Mo
 
     fun rispondi(voce: ContenutoSintesi, opzioneId: String) {
         val domanda = voce.domandaVerifica ?: return
-        esegui {
+        esegui { mio ->
             _risposto.value = null
-            _risposto.value = foresta.contenuti.modifica(voce.id, voce.etag, risposta(domanda, opzioneId)).sintesi()
+            _risposto.value = foresta.contenuti.modifica(mio, voce.id, voce.etag, risposta(domanda, opzioneId)).sintesi()
         }
     }
 

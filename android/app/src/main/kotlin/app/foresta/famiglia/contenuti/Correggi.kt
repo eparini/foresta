@@ -238,6 +238,7 @@ class CorreggiModello(
     }
 
     fun carica() {
+        val mio = foresta.turno
         viewModelScope.launch {
             _stato.update { it.copy(errore = null) }
             val salvata = bozze.leggi(bozza)?.let {
@@ -248,7 +249,7 @@ class CorreggiModello(
                 }
             }?.takeIf { it.base.id == id }
             try {
-                val base = salvata?.base ?: foresta.contenuti.leggi(id)
+                val base = salvata?.base ?: foresta.contenuti.leggi(mio, id)
                 riempi(base, salvata?.modulo ?: moduloDi(base))
             } catch (e: ErroreForesta) {
                 _stato.update { it.copy(errore = e) }
@@ -294,12 +295,12 @@ class CorreggiModello(
             concludi()
             return
         }
-        esegui {
+        esegui { mio ->
             try {
-                foresta.contenuti.modifica(id, base.etag, modifica)
+                foresta.contenuti.modifica(mio, id, base.etag, modifica)
             } catch (e: ErroreForesta.Rifiutato) {
                 if (e.codice == CodiceErrore.versione_superata) {
-                    val nuova = foresta.contenuti.leggi(id)
+                    val nuova = foresta.contenuti.leggi(mio, id)
                     attuale()?.let { riempi(nuova, it.riportatoSu(moduloDi(base), moduloDi(nuova), campoDi(nuova.domandaVerifica))) }
                 }
                 throw e

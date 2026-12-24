@@ -109,8 +109,8 @@ class CreaFamigliaModello(
             // Sempre nello stesso ordine: a parità di scelte la richiesta ripetuta è identica.
             areeIniziali = AreeIniziali.entries.filter { it in _modulo.value.aree }.toSet(),
         )
-        esegui(rimedio = ::segnalaRifiuto) {
-            foresta.creaFamiglia(chiave.per(corpo), corpo)
+        esegui(rimedio = ::segnalaRifiuto) { mio ->
+            foresta.creaFamiglia(mio, chiave.per(corpo), corpo)
             chiave.usata()
         }
     }

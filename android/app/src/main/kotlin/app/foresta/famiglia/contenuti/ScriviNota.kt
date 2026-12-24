@@ -185,11 +185,11 @@ class NotaModello(
             else -> prima
         }
         avvisato = false
-        esegui {
+        esegui { mio ->
             spedita = base.copy(incertaDal = base.incertaDal ?: adesso)
             scriviBozza().join() // Prima di partire: se Android chiude l'app, la chiave è già al sicuro.
             try {
-                foresta.contenuti.creaNota(base.chiave, base.corpo())
+                foresta.contenuti.creaNota(mio, base.chiave, base.corpo())
             } catch (e: ErroreForesta) {
                 spedita = dopo(e, base)
                 scriviBozza()

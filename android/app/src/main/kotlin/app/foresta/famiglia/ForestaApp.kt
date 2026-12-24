@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 /** Ciò che dura quanto l'app. */
 class Dipendenze(val foresta: Foresta, val google: AccessoGoogle, deposito: DepositoBozze, contesto: Context) {
-    val operazioni = Operazioni(foresta.statoSessione)
+    val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
     val file = FileAperti(contesto)
 

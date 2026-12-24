@@ -29,6 +29,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.first
 import okhttp3.HttpUrl
 
@@ -333,8 +335,17 @@ class ContenutiFinti(private val backend: BackendFinto) {
 
 class BozzeFinte : DepositoBozze {
     val scritte = ConcurrentHashMap<String, String>()
+
+    /** Finché è chiusa le scritture aspettano, come con un Keystore lento. */
+    @Volatile
+    var lente = CountDownLatch(0)
+
+    /** Le scritture cominciate. */
+    val iniziate = AtomicInteger()
     override fun leggi(nome: String) = scritte[nome]
     override fun scrivi(nome: String, testo: String) {
+        iniziate.incrementAndGet()
+        lente.await()
         scritte[nome] = testo
     }
     override fun cancella(nome: String) {

@@ -107,7 +107,7 @@ class ContenutiTest {
     @Test
     fun `F-SEZ-03 i filtri si sommano e si spediscono come vuole il contratto`() = prova {
         altre["GET contenuti"] = { json("""{"voci":[${nota()}],"cursoreSuccessivo":"dopo"}""") }
-        val pagina = foresta.contenuti.elenca(
+        val pagina = foresta.contenuti.elenca(foresta.turno,
             FiltroContenuti(
                 testo = "caldaia & gas",
                 categoria = Categoria.nota,
@@ -131,7 +131,7 @@ class ContenutiTest {
         altre["POST contenuti"] = {
             if (tentativi++ == 0) problema(500, "errore_interno") else json("""{"contenuto":${nota()}}""", 201)
         }
-        val creata = foresta.contenuti.creaNota("chiave-1", bozza)
+        val creata = foresta.contenuti.creaNota(foresta.turno, "chiave-1", bozza)
         val inviate = richieste.filter { it.method == "POST" && it.url.encodedPath == "/v1/contenuti" }
         assertEquals(listOf("chiave-1", "chiave-1"), inviate.map { it.headers["Idempotency-Key"] })
         assertEquals(1, inviate.map { it.body?.utf8() }.toSet().size)
@@ -142,7 +142,7 @@ class ContenutiTest {
     @Test
     fun `F-CAT-05 una correzione porta If-Match e annuncia il contenuto nuovo`() = prova {
         altre["PATCH contenuti/$NOTA"] = { json(nota("Elettricista", etag = 2)) }
-        foresta.contenuti.modifica(NOTA, "\"1\"", ModificaContenuto(titolo = "Elettricista"))
+        foresta.contenuti.modifica(foresta.turno, NOTA, "\"1\"", ModificaContenuto(titolo = "Elettricista"))
         val inviata = richieste.single { it.method == "PATCH" }
         assertEquals("\"1\"", inviata.headers["If-Match"])
         assertEquals("""{"titolo":"Elettricista"}""", inviata.body?.utf8())
@@ -152,7 +152,7 @@ class ContenutiTest {
     @Test
     fun `un rifiuto annuncia che cio che si vede puo essere vecchio`() = prova {
         altre["DELETE contenuti/$NOTA"] = { problema(404, "non_trovato") }
-        assertEquals(404, (errore { foresta.contenuti.elimina(NOTA) } as ErroreForesta.Rifiutato).stato)
+        assertEquals(404, (errore { foresta.contenuti.elimina(foresta.turno, NOTA) } as ErroreForesta.Rifiutato).stato)
         assertNull(cambiamenti.single().id)
     }
 
@@ -169,8 +169,8 @@ class ContenutiTest {
         altre["DELETE contenuti/$NOTA"] = { attesa(MockResponse.Builder().code(204).build()) }
         prova {
             coroutineScope {
-                val lettura = async(Dispatchers.IO) { errore { foresta.contenuti.leggi(NOTA) } }
-                val eliminazione = async(Dispatchers.IO) { errore { foresta.contenuti.elimina(NOTA) } }
+                val lettura = async(Dispatchers.IO) { errore { foresta.contenuti.leggi(foresta.turno, NOTA) } }
+                val eliminazione = async(Dispatchers.IO) { errore { foresta.contenuti.elimina(foresta.turno, NOTA) } }
                 arrivata.await(10, TimeUnit.SECONDS)
                 foresta.esci()
                 foresta.accedi("token-google")
@@ -187,7 +187,7 @@ class ContenutiTest {
         val indirizzo = server.url("/archivio/bolletta.pdf?firma=inventata")
         altre["GET contenuti/$NOTA/file"] = { json("""{"url":"$indirizzo","scadeIl":"2026-12-24T10:05:00Z"}""") }
         altre["GET /archivio/bolletta.pdf"] = { MockResponse.Builder().body("contenuto").build() }
-        assertEquals("contenuto", foresta.contenuti.scarica(NOTA) { it.readBytes().decodeToString() })
+        assertEquals("contenuto", foresta.contenuti.scarica(foresta.turno, NOTA) { it.readBytes().decodeToString() })
         assertEquals("inventata", richieste.last().url.queryParameter("firma"))
         assertNull(richieste.last().headers["Authorization"])
         assertEquals("originale", richieste[richieste.size - 2].url.queryParameter("variante"))
@@ -198,7 +198,7 @@ class ContenutiTest {
         altre["GET contenuti/$NOTA/file"] =
             { json("""{"url":"${server.url("/scaduto?firma=inventata")}","scadeIl":"2026-12-24T10:05:00Z"}""") }
         altre["GET /scaduto"] = { MockResponse.Builder().code(403).build() }
-        val errore = errore { foresta.contenuti.scarica(NOTA) { } }
+        val errore = errore { foresta.contenuti.scarica(foresta.turno, NOTA) { } }
         assertTrue(errore is ErroreForesta.Rifiutato)
         assertTrue("inventata" !in errore.stackTraceToString())
     }

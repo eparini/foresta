@@ -76,6 +76,9 @@ class ElencoModello(
     private val _stato = MutableStateFlow(StatoElenco(filtro))
     val stato: StateFlow<StatoElenco> = _stato.asStateFlow()
 
+    /** Quello di chi ha aperto la schermata, che non gli sopravvive. */
+    private val mio = foresta.turno
+
     /** L'unica lettura in corso: chi ne avvia un'altra la annulla, e il suo risultato non arriva più. */
     private var lavoro: Job? = null
     private val riletture = Riletture(viewModelScope, ::aggiorna)
@@ -107,7 +110,7 @@ class ElencoModello(
                 val lette = mutableListOf<ContenutoSintesi>()
                 var cursore: String? = null
                 do {
-                    val letta = foresta.contenuti.elenca(filtro, cursore, if (quante > pagina) PAGINA_MASSIMA else pagina)
+                    val letta = foresta.contenuti.elenca(mio, filtro, cursore, if (quante > pagina) PAGINA_MASSIMA else pagina)
                     lette += letta.voci
                     cursore = letta.cursoreSuccessivo
                 } while (cursore != null && lette.size < quante)
@@ -128,7 +131,7 @@ class ElencoModello(
         _stato.update { it.copy(erroreAltre = null) }
         lavoro = viewModelScope.launch {
             try {
-                val letta = foresta.contenuti.elenca(filtro, cursore, pagina)
+                val letta = foresta.contenuti.elenca(mio, filtro, cursore, pagina)
                 _stato.update {
                     // Il cursore è una posizione e non dovrebbe ripetere voci, ma due uguali farebbero chiudere l'app.
                     it.copy(voci = (it.voci.orEmpty() + letta.voci).distinctBy { v -> v.id }, cursore = letta.cursoreSuccessivo)

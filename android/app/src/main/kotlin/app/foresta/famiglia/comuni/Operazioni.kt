@@ -1,7 +1,9 @@
 package app.foresta.famiglia.comuni
 
 import androidx.annotation.StringRes
+import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
+import app.foresta.dati.Turno
 import app.foresta.famiglia.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +21,7 @@ data class AvvisoGenerale(@param:StringRes val testo: Int, @param:StringRes val 
  * indietro, e gli avvisi che la schermata di partenza non può più mostrare. Si usa dal thread
  * principale.
  */
-class Operazioni(sessione: StateFlow<StatoSessione>) {
+class Operazioni(private val foresta: Foresta) {
     val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _avvisi = MutableStateFlow<List<AvvisoGenerale>>(emptyList())
 
@@ -34,12 +36,14 @@ class Operazioni(sessione: StateFlow<StatoSessione>) {
     /** @property chiudeSessione la fine della sessione può essere proprio il suo esito. */
     class Modifica(val chiudeSessione: Boolean)
 
+    val turno: Turno get() = foresta.turno
+
     /** Quelle in corso di cui si può ancora dire l'esito a chi le ha chieste. */
     private val modifiche = mutableSetOf<Modifica>()
 
     init {
         ambito.launch {
-            sessione.collect {
+            foresta.statoSessione.collect {
                 _eliminato.value = null
                 when (it) {
                     // Si dice subito, a chi c'è: quando la modifica finirà potrebbe essere entrato qualcun altro.

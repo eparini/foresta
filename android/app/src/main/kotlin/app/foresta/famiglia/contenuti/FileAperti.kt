@@ -4,8 +4,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import app.foresta.contratto.models.FileContenuto
-import app.foresta.dati.Contenuti
 import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Foresta
+import app.foresta.dati.Turno
 import java.io.File
 import java.io.IOException
 
@@ -17,12 +18,14 @@ class FileAperti(private val contesto: Context) {
     private val cartella = File(contesto.cacheDir, "aperti")
 
     /** L'indirizzo da dare all'altra app. */
-    suspend fun copia(contenuti: Contenuti, id: String, file: FileContenuto): Uri {
+    suspend fun copia(foresta: Foresta, mio: Turno, id: String, file: FileContenuto): Uri {
         val copia = File(File(cartella, id), nomeSicuro(file.nomeOriginale))
-        contenuti.scarica(id) { dati ->
+        foresta.contenuti.scarica(mio, id) { dati ->
             // Un'altra app può avere ancora aperta la copia di prima: si scrive a parte e si scambia.
             val parziale = sulTelefono { File.createTempFile("parziale", null, copia.parentFile!!.apply { mkdirs() }) }
             try {
+                // Con il file già creato, una sessione che finisce da qui in poi lo trova e lo elimina.
+                foresta.richiedi(mio)
                 val uscita = sulTelefono { parziale.outputStream() }
                 uscita.use {
                     val blocco = ByteArray(DEFAULT_BUFFER_SIZE)

@@ -52,13 +52,13 @@ import java.time.temporal.ChronoUnit
 
 /** F-ELI-02, F-ELI-05. */
 class CestinoModello(private val foresta: Foresta, private val operazioni: Operazioni) : ModelloAzioni(operazioni) {
-    fun ripristina(id: String) = esegui {
-        foresta.contenuti.ripristina(id)
+    fun ripristina(id: String) = esegui { mio ->
+        foresta.contenuti.ripristina(mio, id)
         if (operazioni.eliminato.value == id) operazioni.eliminato(null)
     }
 
-    fun svuota() = esegui {
-        foresta.contenuti.svuotaCestino()
+    fun svuota() = esegui { mio ->
+        foresta.contenuti.svuotaCestino(mio)
         operazioni.eliminato(null)
     }
 }

@@ -47,7 +47,7 @@ internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
 internal class RispostaIllegibileIO(causa: IllegalArgumentException) : IOException(causa)
 
 /** Esegue una chiamata del client generato e traduce ogni esito negativo in [ErroreForesta]. */
-internal suspend fun <T> chiama(chiamata: suspend () -> Response<T>): T {
+internal suspend fun <T> esito(chiamata: suspend () -> Response<T>): T {
     val risposta = try {
         chiamata()
     } catch (_: SessioneFinitaIO) {

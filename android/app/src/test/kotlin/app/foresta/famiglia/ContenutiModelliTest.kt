@@ -11,6 +11,7 @@ import app.foresta.contratto.models.TipoDocumento
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.Foresta
+import app.foresta.dati.documento
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.archivio.FiltriRicerca
@@ -229,14 +230,14 @@ class ContenutiModelliTest {
         val cestino = elenco(FiltroContenuti(cestino = true))
         archivio.davanti(false)
         cestino.davanti(false)
-        runBlocking { foresta.contenuti.elimina(id) }
+        runBlocking { foresta.contenuti.elimina(foresta.turno, id) }
         finche("tolto") { archivio.titoli!!.isEmpty() }
         val prima = elenchi()
         cestino.davanti(true)
         cestino.fino()
         assertEquals(listOf("Volantino"), cestino.titoli)
         assertEquals("rilegge solo chi è davanti", prima + 1, elenchi())
-        runBlocking { foresta.contenuti.ripristina(id) }
+        runBlocking { foresta.contenuti.ripristina(foresta.turno, id) }
         finche("ripristinato") { cestino.titoli!!.isEmpty() }
     }
 
@@ -366,7 +367,7 @@ class ContenutiModelliTest {
         val modello = nota()
         modello.testo.setTextAndPlaceCursorAtEnd("Per Giulia")
         modello.scegliPersone(setOf(giulia.id))
-        runBlocking { foresta.rimuoviMembro(giulia.id) }
+        runBlocking { foresta.rimuoviMembro(foresta.turno, giulia.id) }
         modello.salva()
         modello.fino()
         assertNull(modello.azione.value.avviso)
@@ -695,6 +696,53 @@ class ContenutiModelliTest {
         assertNull(modello.stato.value.pronto)
         runBlocking { foresta.esci() }
         finche("cartella svuotata") { !cartella.exists() }
+    }
+
+    /** Esce Ema ed entra Sara. */
+    private fun passaAB() {
+        runBlocking { foresta.esci() }
+        gira()
+        backend.io = backend.io.copy(utenteId = BackendFinto.ulid('W'), email = "sara@example.com")
+        runBlocking { foresta.accedi("token-inventato") }
+        gira()
+        backend.richieste.clear()
+    }
+
+    @Test
+    fun `F-ACQ-05 la nota ferma sulla bozza non parte per chi e entrato dopo`() {
+        entra()
+        val modello = NotaModello(foresta, operazioni, dipendenze.bozze)
+        finche("bozza letta") { modello.stato.value.pronta }
+        modello.testo.setTextAndPlaceCursorAtEnd("Segreto di Ema")
+        val lente = CountDownLatch(1)
+        deposito.lente = lente
+        modello.salva()
+        finche("scrittura iniziata") { deposito.iniziate.get() == 1 }
+        passaAB()
+        lente.countDown()
+        modello.fino()
+        finche("bozza riscritta") { deposito.iniziate.get() == 2 && deposito.scritte.isNotEmpty() }
+        assertEquals(emptyList<Any>(), note())
+        assertEquals(setOf("nota-" + BackendFinto.ulid('U')), deposito.scritte.keys)
+        assertTrue(deposito.scritte.values.single().contains("Segreto di Ema"))
+        assertTrue(operazioni.avvisi.value.isEmpty())
+    }
+
+    @Test
+    fun `F-SEZ-04 il file di chi e uscito non resta sul telefono`() {
+        entra()
+        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", "application/pdf", 12, 1, true)) }.id
+        val lente = CountDownLatch(1)
+        backend.archivio = lente
+        val lavoro = operazioni.ambito.async {
+            runCatching { dipendenze.file.copia(foresta, foresta.turno, id, backend.contenuti.di(id).documento!!) }.exceptionOrNull()
+        }
+        finche("file chiesto") { backend.fileChiesti == 1 }
+        passaAB()
+        lente.countDown()
+        finche("copia finita") { lavoro.isCompleted }
+        assertTrue(runBlocking { lavoro.await() } is ErroreForesta.SessioneFinita)
+        assertTrue(File(contesto.cacheDir, "aperti").walk().none { it.isFile })
     }
 
     @Test

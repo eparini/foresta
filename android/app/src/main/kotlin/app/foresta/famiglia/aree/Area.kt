@@ -86,8 +86,8 @@ class AreaModello(
         if (_erroreNome.value != null) return
         if (id == null) {
             val corpo = NuovaArea(scritto)
-            esegui {
-                foresta.creaArea(chiave.per(corpo), corpo)
+            esegui { mio ->
+                foresta.creaArea(mio, chiave.per(corpo), corpo)
                 chiave.usata()
                 _concluso.value = true
             }
@@ -107,8 +107,8 @@ class AreaModello(
                 if (e.codice == CodiceErrore.versione_superata) riparti(partenza)
                 false // L'avviso serve comunque.
             },
-        ) {
-            foresta.modificaArea(partenza.id, partenza.etag, corpo)
+        ) { mio ->
+            foresta.modificaArea(mio, partenza.id, partenza.etag, corpo)
             _concluso.value = true
         }
     }
@@ -119,9 +119,9 @@ class AreaModello(
         base = nuova
     }
 
-    fun sposta(passi: Int) = esegui {
+    fun sposta(passi: Int) = esegui { mio ->
         val partenza = base ?: return@esegui
-        foresta.ordinaAree { aree -> aree.attive().spostata(partenza.id, passi).map { it.id } }
+        foresta.ordinaAree(mio) { aree -> aree.attive().spostata(partenza.id, passi).map { it.id } }
         // Spostarla ne cambia solo l'etag. Se è cambiato altro è stato qualcun altro: si resta alla
         // versione di partenza, e salvare darà un conflitto.
         attuale()?.let { if (it.copy(etag = partenza.etag) == partenza) base = it }

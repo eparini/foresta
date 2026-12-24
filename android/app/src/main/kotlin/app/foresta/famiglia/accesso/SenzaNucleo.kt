@@ -46,8 +46,8 @@ import app.foresta.famiglia.comuni.testoDi
 
 /** F-NUC-02, F-NUC-11. Dopo ogni risposta il profilo si rilegge e la radice cambia schermata. */
 class InvitoModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
-    fun accetta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.accettaInvito(id) }
-    fun rifiuta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.rifiutaInvito(id) }
+    fun accetta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.accettaInvito(it, id) }
+    fun rifiuta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.rifiutaInvito(it, id) }
     fun controlla() = esegui {
         foresta.aggiorna()
         foresta.lettura.value.errore?.let { avvisa(testoDi(it)) }

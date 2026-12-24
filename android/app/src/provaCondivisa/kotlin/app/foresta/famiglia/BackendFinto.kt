@@ -90,6 +90,15 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var modifiche = CountDownLatch(0)
 
+    /** Lo stesso per l'archivio dei file. */
+    @Volatile
+    var archivio = CountDownLatch(0)
+
+    /** I file chiesti, anche se non ancora dati. */
+    @Volatile
+    var fileChiesti = 0
+        private set
+
     /** Le modifiche ricevute, anche se non ancora eseguite. */
     @Volatile
     var inAttesa = 0
@@ -117,6 +126,10 @@ class BackendFinto : AutoCloseable {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "GET") {
                     letture.await()
+                    if (request.url.encodedPath.startsWith("/file/")) {
+                        fileChiesti++
+                        archivio.await()
+                    }
                 } else if ("auth/" !in request.url.encodedPath) {
                     inAttesa++
                     modifiche.await()
@@ -141,6 +154,7 @@ class BackendFinto : AutoCloseable {
     override fun close() {
         letture.countDown()
         modifiche.countDown()
+        archivio.countDown()
         server.close()
     }
 
