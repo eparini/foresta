@@ -254,7 +254,7 @@ class PercorsoArchivioTest {
         tocca("Salva la nota")
         compose.waitUntil(10_000) { bozze.iniziate.get() > iniziate }
 
-        dipendenze.operazioni.ambito.launch { dipendenze.foresta.esci() }
+        dipendenze.operazioni.ambito.launch { dipendenze.foresta.esci(dipendenze.foresta.turno) }
         aspetta("Accedi con Google")
         backend.io = backend.io.copy(utenteId = ulid('W'), email = "sara@example.com")
         conferma("Chiudi") // "Modifica interrotta": a chi esce si dice subito.

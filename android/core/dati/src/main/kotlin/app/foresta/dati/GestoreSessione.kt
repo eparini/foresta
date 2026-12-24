@@ -89,9 +89,9 @@ internal class GestoreSessione(
      * @param quale se non è più quello corrente non succede nulla.
      * @return il turno chiuso, per [congeda]. Nullo se non c'era niente da chiudere.
      */
-    fun chiudi(scaduta: Boolean, quale: Turno? = null): Turno? = synchronized(serratura) {
+    fun chiudi(scaduta: Boolean, quale: Turno): Turno? = synchronized(serratura) {
         val chiuso = corrente
-        if (quale != null && quale !== chiuso) return null
+        if (quale !== chiuso) return null
         corrente = Turno(apiDi)
         colDeposito { cancella() }
         _stato.value = StatoSessione.Assente(scaduta)

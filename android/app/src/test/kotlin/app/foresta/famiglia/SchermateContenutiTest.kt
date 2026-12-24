@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -321,6 +322,8 @@ class SchermateContenutiTest(private val scala: Float) {
         verifica { Column { CorreggiCampi(modello, base, modulo, ErroriCorreggi(), dati.famiglia!!, bloccati = true) } }
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         compose.onAllNodes(isToggleable() and isEnabled()).assertCountEquals(0)
+        compose.onNode(hasText("Bolletta") and isSelectable()).assertIsNotEnabled()
+        compose.onAllNodes(isSelectable() and isEnabled()).assertCountEquals(0)
         listOf("Scadenza", "Inizio del periodo", "Fine del periodo", "Data del documento").forEach {
             compose.onNode(hasText(it) and hasClickAction()).assertIsNotEnabled()
         }

@@ -15,6 +15,7 @@ import androidx.credentials.exceptions.GetCredentialProviderConfigurationExcepti
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import app.foresta.dati.Foresta
+import app.foresta.dati.Turno
 import app.foresta.famiglia.BuildConfig
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -40,8 +41,8 @@ interface AccessoGoogle {
 }
 
 /** F-IMP-08. Da lanciare in un ambito che dura più della schermata, che si chiude appena finisce la sessione. */
-suspend fun esciDaForesta(foresta: Foresta, google: AccessoGoogle) {
-    foresta.esci()
+suspend fun esciDaForesta(mio: Turno, foresta: Foresta, google: AccessoGoogle) {
+    foresta.esci(mio)
     google.dimentica()
 }
 

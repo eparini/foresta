@@ -214,7 +214,7 @@ class TurnoTest {
                 }
             }
             val raggiunto = withContext(Dispatchers.IO) { banco.fermo.arrivato.await(10, TimeUnit.SECONDS) }
-            foresta.esci()
+            foresta.esci(foresta.turno)
             foresta.accedi("token-inventato")
             banco.fermo.libero.countDown()
             lavoro.join()
@@ -253,4 +253,18 @@ class TurnoTest {
 
     @Test
     fun `la sessione cambia e la risposta si perde`() = prova(Punto.PERSA)
+
+    @Test
+    fun `F-IMP-08 chi ha toccato Esci non chiude la sessione seguente`() = Banco(Punto.TOCCO).use { banco ->
+        runBlocking {
+            val foresta = banco.foresta
+            foresta.avvia()
+            val diA = foresta.turno
+            foresta.esci(diA)
+            foresta.accedi("token-inventato")
+            foresta.esci(diA)
+            assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+            assertEquals("B-1", banco.deposito.token)
+        }
+    }
 }

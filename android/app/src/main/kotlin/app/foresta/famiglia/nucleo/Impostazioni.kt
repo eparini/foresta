@@ -32,7 +32,7 @@ import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
 
 class ImpostazioniModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
-    fun esci() = esegui(chiudeSessione = true) { esciDaForesta(foresta, google) }
+    fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
 
 @Composable

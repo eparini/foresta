@@ -155,7 +155,8 @@ class RadiceModello(
     }
 
     fun cambiaAccount() {
-        operazioni.ambito.launch { esciDaForesta(foresta, google) }
+        val mio = foresta.turno
+        operazioni.ambito.launch { esciDaForesta(mio, foresta, google) }
     }
 
     fun aggiornaSeVecchi() {

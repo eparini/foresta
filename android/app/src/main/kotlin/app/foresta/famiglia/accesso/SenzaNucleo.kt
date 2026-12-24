@@ -52,7 +52,7 @@ class InvitoModello(private val foresta: Foresta, operazioni: Operazioni, privat
         foresta.aggiorna()
         foresta.lettura.value.errore?.let { avvisa(testoDi(it)) }
     }
-    fun cambiaAccount() = esegui(chiudeSessione = true) { esciDaForesta(foresta, google) }
+    fun cambiaAccount() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
 
 @Composable

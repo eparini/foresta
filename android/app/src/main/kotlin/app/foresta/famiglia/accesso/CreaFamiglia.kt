@@ -115,7 +115,7 @@ class CreaFamigliaModello(
         }
     }
 
-    fun cambiaAccount() = esegui(chiudeSessione = true) { esciDaForesta(foresta, google) }
+    fun cambiaAccount() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
 
 @Composable

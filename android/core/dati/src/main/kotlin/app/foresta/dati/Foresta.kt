@@ -95,9 +95,9 @@ class Foresta(
 
     suspend fun accedi(idToken: String) = withContext(Dispatchers.IO) { sessione.accedi(idToken) }
 
-    /** Immediato: la sessione sul server si chiude dopo e, senza rete, scadrà da sola. */
-    suspend fun esci() {
-        val chiuso = withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false) } ?: return
+    /** Immediato: la sessione sul server si chiude dopo e, senza rete, scadrà da sola. Se [mio] è già finito non fa nulla. */
+    suspend fun esci(mio: Turno) {
+        val chiuso = withContext(NonCancellable + Dispatchers.IO) { sessione.chiudi(scaduta = false, mio) } ?: return
         ambito.launch {
             try {
                 sessione.congeda(chiuso) { accesso, refresh -> con(accesso).esci(RefreshToken(refresh)).code() }

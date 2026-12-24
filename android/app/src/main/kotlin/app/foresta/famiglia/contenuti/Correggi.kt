@@ -25,10 +25,10 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.dati.Lettura
+import app.foresta.design.componenti.CampoTesto
 import app.foresta.design.componenti.Filtri
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
-import app.foresta.famiglia.comuni.CampoBloccabile
 import app.foresta.famiglia.comuni.CampoData
 import app.foresta.famiglia.comuni.CampoLungo
 import app.foresta.famiglia.comuni.DatiMancanti
@@ -369,18 +369,18 @@ internal fun CorreggiCampi(
     // Prima il campo della domanda: è il motivo per cui si è qui.
     (listOfNotNull(chiesto) + (Campo.entries - setOfNotNull(chiesto))).forEach { campo ->
         when (campo) {
-            Campo.TITOLO -> CampoBloccabile(
+            Campo.TITOLO -> CampoTesto(
                 stringResource(R.string.titolo),
                 modello.titolo,
-                bloccati,
                 errore = errori.titolo?.let { stringResource(it) },
                 unaRiga = false,
                 tastiera = Frasi,
+                bloccato = bloccati,
             )
             Campo.TESTO -> if (nota) {
                 CampoLungo(stringResource(R.string.testo), modello.testo, errore = errori.testo?.let { stringResource(it) }, bloccato = bloccati)
             }
-            Campo.TIPO -> if (!nota) SceltaTipo(modulo.tipo) { tipo -> if (!bloccati) modello.cambia { copy(tipo = tipo) } }
+            Campo.TIPO -> if (!nota) SceltaTipo(modulo.tipo, abilitata = !bloccati) { modello.cambia { copy(tipo = it) } }
             Campo.PERSONE -> {
                 Etichetta(stringResource(R.string.persone))
                 SceltaPersone(famiglia, modulo.persone, { modello.cambia { copy(persone = it) } }, abilitata = !bloccati)
@@ -390,20 +390,20 @@ internal fun CorreggiCampi(
                 Etichetta(stringResource(R.string.aree))
                 SceltaAree(famiglia, modulo.aree, { modello.cambia { copy(aree = it) } }, prima = base.areeIds, abilitata = !bloccati)
             }
-            Campo.FORNITORE -> CampoBloccabile(
+            Campo.FORNITORE -> CampoTesto(
                 stringResource(R.string.fornitore),
                 modello.fornitore,
-                bloccati,
                 errore = errori.fornitore?.let { stringResource(it) },
                 tastiera = Frasi,
+                bloccato = bloccati,
             )
-            Campo.IMPORTO -> CampoBloccabile(
+            Campo.IMPORTO -> CampoTesto(
                 stringResource(R.string.importo),
                 modello.importo,
-                bloccati,
                 errore = errori.importo?.let { stringResource(it) },
                 tastiera = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 esempio = stringResource(R.string.importo_esempio),
+                bloccato = bloccati,
             )
             Campo.SCADENZA -> CampoData(
                 stringResource(R.string.scadenza),
@@ -459,9 +459,9 @@ private fun Conferma(modulo: ModuloCorreggi, prima: ModuloCorreggi, campo: Campo
 private val Frasi = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
 @Composable
-private fun SceltaTipo(tipo: TipoDocumento?, scegli: (TipoDocumento) -> Unit) {
+private fun SceltaTipo(tipo: TipoDocumento?, abilitata: Boolean, scegli: (TipoDocumento) -> Unit) {
     // "Nota" non è un tipo di documento da scegliere: le note lo sono dalla nascita.
     val tipi = TipoDocumento.entries - TipoDocumento.nota
     Etichetta(stringResource(R.string.tipo))
-    Filtri(tipi.map { stringResource(it.nome) }, tipi.indexOf(tipo), { scegli(tipi[it]) })
+    Filtri(tipi.map { stringResource(it.nome) }, tipi.indexOf(tipo), { scegli(tipi[it]) }, abilitati = abilitata)
 }

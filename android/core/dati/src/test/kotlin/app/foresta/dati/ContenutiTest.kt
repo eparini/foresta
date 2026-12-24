@@ -172,7 +172,7 @@ class ContenutiTest {
                 val lettura = async(Dispatchers.IO) { errore { foresta.contenuti.leggi(foresta.turno, NOTA) } }
                 val eliminazione = async(Dispatchers.IO) { errore { foresta.contenuti.elimina(foresta.turno, NOTA) } }
                 arrivata.await(10, TimeUnit.SECONDS)
-                foresta.esci()
+                foresta.esci(foresta.turno)
                 foresta.accedi("token-google")
                 rispondi.countDown()
                 assertTrue(lettura.await() is ErroreForesta.SessioneFinita)

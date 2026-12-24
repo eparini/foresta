@@ -219,7 +219,7 @@ class ForestaTest {
         foresta.avvia()
         foresta.aggiorna()
         server.close()
-        foresta.esci()
+        foresta.esci(foresta.turno)
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
         assertNull(deposito.token)
         assertNull(foresta.lettura.value.dati)
@@ -238,7 +238,7 @@ class ForestaTest {
         }
         val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
         assertTrue(arrivata.await(5, TimeUnit.SECONDS))
-        foresta.esci()
+        foresta.esci(foresta.turno)
         libera.countDown()
         lettura.join()
         assertEquals(Lettura(), foresta.lettura.value)
@@ -374,7 +374,7 @@ class ForestaTest {
         foresta.avvia()
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
         foresta.accedi("token-google")
-        foresta.esci()
+        foresta.esci(foresta.turno)
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
     }
 
@@ -392,7 +392,7 @@ class ForestaTest {
         val lettura = launch(Dispatchers.IO) { foresta.aggiorna() }
         assertTrue(arrivato.await(5, TimeUnit.SECONDS))
         // Il rinnovo e ancora fermo: se l'uscita lo aspettasse, scadrebbe il tempo.
-        withTimeout(5_000) { foresta.esci() }
+        withTimeout(5_000) { foresta.esci(foresta.turno) }
         assertEquals(StatoSessione.Assente(scaduta = false), foresta.statoSessione.value)
         assertNull(deposito.token)
         assertEquals(1L, libera.count)
@@ -436,7 +436,7 @@ class ForestaTest {
             generazione++
             json(sessione())
         }
-        foresta.esci()
+        foresta.esci(foresta.turno)
         foresta.accedi("token-google")
     }
 
@@ -583,7 +583,7 @@ class ForestaTest {
         }
         val rimozione = async(Dispatchers.IO) { errore { foresta.rimuoviMembro(foresta.turno, MEMBRO) } }
         assertTrue(arrivata.await(5, TimeUnit.SECONDS))
-        foresta.esci()
+        foresta.esci(foresta.turno)
         foresta.accedi("token-google")
         val scritto = deposito.token
         libera.countDown()

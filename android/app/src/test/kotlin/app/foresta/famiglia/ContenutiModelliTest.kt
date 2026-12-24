@@ -346,14 +346,14 @@ class ContenutiModelliTest {
         finche("scritta") { deposito.scritte.size == 1 }
         val primo = backend.io
         runBlocking {
-            foresta.esci()
+            foresta.esci(foresta.turno)
             backend.io = primo.copy(utenteId = BackendFinto.ulid('Z'), membroId = giulia.id)
             foresta.accedi("token-inventato")
             foresta.aggiorna()
         }
         assertEquals("", nota().testo.text.toString())
         runBlocking {
-            foresta.esci()
+            foresta.esci(foresta.turno)
             backend.io = primo
             foresta.accedi("token-inventato")
             foresta.aggiorna()
@@ -385,7 +385,7 @@ class ContenutiModelliTest {
         modello.salva()
         modello.fino()
         backend.rispostePerse = 0
-        runBlocking { foresta.esci() }
+        runBlocking { foresta.esci(foresta.turno) }
         gira()
         modello.conserva()
         // Le bozze passano in ordine: quando arriva questa lettura l'altra è scritta.
@@ -664,7 +664,7 @@ class ContenutiModelliTest {
         modello.elimina()
         finche("partita") { backend.inAttesa == 1 }
         runBlocking {
-            foresta.esci()
+            foresta.esci(foresta.turno)
             foresta.accedi("token-inventato")
         }
         lente.countDown()
@@ -694,13 +694,13 @@ class ContenutiModelliTest {
         modello.passato(false)
         assertEquals(R.string.nessuna_app, modello.azione.value.avviso)
         assertNull(modello.stato.value.pronto)
-        runBlocking { foresta.esci() }
+        runBlocking { foresta.esci(foresta.turno) }
         finche("cartella svuotata") { !cartella.exists() }
     }
 
     /** Esce Ema ed entra Sara. */
     private fun passaAB() {
-        runBlocking { foresta.esci() }
+        runBlocking { foresta.esci(foresta.turno) }
         gira()
         backend.io = backend.io.copy(utenteId = BackendFinto.ulid('W'), email = "sara@example.com")
         runBlocking { foresta.accedi("token-inventato") }
