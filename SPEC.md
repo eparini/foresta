@@ -555,10 +555,10 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 Il codice legge importi e date una volta sola dal testo intero. La citazione del modello indica solo dove guardare: un ritaglio non può mai confermare un valore diverso da quello scritto.
 
 - Un importo o una data è incerto, salvo che sia scritto in una forma nota. Ciò che è incerto si propone in una domanda e non si conferma mai.
-- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), e se niente di vicino può farne parte o cambiarlo: cifre, separatori, trattini o segni meno, parentesi, moltiplicatori, numeri in lettere, "centesimi" nella stessa frase, "%" o unità, anche oltre spazi, a capo e pagine. Sulla stessa riga può essere seguito solo da parole note. Senza centesimi, non è certo se è seguito da virgola o punto e a capo. Se il documento dice "in migliaia" o "in milioni", nessun importo è certo. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
-- Una data è certa se è scritta con giorno, mese e anno, se niente di vicino può farne parte e se il giorno della settimana accanto, quando c'è, corrisponde. Con l'anno a due cifre vale solo con barre o punti.
+- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), e se niente di vicino può farne parte o cambiarlo: cifre, separatori, trattini o segni meno, parentesi, moltiplicatori, numeri in lettere, "centesimi" nella stessa frase, "%" o unità, anche oltre spazi, a capo e pagine. Sulla stessa riga può essere seguito solo da parole note. Senza centesimi, non è certo se è seguito da virgola o punto e a capo. Se il documento dice "in migliaia" o "in milioni", anche come "(migliaia di euro)", nessun importo è certo. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
+- Una data è certa se è scritta con giorno, mese e anno, se niente di vicino può farne parte e se il giorno della settimana accanto, quando c'è, corrisponde. Con l'anno a due cifre vale solo con barre o punti, e mai se l'anno è 19 o 20, che può essere l'inizio di un anno spezzato.
 - Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
-- In un file, una data senza anno o relativa non è mai certa: si chiede, proponendo la prossima ricorrenza e le altre rese plausibili dal testo, dal giorno appena passato o dal modello.
+- Una data senza anno o relativa non è mai certa. In un file si chiede "Qual è la scadenza?", con al massimo tre proposte: per prima quella del modello, se cade tra un anno prima e tre anni dopo `dataRiferimento` o se è scritta nel testo; poi la prossima ricorrenza e le altre ricavate dal testo o dal giorno appena passato. La domanda resta aperta: la data giusta può non essere tra le proposte, e l'app deve permettere di scriverne un'altra.
 - Se un numero sembra spezzato, la domanda propone anche il numero intero. Limite noto: se l'impaginazione ha allontanato i pezzi e nulla lo segnala, il codice non se ne accorge.
 - Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
@@ -568,7 +568,7 @@ La citazione del pagamento può essere fatta di più pezzi uniti da "…", perch
 
 Le note non diventano mai `da_verificare`: senza persona o area restano note generiche, e un importo o una scadenza non verificabili si scartano.
 
-In una nota, una data senza anno o relativa vale solo se nel testo non c'è altro che somigli a una data, un mese, un anno, un giorno o una loro precisazione, oltre alla data intera in testa a un solo messaggio copiato. Si conta da quella, altrimenti da `dataRiferimento`. Se quel giorno è appena passato si scarta.
+In una nota vale solo una data intera e certa. Una data senza anno o relativa si scarta sempre: la fase 3 la proporrà come evento da confermare.
 
 ### 8.4 Astrazione dei modelli
 
