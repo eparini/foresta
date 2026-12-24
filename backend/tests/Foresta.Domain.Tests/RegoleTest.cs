@@ -80,6 +80,23 @@ public class RegoleTest
         Assert.Equal(StatoContenuto.Pronto, corretto.ConcludiElaborazione([Domanda("personeIds")], Adesso).Stato);
     }
 
+    [Fact] // SPEC 8.1
+    public void Una_sola_esecuzione_per_volta_ha_il_contenuto()
+    {
+        var preso = Contenuto().PrendiInCarico("A", Adesso.AddMinutes(10), Adesso);
+        Assert.True(preso.PresoDa("A"));
+        Viola("stato_non_compatibile", () => preso.PrendiInCarico("B", Adesso.AddMinutes(20), Adesso.AddMinutes(9)));
+        var passato = preso.PrendiInCarico("B", Adesso.AddMinutes(20), Adesso.AddMinutes(10));
+        Assert.False(passato.PresoDa("A"));
+        Assert.Equal((2, 2), (passato.Elaborazione.Tentativi, passato.Elaborazione.TentativiInvio));
+
+        // Un rinvio non è un tentativo; un nuovo invio riparte da zero ma il totale resta.
+        Assert.Equal(1, passato.Rilascia(contaTentativo: false, Adesso, Adesso).Elaborazione.TentativiInvio);
+        var inviato = passato.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso).AvviaElaborazione(Adesso);
+        Assert.Equal((2, 0, null), (inviato.Elaborazione.Tentativi, inviato.Elaborazione.TentativiInvio, inviato.Elaborazione.Presa));
+        Viola("stato_non_compatibile", () => Contenuto().Elimina("M", Adesso).PrendiInCarico("A", Adesso, Adesso));
+    }
+
     [Fact] // F-CAT-06
     public void Riprovare_cancella_l_errore_precedente()
     {
