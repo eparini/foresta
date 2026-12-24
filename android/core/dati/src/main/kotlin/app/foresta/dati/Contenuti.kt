@@ -100,9 +100,9 @@ class Contenuti internal constructor(
     /** F-CAT-06. */
     suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
 
-    /** F-ELI-02. */
-    suspend fun elimina(mio: Turno, id: String): Unit =
-        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id) } }
+    /** F-ELI-02. Con [collegati] anche gli eventi e i pagamenti confermati nati da qui; il ripristino li riporta (F-ELI-04). */
+    suspend fun elimina(mio: Turno, id: String, collegati: Boolean = false): Unit =
+        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id, collegati) } }
 
     /** [Caricamenti] non deve ricreare ciò che si sta togliendo. */
     internal var eliminando: suspend (id: String, elimina: suspend () -> Unit) -> Unit = { _, elimina -> elimina() }

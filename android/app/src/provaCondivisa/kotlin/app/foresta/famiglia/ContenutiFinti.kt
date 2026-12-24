@@ -4,6 +4,7 @@ import android.content.Context
 import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.Collegati
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.DatiEstratti
@@ -81,7 +82,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             dataDocumento = null,
             haAnteprima = false,
             domandaVerifica = domande.firstOrNull()?.contratto(),
-            elaborazione = Elaborazione(PassoElaborazione.lettura_testo.takeIf { stato == StatoContenuto.in_elaborazione }, null, null),
+            elaborazione = Elaborazione(false, PassoElaborazione.lettura_testo.takeIf { stato == StatoContenuto.in_elaborazione }, null, null),
             lottoId = null,
             creatoDa = Autore(chi.id, chi.nome),
             creatoIl = quando,
@@ -96,6 +97,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             campiCorretti = emptyList(),
             testo = titolo.takeIf { nota },
             file = FileContenuto("$titolo.pdf", "application/pdf", 1_200, 1, true).takeIf { !nota },
+            collegati = Collegati(emptyList(), emptyList()),
             aggiornatoIl = quando,
         ).cambia()
         voci[nuovo.id] = Voce(nuovo, domande)
@@ -335,7 +337,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
     }
 
     private companion object {
-        val IN_CODA = Elaborazione(PassoElaborazione.in_coda, null, null)
+        val IN_CODA = Elaborazione(false, PassoElaborazione.in_coda, null, null)
         val ROMA: ZoneId = ZoneId.of("Europe/Rome")
     }
 }

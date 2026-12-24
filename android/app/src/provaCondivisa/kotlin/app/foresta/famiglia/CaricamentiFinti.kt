@@ -100,7 +100,7 @@ class CaricamentiFinti(private val backend: BackendFinto) {
         }
         accettati += id
         backend.contenuti.cambiaAltrove(id) {
-            copy(stato = StatoContenuto.in_elaborazione, elaborazione = Elaborazione(PassoElaborazione.in_coda, null, null))
+            copy(stato = StatoContenuto.in_elaborazione, elaborazione = Elaborazione(false, PassoElaborazione.in_coda, null, null))
         }
         return backend.contenuti.di(id)
     }

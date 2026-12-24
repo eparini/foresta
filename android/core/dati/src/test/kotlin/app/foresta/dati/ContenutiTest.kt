@@ -33,11 +33,11 @@ internal const val NOTA = "01JFRX0000000000000000000N"
 internal fun nota(titolo: String = "Idraulico", etag: Int = 1) =
     """{"id":"$NOTA","categoria":"nota","origine":"scritta","stato":"pronto","file":null,"titolo":"$titolo","tipoDocumento":null,
         "personeIds":[],"areeIds":[],"dataDocumento":null,"haAnteprima":false,"domandaVerifica":null,
-        "elaborazione":{"passo":null,"rinviataAl":null,"errore":null},"lottoId":null,
+        "elaborazione":{"incompleta":false,"passo":null,"rinviataAl":null,"errore":null},"lottoId":null,
         "creatoDa":{"membroId":"01JFRX0000000000000000000B","nome":"Ema"},"creatoIl":"2026-12-24T09:00:00.1234567+00:00",
         "eliminatoDa":null,"eliminatoIl":null,"cancellazioneIl":null,"riassunto":null,"dataRiferimento":"2026-12-24T09:00:00+00:00",
         "datiEstratti":{"fornitore":null,"importoCentesimi":null,"valuta":null,"scadenza":null,"periodoDa":null,"periodoA":null},
-        "campiCorretti":[],"testo":"$titolo","aggiornatoIl":"2026-12-24T09:00:00+00:00","etag":"\"$etag\""}"""
+        "campiCorretti":[],"collegati":{"eventi":[],"pagamenti":[]},"testo":"$titolo","aggiornatoIl":"2026-12-24T09:00:00+00:00","etag":"\"$etag\""}"""
 
 class ContenutiTest {
     private val server = MockWebServer()
