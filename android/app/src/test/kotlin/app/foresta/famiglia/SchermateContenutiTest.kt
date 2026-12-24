@@ -86,6 +86,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import app.foresta.famiglia.contenuti.PannelloVerifica
+import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -341,6 +343,31 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-CAT-03 mentre la risposta parte le altre sono spente`() {
         verifica(dettaglio(incerto, azione = StatoAzione(inCorso = true)))
         listOf("Giulia", "Per tutta la famiglia").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    @Test
+    fun `F-CAT-03 dopo quattro proposte c'e sempre un'altra risposta`() {
+        val altre = mapOf(
+            "scadenza" to "Un’altra data", "dataDocumento" to "Un’altra data", "importoCentesimi" to "Un altro importo",
+            "personeIds" to "Altro", "areeIds" to "Un’altra area",
+        )
+        val proposte = listOf("Giovedì 3 dicembre 2026", "12 marzo 2026", "Altro ancora", "Nessuna di queste persone")
+        val voci = altre.mapValues { (campo, _) ->
+            finto.contenuti.aggiungi("Verbale", domande = listOf(DomandaFinta(campo, "Qual è?", *proposte.map { OpzioneFinta(it, emptyList()) }.toTypedArray()))).sintesi()
+        }
+        var campo by mutableStateOf("scadenza")
+        val risposte = mutableListOf<String>()
+        var corretti = 0
+        verifica { PannelloVerifica(voci.getValue(campo), fermo, { risposte += it }, { corretti++ }, {}) }
+        compose.fotografa("Verifica-$scala")
+        altre.forEach { (chiave, testo) ->
+            campo = chiave
+            val comandi = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text }
+            assertEquals(proposte + testo + "Apri", comandi) // Nell'ordine in cui li legge TalkBack.
+            compose.onNodeWithText(testo).performClick()
+        }
+        assertEquals(altre.size, corretti)
+        assertEquals(emptyList<String>(), risposte)
     }
 
     @Test

@@ -14,8 +14,14 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import app.foresta.design.TemaForesta
+import java.io.File
 import org.junit.Assert.assertTrue
+import org.robolectric.RuntimeEnvironment
 
 fun ComposeContentTestRule.mostra(scala: Float, schermata: @Composable () -> Unit) = setContent {
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
@@ -48,4 +54,11 @@ fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> U
                 assertTrue("riga nascosta: ${it.layoutInput.text}", !it.multiParagraph.didExceedMaxLines)
             }
         }
+}
+
+/** Per guardarla: vedi [cartellaSchermate]. */
+fun ComposeContentTestRule.fotografa(nome: String) {
+    waitForIdle()
+    val immagine = onRoot().captureToImage().asAndroidBitmap()
+    File(cartellaSchermate(RuntimeEnvironment.getApplication()), "$nome.png").outputStream().use { immagine.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }

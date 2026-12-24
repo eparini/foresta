@@ -216,6 +216,10 @@
     <string name="tipo_nota">Nota</string>
     <string name="tipo_altro">Altro</string>
     <string name="correggi">Correggi</string>
+    <string name="altra_data">Un’altra data</string>
+    <string name="altro_importo">Un altro importo</string>
+    <string name="altra_area">Un’altra area</string>
+    <string name="altro">Altro</string>
     <string name="apri">Apri</string>
     <string name="risposta_salvata">Risposta salvata</string>
     <string name="nessuna_app">Su questo telefono non c’è un’app per aprire questo file</string>

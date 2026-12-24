@@ -302,6 +302,41 @@ class PercorsoArchivioTest {
     }
 
     @Test
+    fun unaDataNonPropostaSiScriveDaCorreggi() { // F-CAT-03, F-CAT-05
+        archivio()
+        val id = backend.contenuti.aggiungi(
+            "Verbale di assemblea",
+            domande = listOf(
+                DomandaFinta(
+                    "dataDocumento",
+                    "Di quando è?",
+                    OpzioneFinta("3 dicembre", listOf("2026-12-03")),
+                    OpzioneFinta("12 marzo", listOf("2026-03-12")),
+                ),
+            ),
+        ) { copy(dataDocumento = LocalDate.of(2026, 12, 3)) }.id
+        apri()
+        aspetta("Di quando è?")
+        fotografa("A-HomeAltraData")
+        tocca("Un’altra data")
+        aspetta("Titolo")
+        // Il campo della domanda è il primo.
+        val campi = listOf("Data del documento", "Titolo").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue("$campi", campi[0] < campi[1])
+        tocca("Data del documento")
+        val giorno = hasText("15 dicembre 2026", substring = true) and hasAnyAncestor(isDialog()) and hasClickAction()
+        aspetta(giorno)
+        compose.onNode(giorno).performClick()
+        conferma("Scegli")
+        tocca("Salva")
+        aspetta("Ciao, Ema")
+        sparisce("Di quando è?")
+        val corretto = backend.contenuti.di(id)
+        assertEquals(LocalDate.of(2026, 12, 15), corretto.dataDocumento)
+        assertEquals(StatoContenuto.pronto, corretto.stato)
+    }
+
+    @Test
     fun eliminareAnnullareESvuotare() { // F-ELI-01, F-ELI-02, F-ELI-03, F-ELI-05
         archivio()
         apri()

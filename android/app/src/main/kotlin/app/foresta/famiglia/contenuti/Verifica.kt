@@ -1,5 +1,6 @@
 package app.foresta.famiglia.contenuti
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -48,17 +49,19 @@ fun risposta(domanda: DomandaVerifica, opzioneId: String) =
     ModificaContenuto(rispostaVerifica = ModificaContenutoRispostaVerifica(domanda.id, opzioneId))
 
 /**
- * La domanda su un contenuto. Senza risposte pronte, o se riguarda un campo che questa app non conosce,
- * porta alla correzione.
+ * La domanda su un contenuto. La risposta giusta può non essere tra quelle proposte: l'ultima scelta porta
+ * sempre alla correzione, dove il campo della domanda è il primo. È l'unica senza proposte, o se la domanda
+ * riguarda un campo che questa app non conosce.
  *
  * @param apri nullo se il contenuto è già aperto.
  */
 @Composable
 fun PannelloVerifica(voce: ContenutoSintesi, azione: StatoAzione, rispondi: (String) -> Unit, correggi: () -> Unit, apri: (() -> Unit)?) {
     val domanda = voce.domandaVerifica ?: return
-    val opzioni = if (campoDi(domanda) == null) emptyList() else domanda.opzioni
-    val azioni = opzioni.map { Azione(it.etichetta) { rispondi(it.id) } }
-        .ifEmpty { listOf(Azione(stringResource(R.string.correggi), correggi)) }
+    val campo = campoDi(domanda)
+    val opzioni = if (campo == null) emptyList() else domanda.opzioni
+    val altra = if (opzioni.isEmpty()) R.string.correggi else altra(campo)
+    val azioni = opzioni.map { Azione(it.etichetta) { rispondi(it.id) } } + Azione(stringResource(altra), correggi)
     PannelloDecisione(
         voce.titolo,
         domanda.domanda,
@@ -66,6 +69,14 @@ fun PannelloVerifica(voce: ContenutoSintesi, azione: StatoAzione, rispondi: (Str
         alternative = azioni.drop(1) + listOfNotNull(apri?.let { Azione(stringResource(R.string.apri), it) }),
         abilitato = !azione.inCorso,
     )
+}
+
+@StringRes
+private fun altra(campo: CampoInDubbio?) = when (campo) {
+    CampoInDubbio.DATA_DOCUMENTO, CampoInDubbio.SCADENZA -> R.string.altra_data
+    CampoInDubbio.IMPORTO -> R.string.altro_importo
+    CampoInDubbio.AREE -> R.string.altra_area // "Altro" è il nome di un'area, che può essere tra le proposte.
+    CampoInDubbio.PERSONE, null -> R.string.altro
 }
 
 /** Il contratto non permette di annullare una risposta: la si può correggere. */
