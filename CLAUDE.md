@@ -103,3 +103,4 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Processo di lettura:** `DOTNET_GCHeapHardLimit` non limita la memoria nativa. Il processo si ferma da solo oltre 768 MB.
 - **Robolectric con JDK 17:** le prove di schermata girano con `sdk = 35`.
 - **PDF nell'app:** `androidx.pdf` è in beta; si usa `PdfRenderer` in un processo isolato. Il testo delle pagine si legge solo da Android 15.
+- **HEIC nell'app:** un processo isolato non può leggerle; le legge un processo separato non isolato, fino a 110 megapixel.
