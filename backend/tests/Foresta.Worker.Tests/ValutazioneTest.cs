@@ -187,6 +187,18 @@ public class ValutazioneTest
         Assert.Equal($"{proposte} ", string.Join(' ', Unica(esito, "scadenza").Opzioni.Select(o => string.Concat(o.Valori))));
     }
 
+    [Fact] // SPEC 8.3: un'opzione che nel testo non c'è potrebbe averla dettata un documento ostile
+    public void Le_opzioni_inventate_di_un_dubbio_sulla_scadenza_non_si_propongono()
+    {
+        var esito = Valuta(r =>
+        {
+            r["pagamento"]!["scadenza"] = "2027-01-20";
+            r["dubbi"] = new JsonArray(Dubbio("scadenza", "2027-05-05", "2026-12-10"));
+        });
+        Assert.Null(esito.DatiEstratti.Scadenza);
+        Assert.Equal(["2027-01-20", "2026-12-10", "2027-01-15"], Unica(esito, "scadenza").Opzioni.SelectMany(o => o.Valori));
+    }
+
     [Theory] // Ogni citazione è un ritaglio vero del testo
     [InlineData("Totale 1.284,30 euro", "284,30 euro", 28430)]
     [InlineData("Totale 184,30 euro", "84,30 euro", 8430)]
