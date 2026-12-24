@@ -365,6 +365,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
     "presaFinoAl": null,
     "modello": "gpt-5-mini",
     "versionePrompt": "estrazione-2",
+    "incompleta": false,
     "passo": null,
     "rinviataAl": null,
     "errore": null
@@ -561,7 +562,7 @@ Il codice legge importi e date una volta sola dal testo intero. La citazione del
 - Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
 - Una data senza anno o relativa non è mai certa. In un file si chiede "Qual è la scadenza?", con al massimo tre proposte: per prima quella del modello, se cade tra un anno prima e tre anni dopo `dataRiferimento` o se è scritta nel testo; poi la prossima ricorrenza e le altre ricavate dal testo o dal giorno appena passato. La domanda resta aperta: la data giusta può non essere tra le proposte, e l'app deve permettere di scriverne un'altra.
 - Se un numero sembra spezzato, la domanda propone anche il numero intero. Limite noto: se l'impaginazione ha allontanato i pezzi e nulla lo segnala, il codice non se ne accorge.
-- Oltre 50 eventi il codice tiene i primi 50 e segna l'estrazione come incompleta: il documento non va in errore per questo.
+- Di eventi, persone, aree, dubbi e opzioni il codice tiene i primi 50 e segna l'estrazione come incompleta: il documento non va in errore per questo. Se il taglio tocca persone o aree, si chiede. Dalla fase 3 `incompleta` va nel contratto e l'app lo dice, perché gli eventi tolti non spariscano in silenzio.
 - Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
 Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
