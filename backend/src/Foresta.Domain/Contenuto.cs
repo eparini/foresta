@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Foresta.Domain;
 
 public enum Categoria { Documento, Immagine, Audio, Nota }
@@ -344,7 +346,50 @@ public sealed record DomandaVerifica(
 /// <param name="Valori">Valori da applicare al campo se l'opzione viene scelta.</param>
 public sealed record OpzioneVerifica(string Id, string Etichetta, IReadOnlyList<string> Valori);
 
-public sealed record Frammento
+/// <summary>
+/// Stato dell'indice di ricerca di un contenuto (SPEC 7.4). Sta a parte: aggiornarlo non cambia l'ETag del
+/// contenuto, quindi non fa fallire la correzione che una persona sta scrivendo.
+/// </summary>
+public sealed record IndiceContenuto : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "indice";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>Regole con cui sono stati creati i frammenti: se cambiano, si rifanno tutti.</summary>
+    public string? Versione { get; init; }
+
+    /// <summary>ETag del contenuto a cui i frammenti corrispondono. Se è cambiato, vanno riallineati.</summary>
+    public string? EtagContenuto { get; init; }
+    public int Frammenti { get; init; }
+
+    /// <summary>Frammenti che si trovano solo per testo, o con il vettore di un titolo precedente.</summary>
+    public int VettoriMancanti { get; init; }
+
+    /// <summary>Il servizio ha rifiutato una richiesta pagata: non si ripete finché il contenuto non cambia.</summary>
+    public bool Rifiutato { get; init; }
+
+    /// <summary>Di seguito.</summary>
+    public int Falliti { get; init; }
+
+    /// <summary>Prima di allora non si chiedono altri vettori: guasto o tetto di spesa.</summary>
+    public DateTimeOffset? RiprovaDopo { get; init; }
+    public string? Presa { get; init; }
+    public DateTimeOffset? PresaFinoAl { get; init; }
+
+    public static string IdDi(string contenutoId) => $"indice-{contenutoId}";
+
+    public bool InCarico(DateTimeOffset adesso) => Presa is not null && PresaFinoAl > adesso;
+
+    /// <param name="nelCestino">Per un contenuto nel cestino non si spende: i vettori possono aspettare.</param>
+    public bool DaAllineare(string versione, string etagContenuto, bool nelCestino, DateTimeOffset adesso) =>
+        Versione != versione || EtagContenuto != etagContenuto
+        || (VettoriMancanti > 0 && !nelCestino && !Rifiutato && !(RiprovaDopo > adesso));
+}
+
+public sealed record Frammento : IDocumento
 {
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
@@ -353,11 +398,22 @@ public sealed record Frammento
     public int? Pagina { get; init; }
     public double? InizioSecondi { get; init; }
     public required string Testo { get; init; }
-    public IReadOnlyList<float> Vettore { get; init; } = [];
-    public required string ModelloVettore { get; init; }
+
+    /// <summary>Assente finché non è stato calcolato: nel frattempo il frammento si trova per testo.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<float>? Vettore { get; init; }
+    public string? ModelloVettore { get; init; }
+
+    /// <summary>SHA-256 di modello e testo da cui viene il vettore: se è la stessa non si ripaga.</summary>
+    public string? Impronta { get; init; }
     public IReadOnlyList<string> PersoneIds { get; init; } = [];
     public IReadOnlyList<string> AreeIds { get; init; } = [];
     public TipoDocumento? TipoDocumento { get; init; }
     public DateOnly? DataDocumento { get; init; }
+
+    /// <summary>`dataDocumento` o, se manca, il giorno di Roma in cui è stato aggiunto: su questo si filtra il periodo.</summary>
+    public DateOnly? Giorno { get; init; }
     public bool Attivo { get; init; } = true;
+
+    public static string IdDi(string contenutoId, int ordine) => $"{contenutoId}-{ordine:0000}";
 }

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Foresta.Domain;
 
 namespace Foresta.Application;
@@ -43,6 +41,7 @@ public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? C
 public sealed class Elaboratore(
     IDeposito deposito,
     IArchivioFile file,
+    ArchivioTesti testi,
     ILetturaLocale lettura,
     IAnteprime anteprime,
     IRiconoscimentoTesto ocr,
@@ -59,11 +58,6 @@ public sealed class Elaboratore(
     /// <summary>[A] Un servizio che chiede di aspettare di più si riprova comunque.</summary>
     private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
 
-    private static readonly JsonSerializerOptions FormatoTesto = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false) },
-    };
-
     /// <summary>Il contenuto non è più di questa esecuzione: il suo lavoro si butta.</summary>
     private sealed class PresaPersa : Exception;
 
@@ -76,12 +70,8 @@ public sealed class Elaboratore(
     /// </summary>
     private sealed class ErroreDefinitivo(Exception causa) : Exception(causa.GetType().Name);
 
-    private sealed class Spesa
+    private sealed class Spesa(BudgetAi budget) : ContoAi(budget)
     {
-        public long Totale { get; set; }
-
-        public long Possibile { get; set; }
-
         public string? SenzaAnteprima { get; set; }
     }
 
@@ -95,7 +85,7 @@ public sealed class Elaboratore(
             return fermo!;
         }
 
-        var spesa = new Spesa();
+        var spesa = new Spesa(budget);
         var esito = await Tenta(lavoro, preso, presa, spesa, annulla);
         return esito with { Costo = spesa.Totale, CostoPossibile = spesa.Possibile };
     }
@@ -264,7 +254,7 @@ public sealed class Elaboratore(
     {
         if (contenuto.File is not { Versione: { } versione } dati)
         {
-            return new TestoEstratto { VersioneFile = "", Pagine = [new PaginaTesto(1, Riscontri.Pulisci(contenuto.Testo ?? ""))] };
+            return ArchivioTesti.DiNota(contenuto);
         }
 
         if (!FormatoFile.TestoRicercabile(dati.Mime))
@@ -273,11 +263,11 @@ public sealed class Elaboratore(
         }
 
         var immagine = FormatoFile.CategoriaDi(dati.Mime) == Categoria.Immagine;
-        var estratto = await TestoSalvato(contenuto, annulla);
-        if (estratto?.VersioneFile != versione)
+        var estratto = await testi.Leggi(contenuto, annulla);
+        if (estratto is null)
         {
             var letto = immagine ? await Immagine(contenuto, dati.Mime, spesa, annulla) : await Documento(contenuto, dati.Mime, spesa, annulla);
-            estratto = await Salva(
+            estratto = await testi.Salva(
                 contenuto,
                 new TestoEstratto { VersioneFile = versione, PagineTotali = letto.PagineTotali, Incompleto = letto.Incompleto, Pagine = letto.Pagine },
                 annulla);
@@ -293,37 +283,13 @@ public sealed class Elaboratore(
                 await using var originale = await Originale(contenuto, annulla);
                 return await descrizione.Descrivi(dati.Mime, originale, annulla);
             }, d => d.Costo, annulla);
-            estratto = await Salva(
+            estratto = await testi.Salva(
                 contenuto,
                 estratto with { Pagine = [.. estratto.Pagine, new PaginaTesto(estratto.Pagine.Count + 1, descritta.Testo, OrigineTesto.Descrizione)] },
                 annulla);
         }
 
         return estratto;
-    }
-
-    private async Task<TestoEstratto> Salva(Contenuto contenuto, TestoEstratto estratto, CancellationToken annulla)
-    {
-        var pulito = estratto with
-        {
-            Pagine = [.. estratto.Pagine.Select(p => p with { Testo = Riscontri.Pulisci(p.Testo), Nome = p.Nome is null ? null : Riscontri.Riga(p.Nome, 100) })],
-        };
-        await file.Salva(PercorsiFile.Testo(contenuto), JsonSerializer.SerializeToUtf8Bytes(pulito, FormatoTesto), "application/json", annulla);
-        return pulito;
-    }
-
-    private async Task<TestoEstratto?> TestoSalvato(Contenuto contenuto, CancellationToken annulla)
-    {
-        await using var dati = await file.Leggi(PercorsiFile.Testo(contenuto), annulla);
-        try
-        {
-            return dati is null ? null : await JsonSerializer.DeserializeAsync<TestoEstratto>(dati, FormatoTesto, annulla);
-        }
-        catch (JsonException)
-        {
-            // Rovinato o di un formato che non conosciamo: si rilegge l'originale.
-            return null;
-        }
     }
 
     private async Task<TestoLocale> Documento(Contenuto contenuto, string mime, Spesa spesa, CancellationToken annulla)
@@ -381,28 +347,7 @@ public sealed class Elaboratore(
     private async Task<T> Spendi<T>(Contenuto contenuto, Spesa spesa, long stima, Func<Task<T>> chiamata, Func<T, long> costo, CancellationToken annulla)
     {
         await AncoraMio(new LavoroContenuto(contenuto.FamigliaId, contenuto.Id), contenuto.Elaborazione.Presa!, null);
-        var partita = false;
-        try
-        {
-            var risultato = await budget.Spendi(contenuto.FamigliaId, stima, () =>
-            {
-                partita = true;
-                return chiamata();
-            }, costo, annulla);
-            spesa.Totale += costo(risultato);
-            return risultato;
-        }
-        catch (RichiestaRifiutata e)
-        {
-            (spesa.Totale, spesa.Possibile) = e.Stimato ? (spesa.Totale, spesa.Possibile + e.Costo) : (spesa.Totale + e.Costo, spesa.Possibile);
-            throw;
-        }
-        catch (Exception e) when (partita && !BudgetAi.NonPagata(e))
-        {
-            // Come nel tetto: finché non si sa quanto è costata vale la stima.
-            spesa.Possibile += stima;
-            throw;
-        }
+        return await spesa.Spendi(contenuto.FamigliaId, stima, chiamata, costo, annulla);
     }
 
     private async Task<RichiestaCatalogo> Richiesta(Contenuto contenuto, TestoEstratto testo, CancellationToken annulla)

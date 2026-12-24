@@ -8,6 +8,43 @@ public sealed class TettoSuperato(DateTimeOffset riprende) : Exception("tetto_su
     public DateTimeOffset Riprende { get; } = riprende;
 }
 
+/// <summary>Quanto ha speso un'esecuzione, per i log: distingue ciò che è certo da ciò che è solo possibile.</summary>
+public class ContoAi(BudgetAi budget)
+{
+    /// <summary>Milionesimi di euro.</summary>
+    public long Totale { get; private set; }
+
+    /// <summary>Stima di ciò che può essere stato speso in più, senza che un servizio lo abbia confermato.</summary>
+    public long Possibile { get; private set; }
+
+    /// <exception cref="TettoSuperato" />
+    public async Task<T> Spendi<T>(string famigliaId, long stima, Func<Task<T>> chiamata, Func<T, long> costo, CancellationToken annulla)
+    {
+        var partita = false;
+        try
+        {
+            var risultato = await budget.Spendi(famigliaId, stima, () =>
+            {
+                partita = true;
+                return chiamata();
+            }, costo, annulla);
+            Totale += costo(risultato);
+            return risultato;
+        }
+        catch (RichiestaRifiutata e)
+        {
+            (Totale, Possibile) = e.Stimato ? (Totale, Possibile + e.Costo) : (Totale + e.Costo, Possibile);
+            throw;
+        }
+        catch (Exception e) when (partita && !BudgetAi.NonPagata(e))
+        {
+            // Come nel tetto: finché non si sa quanto è costata vale la stima.
+            Possibile += stima;
+            throw;
+        }
+    }
+}
+
 /// <summary>
 /// Tetto giornaliero di spesa AI per nucleo (SPEC 11). La stima si registra prima della chiamata e si
 /// corregge dopo: più worker insieme non lo superano, e una chiamata interrotta resta contata.

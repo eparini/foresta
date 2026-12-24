@@ -35,12 +35,17 @@ public static class Registrazione
         var database = configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome;
         var contenitore = configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore;
         var coda = configurazione["Code:Nome"] ?? CodaAzure.Nome;
+
+        // Solo dove il contenitore è stato creato con l'indice full-text (SchemaDatabase): mai sull'emulatore.
+        var testoItaliano = configurazione["Cosmos:TestoItaliano"] == "true" && !cosmos.IsLoopback;
         return servizi
             .AddSingleton(_ => CreaCosmos(cosmos))
             .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IArchivioFrammenti>(s => new FrammentiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database), testoItaliano))
             .AddSingleton(_ => CreaBlob(file))
             .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), contenitore))
+            .AddSingleton<ArchivioTesti>()
             .AddSingleton(_ => CreaCode(code))
             .AddSingleton(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>(), coda))
             .AddSingleton<ICodaElaborazione>(s => s.GetRequiredService<CodaAzure>())
