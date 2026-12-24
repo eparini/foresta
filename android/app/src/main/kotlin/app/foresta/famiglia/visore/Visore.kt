@@ -32,20 +32,23 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.toMutableStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.design.Colori
@@ -161,7 +164,13 @@ private fun ColumnScope.Pagine(
     carica: suspend (Int, Int) -> PaginaVista?,
 ) {
     // Si sanno solo dopo averla disegnata: aprirle tutte, se sono migliaia, sarebbe troppo lento.
-    val proporzioni = remember { mutableStateMapOf<Int, Float>() }
+    // Si conservano solo quelle che si vedono: bastano perché una schermata ricreata riparta dallo stesso punto.
+    val proporzioni = rememberSaveable(
+        saver = listSaver<SnapshotStateMap<Int, Float>, Any>(
+            save = { note -> elenco.layoutInfo.visibleItemsInfo.flatMap { pagina -> note[pagina.index]?.let { listOf(pagina.index, it) }.orEmpty() } },
+            restore = { it.chunked(2).map { (indice, valore) -> indice as Int to valore as Float }.toMutableStateMap() },
+        ),
+    ) { mutableStateMapOf() }
     var solite by rememberSaveable { mutableFloatStateOf(A4) }
     val nitide by remember(zoom) { derivedStateOf { if (zoom.scala > 1.3f) 2 else 1 } }
     val orizzontale = rememberScrollableState(zoom::scorri)
@@ -170,13 +179,13 @@ private fun ColumnScope.Pagine(
             .weight(1f)
             .fillMaxWidth()
             .clipToBounds()
-            .onSizeChanged(zoom::disponi)
             .pointerInput(zoom) { pizzico(zoom) }
             .pointerInput(zoom) { detectTapGestures(onDoubleTap = zoom::doppioTocco) }
             .scrollable(orizzontale, Orientation.Horizontal, enabled = zoom.puoRidurre),
     ) {
         LazyColumn(
             Modifier.fillMaxSize().layout { misurabile, vincoli ->
+                zoom.disponi(IntSize(vincoli.maxWidth, vincoli.maxHeight))
                 val larga = (vincoli.maxWidth * zoom.scala).roundToInt()
                 val disposta = misurabile.measure(vincoli.copy(minWidth = larga, maxWidth = larga))
                 layout(vincoli.maxWidth, disposta.height) {

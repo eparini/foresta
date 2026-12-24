@@ -31,8 +31,12 @@ class Zoom(private val elenco: LazyListState, scala: Float = 1f, x: Float = 0f, 
     var spazio by mutableStateOf(IntSize.Zero)
         private set
 
-    /** Se il telefono è stato girato, le pagine cambiano misura: si resta sullo stesso punto. */
+    /**
+     * Se il telefono è stato girato, le pagine cambiano misura: si resta sullo stesso punto. Va detto prima
+     * di misurare l'elenco: con lo scorrimento di prima, su pagine più basse, passerebbe a quella dopo.
+     */
     fun disponi(nuovo: IntSize) {
+        if (spazio == nuovo) return
         spazio = nuovo
         if (larga != 0 && larga != nuovo.width) {
             val k = nuovo.width / larga.toFloat()

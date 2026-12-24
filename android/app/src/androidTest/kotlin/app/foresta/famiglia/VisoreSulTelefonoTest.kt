@@ -198,6 +198,18 @@ class VisoreSulTelefonoTest {
         assertNotNull(misurata("HEIC, 105 megapixel").vista)
     }
 
+    /** Quel processo ha i file e la rete dell'app: non deve leggere altro. */
+    @Test
+    fun cioCheSiDiceHeicMaNonLoENonSiLegge() = prova {
+        val bitmap = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+        listOf(Bitmap.CompressFormat.PNG to "image/png", Bitmap.CompressFormat.JPEG to "image/jpeg").forEach { (formato, vero) ->
+            val foto = ByteArrayOutputStream().also { bitmap.compress(formato, 80, it) }.toByteArray()
+            assertNotNull(vero, apri(foto, vero).pagina(0, 400))
+            assertEquals(vero, Guasto.ROVINATO, rifiuto(foto, "image/heic"))
+        }
+        assertEquals(Guasto.ROVINATO, rifiuto(pdfInventato(1), "image/heic"))
+    }
+
     private class Lettura(val vista: PaginaVista?, val memoria: Int, val millisecondi: Long)
 
     /** Legge la foto e intanto misura quanta memoria, in MB, usano i processi del lettore. */

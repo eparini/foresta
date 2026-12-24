@@ -22,6 +22,7 @@ class PagineFinte(var quante: Int = 3) : ApriPagine {
     var aspetta = CompletableDeferred(Unit)
     var testo: (Int) -> String? = { "Testo della pagina ${it + 1}" }
     var guaste = emptySet<Int>()
+    var larghe = emptySet<Int>()
     var file: File? = null
         private set
     var aperti = 0
@@ -38,13 +39,15 @@ class PagineFinte(var quante: Int = 3) : ApriPagine {
             override val quante = this@PagineFinte.quante
             override suspend fun pagina(indice: Int, larghezza: Int): PaginaVista? {
                 chieste += indice to larghezza
-                return if (indice in guaste) null else PaginaVista(foglio(indice), testo(indice))
+                return if (indice in guaste) null else PaginaVista(if (indice in larghe) largo else foglio(indice), testo(indice))
             }
             override fun chiudi() {
                 aperti--
             }
         }
     }
+
+    private val largo = Bitmap.createBitmap(600, 200, Bitmap.Config.ARGB_8888).asImageBitmap()
 
     private fun foglio(indice: Int) = Bitmap.createBitmap(300, 424, Bitmap.Config.ARGB_8888).apply {
         eraseColor(Color.WHITE)
