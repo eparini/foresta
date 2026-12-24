@@ -599,7 +599,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 | Strumento | Tipo | Scopo |
 |---|---|---|
 | `cerca_contenuti` | lettura | Ricerca ibrida con filtri per persona, area, tipo, periodo |
-| `leggi_contenuto` | lettura | Testo completo o pagine di un contenuto |
+| `leggi_contenuto` | lettura | Testo completo o pagine di un contenuto; le pagine molto lunghe a parti |
 | `cerca_eventi` | lettura | Eventi e scadenze |
 | `cerca_pagamenti` | lettura | Elenco pagamenti |
 | `somma_pagamenti` | lettura | Totali e confronti calcolati dal database |
@@ -613,7 +613,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - `famigliaId` e `membroId` li inserisce il server dalla sessione. Il modello non può indicarli.
 - Massimo 8 chiamate a strumenti per turno e tetto di token configurabile.
 - Le citazioni sono identificativi restituiti dagli strumenti. Il server scarta quelle inventate.
-- Il contesto comprende le ultime 10 interazioni.
+- Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che ne derivano; se il contenuto è ripristinato, rientrano (F-ELI-03).
 
 ### 8.6 Difesa da istruzioni nei documenti
 
