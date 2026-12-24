@@ -76,6 +76,7 @@ class SchermateChatTest(private val scala: Float) {
         riprova = { toccate += "riprova" },
         richiedi = { toccate += "richiedi ${it.id}" },
         rileggi = { toccate += "rileggi" },
+        nuova = { toccate += "nuova" },
         altri = { toccate += "altri" },
         proponi = { toccate += it },
     )
@@ -145,6 +146,23 @@ class SchermateChatTest(private val scala: Float) {
         nonC("qualcun altro")
         compose.onNodeWithText("Riprova").performClick() // Fallisce se ce n'è più di uno.
         assertEquals(listOf("riprova"), toccate)
+    }
+
+    @Test
+    fun `F-CHA-03 una conversazione eliminata altrove, senza domande in sospeso, si dice e se ne apre un'altra`() {
+        val errore = ErroreForesta.Rifiutato(404, CodiceErrore.non_trovato)
+        var stato by mutableStateOf(StatoChat(conversazioneId = ulid('C'), letta = false, errore = errore))
+        verifica { Mostra(stato) }
+        fun unSoloRiquadro() {
+            c("Hai eliminato questa conversazione")
+            listOf("qualcun altro", "Non riesco", "Riprova").forEach { nonC(it) }
+        }
+        unSoloRiquadro()
+        stato = conMessaggi(domanda, risposta).copy(errore = errore, lettiAlle = Instant.parse("2026-12-24T09:00:00Z"))
+        compose.waitForIdle()
+        unSoloRiquadro()
+        compose.onNodeWithText("Nuova conversazione").performClick()
+        assertEquals(listOf("nuova"), toccate)
     }
 
     @Test
