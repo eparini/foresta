@@ -364,7 +364,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
     "presa": null,
     "presaFinoAl": null,
     "modello": "gpt-5-mini",
-    "versionePrompt": "estrazione-1",
+    "versionePrompt": "estrazione-2",
     "passo": null,
     "rinviataAl": null,
     "errore": null
@@ -575,6 +575,9 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Tutto il codice usa `IChatClient` e `IEmbeddingGenerator`. Nessun tipo specifico di un fornitore fuori da `Foresta.Infrastructure`.
 - Ruoli configurabili separatamente: `Chat`, `Estrazione`, `Visione`, `Embedding`.
 - Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
+- Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. In ogni altro caso resta quello simulato.
+- Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
+- L'adattatore per la trascrizione è scritto ma si collega nella fase 4.
 - Secondo fornitore: Claude, da aggiungere solo implementando il client e la configurazione.
 - Prompt in file versionati, non nel codice.
 - Un insieme di prove (`eval/`) confronta fornitori e versioni dei prompt.
