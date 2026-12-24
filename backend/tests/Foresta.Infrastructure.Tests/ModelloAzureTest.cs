@@ -78,10 +78,10 @@ public sealed class ModelloAzureTest
     }
 
     /// <summary>Le regole di Azure per `strict`: tutto obbligatorio, niente proprietà in più, solo parole ammesse.</summary>
-    private static void Rigido(JsonNode schema)
+    internal static void Rigido(JsonNode schema)
     {
         var nodo = schema.AsObject();
-        Assert.Empty(nodo.Select(n => n.Key).Except(["type", "properties", "required", "additionalProperties", "items", "enum", "anyOf"]));
+        Assert.Empty(nodo.Select(n => n.Key).Except(["type", "properties", "required", "additionalProperties", "items", "enum", "anyOf", "description"]));
         if (nodo["properties"] is JsonObject proprieta)
         {
             Assert.Equal("object", (string)nodo["type"]!);

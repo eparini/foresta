@@ -9,7 +9,7 @@ public static class RegistrazioneWorker
     {
         var limiti = (configurazione.GetSection("Elaborazione").Get<ImpostazioniElaborazione>() ?? new()).Verifica();
         var lettura = new LetturaIsolata(new LimitiLettura());
-        var inParallelo = configurazione.GetValue("Worker:InParallelo", 2);
+        var inParallelo = configurazione.GetValue("Worker:InParallelo", CicloCoda.MinimoInParallelo);
         return servizi
             .AddSingleton(limiti)
             .AddSingleton<ILetturaLocale>(lettura)
@@ -18,6 +18,8 @@ public static class RegistrazioneWorker
             .AddSingleton<Etichette>()
             .AddSingleton<BudgetAi>()
             .AddSingleton<Elaboratore>()
-            .AddSingleton(s => ActivatorUtilities.CreateInstance<CicloCoda>(s, Math.Max(1, inParallelo)));
+            .AddSingleton<ServizioVettori>()
+            .AddSingleton<Indicizzatore>()
+            .AddSingleton(s => ActivatorUtilities.CreateInstance<CicloCoda>(s, inParallelo));
     }
 }

@@ -45,7 +45,8 @@ public static class SchemaDatabase
         nameof(RichiestaEseguita) => "richieste",
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
-        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) => "contenuti",
+        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto) => "contenuti",
+        nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
 
@@ -64,6 +65,9 @@ public static class SchemaDatabase
         nameof(ImprontaFile) => "impronta",
         nameof(RiordinoFile) => "riordino",
         nameof(SpesaAi) => "spesa",
+        nameof(IndiceContenuto) => "indice",
+        nameof(Conversazione) => "conversazione",
+        nameof(MessaggioChat) => "messaggio",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),
         _ => null,
     };
@@ -110,9 +114,10 @@ public static class SchemaDatabase
             contenitore.FullTextPolicy = new FullTextPolicy
             {
                 DefaultLanguage = "it-IT",
-                FullTextPaths = [new FullTextPath { Path = "/testo", Language = "it-IT" }],
+                FullTextPaths = [new FullTextPath { Path = "/testo", Language = "it-IT" }, new FullTextPath { Path = "/titolo", Language = "it-IT" }],
             };
             indici.FullTextIndexes.Add(new FullTextIndexPath { Path = "/testo" });
+            indici.FullTextIndexes.Add(new FullTextIndexPath { Path = "/titolo" });
         }
 
         return contenitore;

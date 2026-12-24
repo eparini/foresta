@@ -111,6 +111,8 @@ public class CasiTest
         ["Ai:Visione:PrezzoUscita"] = "2.0054",
         ["Ai:Visione:TokenUscita"] = "1000",
         ["Ai:Visione:Ragionamento"] = "nessuno",
+        ["Ai:Embedding:Distribuzione"] = "embedding",
+        ["Ai:Embedding:PrezzoIngresso"] = "0.0192",
         ["Ai:Ocr:Endpoint"] = "https://inventato.cognitiveservices.azure.com",
         ["Ai:Ocr:PrezzoMillePagine"] = "1.3673",
     };
@@ -127,6 +129,10 @@ public class CasiTest
         using var servizi = Avvia(Vera());
         Assert.IsType<OcrDocumentIntelligence>(servizi.GetRequiredService<IRiconoscimentoTesto>());
         Assert.IsType<CatalogatoreChat>(servizi.GetRequiredService<ICatalogatore>());
+
+        // 300.000 caratteri sono al massimo 100.001 token, a 0,0192 euro per milione.
+        var vettori = servizi.GetRequiredService<IVettori>();
+        Assert.Equal(("embedding", 1_921), (vettori.Modello, vettori.Stima([new string('a', 300_000)])));
 
         // Prezzi in euro per milione di token e per mille pagine.
         Assert.Equal(13_673, servizi.GetRequiredService<IRiconoscimentoTesto>().Stima(10));
@@ -146,7 +152,7 @@ public class CasiTest
     public void I_fornitori_veri_usano_solo_l_identita_gestita_e_un_client_prudente()
     {
         using var servizi = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
-        foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione) })
+        foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione), typeof(IVettori) })
         {
             var usati = Dentro(servizi.GetRequiredService(tipo));
             Assert.NotEmpty(usati.OfType<TokenCredential>());
@@ -210,10 +216,106 @@ public class CasiTest
     [InlineData("Production", "Ai:Estrazione:PrezzoIngresso", null)]
     [InlineData("Production", "Ai:Estrazione:PrezzoUscita", "0")]
     [InlineData("Production", "Ai:Visione:PrezzoUscita", "2,0054")]
+    [InlineData("Production", "Ai:Embedding:Distribuzione", null)]
+    [InlineData("Production", "Ai:Embedding:PrezzoIngresso", "0")]
     [InlineData("Production", "Ai:Visione:TokenUscita", "0")]
     [InlineData("Production", "Ai:Visione:Ragionamento", "tanto")]
     public void I_fornitori_veri_non_si_attivano_per_errore(string ambiente, string nome, string? valore) =>
         Assert.Throws<InvalidOperationException>(() => Avvia(new(Vera()) { [nome] = valore }, ambiente));
+
+    [Fact] // SPEC 7.4: il job confronta il modello senza chiamarlo, con le stesse impostazioni del worker
+    public void Il_job_conosce_il_modello_dei_vettori_o_non_parte()
+    {
+        using var worker = Avvia(Vera());
+        static IConfiguration Con(Dictionary<string, string?> valori) => new ConfigurationBuilder().AddInMemoryCollection(valori).Build();
+        Assert.Equal(worker.GetRequiredService<IVettori>().Modello, RegistrazioneAi.ModelloDeiVettori(Con(Vera()), "Production").Nome);
+        Assert.Equal("vettori-simulati", RegistrazioneAi.ModelloDeiVettori(Configurazione(), "Development").Nome);
+        foreach (var (nome, valore) in new[] { ("Ai:Embedding:Distribuzione", null), ("Ai:Fornitore", null), ("Ai:Fornitore", "nessuno"), ("Ai:Fornitore", "simulato") })
+        {
+            Assert.Throws<InvalidOperationException>(() => RegistrazioneAi.ModelloDeiVettori(Con(new(Vera()) { [nome] = valore }), "Production"));
+        }
+    }
+
+    private static Dictionary<string, string?> VeraChat() => new(Vera())
+    {
+        // Nulla di ciò che serve solo al worker.
+        ["Ai:Estrazione:Distribuzione"] = null,
+        ["Ai:Visione:Distribuzione"] = null,
+        ["Ai:Ocr:Endpoint"] = null,
+        ["Ai:Chat:Distribuzione"] = "chat",
+        ["Ai:Chat:PrezzoIngresso"] = "0.2507",
+        ["Ai:Chat:PrezzoUscita"] = "2.0054",
+    };
+
+    private static ServiceProvider AvviaChat(Dictionary<string, string?> valori, string ambiente) =>
+        new ServiceCollection().AggiungiAiChat(new ConfigurationBuilder().AddInMemoryCollection(valori).Build(), ambiente).BuildServiceProvider();
+
+    [Fact] // SPEC 8.4, 11: l'API ha solo chat e vettori, con le stesse garanzie del worker
+    public void La_chat_vera_si_sceglie_solo_dalla_configurazione_di_produzione()
+    {
+        using var servizi = AvviaChat(VeraChat(), "Production");
+        var chat = servizi.GetRequiredService<IModelloChat>();
+        Assert.Equal((true, "chat", "embedding"), (chat.Disponibile, chat.Modello, servizi.GetRequiredService<IVettori>().Modello));
+        Assert.Null(servizi.GetService<ICatalogatore>());
+        Assert.Null(servizi.GetService<IChatClient>());
+        foreach (var usati in new[] { Dentro(chat), Dentro(servizi.GetRequiredService<IVettori>()) })
+        {
+            Assert.All(usati.OfType<TokenCredential>(), i => Assert.IsType<ManagedIdentityCredential>(i));
+            Assert.NotEmpty(usati.OfType<TokenCredential>());
+            Assert.All(usati.OfType<HttpClient>(), h => Assert.Equal(TimeSpan.FromMinutes(4), h.Timeout));
+            Assert.All(usati.OfType<SocketsHttpHandler>(), h => Assert.False(h.AllowAutoRedirect));
+            Assert.NotEmpty(usati.OfType<SocketsHttpHandler>());
+        }
+    }
+
+    [Theory]
+    [InlineData("Development", "CI", null)]
+    [InlineData("Prova", "CI", null)]
+    [InlineData("Production", "CI", "true")]
+    [InlineData("Production", "Cosmos:Endpoint", "http://localhost:18081")]
+    [InlineData("Production", "Code:Endpoint", null)]
+    [InlineData("Production", "Ai:Fornitore", null)]
+    [InlineData("Production", "Ai:Fornitore", "simulato")]
+    [InlineData("Production", "Ai:Fornitore", "Nessuno")]
+    [InlineData("Production", "Ai:OpenAi:Endpoint", "https://inventato.example")]
+    [InlineData("Production", "Ai:Chat:Distribuzione", null)]
+    [InlineData("Production", "Ai:Chat:PrezzoIngresso", null)]
+    [InlineData("Production", "Ai:Chat:PrezzoUscita", "0")]
+    [InlineData("Production", "Ai:Embedding:Distribuzione", null)]
+    public void La_chat_vera_non_si_attiva_per_errore(string ambiente, string nome, string? valore) =>
+        Assert.Throws<InvalidOperationException>(() => AvviaChat(new(VeraChat()) { [nome] = valore }, ambiente));
+
+    [Fact] // La chat simulata risponde con dati veri della famiglia, ma si comporta da modello finto: solo in locale
+    public void La_chat_simulata_funziona_solo_in_sviluppo_e_senza_modello_non_risponde()
+    {
+        var locale = Configurazione();
+        using var simulata = new ServiceCollection().AggiungiAiChat(locale, "Development").BuildServiceProvider();
+        Assert.Equal((true, "chat-simulata", "vettori-simulati"), simulata.GetRequiredService<IModelloChat>() is var m ? (m.Disponibile, m.Modello, simulata.GetRequiredService<IVettori>().Modello) : default);
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AggiungiAiChat(locale, "Prova"));
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AggiungiAiChat(locale, "Production"));
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AggiungiAiChat(Configurazione(cosmos: "https://foresta.documents.azure.com"), "Development"));
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AggiungiAiChat(Configurazione(null), "Development"));
+
+        using var assente = AvviaChat(new(VeraChat()) { ["Ai:Fornitore"] = "nessuno" }, "Production");
+        Assert.False(assente.GetRequiredService<IModelloChat>().Disponibile);
+
+        // Il worker invece non può fare nulla senza: non si avvia.
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AggiungiAi(Configurazione("nessuno"), "Development"));
+    }
+
+    [Fact] // SPEC 9
+    public void I_limiti_della_chat_devono_essere_coerenti()
+    {
+        Assert.Same(typeof(ImpostazioniChat), new ImpostazioniChat().Verifica().GetType());
+        foreach (var sbagliati in new[]
+        {
+            new ImpostazioniChat { TempoMassimo = TimeSpan.FromMinutes(3) }, new ImpostazioniChat { TempoMassimo = TimeSpan.Zero },
+            new ImpostazioniChat { Strumenti = 0 }, new ImpostazioniChat { TokenMassimi = 0 }, new ImpostazioniChat { Silenzio = TimeSpan.Zero },
+        })
+        {
+            Assert.Throws<InvalidOperationException>(sbagliati.Verifica);
+        }
+    }
 
     /// <summary>Client che registra ciò che riceverebbe un modello vero.</summary>
     private sealed class Spia : IChatClient

@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -78,7 +78,8 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
         var trovati = await Cerca<Contenuto>(k => k.Partizione == famigliaId, c =>
             c.EliminatoIl is not null == f.Cestino
             && Visibile(c, f.Lettore)
-            && f.Parole.All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Contains(p, StringComparison.OrdinalIgnoreCase) == true))
+            && f.Parole.Index().All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Replace('\u2019', '\'').Replace('\u2018', '\'').Contains(p.Item, StringComparison.OrdinalIgnoreCase) == true)
+                || (c.Categoria != Categoria.Nota && p.Index < f.NeiFile.Count && f.NeiFile[p.Index].Contains(c.Id)))
             && (f.Categoria is null || c.Categoria == f.Categoria)
             && (f.TipoDocumento is null || c.TipoDocumento == f.TipoDocumento)
             && (f.MembroId is null || c.PersoneIds.Contains(f.MembroId))
@@ -108,6 +109,33 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
             && (c.Stato != StatoContenuto.InCaricamento || (c.CreatoDa == lettore && c.CaricamentoScadeIl > adesso))))
             .Select(d => d.Valore.Id).Order(StringComparer.Ordinal).FirstOrDefault();
 
+    public async Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => ids.Contains(c.Id))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Conversazione>> Conversazioni(string membroId, string? dopo, int massimo, CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(k => k.Partizione == membroId, c => !c.Eliminata && c.Messaggi > 0 && (dopo is null || string.CompareOrdinal(c.Ordine, dopo) < 0)))
+            .Select(d => d.Valore).OrderByDescending(c => c.Ordine, StringComparer.Ordinal).Take(massimo)];
+
+    public async Task<IReadOnlyList<MessaggioChat>> Messaggi(string membroId, string conversazioneId, int? prima, int massimo, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && (prima is null || m.Numero < prima)))
+            .Select(d => d.Valore).OrderByDescending(m => m.Numero).Take(massimo)];
+
+    public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<string>> IdConversazioni(string membroId, CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla) =>
+        [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(_ => true, c => c.Eliminata)).Select(d => (d.Valore.MembroId, d.Valore.Id))];
+
+    public async Task<IReadOnlyList<(string FamigliaId, string MembroId)>> Proprietari(CancellationToken annulla) =>
+        [.. (await Cerca<Conversazione>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId))
+            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
+
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Id(k => k.Partizione == famigliaId, c => c.PersoneIds.Contains(membroId));
 
@@ -132,6 +160,13 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
     public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
+    public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))
+            .Select(d => new ContenutoIndicizzabile(d.Valore.FamigliaId, d.Valore.Id, d.Etag, d.Valore.EliminatoIl is not null, d.Valore.AggiornatoIl))];
+
+    public async Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>
+        [.. (await Cerca<IndiceContenuto>(_ => true, _ => true)).Select(d => d.Valore)];
+
     private static bool Visibile(Contenuto c, string lettore) => c.Stato != StatoContenuto.InCaricamento || c.CreatoDa == lettore;
 
     private async Task<IReadOnlyList<string>> Id(Func<(string Contenitore, string Partizione, string Id), bool> dove, Func<Contenuto, bool> filtro) =>
@@ -152,6 +187,202 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
 
     private static Documento<T> Converti<T>((Type, byte[] Json, string Etag) d) where T : class, IDocumento =>
         new(JsonSerializer.Deserialize<T>(d.Json, FormatoJson.Opzioni)!, d.Etag);
+}
+
+/// <summary>Come il contenitore dei frammenti sull'emulatore: vettori e radici delle parole, uniti con <see cref="Fusione"/>.</summary>
+internal sealed class FrammentiInMemoria : IArchivioFrammenti
+{
+    private readonly ConcurrentDictionary<(string FamigliaId, string Id), byte[]> dati = [];
+
+    public Task<IReadOnlyList<Frammento>> Di(string famigliaId, string contenutoId, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<Frammento>>([.. Tutti(famigliaId).Where(f => f.ContenutoId == contenutoId)]);
+
+    public Task Salva(string famigliaId, IReadOnlyList<Frammento> frammenti, CancellationToken annulla)
+    {
+        annulla.ThrowIfCancellationRequested();
+        foreach (var f in frammenti)
+        {
+            Assert.Equal(famigliaId, f.FamigliaId);
+            dati[(famigliaId, f.Id)] = JsonSerializer.SerializeToUtf8Bytes(f, FormatoJson.Opzioni);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task Elimina(string famigliaId, IReadOnlyList<string> ids, CancellationToken annulla)
+    {
+        foreach (var id in ids)
+        {
+            dati.TryRemove((famigliaId, id), out _);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti f, CancellationToken annulla)
+    {
+        var ammessi = Tutti(famigliaId).Where(x => x.Attivo
+            && (f.MembroId is null || x.PersoneIds.Count == 0 || x.PersoneIds.Contains(f.MembroId))
+            && (f.AreaId is null || x.AreeIds.Contains(f.AreaId))
+            && (f.TipoDocumento is null || x.TipoDocumento == f.TipoDocumento)
+            && (f.Dal is null || x.Giorno >= f.Dal)
+            && (f.Al is null || x.Giorno <= f.Al)).ToDictionary(x => x.Id);
+        IReadOnlyList<string> perVettore = f.Vettore is null ? [] :
+            [.. ammessi.Values.Where(x => x.Vettore is not null && x.ModelloVettore == f.ModelloVettore).OrderByDescending(x => x.Vettore!.Zip(f.Vettore, (a, b) => (double)a * b).Sum()).Take(f.Massimo).Select(x => x.Id)];
+        var radici = f.Termini.Select(TerminiRicerca.Radice).ToList();
+        var perTesto = Fusione.PerTermini([.. ammessi.Values
+            .Select(x => new TerminiTrovati(x.Id, Presenti(x.Testo), Presenti(x.Titolo)))
+            .Where(x => x.NelTesto.Concat(x.NelTitolo).Any(p => p))]).Take(f.Massimo);
+        return Task.FromResult<IReadOnlyList<Frammento>>(
+            [.. Fusione.Unisci(perVettore, [.. perTesto]).Take(f.Massimo).Select(id => ammessi[id] with { Vettore = null, Impronta = null, ModelloVettore = null })]);
+
+        bool[] Presenti(string? testo) => [.. radici.Select(r => testo?.Contains(r, StringComparison.OrdinalIgnoreCase) == true)];
+    }
+
+    public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<string>>(
+            [.. Tutti(famigliaId).Where(f => !f.Scheda && f.Testo.Contains(parola, StringComparison.OrdinalIgnoreCase)).Select(f => f.ContenutoId).Distinct()]);
+
+    private IEnumerable<Frammento> Tutti(string famigliaId) =>
+        dati.Where(d => d.Key.FamigliaId == famigliaId).Select(d => JsonSerializer.Deserialize<Frammento>(d.Value, FormatoJson.Opzioni)!);
+}
+
+/// <summary>Le sue scritture si contano con quelle del deposito: un processo che muore le perde tutte.</summary>
+internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile deposito) : IArchivioFrammenti
+{
+    public int Scritti { get; private set; }
+
+    /// <summary>Contenuti inventati che hanno ogni parola cercata.</summary>
+    public IReadOnlyList<string> InPiu { get; set; } = [];
+
+    public Task<IReadOnlyList<Frammento>> Di(string famigliaId, string contenutoId, CancellationToken annulla) => vero.Di(famigliaId, contenutoId, annulla);
+
+    public async Task Salva(string famigliaId, IReadOnlyList<Frammento> frammenti, CancellationToken annulla)
+    {
+        // Muore a metà di un gruppo: una parte è già salvata.
+        if (frammenti.Count > 0 && deposito.Interrotta)
+        {
+            await vero.Salva(famigliaId, [.. frammenti.Take(frammenti.Count / 2)], CancellationToken.None);
+            throw new IOException(deposito.Messaggio);
+        }
+
+        await vero.Salva(famigliaId, frammenti, annulla);
+        Scritti += frammenti.Count;
+    }
+
+    public Task Elimina(string famigliaId, IReadOnlyList<string> ids, CancellationToken annulla) =>
+        ids.Count > 0 && deposito.Interrotta ? throw new IOException(deposito.Messaggio) : vero.Elimina(famigliaId, ids, annulla);
+
+    public Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti filtro, CancellationToken annulla) =>
+        vero.Cerca(famigliaId, filtro, annulla);
+
+    public async Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
+        [.. InPiu, .. await vero.ConParola(famigliaId, parola, annulla)];
+}
+
+/// <summary>Il modello simulato della chat, a cui si può far dire e fare altro.</summary>
+internal sealed class ChatFragile(IModelloChat vero) : IModelloChat
+{
+    private int chiamate;
+
+    /// <summary>Quante volte si è pagato.</summary>
+    public int Chiamate => chiamate;
+
+    public ConcurrentQueue<RichiestaChat> Richieste { get; } = [];
+
+    public bool Spenta { get; set; }
+
+    /// <summary>Prima di rispondere. Riceve il numero della chiamata, da uno.</summary>
+    public Func<int, CancellationToken, Task>? Durante { get; set; }
+
+    /// <summary>Al posto del simulatore: il JSON della risposta oppure le chiamate a strumenti. Nullo per lasciar fare a lui.</summary>
+    public Func<int, (string Json, ChiamataStrumento[] Chiamate)?>? Copione { get; set; }
+
+    public bool Disponibile => !Spenta;
+
+    public string Modello => vero.Modello;
+
+    public string VersionePrompt => vero.VersionePrompt;
+
+    public long Token(RichiestaChat richiesta) => vero.Token(richiesta);
+
+    public long Stima(RichiestaChat richiesta) => vero.Stima(richiesta);
+
+    public async Task<EsitoModelloChat> Rispondi(RichiestaChat richiesta, Action<string> pezzo, CancellationToken annulla)
+    {
+        // I turni sono un elenco che cresce: qui serve com'è adesso.
+        Richieste.Enqueue(richiesta with { Turni = [.. richiesta.Turni] });
+        var numero = Interlocked.Increment(ref chiamate);
+        await (Durante?.Invoke(numero, annulla) ?? Task.CompletedTask);
+        if (Copione?.Invoke(numero) is not { } scritta)
+        {
+            return await vero.Rispondi(richiesta, pezzo, annulla);
+        }
+
+        foreach (var parte in scritta.Json.Chunk(5))
+        {
+            pezzo(new string(parte));
+        }
+
+        return new EsitoModelloChat(scritta.Json, scritta.Chiamate, 1000, 1000);
+    }
+}
+
+internal sealed class RegistroLog : Microsoft.Extensions.Logging.ILoggerProvider, Microsoft.Extensions.Logging.ILogger
+{
+    public ConcurrentQueue<string> Righe { get; } = [];
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Righe.Enqueue($"{formatter(state, exception)} {exception}");
+
+    public void Dispose()
+    {
+        // Niente da liberare.
+    }
+}
+
+internal sealed class VettoriFragili(IVettori veri) : IVettori
+{
+    private int testi;
+    private int chiamate;
+
+    /// <summary>Testi di cui si è pagato il vettore.</summary>
+    public int Testi => testi;
+
+    public Exception? Guasto { get; set; }
+
+    /// <summary>Mentre il servizio lavora: riceve la scadenza della chiamata.</summary>
+    public Func<CancellationToken, Task>? Durante { get; set; }
+
+    /// <summary>La risposta è arrivata, e quindi pagata.</summary>
+    public Action? Arrivata { get; set; }
+
+    /// <summary>Anche quelle non riuscite.</summary>
+    public int Chiamate => chiamate;
+
+    /// <summary>Guasto solo per le richieste con questo testo.</summary>
+    public string? SoloCon { get; set; }
+
+    public string Modello { get; set; } = veri.Modello;
+
+    public long Stima(IReadOnlyList<string> daCalcolare) => veri.Stima(daCalcolare);
+
+    public async Task<VettoriCalcolati> Calcola(IReadOnlyList<string> daCalcolare, CancellationToken annulla)
+    {
+        Interlocked.Increment(ref chiamate);
+        await (Durante?.Invoke(annulla) ?? Task.CompletedTask);
+        var calcolati = Guasto is null || (SoloCon is { } parte && !daCalcolare.Any(t => t.Contains(parte, StringComparison.Ordinal))) ? await veri.Calcola(daCalcolare, annulla) : throw Guasto;
+        Interlocked.Add(ref testi, daCalcolare.Count);
+        Arrivata?.Invoke();
+        return calcolati;
+    }
 }
 
 internal sealed class ArchivioInMemoria : IArchivioFile
@@ -259,7 +490,8 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Messaggio dell'errore quando le scritture sono finite.</summary>
     public string Messaggio { get; set; } = "Interrotto";
 
-    private bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
+    /// <summary>Conta una scrittura e dice se è una di troppo.</summary>
+    public bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
 
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }

@@ -69,7 +69,7 @@ internal sealed class ServizioFinto : IDisposable
                 var risposta = risposte.Count > 0 ? risposte.Dequeue() : new Risposta(418);
                 await Task.Delay(risposta.Prima);
                 contesto.Response.StatusCode = risposta.Stato;
-                contesto.Response.ContentType = "application/json";
+                contesto.Response.ContentType = risposta.Corpo.StartsWith("data: ", StringComparison.Ordinal) ? "text/event-stream" : "application/json";
                 foreach (var (nome, valore) in risposta.Intestazioni)
                 {
                     contesto.Response.Headers[nome] = valore;

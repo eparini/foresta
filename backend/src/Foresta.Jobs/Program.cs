@@ -1,5 +1,6 @@
 using Foresta.Application;
 using Foresta.Infrastructure;
+using Foresta.Infrastructure.Ai;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging;
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AggiungiDati(builder.Configuration);
+builder.Services.AddSingleton(RegistrazioneAi.ModelloDeiVettori(builder.Configuration, builder.Environment.EnvironmentName));
 builder.Services.AddSingleton<ServizioCestino>();
 builder.Services.AddSingleton<Pulizia>();
 using var host = builder.Build();
@@ -15,11 +17,11 @@ using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILogger<Pulizia>>();
 var esito = await host.Services.GetRequiredService<Pulizia>().Esegui(CancellationToken.None);
 log.LogInformation(
-    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati",
-    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati);
-foreach (var (contenutoId, errore) in esito.Falliti)
+    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati, {DaIndicizzare} da indicizzare, {Conversazioni} conversazioni",
+    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati, esito.DaIndicizzare, esito.Conversazioni);
+foreach (var (id, errore) in esito.Falliti)
 {
-    log.LogError("Pulizia non riuscita per {ContenutoId}: {Errore}", contenutoId, errore);
+    log.LogError("Pulizia non riuscita per {Id}: {Errore}", id, errore);
 }
 
 return esito.Falliti.Count == 0 ? 0 : 1;

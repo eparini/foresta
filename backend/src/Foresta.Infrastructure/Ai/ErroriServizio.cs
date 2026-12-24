@@ -1,4 +1,6 @@
+using System.ClientModel;
 using System.Globalization;
+using System.Text.Json;
 using Azure.Identity;
 using Foresta.Application;
 
@@ -23,6 +25,28 @@ internal static class ErroriServizio
 
     public static ServizioNonDisponibile DaStato(int stato, TimeSpan? attesa) =>
         new() { Motivo = $"http_{stato.ToString(CultureInfo.InvariantCulture)}", Attesa = attesa, ForsePagato = !Gratuiti.Contains(stato) };
+
+    /// <summary>Errori del client di OpenAI. Nullo se il servizio non ha risposto con un errore.</summary>
+    /// <param name="costoFiltrata">Quanto costa una domanda filtrata: si paga lo stesso, ma l'errore non dice quanto.</param>
+    public static Exception? DelClient(ClientResultException errore, long costoFiltrata) => errore.Status switch
+    {
+        400 when DiFiltro(errore) => new RichiestaRifiutata(costoFiltrata) { Motivo = "filtro", Stimato = true },
+        >= 300 => DaStato(errore.Status, Attesa(nome => errore.GetRawResponse()?.Headers.TryGetValue(nome, out var valore) == true ? valore : null)),
+        _ => null,
+    };
+
+    private static bool DiFiltro(ClientResultException errore)
+    {
+        try
+        {
+            return errore.GetRawResponse()?.Content is { } corpo
+                && corpo.ToObjectFromJson<CorpoErrore>(JsonSerializerOptions.Web)?.Error?.Codici().Contains("content_filter") == true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Nullo se non è un errore di rete, di tempo o di identità.</summary>
     public static ServizioNonDisponibile? DiRete(Exception errore) => errore switch

@@ -53,6 +53,7 @@ builder.Services.AddSingleton<ServizioAree>();
 builder.Services.AddSingleton<Etichette>();
 builder.Services.AddSingleton<ServizioContenuti>();
 builder.Services.AddSingleton<ServizioCestino>();
+builder.Services.AggiungiChat(configurazione, builder.Environment.EnvironmentName);
 builder.Services.AggiungiSessioni();
 builder.Services.AggiungiLimiti(configurazione);
 
@@ -64,7 +65,10 @@ if (app.Environment.IsDevelopment())
         app.Services.GetRequiredService<CosmosClient>(),
         app.Services.GetRequiredService<BlobServiceClient>(),
         app.Services.GetRequiredService<QueueServiceClient>(),
-        CancellationToken.None);
+        CancellationToken.None,
+        configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome,
+        configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore,
+        configurazione["Code:Nome"] ?? CodaAzure.Nome);
 }
 
 app.UseForwardedHeaders();
@@ -81,6 +85,7 @@ v1.MapFamiglia();
 v1.MapInviti();
 v1.MapAree();
 v1.MapContenuti();
+v1.MapConversazioni();
 app.Run();
 
 public partial class Program;

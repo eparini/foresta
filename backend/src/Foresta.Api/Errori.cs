@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Foresta.Application;
 using Foresta.Domain;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Foresta.Api;
 
 /// <summary>Traduce le eccezioni nei Problem Details del contratto.</summary>
-internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
+internal sealed class Errori(ILogger<Errori> log, TimeProvider orologio) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext contesto, Exception eccezione, CancellationToken annulla)
     {
@@ -23,11 +24,18 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
             RegolaViolata regola => regola.Codice,
             DatiNonValidi => "dati_non_validi",
             FileGiaPresente => "file_gia_presente",
+            TettoSuperato => "tetto_ai_raggiunto",
             ConflittoScrittura => "stato_non_compatibile",
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => "file_troppo_grande",
             BadHttpRequestException => "dati_non_validi",
             _ => "errore_interno",
         };
+        if (eccezione is TettoSuperato tetto)
+        {
+            contesto.Response.Headers.RetryAfter =
+                Math.Max(1, (int)Math.Ceiling((tetto.Riprende - orologio.GetUtcNow()).TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        }
+
         if (codice == "errore_interno")
         {
             // Il messaggio può contenere dati della famiglia: nei log vanno solo tipo e posizione.
@@ -90,8 +98,9 @@ internal sealed class Errori(ILogger<Errori> log) : IExceptionHandler
         "versione_superata" => 412,
         "file_troppo_grande" => 413,
         "versione_mancante" => 428,
-        "troppe_richieste" => 429,
+        "troppe_richieste" or "tetto_ai_raggiunto" => 429,
         "errore_interno" => 500,
+        "chat_non_disponibile" => 503,
         _ => 409,
     };
 }

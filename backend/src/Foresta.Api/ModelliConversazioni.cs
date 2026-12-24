@@ -1,0 +1,71 @@
+using System.Text.Json.Serialization;
+using Foresta.Application;
+using Foresta.Domain;
+
+namespace Foresta.Api;
+
+// Risposte della chat, con gli schemi di contracts/openapi.yaml.
+
+/// <summary>Il testo arriva intero al servizio, che lo controlla.</summary>
+internal sealed record NuovoMessaggio(string Testo);
+
+internal sealed record VistaConversazione(string Id, string? Titolo, DateTimeOffset CreataIl, DateTimeOffset AggiornataIl)
+{
+    public static VistaConversazione Di(Conversazione c) => new(c.Id, c.Titolo, c.CreataIl, c.AggiornataIl);
+}
+
+internal sealed record VistaPaginaConversazioni(IEnumerable<VistaConversazione> Elementi, string? Cursore);
+
+internal sealed record VistaMessaggi(VistaConversazione Conversazione, IEnumerable<VistaMessaggio> Messaggi, string? Cursore);
+
+internal sealed record VistaMessaggio(
+    string Id, AutoreMessaggio Autore, StatoMessaggio Stato, string Testo, string? Evidenza, IEnumerable<VistaFonte> Fonti,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CodiceErrore, DateTimeOffset CreatoIl)
+{
+    public static VistaMessaggio Di(MessaggioChat m, IReadOnlyDictionary<string, Contenuto> fonti) => new(
+        m.Id, m.Autore, m.Stato, m.Testo, m.Evidenza, m.Fonti.Select(f => VistaFonte.Di(f, fonti.GetValueOrDefault(f.ContenutoId))), m.CodiceErrore, m.CreatoIl);
+}
+
+internal sealed record VistaFonte(
+    string ContenutoId, string? Titolo, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Categoria? Categoria,
+    string? Estensione, int? Pagina, bool Disponibile)
+{
+    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) =>
+        new(citata.ContenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, citata.Pagina, contenuto is not null);
+}
+
+/// <summary>`EventoChat` nel contratto: ci sono solo i campi del suo tipo.</summary>
+internal sealed record VistaEvento([property: JsonIgnore] string Nome)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DomandaId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RispostaId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Strumento { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Testo { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VistaFonte? Fonte { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VistaMessaggio? Messaggio { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Codice { get; init; }
+
+    public static VistaEvento Di(EventoChat evento) => evento switch
+    {
+        EventoChat.Inizio(var domandaId, var rispostaId) => new("inizio") { DomandaId = domandaId, RispostaId = rispostaId },
+        EventoChat.Strumento(var nome) => new("strumento") { Strumento = nome },
+        EventoChat.Testo(var pezzo) => new("testo") { Testo = pezzo },
+        EventoChat.Fonte(var citata, var contenuto) => new("fonte") { Fonte = VistaFonte.Di(citata, contenuto) },
+        EventoChat.Fine(var messaggio, var fonti) => new("fine") { Messaggio = VistaMessaggio.Di(messaggio, fonti) },
+        EventoChat.Errore(var codice) => new("errore") { Codice = codice },
+        _ => throw new ArgumentOutOfRangeException(nameof(evento)),
+    };
+}

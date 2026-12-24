@@ -1,0 +1,36 @@
+[
+  {
+    "nome": "cerca_contenuti",
+    "descrizione": "Cerca nei documenti, nelle immagini e nelle note della famiglia. Restituisce i contenuti più pertinenti con i loro brani.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personaId", "areaId", "tipo", "dal", "al"],
+      "properties": {
+        "testo": { "type": "string", "description": "Che cosa cercare, con le parole che potrebbero stare nel documento" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Trova anche i contenuti che non indicano una persona" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "tipo": {
+          "type": ["string", "null"],
+          "enum": ["bolletta", "fattura", "ricevuta", "ricetta", "referto", "circolare", "contratto", "assicurazione", "fiscale", "garanzia", "identita", "nota", "altro", null]
+        },
+        "dal": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "leggi_contenuto",
+    "descrizione": "Restituisce il testo di un contenuto già trovato con cerca_contenuti. Se è lungo, `prossimaPagina` dice da dove continuare.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "daPagina", "aPagina"],
+      "properties": {
+        "id": { "type": "string" },
+        "daPagina": { "type": ["integer", "null"], "description": "Prima pagina, da 1. Null per iniziare dalla prima" },
+        "aPagina": { "type": ["integer", "null"], "description": "Ultima pagina, compresa. Null per leggere fino alla fine" }
+      }
+    }
+  }
+]
