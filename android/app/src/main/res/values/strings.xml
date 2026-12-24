@@ -410,8 +410,9 @@
     <string name="scansiona_apro">Apro lo scanner…</string>
     <string name="scansione_nome">Scansione %1$s.pdf</string>
     <string name="scansione_illeggibile">Non riesco a leggere la scansione. Prova a rifarla</string>
-    <string name="scansione_ferma">Non c’è abbastanza spazio sul telefono. Fai posto e riprova: la tengo finché non chiudi Foresta</string>
-    <string name="scansione_non_protetta">Il telefono non riesce a proteggere la scansione. Riprova tra poco: la tengo finché non chiudi Foresta</string>
+    <string name="scansione_ferma">Non c’è abbastanza spazio sul telefono. Fai posto e riprova: intanto la tengo qui</string>
+    <string name="scansione_non_protetta">Il telefono non riesce a proteggere la scansione. Riprova; se non basta, riavvia il telefono: intanto la tengo qui</string>
+    <string name="scansione_interrotta">Non è ancora in Foresta, ma è sul telefono. Riprova ad aggiungerla</string>
     <string name="scanner_avviso">Prima di scansionare</string>
     <string name="scanner_avviso_testo">Lo scanner è di Google. Le pagine si elaborano sul telefono e Google non le riceve. Riceve però dati tecnici sul telefono, sull’app e sull’uso dello scanner, con un identificativo dell’installazione. Poi il PDF arriva in Foresta come ogni altro file.</string>
     <string name="scanner_non_supportato">Lo scanner non va su questo telefono</string>

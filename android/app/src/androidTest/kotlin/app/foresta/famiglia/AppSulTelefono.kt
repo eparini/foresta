@@ -30,6 +30,7 @@ class AppSulTelefono : Application(), Configuration.Provider, ConDipendenze {
     /** Con una persona già dentro e la coda vuota. */
     fun daCapo() {
         File(noBackupFilesDir, "caricamenti").deleteRecursively()
+        File(noBackupFilesDir, "scansioni").deleteRecursively()
         rete = true
         finto = BackendFinto().conFamiglia()
         scanner = ScannerFinto(this)

@@ -71,6 +71,7 @@ import app.foresta.famiglia.caricamento.MostraAvanzamento
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.caricamento.Preparazione
+import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.RigaCarico
 import app.foresta.famiglia.caricamento.RigaFerma
 import app.foresta.famiglia.caricamento.RigaIlleggibili
@@ -130,7 +131,7 @@ class AggiungiModello(
     private val coda = dipendenze.caricamenti
     private val ferme = dipendenze.scansioniFerme
     private val _stato = MutableStateFlow(StatoAggiungi())
-    val stato: StateFlow<StatoAggiungi> = combine(_stato, coda.file, coda.coda, ferme.tutte, coda.mancanti) { stato, file, coda, ferme, mancanti ->
+    val stato: StateFlow<StatoAggiungi> = combine(_stato, coda.file, coda.coda, ferme.mie, coda.mancanti) { stato, file, coda, ferme, mancanti ->
         stato.copy(
             file = file.filter { it.stato != StatoCaricamento.CARICATO && it.stato != StatoCaricamento.PREPARATO }.reversed(),
             fermo = coda.fermo,
@@ -215,7 +216,11 @@ class AggiungiModello(
         val esito = dipendenze.scanner.esito(risultato)
         if (esito is EsitoScansione.Pdf) {
             val nome = dipendenze.contesto.getString(R.string.scansione_nome, LocalDate.now(dipendenze.orologioLocale()))
-            accoda(esito.file, nome, mio, if (utenteId != null && famigliaId != null) Utente(utenteId, famigliaId) else null)
+            if (utenteId == null || famigliaId == null) { // Non si sa di chi è.
+                dipendenze.operazioni.ambito.launch { dipendenze.scanner.elimina(esito.file) }
+                return false
+            }
+            accoda(ferme.prendi(esito.file, nome, Utente(utenteId, famigliaId)), mio)
             return true
         }
         if (esito == EsitoScansione.NonRiuscita) mostra(StatoScanner.NON_RIUSCITO)
@@ -228,24 +233,29 @@ class AggiungiModello(
         return false
     }
 
-    /** La copia arriva in fondo anche se si torna indietro. Il PDF dello scanner resta solo se il telefono non riesce a prenderlo. */
-    private fun accoda(pdf: File, nome: String, mio: Turno?, utente: Utente?) {
+    /** Arriva in fondo anche se si torna indietro. Il PDF si elimina solo se è in coda, o se riprovare non servirebbe. */
+    private fun accoda(scansione: ScansioneFerma, mio: Turno?) {
         _stato.update { it.copy(copio = it.copio + 1, rifiutati = emptyList(), oltre = false) }
         dipendenze.operazioni.ambito.launch {
-            var ferma: ScansioneFerma? = null
+            var ferma: MotivoFerma? = MotivoFerma.INTERROTTA
             try {
-                val suo = turnoDi(mio, utente) ?: return@launch
+                val suo = turnoDi(mio, scansione.utente) ?: return@launch
+                val pdf = scansione.pdf
                 // Un passo solo: o è in coda, o il PDF è ancora qui, anche se Android chiude l'app a metà.
-                val esito = coda.aggiungi(suo, nuovoUlid(), Origine.scanner, Sorgente(nome, "application/pdf", pdf) { pdf.inputStream() })
-                if ((esito == EsitoCopia.SenzaSpazio || esito == EsitoCopia.NonProtetto) && utente != null) {
-                    ferma = ScansioneFerma(pdf, nome, suo, utente, protezione = esito == EsitoCopia.NonProtetto)
-                } else {
-                    _stato.update { it.copy(rifiutati = it.rifiutati + listOfNotNull(esito.rifiutato(nome, R.string.scansione_illeggibile))) }
+                val esito = coda.aggiungi(suo, nuovoUlid(), Origine.scanner, Sorgente(scansione.nome, "application/pdf", pdf) { pdf.inputStream() })
+                ferma = when {
+                    esito == EsitoCopia.SenzaSpazio -> MotivoFerma.SPAZIO
+                    esito == EsitoCopia.NonProtetto -> MotivoFerma.PROTEZIONE
+                    esito == EsitoCopia.NonLeggibile && pdf.exists() -> MotivoFerma.INTERROTTA
+                    else -> null
+                }
+                if (ferma == null) {
+                    _stato.update { it.copy(rifiutati = it.rifiutati + listOfNotNull(esito.rifiutato(scansione.nome, R.string.scansione_illeggibile))) }
                 }
             } catch (_: ErroreForesta) {
-                // Chi ha scansionato non è più dentro.
+                // Chi ha scansionato non è più dentro: la ritrova se rientra.
             } finally {
-                withContext(NonCancellable) { ferma?.let { ferme.tieni(it) } ?: dipendenze.scanner.elimina(pdf) }
+                withContext(NonCancellable) { ferma?.let { ferme.tieni(scansione, it) } ?: ferme.elimina(scansione) }
                 _stato.update { it.copy(copio = it.copio - 1) }
             }
         }
@@ -253,7 +263,7 @@ class AggiungiModello(
 
     /** Senza rifare la scansione. */
     fun riprovaScansione(ferma: ScansioneFerma) {
-        if (ferme.riprendi(ferma)) accoda(ferma.pdf, ferma.nome, ferma.mio, ferma.utente)
+        if (ferme.riprendi(ferma)) accoda(ferma, foresta.turno)
     }
 
     fun togliScansione(ferma: ScansioneFerma) {
@@ -264,12 +274,12 @@ class AggiungiModello(
      * @param mio nullo se intanto Android ha chiuso l'app: allora vale quello di adesso.
      * @return nullo se dentro non c'è più [utente], in quel nucleo.
      */
-    private suspend fun turnoDi(mio: Turno?, utente: Utente?): Turno? {
+    private suspend fun turnoDi(mio: Turno?, utente: Utente): Turno? {
         foresta.avvia()
         val turno = mio ?: foresta.turno
         if (foresta.statoSessione.value != StatoSessione.Aperta) return null
         if (foresta.utente.value == null) foresta.aggiorna()
-        return turno.takeIf { utente != null && foresta.turno === it && foresta.utente.value == utente }
+        return turno.takeIf { foresta.turno === it && foresta.utente.value == utente }
     }
 
     /** Con il turno del tocco. */

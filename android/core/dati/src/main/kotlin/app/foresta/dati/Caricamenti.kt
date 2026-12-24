@@ -386,7 +386,9 @@ class Caricamenti(
      * @param dati nullo per leggere soltanto.
      */
     private suspend fun versa(sorgente: Sorgente, dati: File?): Copiato = coroutineScope {
-        val entrata = leggendo { chiediAltraApp(pazienza, seTardi = ::chiudi) { sorgente.apri() } }
+        // Un file già di Foresta non aspetta nessuno, nemmeno quando altre app sono bloccate.
+        val nostro = sorgente.file != null
+        val entrata = leggendo { if (nostro) sorgente.apri() else chiediAltraApp(pazienza, seTardi = ::chiudi) { sorgente.apri() } }
         val letti = AtomicLong()
         // Chi se ne va non resta ad aspettare un'app che non risponde, e nemmeno chi resta aspetta per sempre.
         // Comincia subito: annullata prima di cominciare non chiuderebbe nulla.
@@ -395,7 +397,7 @@ class Caricamenti(
                 do {
                     val prima = letti.get()
                     delay(pazienza.toMillis())
-                } while (letti.get() != prima)
+                } while (nostro || letti.get() != prima)
             } finally {
                 chiudi(entrata)
             }

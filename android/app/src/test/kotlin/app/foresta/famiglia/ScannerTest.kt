@@ -32,6 +32,7 @@ import app.foresta.famiglia.caricamento.EsitoScansione
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Preparazione
 import app.foresta.famiglia.caricamento.ScannerGoogle
+import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.caricamento.accettabili
@@ -57,6 +58,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import app.foresta.contratto.models.Famiglia
+import app.foresta.contratto.models.Io
+import app.foresta.dati.chiediAltraApp
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
+import java.io.FilterInputStream
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -112,6 +120,8 @@ class ScannerTest {
     private fun coda() = runBlocking { app.dipendenze.caricamenti.file.first() }
     private fun copie() = File(app.noBackupFilesDir, "caricamenti").fileDentro()
     private fun scansioni() = scanner.cartella.list().orEmpty().toList()
+    private val tenuta get() = File(app.noBackupFilesDir, "scansioni")
+    private fun tenute() = tenuta.list().orEmpty().map { it.split('.', limit = 4).last() }
     private fun avvisato() = app.dipendenze.avvisoScanner.segnaLetto(app.dipendenze.foresta.utente.value!!.utenteId)
 
     /** Lo stato passa anche dal disco: arriva un attimo dopo. */
@@ -293,7 +303,7 @@ class ScannerTest {
         senzaSpazio()
         modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
         finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
-        assertEquals(listOf("123.pdf"), scansioni())
+        assertEquals(emptyList<String>() to listOf(SCANSIONE), scansioni() to tenute())
         return modello.stato.value.ferme.single()
     }
 
@@ -301,13 +311,13 @@ class ScannerTest {
     fun `senza spazio la scansione aspetta, e si riprova senza rifarla`() {
         val primo = AggiungiModello(app.dipendenze, SavedStateHandle())
         val ferma = ferma(primo)
-        assertFalse(ferma.protezione)
+        assertEquals(MotivoFerma.SPAZIO, ferma.motivo)
         assertEquals(emptyList<Any>(), primo.stato.value.rifiutati)
         // Ancora niente spazio: resta.
         primo.riprovaScansione(ferma)
         finche("di nuovo ferma") { primo.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
         runBlocking { scanner.svuota() } // Come quando se ne fa un'altra.
-        assertEquals(listOf("123.pdf"), scansioni())
+        assertEquals(listOf(SCANSIONE), tenute())
         // Uscire da Aggiungi per fare posto non la perde.
         cartella.delete()
         val dopo = AggiungiModello(app.dipendenze, SavedStateHandle())
@@ -317,8 +327,8 @@ class ScannerTest {
         dopo.riprovaScansione(ultima) // Un secondo tocco non fa nulla.
         finche("in coda") { dopo.stato.value.let { it.file.size == 1 && it.copio == 0 } }
         assertEquals(emptyList<Any>(), dopo.stato.value.rifiutati)
-        assertEquals("Scansione 2026-12-24.pdf", coda().single().nome)
-        assertEquals(0, scansioni().size + dopo.stato.value.ferme.size)
+        assertEquals(SCANSIONE, coda().single().nome)
+        assertEquals(0, tenute().size + dopo.stato.value.ferme.size)
         runBlocking { app.dipendenze.caricamenti.carica() }
         assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
     }
@@ -327,18 +337,125 @@ class ScannerTest {
     fun `una scansione che aspetta si puo togliere`() {
         val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
         modello.togliScansione(ferma(modello))
-        finche("pulizia") { scansioni().isEmpty() && modello.stato.value.ferme.isEmpty() }
+        finche("pulizia") { tenute().isEmpty() && modello.stato.value.ferme.isEmpty() }
+    }
+
+    /** Come [ScansioniFerme.mie], per chi è dentro adesso. */
+    private fun ferme() = runBlocking { app.dipendenze.scansioniFerme.mie.first() }
+    private fun rientra(io: Io, famiglia: Famiglia?) = runBlocking {
+        val foresta = app.dipendenze.foresta
+        foresta.esci(foresta.turno)
+        finto.io = io
+        finto.famiglia = famiglia
+        foresta.accedi("token-inventato")
+        foresta.aggiorna()
     }
 
     @Test
-    fun `una scansione che aspetta sparisce se entra un altro, o la stessa persona in un altro nucleo`() {
+    fun `F-NUC-08 una scansione che aspetta non la vede chi entra dopo, e chi l'ha fatta la ritrova`() {
+        val (io, nucleo) = finto.io to finto.famiglia
         for (famiglia in listOf(false, true)) {
             ferma()
             cartella.delete()
             entraUnAltro(famiglia)
-            finche("pulizia") { scansioni().isEmpty() && app.dipendenze.scansioniFerme.tutte.value.isEmpty() }
-            assertEquals(0, coda().size + copie().size)
+            shadowOf(app.mainLooper).idle()
+            assertEquals(0, ferme().size + coda().size + copie().size)
+            assertEquals(listOf(SCANSIONE), tenute())
+            rientra(io, nucleo)
+            val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+            finche("ritrovata") { modello.stato.value.ferme.size == 1 }
+            modello.togliScansione(ferme().single())
+            finche("tolta") { tenute().isEmpty() }
         }
+    }
+
+    @Test
+    fun `F-ACQ-15 se Android chiude l'app mentre si fa posto la scansione si ritrova`() {
+        ferma()
+        app.riavvia()
+        finche("letta") { app.dipendenze.scansioniFerme.let { runBlocking { it.controlla() }; true } }
+        cartella.delete()
+        entra()
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        finche("ritrovata") { modello.stato.value.ferme.size == 1 }
+        val ritrovata = modello.stato.value.ferme.single()
+        assertEquals(SCANSIONE to MotivoFerma.INTERROTTA, ritrovata.nome to ritrovata.motivo)
+        modello.riprovaScansione(ritrovata)
+        finche("in coda") { modello.stato.value.let { it.file.size == 1 && it.copio == 0 && it.ferme.isEmpty() } }
+        assertEquals(emptyList<String>(), tenute())
+        assertEquals(SCANSIONE, coda().single().nome)
+    }
+
+    @Test
+    fun `F-ACQ-15 uccisa tra lo scanner e la coda la scansione si ritrova`() {
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle()).aperto()
+        app.ferma() // Da qui l'app non fa più nulla.
+        modello.scansionato(ScannerFinto.riuscito(scanner.pdf()))
+        assertEquals(emptyList<String>() to listOf(SCANSIONE), scansioni() to tenute())
+        app.riavvia()
+        entra()
+        finche("ritrovata") { ferme().size == 1 }
+    }
+
+    @Test
+    fun `le scansioni di chi non rientra si eliminano dopo 30 giorni`() {
+        ferma()
+        cartella.delete()
+        fun passano(giorni: Long) {
+            app.orologio = Clock.offset(app.orologio, Duration.ofDays(giorni))
+            runBlocking { app.dipendenze.scansioniFerme.controlla() }
+        }
+        passano(60) // Sempre dentro.
+        assertEquals(listOf(SCANSIONE), tenute())
+        entraUnAltro()
+        passano(29)
+        assertEquals(listOf(SCANSIONE), tenute())
+        passano(2)
+        assertEquals(emptyList<String>(), tenute())
+    }
+
+    @Test
+    fun `se la scansione non si legge ma c'e ancora, resta`() {
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle()).aperto()
+        val pdf = scanner.pdf()
+        pdf.delete()
+        pdf.mkdirs() // C'è, ma leggerla non riesce.
+        modello.scansionato(ScannerFinto.riuscito(pdf))
+        finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        assertEquals(1, tenute().size)
+    }
+
+    /** Quattro app che non rispondono occupano tutti i thread riservati alle altre app. */
+    @Test
+    fun `F-ACQ-07 la scansione non aspetta le altre app`() {
+        val libere = CountDownLatch(1)
+        val bloccate = List(4) { app.dipendenze.operazioni.ambito.launch(Dispatchers.Default) { chiediAltraApp(Duration.ofMinutes(1)) { libere.await() } } }
+        try {
+            val pdf = scanner.pdf()
+            val coda = Caricamenti(cartella, app.dipendenze.foresta, app.orologio, { true }, app.cifra, Duration.ofMillis(200)) {}
+            // Una lettura più lenta della pazienza che si ha con le altre app.
+            val lenta = Sorgente("a.pdf", null, pdf) {
+                object : FilterInputStream(pdf.inputStream()) {
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        Thread.sleep(500)
+                        return super.read(b, off, len)
+                    }
+                }
+            }
+            assertTrue(coda.prende(lenta) is EsitoCopia.Riuscita)
+        } finally {
+            libere.countDown()
+            bloccate.forEach { it.cancel() }
+        }
+    }
+
+    @Test
+    fun `F-ACQ-13 una scansione nuova non conta insieme a quelle gia arrivate`() {
+        val coda = codaCon()
+        coda.prende(Sorgente("a.pdf", null) { "%PDF-a".byteInputStream() })
+        runBlocking { coda.carica() }
+        coda.prende(Sorgente("b.pdf", null) { "%PDF-b".byteInputStream() })
+        assertEquals(listOf("b.pdf"), runBlocking { coda.file.first() }.map { it.nome })
     }
 
     /** Qualunque cosa impedisca di scrivere la voce: qui il Keystore. */
@@ -348,13 +465,13 @@ class ScannerTest {
         app.cifra.guasta = true
         modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
         finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
-        assertTrue(modello.stato.value.ferme.single().protezione)
-        assertEquals(listOf("123.pdf"), scansioni())
+        assertEquals(MotivoFerma.PROTEZIONE, modello.stato.value.ferme.single().motivo)
+        assertEquals(listOf(SCANSIONE), tenute())
         assertEquals(0, coda().size + copie().size)
         app.cifra.guasta = false
         modello.riprovaScansione(modello.stato.value.ferme.single())
         finche("in coda") { modello.stato.value.let { it.file.size == 1 && it.copio == 0 } }
-        assertEquals(0, scansioni().size + modello.stato.value.ferme.size)
+        assertEquals(0, tenute().size + modello.stato.value.ferme.size)
         runBlocking { app.dipendenze.caricamenti.carica() }
         assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
     }
@@ -438,8 +555,9 @@ class ScannerTest {
             val modello = AggiungiModello(app.dipendenze, SavedStateHandle()).aperto()
             entraUnAltro(famiglia)
             shadowOf(app.mainLooper).idle()
-            modello.finisce(ScannerFinto.riuscito(scanner.pdf()))
-            assertEquals(0, coda().size + copie().size)
+            modello.scansionato(ScannerFinto.riuscito(scanner.pdf()))
+            finche("fine") { modello.stato.value.copio == 0 }
+            assertEquals(0, coda().size + copie().size + ferme().size)
         }
     }
 
@@ -475,8 +593,10 @@ class ScannerTest {
             entraUnAltro(famiglia)
             shadowOf(app.mainLooper).idle()
             val prima = copie().count { it.name == "dati" }
-            AggiungiModello(app.dipendenze, salvato.dopoLaMorte()).finisce(ScannerFinto.riuscito(scanner.pdf()))
-            assertEquals(0, coda().size)
+            val modello = AggiungiModello(app.dipendenze, salvato.dopoLaMorte())
+            modello.scansionato(ScannerFinto.riuscito(scanner.pdf()))
+            finche("fine") { modello.stato.value.copio == 0 }
+            assertEquals(0, coda().size + ferme().size)
             assertEquals(prima, copie().count { it.name == "dati" })
         }
     }
@@ -651,5 +771,9 @@ class ScannerTest {
             compose.waitForIdle()
             davanti.nextStartedActivityForResult?.intent?.action == Intent.ACTION_OPEN_DOCUMENT
         }
+    }
+
+    private companion object {
+        const val SCANSIONE = "Scansione 2026-12-24.pdf"
     }
 }

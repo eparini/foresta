@@ -1,6 +1,7 @@
 package app.foresta.famiglia
 
 import java.io.File
+import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.dati.Utente
 import app.foresta.dati.Foresta
@@ -489,8 +490,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-07 una scansione che aspetta lo spazio si riprova o si toglie`() {
-        val mio = Foresta("http://localhost/v1/", DepositoFinto(null)).turno
-        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", mio, Utente(ulid('U'), ulid('F')))
+        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", Utente(ulid('U'), ulid('F')), MotivoFerma.SPAZIO)
         val riprovate = mutableListOf<ScansioneFerma>()
         val tolte = mutableListOf<ScansioneFerma>()
         val azioni = AzioniScanner({}, {}, {}, { riprovate += it }, { tolte += it })
@@ -505,12 +505,11 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-15 i file persi si dicono, senza nomi, e l'avviso si chiude`() {
-        val mio = Foresta("http://localhost/v1/", DepositoFinto(null)).turno
-        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", mio, Utente(ulid('U'), ulid('F')), protezione = true)
+        val ferma = ScansioneFerma(File("inventato.pdf"), "Scansione 2026-12-24.pdf", Utente(ulid('U'), ulid('F')), MotivoFerma.PROTEZIONE)
         var chiusi = 0
         val stato = StatoAggiungi(
             rifiutati = listOf(Rifiutato("Ricetta.jpg", R.string.rifiutato_protezione)),
-            ferme = listOf(ferma),
+            ferme = listOf(ferma, ferma.copy(motivo = MotivoFerma.INTERROTTA)),
             mancanti = Mancanti(persi = true, illeggibili = true),
         )
         verifica { AggiungiContenuto(lettura, vuoto, stato, {}, {}, {}, {}, {}, niente, fermi) { chiusi++ } }
@@ -518,7 +517,8 @@ class SchermateContenutiTest(private val scala: Float) {
             "Alcuni file in attesa sono andati persi: aggiungili di nuovo",
             "Alcuni file in attesa adesso non si aprono",
             "Il telefono non riesce a proteggere il file. Riprova; se non basta, riavvia il telefono",
-            "Il telefono non riesce a proteggere la scansione. Riprova tra poco: la tengo finché non chiudi Foresta",
+            "Il telefono non riesce a proteggere la scansione. Riprova; se non basta, riavvia il telefono: intanto la tengo qui",
+            "Non è ancora in Foresta, ma è sul telefono. Riprova ad aggiungerla",
         ).forEach { c(it) }
         nonC("spazio")
         compose.fotografa("E-Aggiungi-$scala")

@@ -68,7 +68,7 @@ class Dipendenze(
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, connesso = connesso, cifra = cifra, pianifica = pianifica)
     val avvisoScanner = AvvisoScanner(contesto)
-    val scansioniFerme = ScansioniFerme(foresta, scanner)
+    val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, orologioLocale)
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val verso = MutableStateFlow<Verso?>(null)
 
@@ -79,7 +79,7 @@ class Dipendenze(
         }
         operazioni.ambito.launch {
             scanner.svuota(soloVecchie = true)
-            // Senza nessuno dentro, una scansione non è più di nessuno.
+            // Senza nessuno dentro, ciò che lo scanner non ha consegnato non è più di nessuno.
             foresta.statoSessione.collect { if (it is StatoSessione.Assente) scanner.svuota() }
         }
         operazioni.ambito.launch { combine(foresta.statoSessione, foresta.utente, ::Pair).collect { scansioniFerme.controlla() } }

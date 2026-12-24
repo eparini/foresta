@@ -131,7 +131,14 @@ fun RigaIlleggibili() = RigaFile(IconaVoce.DOCUMENTO, stringResource(R.string.fi
     Dettaglio(stringResource(R.string.file_illeggibili_testo))
 }
 
-/** F-ACQ-07. Il telefono non riesce a prenderla: le pagine ci sono ancora. */
+@StringRes
+private fun motivo(motivo: MotivoFerma) = when (motivo) {
+    MotivoFerma.SPAZIO -> R.string.scansione_ferma
+    MotivoFerma.PROTEZIONE -> R.string.scansione_non_protetta
+    MotivoFerma.INTERROTTA -> R.string.scansione_interrotta
+}
+
+/** F-ACQ-07. Non è ancora in coda: le pagine ci sono ancora. */
 @Composable
 fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togli: (ScansioneFerma) -> Unit) =
     RigaFile(IconaVoce.DOCUMENTO, scansione.nome, comandi = {
@@ -139,7 +146,7 @@ fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togl
             Pulsante(stringResource(R.string.riprova), { riprova(scansione) })
             AzioneDistruttiva(stringResource(R.string.togli_file), { togli(scansione) })
         }
-    }) { Dettaglio(stringResource(if (scansione.protezione) R.string.scansione_non_protetta else R.string.scansione_ferma), errore = true) }
+    }) { Dettaglio(stringResource(motivo(scansione.motivo)), errore = true) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
