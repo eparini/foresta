@@ -30,7 +30,7 @@ public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impost
         {
             risultato = await chiamata();
         }
-        catch (ServizioNonDisponibile e) when (!e.ForsePagato)
+        catch (Exception e) when (NonPagata(e))
         {
             await Registra(famigliaId, giorno, -stima, controlla: false, CancellationToken.None);
             throw;
@@ -44,6 +44,9 @@ public sealed class BudgetAi(IDeposito deposito, ImpostazioniElaborazione impost
         await Registra(famigliaId, giorno, costo(risultato) - stima, controlla: false, CancellationToken.None);
         return risultato;
     }
+
+    /// <summary>Il servizio non ha ricevuto la richiesta, o l'ha rifiutata prima di lavorarci.</summary>
+    public static bool NonPagata(Exception errore) => errore is ServizioNonDisponibile { ForsePagato: false } or FileNonLeggibile { ForsePagato: false };
 
     private async Task Registra(string famigliaId, DateOnly giorno, long microEuro, bool controlla, CancellationToken annulla)
     {

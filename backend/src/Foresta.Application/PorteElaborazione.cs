@@ -25,6 +25,9 @@ public interface ICodaLavori
 public sealed class FileNonLeggibile(ErroreElaborazione errore) : Exception(errore.ToString())
 {
     public ErroreElaborazione Errore { get; } = errore;
+
+    /// <summary>Lo ha rifiutato un servizio dopo averlo ricevuto: la stima resta contata nel tetto.</summary>
+    public bool ForsePagato { get; init; }
 }
 
 /// <summary>Un servizio esterno non risponde o rifiuta la richiesta: si riprova più tardi.</summary>
@@ -40,10 +43,19 @@ public sealed class ServizioNonDisponibile(Exception? causa = null) : Exception(
     public bool ForsePagato { get; init; }
 }
 
-/// <summary>Il filtro dei contenuti del fornitore, o il modello stesso, ha rifiutato. Riprovare costerebbe senza cambiare l'esito.</summary>
+/// <summary>
+/// Pagata e inutile: il filtro del fornitore o il modello hanno rifiutato, oppure la risposta è tronca o
+/// incomprensibile. Non si riprova da soli, per non pagarla di nuovo (SPEC 8.1).
+/// </summary>
 public sealed class RichiestaRifiutata(long costo) : Exception("richiesta_rifiutata")
 {
     public long Costo { get; } = costo;
+
+    /// <summary>Codice per i log. Mai testo del servizio, che può citare il documento.</summary>
+    public string? Motivo { get; init; }
+
+    /// <summary>Il servizio non ha detto quanto è costata: `Costo` è una stima.</summary>
+    public bool Stimato { get; init; }
 }
 
 /// <summary>Il modello non ha rispettato lo schema: la risposta si butta intera.</summary>

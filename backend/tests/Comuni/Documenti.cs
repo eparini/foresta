@@ -119,6 +119,20 @@ internal static class Documenti
         return Encoding.Latin1.GetBytes(testo.ToString());
     }
 
+    /// <summary>Una pagina con queste righe e una che è solo un'immagine.</summary>
+    public static byte[] PdfMisto(params string[] righe)
+    {
+        var testo = $"BT /F 12 Tf 14 TL 50 700 Td {string.Concat(righe.Select(r => $"({r}) Tj T* "))}ET";
+        const string Immagine = "q 200 0 0 200 0 0 cm /I Do Q";
+        return PdfGrezzo("", "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>",
+            $"<< /Length {testo.Length} >>\nstream\n{testo}\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /XObject << /I 8 0 R >> >> >>",
+            $"<< /Length {Immagine.Length} >>\nstream\n{Immagine}\nendstream",
+            "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\nA\nendstream");
+    }
+
     /// <summary>Chiede una password che nessuno conosce.</summary>
     public static byte[] PdfProtetto() => PdfGrezzo(
         $"/ID [<{new string('1', 32)}> <{new string('1', 32)}>] /Encrypt << /Filter /Standard /V 2 /R 3 /Length 128 /P -44 /O <{new string('A', 64)}> /U <{new string('B', 64)}> >>",

@@ -436,7 +436,8 @@ public class ElaborazioneTest
 
         // Meno della nostra attesa non accorcia, e un valore assurdo non blocca per giorni. Se può essere costata, resta contata.
         scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromSeconds(1), ForsePagato = true };
-        Assert.Equal(TimeSpan.FromMinutes(2), (await scena.Elabora(id)).Fra);
+        esito = await scena.Elabora(id);
+        Assert.Equal((TimeSpan.FromMinutes(2), 0, scena.Ambiente.Ocr.Stima(1)), (esito.Fra, esito.Costo, esito.CostoPossibile));
         Assert.Equal(scena.Ambiente.Ocr.Stima(1), await Spesi(scena));
         var altro = await scena.Aggiungi(Documenti.Foto("Altra ricetta inventata"), "s.jpg", "image/jpeg");
         scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromDays(9) };
@@ -455,10 +456,61 @@ public class ElaborazioneTest
         Assert.Equal(ErroreElaborazione.Sconosciuto, (await scena.Leggi(id)).Elaborazione.Errore);
         Assert.Equal(TipoEsito.Superato, (await scena.Elabora(id)).Tipo);
 
-        // Chi vuole può riprovare a mano.
+        // Il file resta consultabile, e chi vuole può riprovare a mano.
+        var vista = await scena.Vedi(id);
+        Assert.Equal(("errore", "scansione.pdf"), ((string)vista["stato"]!, (string)vista["file"]!["nomeOriginale"]!));
         scena.Ambiente.Modello.Durante = null;
         await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
         Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+    }
+
+    [Fact] // SPEC 11
+    public async Task Una_spesa_solo_stimata_si_distingue_nei_log()
+    {
+        await using var scena = await Prepara();
+        var log = new Registro();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new RichiestaRifiutata(700) { Motivo = "risposta_anomala", Stimato = true };
+        var prima = await Spesi(scena);
+        await scena.Consuma(id, log);
+        Assert.Equal(prima + 700, await Spesi(scena));
+        Assert.Contains(log.Righe, r => r.Contains($"{id}: Fallito", StringComparison.Ordinal)
+            && r.Contains("RichiestaRifiutata risposta_anomala", StringComparison.Ordinal) && r.Contains(" 0 milionesimi di euro, 700 possibili", StringComparison.Ordinal));
+    }
+
+    [Theory] // SPEC 8.2, 11: l'OCR non deve far perdere ciò che si è già letto
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Se_l_ocr_rifiuta_il_file_restano_le_pagine_gia_lette(bool pagato)
+    {
+        await using var scena = await Prepara();
+        scena.Ambiente.Ocr.Guasto = new FileNonLeggibile(ErroreElaborazione.FileIlleggibile) { ForsePagato = pagato };
+        var misto = await scena.Aggiungi(Documenti.PdfMisto("Bolletta inventata", "Totale da pagare 84,30 euro"), "misto.pdf", "application/pdf");
+        var esito = await scena.Elabora(misto);
+        Assert.Equal((TipoEsito.Concluso, pagato ? scena.Ambiente.Ocr.Stima(1) : 0), (esito.Tipo, esito.CostoPossibile));
+        Assert.Equal(esito.Costo + esito.CostoPossibile, await Spesi(scena));
+        Assert.True((bool)JsonNode.Parse(scena.Ambiente.Modello.UltimiDati!)!["troncato"]!);
+        Assert.Equal(8430, (await scena.Leggi(misto)).DatiEstratti.ImportoCentesimi);
+
+        // Senza niente di letto il file è illeggibile, come prima.
+        var vuoto = await scena.Aggiungi(Documenti.Pdf([], []), "vuoto.pdf", "application/pdf");
+        Assert.Equal((TipoEsito.NonLeggibile, "FileIlleggibile"), ((await scena.Elabora(vuoto)).Tipo, (await scena.Leggi(vuoto)).Elaborazione.Errore.ToString()));
+    }
+
+    [Theory] // SPEC 8.2, 8.3: le parole di un modello di visione non confermano nulla
+    [InlineData("")]
+    [InlineData("Saldo 84,30")]
+    public async Task Un_importo_visto_solo_dal_modello_di_visione_si_chiede(string letto)
+    {
+        await using var scena = await Prepara();
+        scena.Ambiente.Descrizione.Testo = "Bolletta inventata\nTotale da pagare 84,30 euro\nScadenza 15 gennaio 2027";
+        var id = await scena.Aggiungi(Documenti.Foto(letto), "b.jpg", "image/jpeg");
+        Assert.Equal(StatoContenuto.DaVerificare, (await scena.Elabora(id)).Stato);
+        var contenuto = await scena.Leggi(id);
+        Assert.Equal((null, null, 1), (contenuto.DatiEstratti.ImportoCentesimi, contenuto.DatiEstratti.Scadenza, scena.Ambiente.Descrizione.Chiamate));
+        var vista = await scena.Vedi(id);
+        Assert.Equal("importoCentesimi", (string)vista["domandaVerifica"]!["campo"]!);
+        Assert.Contains("84,30", vista["domandaVerifica"]!.ToJsonString());
     }
 
     [Fact] // SPEC 8.2: il piano gratuito dell'OCR legge due pagine e tace sulle altre
@@ -839,7 +891,7 @@ public class ElaborazioneTest
             vietato => Assert.DoesNotContain(vietato, righe, StringComparison.OrdinalIgnoreCase));
 
         // In centesimi potrebbe coincidere con una durata o un costo, che si possono scrivere.
-        Assert.DoesNotContain("8430", string.Join('\n', log.Righe.Select(r => Regex.Replace(r, @" in \d+ ms, \d+ milionesimi di euro|[0-9A-HJKMNP-TV-Z]{26}|\d+\.\d+ms", ""))));
+        Assert.DoesNotContain("8430", string.Join('\n', log.Righe.Select(r => Regex.Replace(r, @" in \d+ ms, \d+ milionesimi di euro, \d+ possibili|[0-9A-HJKMNP-TV-Z]{26}|\d+\.\d+ms", ""))));
     }
 
     /// <summary>Tutto ciò che API e worker scrivono nei log, eccezioni con il loro stack comprese.</summary>

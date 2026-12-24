@@ -31,8 +31,9 @@ public enum TipoEsito
 /// <param name="Fra">Dopo quanto riprovare, se serve.</param>
 /// <param name="Causa">Tipo dell'errore, senza il messaggio: potrebbe contenere testo del documento.</param>
 /// <param name="Costo">Milionesimi di euro spesi in questa esecuzione.</param>
+/// <param name="CostoPossibile">Stima di ciò che può essere stato speso in più, senza che un servizio lo abbia confermato.</param>
 /// <param name="SenzaAnteprima">Come `Causa`, se l'anteprima non è riuscita. Non è un fallimento.</param>
-public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null);
+public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null, long CostoPossibile = 0);
 
 /// <summary>
 /// Passi 5, 6 e 8 di SPEC 8.1: testo, catalogazione, stato finale. Si può interrompere e ripetere in
@@ -79,6 +80,8 @@ public sealed class Elaboratore(
     {
         public long Totale { get; set; }
 
+        public long Possibile { get; set; }
+
         public string? SenzaAnteprima { get; set; }
     }
 
@@ -93,66 +96,74 @@ public sealed class Elaboratore(
         }
 
         var spesa = new Spesa();
+        var esito = await Tenta(lavoro, preso, presa, spesa, annulla);
+        return esito with { Costo = spesa.Totale, CostoPossibile = spesa.Possibile };
+    }
+
+    private async Task<EsitoLavoro> Tenta(LavoroContenuto lavoro, Contenuto preso, string presa, Spesa spesa, CancellationToken annulla)
+    {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
         tempo.CancelAfter(impostazioni.TempoMassimo);
         try
         {
             var concluso = await Esegui(preso, presa, spesa, tempo.Token);
-            return new EsitoLavoro(TipoEsito.Concluso, Costo: spesa.Totale, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima);
+            return new EsitoLavoro(TipoEsito.Concluso, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima);
         }
         catch (PresaPersa)
         {
-            return new EsitoLavoro(TipoEsito.Superato, Causa: nameof(PresaPersa), Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Superato, Causa: nameof(PresaPersa));
         }
         catch (NelCestino)
         {
             await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: false, null, Adesso));
-            return new EsitoLavoro(TipoEsito.Superato, Causa: nameof(NelCestino), Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Superato, Causa: nameof(NelCestino));
         }
         catch (TettoSuperato e)
         {
             await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: false, e.Riprende, Adesso));
-            return new EsitoLavoro(TipoEsito.Rinviato, Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Rinviato);
         }
         catch (FileNonLeggibile e)
         {
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(e.Errore, Adesso));
-            return new EsitoLavoro(TipoEsito.NonLeggibile, Causa: e.Errore.ToString(), Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.NonLeggibile, Causa: e.Errore.ToString());
         }
         catch (ErroreDefinitivo e)
         {
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso));
-            return new EsitoLavoro(TipoEsito.Fallito, Causa: e.Message, Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Fallito, Causa: e.Message);
         }
-        catch (RichiestaRifiutata)
+        catch (RichiestaRifiutata e)
         {
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(ErroreElaborazione.Sconosciuto, Adesso));
-            return new EsitoLavoro(TipoEsito.Fallito, Causa: nameof(RichiestaRifiutata), Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Fallito, Causa: Causa(e, e.Motivo));
         }
         catch (Exception) when (annulla.IsCancellationRequested)
         {
             // Il worker si sta spegnendo: un altro può riprendere subito.
             await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: false, null, Adesso));
-            return new EsitoLavoro(TipoEsito.DaRiprovare, TimeSpan.Zero, "Spegnimento", spesa.Totale);
+            return new EsitoLavoro(TipoEsito.DaRiprovare, TimeSpan.Zero, "Spegnimento");
         }
         catch (Exception e)
         {
             var tentativi = preso.Elaborazione.TentativiInvio;
             var servizio = e as ServizioNonDisponibile;
-            var causa = servizio?.Motivo is { } motivo ? $"{e.GetType().Name} {motivo}" : e.GetType().Name;
+            var causa = Causa(e, servizio?.Motivo);
             if (tentativi < impostazioni.Tentativi)
             {
                 await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: true, null, Adesso));
                 var attesa = TimeSpan.FromTicks(Math.Max(impostazioni.Attesa(tentativi).Ticks, Math.Min(servizio?.Attesa?.Ticks ?? 0, MassimaAttesa.Ticks)));
-                return new EsitoLavoro(TipoEsito.DaRiprovare, attesa, causa, spesa.Totale);
+                return new EsitoLavoro(TipoEsito.DaRiprovare, attesa, causa);
             }
 
             // La lettura dei file ha un suo limite di tempo: se scade quello generale non ha risposto un servizio.
             await Aggiorna(lavoro, presa, c => c.SegnaErrore(
                 e is ServizioNonDisponibile or OperationCanceledException ? ErroreElaborazione.ServizioNonDisponibile : ErroreElaborazione.Sconosciuto, Adesso));
-            return new EsitoLavoro(TipoEsito.Fallito, Causa: causa, Costo: spesa.Totale);
+            return new EsitoLavoro(TipoEsito.Fallito, Causa: causa);
         }
     }
+
+    private static string Causa(Exception errore, string? motivo) => motivo is null ? errore.GetType().Name : $"{errore.GetType().Name} {motivo}";
 
     private DateTimeOffset Adesso => orologio.GetUtcNow();
 
@@ -201,7 +212,9 @@ public sealed class Elaboratore(
 
         // Prima di pagare: un testo che non si riesce ad analizzare non deve costare nulla.
         var richiesta = await Richiesta(contenuto, testo, annulla);
-        var cercabile = new TestoCercabile(string.Join('\n', testo.Pagine.Select(p => p.Testo)), Roma.Giorno(richiesta.DataRiferimento));
+        var descritte = testo.Pagine.Where(p => p.Origine == OrigineTesto.Descrizione).ToList();
+        var cercabile = new TestoCercabile(
+            Unito(testo.Pagine.Except(descritte)), Roma.Giorno(richiesta.DataRiferimento), descritte.Count == 0 ? null : Unito(descritte));
         var risposta = await Spendi(
             contenuto, spesa, catalogatore.Stima(richiesta), () => catalogatore.Cataloga(richiesta, annulla), r => r.Costo, annulla);
         Catalogazione esito;
@@ -215,6 +228,8 @@ public sealed class Elaboratore(
         }
 
         return await Concludi(lavoro, presa, esito, risposta);
+
+        static string Unito(IEnumerable<PaginaTesto> pagine) => string.Join('\n', pagine.Select(p => p.Testo));
     }
 
     /// <summary>
@@ -324,11 +339,21 @@ public sealed class Elaboratore(
             return locale;
         }
 
-        var riconosciuto = await Spendi(contenuto, spesa, ocr.Stima(pagine.Count), async () =>
+        TestoRiconosciuto riconosciuto;
+        try
         {
-            await using var originale = await Originale(contenuto, annulla);
-            return await ocr.Riconosci(mime, originale, pagine, annulla);
-        }, r => r.Costo, annulla);
+            riconosciuto = await Spendi(contenuto, spesa, ocr.Stima(pagine.Count), async () =>
+            {
+                await using var originale = await Originale(contenuto, annulla);
+                return await ocr.Riconosci(mime, originale, pagine, annulla);
+            }, r => r.Costo, annulla);
+        }
+        catch (FileNonLeggibile) when (locale.Pagine.Any(p => Riscontri.CaratteriUtili(p.Testo) > 0))
+        {
+            // Ciò che si è già letto vale più di niente.
+            return locale with { Incompleto = true };
+        }
+
         // Il piano gratuito di un servizio può leggere solo le prime pagine, senza dirlo.
         var lette = riconosciuto.Pagine.Where(p => pagine.Contains(p.Numero)).ToList();
         return locale with
@@ -355,15 +380,26 @@ public sealed class Elaboratore(
     private async Task<T> Spendi<T>(Contenuto contenuto, Spesa spesa, long stima, Func<Task<T>> chiamata, Func<T, long> costo, CancellationToken annulla)
     {
         await AncoraMio(new LavoroContenuto(contenuto.FamigliaId, contenuto.Id), contenuto.Elaborazione.Presa!, null);
+        var partita = false;
         try
         {
-            var risultato = await budget.Spendi(contenuto.FamigliaId, stima, chiamata, costo, annulla);
+            var risultato = await budget.Spendi(contenuto.FamigliaId, stima, () =>
+            {
+                partita = true;
+                return chiamata();
+            }, costo, annulla);
             spesa.Totale += costo(risultato);
             return risultato;
         }
         catch (RichiestaRifiutata e)
         {
-            spesa.Totale += e.Costo;
+            (spesa.Totale, spesa.Possibile) = e.Stimato ? (spesa.Totale, spesa.Possibile + e.Costo) : (spesa.Totale + e.Costo, spesa.Possibile);
+            throw;
+        }
+        catch (Exception e) when (partita && !BudgetAi.NonPagata(e))
+        {
+            // Come nel tetto: finché non si sa quanto è costata vale la stima.
+            spesa.Possibile += stima;
             throw;
         }
     }

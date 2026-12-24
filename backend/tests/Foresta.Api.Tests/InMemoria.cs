@@ -448,11 +448,14 @@ internal sealed class DescrizioneFragile(IDescrizioneImmagini vera) : IDescrizio
 
     public Exception? Guasto { get; set; }
 
+    public string? Testo { get; set; }
+
     public long Stima() => vera.Stima();
 
-    public Task<Descrizione> Descrivi(string mime, Stream file, CancellationToken annulla)
+    public async Task<Descrizione> Descrivi(string mime, Stream file, CancellationToken annulla)
     {
         Chiamate++;
-        return Guasto is null ? vera.Descrivi(mime, file, annulla) : throw Guasto;
+        var vista = Guasto is null ? await vera.Descrivi(mime, file, annulla) : throw Guasto;
+        return Testo is null ? vista : vista with { Testo = Testo };
     }
 }
