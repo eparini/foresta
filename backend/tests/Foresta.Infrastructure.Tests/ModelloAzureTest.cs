@@ -33,14 +33,23 @@ public sealed class ModelloAzureTest
             ["finish_reason"] = fine,
             ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = rifiuto is null ? testo : null, ["refusal"] = rifiuto },
         }),
-        ["usage"] = new JsonObject
-        {
-            ["prompt_tokens"] = 1000,
-            ["completion_tokens"] = 200,
-            ["total_tokens"] = 1200,
-            ["completion_tokens_details"] = new JsonObject { ["reasoning_tokens"] = 150 },
-        },
+        ["usage"] = Consumo(1000, 200),
     }.ToJsonString());
+
+    private static JsonObject Consumo(long ingresso, long uscita) => new()
+    {
+        ["prompt_tokens"] = ingresso,
+        ["completion_tokens"] = uscita,
+        ["total_tokens"] = ingresso + uscita,
+        ["completion_tokens_details"] = new JsonObject { ["reasoning_tokens"] = 150 },
+    };
+
+    private static Risposta Con(Risposta risposta, Action<JsonObject> cambia)
+    {
+        var corpo = JsonNode.Parse(risposta.Corpo)!.AsObject();
+        cambia(corpo);
+        return risposta with { Corpo = corpo.ToJsonString() };
+    }
 
     [Fact] // F-CAT-01, SPEC 8.4, 8.6, 11
     public async Task La_catalogazione_chiede_lo_schema_rigido_e_paga_i_token_veri()
@@ -86,15 +95,52 @@ public sealed class ModelloAzureTest
         }
     }
 
-    [Fact] // Costa, ma non è un JSON valido: la scarta chi lo legge, come ogni risposta fuori schema
-    public async Task Una_risposta_troncata_o_fuori_schema_si_paga_e_si_scarta()
+    [Theory] // SPEC 8.1, 11: già pagata, quindi non si riprova
+    [InlineData("""{"titolo":"Boll""", "length", "risposta_tronca")]
+    [InlineData("", "length", "risposta_tronca")]
+    [InlineData("", "stop", "risposta_anomala")]
+    [InlineData("Ecco la bolletta", "stop", "risposta_anomala")]
+    public async Task Una_risposta_tronca_o_che_non_e_json_si_paga_e_non_si_riprova(string testo, string fine, string motivo)
     {
-        using var servizio = new ServizioFinto(Completa("""{"titolo":"Boll""", "length"), Completa("", "length"), Completa("""{"titolo":3}"""));
-        for (var i = 0; i < 3; i++)
+        using var servizio = new ServizioFinto(Completa(testo, fine));
+        var errore = await Assert.ThrowsAsync<RichiestaRifiutata>(() => new CatalogatoreChat(Ruolo(servizio)).Cataloga(Bolletta, Annulla));
+        Assert.Equal((3_000, motivo, false), (errore.Costo, errore.Motivo, errore.Stimato));
+    }
+
+    [Fact] // SPEC 8.1, 11
+    public async Task Una_risposta_che_la_libreria_non_capisce_conta_come_la_stima()
+    {
+        using var servizio = new ServizioFinto(
+            Con(Completa("{}"), c => c["choices"] = new JsonArray()),
+            Con(Completa("{}"), c => c.Remove("choices")),
+            Completa("{}", "motivo_mai_visto"),
+            new(200, "<html>testo del documento</html>"),
+            new(200, "[]"),
+            new(200, ""));
+        var catalogatore = new CatalogatoreChat(Ruolo(servizio));
+        for (var i = 1; i <= 6; i++)
         {
-            var risposta = await new CatalogatoreChat(Ruolo(servizio)).Cataloga(Bolletta, Annulla);
-            Assert.Equal(3_000, risposta.Costo);
-            Assert.Throws<RispostaNonValida>(() => RispostaCatalogo.Leggi(risposta.Json));
+            var errore = await Assert.ThrowsAsync<RichiestaRifiutata>(() => catalogatore.Cataloga(Bolletta, Annulla));
+            Assert.Equal((catalogatore.Stima(Bolletta), "risposta_anomala", true, i), (errore.Costo, errore.Motivo, errore.Stimato, servizio.Ricevute.Count));
+            Assert.DoesNotContain("documento", errore.ToString());
+        }
+    }
+
+    [Fact] // SPEC 11: un consumo assente o impossibile non allarga il tetto
+    public async Task Senza_un_consumo_credibile_si_conta_la_stima()
+    {
+        using var servizio = new ServizioFinto(
+            Con(Completa("{}"), c => c.Remove("usage")),
+            Con(Completa("{}"), c => c["usage"] = Consumo(0, 0)),
+            Con(Completa("{}"), c => c["usage"] = Consumo(-1000, -200)),
+            Con(Completa("{}"), c => c["usage"] = Consumo(1_000_000_000, 1_000_000_000)),
+            Con(Completa("{}"), c => c["usage"] = Consumo(1000, -200)),
+            Con(Completa("{}"), c => c["usage"] = Consumo(-1000, 200)));
+        var catalogatore = new CatalogatoreChat(Ruolo(servizio));
+        var stima = catalogatore.Stima(Bolletta);
+        foreach (var atteso in new[] { stima, stima, stima, stima, 51_000, stima - 50_000 + 2_000 })
+        {
+            Assert.Equal(atteso, (await catalogatore.Cataloga(Bolletta, Annulla)).Costo);
         }
     }
 

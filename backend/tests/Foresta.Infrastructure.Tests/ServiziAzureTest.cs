@@ -25,8 +25,8 @@ public sealed class ServiziAzureTest
 
     private static CancellationToken Annulla => TestContext.Current.CancellationToken;
 
-    private static OcrDocumentIntelligence Ocr(ServizioFinto servizio) =>
-        new(servizio.Client, new Conversione(), 1_367_300) { AttesaPredefinita = TimeSpan.FromMilliseconds(1), AttesaMinima = TimeSpan.FromMilliseconds(1) };
+    private static OcrDocumentIntelligence Ocr(ServizioFinto servizio, OrologioSvelto? orologio = null) =>
+        new(servizio.Client, new Conversione(), 1_367_300) { Orologio = orologio ?? new() };
 
     private static Task<TestoRiconosciuto> Leggi(ServizioFinto servizio, string mime = FormatoFile.Pdf, int[]? pagine = null) =>
         Ocr(servizio).Riconosci(mime, new MemoryStream(File), mime == FormatoFile.Pdf ? pagine ?? [2, 5, 7] : null, Annulla);
@@ -85,6 +85,19 @@ public sealed class ServiziAzureTest
         Assert.Equal(1, servizio.Ricevute.Count(r => r.Metodo == "POST"));
     }
 
+    [Fact] // Né troppo in fretta, né così piano da far scadere il tempo con il file già pagato
+    public async Task Tra_due_letture_si_aspetta_quanto_dice_il_servizio_entro_un_minimo_e_un_massimo()
+    {
+        static Risposta Corso(string? attesa, int stato = 200) =>
+            new(stato, """{"status":"running"}""", Intestazioni: attesa is null ? [] : [("Retry-After", attesa)]);
+        using var servizio = new ServizioFinto(
+            Accettata, Corso("7"), Corso(null), Corso("-5"), Corso("31"), Corso("2147483647"), Corso("99999999999"), Corso("1" + new string('0', 60)),
+            Corso(DateTimeOffset.MaxValue.ToString("R")), Corso("9", 429), Letta);
+        var orologio = new OrologioSvelto();
+        await Ocr(servizio, orologio).Riconosci(FormatoFile.Pdf, new MemoryStream(File), [2, 5], Annulla);
+        Assert.Equal([1, 7, 2, 2, 30, 30, 30, 2, 30, 9], orologio.Attese.Select(a => a.TotalSeconds));
+    }
+
     [Theory]
     [InlineData(404, "")]
     [InlineData(200, "non è JSON")]
@@ -105,7 +118,8 @@ public sealed class ServiziAzureTest
             Accettata, new(200, """{"status":"failed","error":{"code":"InternalServerError","details":[{"code":"InvalidContent"}]}}"""),
             new(400, Errore("InvalidContentDimensions")),
             new(400, Errore("InvalidContentDimensions")));
-        Assert.Equal(ErroreElaborazione.FileIlleggibile, (await Assert.ThrowsAsync<FileNonLeggibile>(() => Leggi(servizio))).Errore);
+        var rifiutato = await Assert.ThrowsAsync<FileNonLeggibile>(() => Leggi(servizio));
+        Assert.Equal((ErroreElaborazione.FileIlleggibile, true), (rifiutato.Errore, rifiutato.ForsePagato));
         await Assert.ThrowsAsync<FileNonLeggibile>(() => Leggi(servizio));
         await Assert.ThrowsAsync<FileNonLeggibile>(() => Leggi(servizio));
         var immagine = await Leggi(servizio, "image/png");
@@ -184,9 +198,33 @@ public sealed class ServiziAzureTest
         Assert.All(["-3", "Wed, 01 Jan 2020 00:00:00 GMT", "presto", null], v => Assert.Null(ErroriServizio.Attesa(_ => v)));
     }
 
+    [Fact] // SPEC 11: nessuna richiesta è partita
+    public async Task Un_webp_che_non_si_converte_non_costa()
+    {
+        using var servizio = new ServizioFinto();
+        var ocr = new OcrDocumentIntelligence(servizio.Client, new Conversione { Rotta = true }, 1);
+        Assert.False((await Assert.ThrowsAsync<FileNonLeggibile>(() => ocr.Riconosci("image/webp", new MemoryStream(File), null, Annulla))).ForsePagato);
+        Assert.Empty(servizio.Ricevute);
+    }
+
     private sealed class Conversione : IConversioneImmagini
     {
-        public Task<byte[]> InJpeg(string mime, Stream file, CancellationToken annulla) => Task.FromResult<byte[]>([9, 9]);
+        public bool Rotta { get; init; }
+
+        public Task<byte[]> InJpeg(string mime, Stream file, CancellationToken annulla) =>
+            Rotta ? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile) : Task.FromResult<byte[]>([9, 9]);
+    }
+
+    /// <summary>Non aspetta mai davvero: annota quanto avrebbe aspettato.</summary>
+    private sealed class OrologioSvelto : TimeProvider
+    {
+        public List<TimeSpan> Attese { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Attese.Add(dueTime);
+            return System.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private sealed class SenzaIdentita : TokenCredential

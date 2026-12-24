@@ -29,7 +29,7 @@ public sealed class TrascrizioneSpeech(ClientAzure client, long prezzoOra) : ITr
         // M4A non è tra i formati elencati: si prova, e se viene rifiutato la colpa è del file.
         if (risposta.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)
         {
-            throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+            throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile) { ForsePagato = true };
         }
 
         if (!risposta.IsSuccessStatusCode)

@@ -19,9 +19,14 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
     private static readonly string[] FileRifiutato = ["InvalidContent", "InvalidContentLength", "UnsupportedContent"];
 
     /// <summary>La documentazione chiede almeno 2 secondi tra due letture, se il servizio non dice altro.</summary>
-    internal TimeSpan AttesaPredefinita { get; init; } = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AttesaPredefinita = TimeSpan.FromSeconds(2);
 
-    internal TimeSpan AttesaMinima { get; init; } = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan AttesaMinima = TimeSpan.FromSeconds(1);
+
+    /// <summary>[A] Un valore assurdo non deve far scadere il tempo dell'elaborazione con il file già pagato.</summary>
+    private static readonly TimeSpan AttesaMassima = TimeSpan.FromSeconds(30);
+
+    internal TimeProvider Orologio { get; init; } = TimeProvider.System;
 
     public long Stima(int pagine) => ((pagine * prezzoMillePagine) + 999) / 1000;
 
@@ -58,7 +63,7 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
     /// <summary>Un'immagine troppo piccola o troppo grande per l'OCR non ha testo, ma si può ancora descrivere.</summary>
     private static TestoRiconosciuto? Rifiutato(IReadOnlyList<string> codici, IReadOnlyList<int>? pagine) =>
         codici.Intersect(FileRifiutato).Any() || (codici.Contains("InvalidContentDimensions") && pagine is not null)
-            ? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile)
+            ? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile) { ForsePagato = true }
             : codici.Contains("InvalidContentDimensions") ? new TestoRiconosciuto([new PaginaTesto(1, "", OrigineTesto.Ocr)], 0) : null;
 
     /// <summary>
@@ -69,7 +74,8 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
     {
         while (true)
         {
-            await Task.Delay(attesa is { } fra ? (fra > AttesaMinima ? fra : AttesaMinima) : AttesaPredefinita, annulla);
+            var fra = attesa ?? AttesaPredefinita;
+            await Task.Delay(fra < AttesaMinima ? AttesaMinima : fra > AttesaMassima ? AttesaMassima : fra, Orologio, annulla);
             attesa = null;
             try
             {

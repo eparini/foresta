@@ -52,6 +52,7 @@ internal static class ErroriServizio
         return DateTimeOffset.TryParse(intestazione("Retry-After"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var quando)
             && quando - DateTimeOffset.UtcNow is { Ticks: > 0 } fra ? fra : null;
 
-        int? Numero(string nome) => int.TryParse(intestazione(nome), NumberStyles.None, CultureInfo.InvariantCulture, out var numero) ? numero : null;
+        // Un numero enorme resta un'attesa lunga: la accorcia chi aspetta.
+        int? Numero(string nome) => decimal.TryParse(intestazione(nome), NumberStyles.None, CultureInfo.InvariantCulture, out var numero) ? (int)Math.Min(numero, int.MaxValue) : null;
     }
 }

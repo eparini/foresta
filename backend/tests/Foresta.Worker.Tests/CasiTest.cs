@@ -1,5 +1,8 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Azure.Core;
+using Azure.Identity;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Ai;
@@ -133,6 +136,63 @@ public class CasiTest
         Assert.Null(servizi.GetService<ITrascrizione>());
         using var conAudio = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
         Assert.Equal(328_200, conAudio.GetRequiredService<ITrascrizione>().Stima(TimeSpan.FromHours(1)));
+    }
+
+    /// <summary>
+    /// Ciò che i fornitori registrati usano davvero, cercato dentro di loro: le altre prove inseriscono
+    /// un'identità e un client finti, quindi non si accorgerebbero di uno scambio qui.
+    /// </summary>
+    [Fact] // SPEC 11, 12
+    public void I_fornitori_veri_usano_solo_l_identita_gestita_e_un_client_prudente()
+    {
+        using var servizi = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
+        foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione) })
+        {
+            var usati = Dentro(servizi.GetRequiredService(tipo));
+            Assert.NotEmpty(usati.OfType<TokenCredential>());
+            Assert.All(usati.OfType<TokenCredential>(), i => Assert.IsType<ManagedIdentityCredential>(i));
+            Assert.NotEmpty(usati.OfType<HttpClient>());
+            Assert.All(usati.OfType<HttpClient>(), h => Assert.Equal(TimeSpan.FromMinutes(4), h.Timeout));
+            Assert.NotEmpty(usati.OfType<SocketsHttpHandler>());
+            Assert.All(usati.OfType<SocketsHttpHandler>(), h => Assert.False(h.AllowAutoRedirect));
+        }
+    }
+
+    /// <summary>Gli oggetti raggiungibili dai campi, senza entrare nelle identità.</summary>
+    private static HashSet<object> Dentro(object radice)
+    {
+        var visti = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var daVedere = new Stack<object>([radice]);
+        while (daVedere.TryPop(out var oggetto))
+        {
+            if (oggetto is string or Type or MemberInfo or Pointer || oggetto.GetType().IsPrimitive || !visti.Add(oggetto) || oggetto is TokenCredential or SocketsHttpHandler)
+            {
+                continue;
+            }
+
+            if (oggetto is Array elenco)
+            {
+                foreach (var voce in elenco.OfType<object>())
+                {
+                    daVedere.Push(voce);
+                }
+
+                continue;
+            }
+
+            for (var tipo = oggetto.GetType(); tipo is not null; tipo = tipo.BaseType)
+            {
+                foreach (var campo in tipo.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (!campo.FieldType.IsPointer && !campo.FieldType.IsByRefLike && campo.GetValue(oggetto) is { } valore)
+                    {
+                        daVedere.Push(valore);
+                    }
+                }
+            }
+        }
+
+        return visti;
     }
 
     [Theory] // Ogni chiamata costa: mai in sviluppo, nelle prove, in CI o con una configurazione a metà
