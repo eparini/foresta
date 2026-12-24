@@ -8,11 +8,14 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
 import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
+import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.chat.ChatModello
@@ -26,6 +29,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -720,6 +726,51 @@ class ChatModelloTest {
         finche("tolto") { deposito.scritte.isEmpty() }
         dopo.davanti(false) // La schermata può chiudersi dopo il modello.
         mai("non torna") { deposito.scritte.isNotEmpty() }
+    }
+
+    @Test
+    fun `F-NUC-05 cio che e scritto si toglie quando ci si toglie dalla famiglia`() {
+        backend.conFamiglia(membro('S', "Sara", Colore.sole, Ruolo.amministratore))
+        val modello = entra()
+        modello.testo.setTextAndPlaceCursorAtEnd("Riservata")
+        modello.davanti(false)
+        finche("salvato") { deposito.scritte.isNotEmpty() }
+        magazzino.clear()
+        val uscite = mutableListOf<String>()
+        dipendenze.operazioni.ambito.launch { foresta.uscite.collect { uscite += it } }
+        val io = backend.io
+        runBlocking { foresta.rimuoviMembro(foresta.turno, io.membroId!!) }
+        finche("tolto") { deposito.scritte.isEmpty() }
+        assertEquals(listOf(io.utenteId), uscite)
+    }
+
+    @Test
+    fun `F-CHA-02 finche non si e letto cio che era scritto non si vede ne si manda nulla`() {
+        val prima = entra()
+        backend.aereo = true
+        prima.chiedi("Quando?")
+        prima.fermo()
+        prima.testo.setTextAndPlaceCursorAtEnd("E dove?")
+        prima.davanti(false)
+        finche("salvate tutte e due") { deposito.scritte.size == 2 }
+        magazzino.clear()
+        backend.aereo = false
+        val lente = CountDownLatch(1)
+        val nomeTesto = ChatModello.bozzaTesto(backend.io.utenteId)
+        val leggo = CountDownLatch(1)
+        lateinit var dopo: ChatModello
+        entra {
+            deposito.primaDiLeggere = { if (it == nomeTesto) { leggo.countDown(); lente.await() } }
+            dopo = ChatModello(foresta, Bozze(deposito, CoroutineScope(Dispatchers.Main)), orologio)
+            finche("lettura del testo") { leggo.count == 0L }
+            mai("si vede la domanda prima del testo") { dopo.stato.value.arrivo != null || dopo.stato.value.puoChiedere }
+            deposito.primaDiLeggere = {}
+            lente.countDown()
+            finche("pronta") { dopo.stato.value.pronta }
+        }
+        assertEquals("Quando?", dopo.stato.value.arrivo!!.domanda)
+        assertEquals("E dove?", dopo.testo.text.toString())
+        magazzino.put("dopo", dopo)
     }
 
     /** Una domanda presa dal server senza che il telefono lo sappia, in una conversazione che ne ha già una. */
