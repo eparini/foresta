@@ -90,7 +90,8 @@ public interface IArchivioFile
 /// <summary>
 /// Messaggio per il worker: un contenuto in `in_elaborazione` da leggere e catalogare. In coda è
 /// JSON in chiaro, `{"famigliaId":"…","contenutoId":"…"}`. Può arrivare più volte, in ritardo o per
-/// un contenuto che nel frattempo è pronto, nel cestino o cancellato: vale lo stato nel database.
+/// un contenuto che nel frattempo è pronto, nel cestino o cancellato: vale lo stato nel database. Per
+/// un contenuto già elaborato significa che i suoi frammenti vanno riallineati.
 /// </summary>
 public sealed record LavoroContenuto(string FamigliaId, string ContenutoId);
 

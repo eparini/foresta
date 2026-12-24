@@ -1,0 +1,83 @@
+using System.Text.RegularExpressions;
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Un pezzo di contenuto che uno strumento ha restituito al modello.</summary>
+public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo);
+
+/// <summary>
+/// Il dato da mostrare in grande (F-CHA-02). Lo propone il modello, ma vale solo se è scritto nei contenuti che cita:
+/// una somma o un confronto fatti dal modello non ci sono, e quindi non passano.
+/// </summary>
+public static partial class Evidenza
+{
+    private const int CaratteriMassimi = 40;
+
+    /// <param name="letti">Solo i pezzi dei contenuti citati, letti per questa risposta.</param>
+    /// <returns>L'evidenza da mostrare, o nullo.</returns>
+    public static string? Verifica(string? proposta, IReadOnlyList<PezzoLetto> letti, DateOnly oggi)
+    {
+        if (proposta is null)
+        {
+            return null;
+        }
+
+        var evidenza = string.Join(' ', Riscontri.Pulisci(proposta).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (evidenza.Length is 0 or > CaratteriMassimi || Riscontri.CaratteriUtili(evidenza) == 0 || Indirizzo().IsMatch(evidenza))
+        {
+            return null;
+        }
+
+        var normale = Riscontri.Normalizza(evidenza);
+        var scritta = Valuta().IsMatch(normale) ? Importo(evidenza, normale, letti, oggi)
+            : !SoloNumero().IsMatch(normale) && (AllaLettera(normale, letti) || Data(evidenza, letti, oggi));
+        return scritta ? evidenza : null;
+    }
+
+    /// <summary>Solo l'importo, senza altre parole: "speso nel 2026: 84,30 €" direbbe più di ciò che è scritto.</summary>
+    private static bool Importo(string evidenza, string normale, IReadOnlyList<PezzoLetto> letti, DateOnly oggi) =>
+        Valuta().Replace(normale, "").All(c => !char.IsLetter(c))
+        && new TestoCercabile(evidenza, oggi).Importi is [{ Certo: true, Centesimi: var centesimi }]
+        && letti.Any(l => l.Contenuto.DatiEstratti.ImportoCentesimi == centesimi
+            || new TestoCercabile(l.Testo, oggi).Importi.Any(i => i.Certo && i.Centesimi == centesimi));
+
+    /// <summary>Una data si può scrivere in un altro modo, purché sia tutta l'evidenza.</summary>
+    private static bool Data(string evidenza, IReadOnlyList<PezzoLetto> letti, DateOnly oggi) =>
+        new TestoCercabile(evidenza, oggi).Date is [{ Certa: true, Intera: true } data]
+        && data.Inizio == 0 && data.Fine >= Riscontri.Normalizza(evidenza).Length
+        && letti.Any(l => l.Contenuto.DataDocumento == data.Valore || l.Contenuto.DatiEstratti.Scadenza == data.Valore
+            || new TestoCercabile(l.Testo, oggi).Date.Any(d => d.Certa && d.Intera && d.Valore == data.Valore));
+
+    /// <summary>Su una riga sola e a parole intere: "18 kWh" non è scritto dove si legge "218 kWh".</summary>
+    private static bool AllaLettera(string normale, IReadOnlyList<PezzoLetto> letti) =>
+        letti.SelectMany(l => l.Testo.Split('\n').Append(l.Contenuto.Titolo)).Select(Riscontri.Normalizza).Any(riga =>
+        {
+            for (var inizio = riga.IndexOf(normale, StringComparison.Ordinal); inizio >= 0; inizio = riga.IndexOf(normale, inizio + 1, StringComparison.Ordinal))
+            {
+                if (Confine(riga, inizio - 1, inizio - 2) && Confine(riga, inizio + normale.Length, inizio + normale.Length + 1))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+
+    /// <summary>Una cifra dopo un segno, come in "1.284" o "84,30", fa ancora parte del numero.</summary>
+    private static bool Confine(string riga, int vicino, int oltre) =>
+        vicino < 0 || vicino >= riga.Length
+        || (!char.IsLetterOrDigit(riga[vicino])
+            && !(riga[vicino] is '.' or ',' or '/' or '-' or ':' && oltre >= 0 && oltre < riga.Length && char.IsDigit(riga[oltre])));
+
+    [GeneratedRegex(@"€|\beuro\b|\beur\b")]
+    private static partial Regex Valuta();
+
+    /// <summary>In grande sembrerebbe un invito a visitarlo, e può averlo scritto un documento ostile (SPEC 8.6).</summary>
+    [GeneratedRegex(@"://|\bwww\.|@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Indirizzo();
+
+    /// <summary>Senza unità non dice che cos'è, e potrebbe essere un calcolo.</summary>
+    [GeneratedRegex(@"^[\d.,\s%+-]+\z")]
+    private static partial Regex SoloNumero();
+}

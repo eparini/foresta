@@ -92,6 +92,8 @@ public partial class ModelloDatiTest
         Assert.Equal(VectorIndexType.QuantizedFlat, Assert.Single(frammenti.IndexingPolicy.VectorIndexes).Type);
         Assert.Contains(frammenti.IndexingPolicy.ExcludedPaths, p => p.Path == "/vettore/*");
         Assert.Equal("it-IT", frammenti.FullTextPolicy.DefaultLanguage);
+        Assert.Equal(["/testo", "/titolo"], frammenti.FullTextPolicy.FullTextPaths.Select(p => p.Path));
+        Assert.Equal(["/testo", "/titolo"], frammenti.IndexingPolicy.FullTextIndexes.Select(p => p.Path));
 
         var senzaTesto = SchemaDatabase.Contenitori(testoItaliano: false).Single(c => c.Id == SchemaDatabase.Frammenti);
         Assert.Empty(senzaTesto.IndexingPolicy.FullTextIndexes);

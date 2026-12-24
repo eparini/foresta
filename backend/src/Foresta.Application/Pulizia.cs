@@ -2,22 +2,40 @@ using Foresta.Domain;
 
 namespace Foresta.Application;
 
-/// <param name="Falliti">Contenuti saltati per un errore: li riprende l'esecuzione successiva.</param>
+/// <param name="Conversazioni">Quelle eliminate, e i membri rimossi a cui ne erano rimaste.</param>
+/// <param name="Falliti">Elementi saltati per un errore: li riprende l'esecuzione successiva.</param>
 public sealed record EsitoPulizia(
-    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
+    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, int Conversazioni, IReadOnlyList<(string Id, string Errore)> Falliti);
 
 /// <summary>
-/// Lavori di SPEC 10 sui contenuti, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
+/// Lavori di SPEC 10 su contenuti e conversazioni, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
 /// che trova nel database: non serve ricordare che cosa è già stato fatto.
 /// </summary>
 public sealed class Pulizia(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFile file, ICodaElaborazione coda, ServizioCestino cestino, TimeProvider orologio)
+    IDeposito deposito,
+    IRicercaContenuti ricerca,
+    IRicercaConversazioni conversazioni,
+    IArchivioFrammenti frammenti,
+    IArchivioFile file,
+    ICodaElaborazione coda,
+    ServizioCestino cestino,
+    ModelloVettori modello,
+    TimeProvider orologio)
 {
     /// <summary>Ora di Roma. Dopo quest'ora ogni esecuzione ripete il controllo e recupera quelle saltate.</summary>
     private const int OraPulizia = 3;
 
     private static readonly TimeSpan DurataCaricamento = TimeSpan.FromHours(24);
     private static readonly TimeSpan MassimoInCoda = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// [A] Contenuti da riallineare a ogni esecuzione. Dopo un aggiornamento possono essere tutti quelli
+    /// dell'archivio: un po' per volta non tolgono il tetto di spesa e il worker ai documenti nuovi.
+    /// </summary>
+    private const int IndiciPerVolta = 200;
+
+    /// <summary>[A] Dopo tanto un messaggio che nessuno ha trattato si considera perso.</summary>
+    private static readonly TimeSpan MessaggioPerso = TimeSpan.FromHours(6);
 
     public async Task<EsitoPulizia> Esegui(CancellationToken annulla)
     {
@@ -45,6 +63,7 @@ public sealed class Pulizia(
         var cartelle = await PerOgni(await ricerca.CancellatiEntro(adesso - CancellazioneContenuto.Attesa, annulla), async c =>
         {
             await file.EliminaCartella(PercorsiFile.Cartella(c.FamigliaId, c.Id), annulla);
+            await Indicizzatore.Elimina(deposito, frammenti, new LavoroContenuto(c.FamigliaId, c.Id), annulla);
             return await Ripetizioni.SuConflitto(async () =>
             {
                 if (await deposito.Leggi<CancellazioneContenuto>(c.FamigliaId, c.Id, annulla) is not { Valore.FileCancellatiIl: null } letta)
@@ -85,21 +104,71 @@ public sealed class Pulizia(
             return true;
         });
 
-        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, falliti);
+        // SPEC 7.4: contenuti elaborati prima che ci fosse la ricerca, vettori rinviati o non riusciti, modifiche il
+        // cui messaggio si è perso. Il testo è già estratto: non si rifanno né lettura né catalogazione.
+        // Chi ha già un messaggio in coda, messo dal job, da un nuovo tentativo o dalla modifica appena salvata, aspetta quello.
+        var indici = (await ricerca.Indici(annulla)).ToDictionary(i => (i.FamigliaId, i.ContenutoId));
+        var daIndicizzare = (await ricerca.Indicizzabili(annulla))
+            .Where(c => indici.GetValueOrDefault((c.FamigliaId, c.Id)) is var i
+                && !(i?.EtagContenuto != c.Etag && c.AggiornatoIl > adesso - MassimoInCoda)
+                && (i is null || (!i.InCarico(adesso) && !(i.AccodatoIl > adesso - MessaggioPerso)
+                    && i.DaAllineare(Frammentazione.Versione, modello.Nome, c.Etag, c.NelCestino, adesso))))
+            .OrderByDescending(c => c.Id, StringComparer.Ordinal)
+            .Take(IndiciPerVolta)
+            .Select(c => new RiferimentoContenuto(c.FamigliaId, c.Id)).ToList();
+        var indicizzati = await PerOgni(daIndicizzare, async c =>
+        {
+            // Si legge prima di accodare: se il worker è più veloce, la scrittura va in conflitto e il segno non resta.
+            var letto = await deposito.Leggi<IndiceContenuto>(c.FamigliaId, IndiceContenuto.IdDi(c.Id), annulla);
+            await coda.Accoda(new LavoroContenuto(c.FamigliaId, c.Id), annulla);
+            var segnato = (letto?.Valore ?? new IndiceContenuto { Id = IndiceContenuto.IdDi(c.Id), FamigliaId = c.FamigliaId, ContenutoId = c.Id }) with { AccodatoIl = adesso };
+            try
+            {
+                await deposito.Scrivi(c.FamigliaId, [letto is null ? new Scrittura.Crea(segnato) : new Scrittura.Sostituisci(segnato, letto.Etag)], annulla);
+            }
+            catch (ConflittoScrittura)
+            {
+                // Vedi sopra.
+            }
 
-        async Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione)
+            return true;
+        });
+
+        // Eliminazioni interrotte a metà, e ciò che un membro rimosso stava ancora scrivendo mentre lo si rimuoveva.
+        var eliminate = await Ciascuno(await conversazioni.InEliminazione(annulla), c => c.Id, async c =>
+        {
+            await ServizioConversazioni.Cancella(deposito, conversazioni, c.MembroId, c.Id, annulla);
+            return true;
+        });
+        var orfane = await Ciascuno(await conversazioni.Proprietari(annulla), p => p.MembroId, async p =>
+        {
+            if (await deposito.Leggi<Membro>(p.FamigliaId, p.MembroId, annulla) is { Valore.RimossoIl: null })
+            {
+                return false;
+            }
+
+            await ServizioConversazioni.CancellaTutte(deposito, conversazioni, p.MembroId, annulla);
+            return true;
+        });
+
+        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, eliminate + orfane, falliti);
+
+        Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione) =>
+            Ciascuno(contenuti, c => c.Id, azione);
+
+        async Task<int> Ciascuno<T>(IReadOnlyList<T> elementi, Func<T, string> id, Func<T, Task<bool>> azione)
         {
             var fatti = 0;
-            foreach (var contenuto in contenuti)
+            foreach (var elemento in elementi)
             {
                 try
                 {
-                    fatti += await azione(contenuto) ? 1 : 0;
+                    fatti += await azione(elemento) ? 1 : 0;
                 }
                 catch (Exception e) when (!annulla.IsCancellationRequested)
                 {
-                    // Un contenuto che non si riesce a trattare non deve fermare gli altri.
-                    falliti.Add((contenuto.Id, e.GetType().Name));
+                    // Un elemento che non si riesce a trattare non deve fermare gli altri.
+                    falliti.Add((id(elemento), e.GetType().Name));
                 }
             }
 

@@ -1,0 +1,327 @@
+using System.Globalization;
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Eventi di `inviaMessaggio`, nell'ordine del contratto.</summary>
+public abstract record EventoChat
+{
+    public sealed record Inizio(string DomandaId, string RispostaId) : EventoChat;
+
+    /// <summary>Solo il nome, mai i parametri.</summary>
+    public sealed record Strumento(string Nome) : EventoChat;
+
+    public sealed record Testo(string Pezzo) : EventoChat;
+
+    /// <param name="Contenuto">Nullo se non è più disponibile.</param>
+    public sealed record Fonte(FonteMessaggio Citata, Contenuto? Contenuto) : EventoChat;
+
+    public sealed record Fine(MessaggioChat Messaggio, IReadOnlyDictionary<string, Contenuto> Fonti) : EventoChat;
+
+    public sealed record Errore(string Codice) : EventoChat;
+}
+
+/// <summary>Per i log: nessun testo. I costi sono in milionesimi di euro.</summary>
+/// <param name="Codice">Nullo se la risposta è riuscita.</param>
+/// <param name="Motivo">Codice del fornitore o tipo dell'errore.</param>
+public sealed record EsitoChat(
+    string? Codice, string? Motivo, int Giri, int Strumenti, int StrumentiRifiutati, long Token, long Costo, long CostoPossibile,
+    int Letti, int Fonti, int FontiScartate, bool EvidenzaScartata);
+
+/// <summary>
+/// Prepara una risposta (F-CHA-01, F-CHA-02, SPEC 8.5). Il modello sceglie che cosa cercare e come scriverlo; nucleo,
+/// limiti, fonti ed evidenza li decide il codice.
+/// </summary>
+public sealed class MotoreChat(
+    IModelloChat modello,
+    StrumentiChat strumenti,
+    ServizioConversazioni conversazioni,
+    IDeposito deposito,
+    BudgetAi budget,
+    ImpostazioniChat impostazioni,
+    TimeProvider orologio)
+{
+    private const int FontiMassime = 20;
+    private const int TentativiSalvataggio = 3;
+    private static readonly string[] Giorni = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+
+    /// <summary>Ciò che si accumula mentre si prepara la risposta: serve ai log anche se non riesce.</summary>
+    private sealed class Lavoro(ContoAi conto)
+    {
+        public ContoAi Conto { get; } = conto;
+        public List<PezzoLetto> Letti { get; } = [];
+        public int Giri { get; set; }
+        public int Strumenti { get; set; }
+        public int Rifiutati { get; set; }
+        public long Token { get; set; }
+        public long CostoRicerche { get; set; }
+        public long PossibileRicerche { get; set; }
+        public int Fonti { get; set; }
+        public int FontiScartate { get; set; }
+        public bool EvidenzaScartata { get; set; }
+
+        public EsitoChat Esito(string? codice, string? motivo) => new(
+            codice, motivo, Giri, Strumenti, Rifiutati, Token, Conto.Totale + CostoRicerche, Conto.Possibile + PossibileRicerche,
+            Letti.Select(l => l.Contenuto.Id).Distinct().Count(), Fonti, FontiScartate, EvidenzaScartata);
+    }
+
+    /// <summary>Prima di salvare una domanda: che si possa almeno iniziare a rispondere.</summary>
+    /// <exception cref="TettoSuperato" />
+    /// <exception cref="RegolaViolata">`chat_non_disponibile`.</exception>
+    public async Task Ammetti(Chiamante chi, string testo, CancellationToken annulla)
+    {
+        if (!modello.Disponibile)
+        {
+            throw new RegolaViolata("chat_non_disponibile");
+        }
+
+        var minima = new RichiestaChat(new ContestoChat("", "", [], []), [new TurnoChat.Persona(testo)], false);
+        await budget.Verifica(chi.FamigliaId, modello.Stima(minima), annulla);
+    }
+
+    /// <summary>
+    /// Non dipende dalla connessione di chi ha chiesto: finisce e salva comunque. Non lancia eccezioni: ogni errore
+    /// diventa un evento e un messaggio salvato.
+    /// </summary>
+    /// <param name="emetti">Non deve bloccare né fallire.</param>
+    /// <param name="spegnimento">Il server si sta fermando e non può più aspettare.</param>
+    public async Task<EsitoChat> Rispondi(Chiamante chi, DomandaAccolta accolta, Action<EventoChat> emetti, CancellationToken spegnimento)
+    {
+        var lavoro = new Lavoro(new ContoAi(budget));
+        emetti(new EventoChat.Inizio(accolta.Domanda.Id, accolta.Risposta.Id));
+        MessaggioChat conclusa;
+        string? motivo = null;
+        if (accolta.Ripetuta)
+        {
+            conclusa = accolta.Risposta;
+        }
+        else
+        {
+            using var tempo = new CancellationTokenSource(impostazioni.TempoMassimo, orologio);
+            using var limite = CancellationTokenSource.CreateLinkedTokenSource(tempo.Token, spegnimento);
+            try
+            {
+                conclusa = await Prepara(chi, accolta, lavoro, emetti, limite.Token);
+            }
+            catch (Exception e)
+            {
+                (var codice, motivo) = e switch
+                {
+                    TettoSuperato => ("tetto_ai_raggiunto", null),
+                    ServizioNonDisponibile s => ("chat_non_disponibile", s.Motivo),
+                    RichiestaRifiutata r => ("chat_non_disponibile", r.Motivo),
+                    RispostaNonValida r => ("chat_non_disponibile", $"risposta_non_valida {r.Message}"),
+                    RegolaViolata r => (r.Codice, null),
+                    OperationCanceledException when spegnimento.IsCancellationRequested => ("errore_interno", "spegnimento"),
+                    OperationCanceledException when tempo.IsCancellationRequested => ("chat_non_disponibile", "tempo_scaduto"),
+                    _ => ("errore_interno", e.GetType().Name),
+                };
+                conclusa = accolta.Risposta.Fallito(codice);
+            }
+
+            if (await Salva(conclusa) is { } errore)
+            {
+                emetti(new EventoChat.Errore(errore.Codice));
+                return lavoro.Esito(errore.Codice, errore.Motivo ?? motivo);
+            }
+        }
+
+        if (conclusa.Stato == StatoMessaggio.Errore)
+        {
+            emetti(new EventoChat.Errore(conclusa.CodiceErrore!));
+            return lavoro.Esito(conclusa.CodiceErrore, motivo);
+        }
+
+        try
+        {
+            var fonti = await conversazioni.Fonti(chi, [conclusa], CancellationToken.None);
+            foreach (var citata in conclusa.Fonti)
+            {
+                emetti(new EventoChat.Fonte(citata, fonti.GetValueOrDefault(citata.ContenutoId)));
+            }
+
+            emetti(new EventoChat.Fine(conclusa, fonti));
+            return lavoro.Esito(null, motivo);
+        }
+        catch (Exception e)
+        {
+            // La risposta è salvata: l'app la trova rileggendo la conversazione.
+            emetti(new EventoChat.Errore("errore_interno"));
+            return lavoro.Esito("errore_interno", e.GetType().Name);
+        }
+    }
+
+    private async Task<MessaggioChat> Prepara(Chiamante chi, DomandaAccolta accolta, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
+    {
+        var membri = deposito.Elenca<Membro>(chi.FamigliaId, annulla);
+        var aree = deposito.Elenca<Area>(chi.FamigliaId, annulla);
+        await Task.WhenAll(membri, aree);
+        var anagrafe = new AnagrafeChat(
+            [.. (await membri).Select(m => m.Valore).OrderBy(m => m.Id, StringComparer.Ordinal)],
+            [.. (await aree).Select(a => a.Valore).OrderBy(a => a.Ordine).ThenBy(a => a.Id, StringComparer.Ordinal)]);
+        var oggi = Roma.Giorno(orologio.GetUtcNow());
+        var contesto = new ContestoChat(
+            string.Create(CultureInfo.InvariantCulture, $"{oggi:yyyy-MM-dd}, {Giorni[(int)oggi.DayOfWeek]}"),
+            accolta.Risposta.MembroId,
+            [.. anagrafe.Attivi.Select(m => new MembroNoto(m.Id, m.Nome, m.Soprannomi))],
+            [.. anagrafe.Aree.Where(a => !a.Archiviata).Select(a => new AreaNota(a.Id, a.Nome))]);
+
+        var precedenti = Precedenti(contesto, accolta);
+        var turni = precedenti.SelectMany(p => Turni(p.Domanda, p.Risposta)).Append(new TurnoChat.Persona(accolta.Domanda.Testo)).ToList();
+        var visti = precedenti.SelectMany(p => p.Risposta.Visti).GroupBy(v => v.ContenutoId).ToDictionary(g => g.Key, g => g.SelectMany(v => v.Pagine).ToHashSet());
+        var conclusiva = false;
+        while (true)
+        {
+            // A ogni giro: chi è stato rimosso, o ha eliminato la conversazione, non deve leggere altro né spendere.
+            if (!await conversazioni.AncoraAttesa(chi, accolta.Risposta, annulla))
+            {
+                throw new RegolaViolata("non_trovato");
+            }
+
+            var richiesta = new RichiestaChat(contesto, turni, conclusiva);
+            var testo = new TestoInArrivo(pezzo => emetti(new EventoChat.Testo(pezzo)));
+            lavoro.Giri++;
+            var esito = await lavoro.Conto.Spendi(
+                chi.FamigliaId, modello.Stima(richiesta), () => modello.Rispondi(richiesta, testo.Aggiungi, annulla), r => r.Costo, annulla);
+            lavoro.Token += esito.Token;
+            if (esito.Chiamate.Count == 0)
+            {
+                return await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, lavoro, oggi, annulla);
+            }
+
+            if (conclusiva)
+            {
+                throw new RispostaNonValida("strumenti_esauriti");
+            }
+
+            var esiti = new List<EsitoStrumento>();
+            foreach (var chiamata in esito.Chiamate)
+            {
+                esiti.Add(await Esegui(chi, anagrafe, visti.Keys, chiamata, lavoro, emetti, annulla));
+            }
+
+            turni.Add(new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(e => e.Json)]));
+
+            // Deve restare di che rispondere: se dopo questa non ci sta un'altra richiesta uguale, è l'ultima; se non ci
+            // sta nemmeno questa, il modello risponde senza ciò che ha appena chiesto.
+            var prossima = modello.Token(new RichiestaChat(contesto, turni, false));
+            conclusiva = lavoro.Strumenti >= impostazioni.Strumenti || lavoro.Token + (2 * prossima) > impostazioni.TokenMassimi;
+            if (lavoro.Token + prossima > impostazioni.TokenMassimi)
+            {
+                turni[^1] = new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(_ => Limite().Json)]);
+                continue;
+            }
+
+            foreach (var letto in esiti.SelectMany(e => e.Letti))
+            {
+                lavoro.Letti.Add(letto);
+                if (!visti.TryGetValue(letto.Contenuto.Id, out var pagine))
+                {
+                    visti[letto.Contenuto.Id] = pagine = [];
+                }
+
+                if (letto.Pagina is { } pagina)
+                {
+                    pagine.Add(pagina);
+                }
+            }
+        }
+    }
+
+    private async Task<EsitoStrumento> Esegui(
+        Chiamante chi, AnagrafeChat anagrafe, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
+    {
+        if (lavoro.Strumenti >= impostazioni.Strumenti)
+        {
+            return Limite();
+        }
+
+        lavoro.Strumenti++;
+        if (chiamata.Nome is StrumentiChat.Cerca or StrumentiChat.Leggi)
+        {
+            emetti(new EventoChat.Strumento(chiamata.Nome));
+        }
+
+        var esito = await strumenti.Esegui(chi, anagrafe, visti, chiamata, annulla);
+        lavoro.Rifiutati += esito.Rifiutata ? 1 : 0;
+        lavoro.CostoRicerche += esito.Costo;
+        lavoro.PossibileRicerche += esito.CostoPossibile;
+        return esito;
+    }
+
+    private static EsitoStrumento Limite() => StrumentiChat.Errore("Limite raggiunto: rispondi con ciò che hai già letto e di' che la ricerca non è completa");
+
+    /// <summary>Le più recenti che ci stanno, lasciando posto ad almeno un'altra richiesta uguale.</summary>
+    private List<(MessaggioChat Domanda, MessaggioChat Risposta)> Precedenti(ContestoChat contesto, DomandaAccolta accolta)
+    {
+        var tenute = accolta.Precedenti.ToList();
+        while (tenute.Count > 0 && 2 * modello.Token(new RichiestaChat(
+            contesto, [.. tenute.SelectMany(p => Turni(p.Domanda, p.Risposta)), new TurnoChat.Persona(accolta.Domanda.Testo)], false)) > impostazioni.TokenMassimi)
+        {
+            tenute.RemoveAt(0);
+        }
+
+        return tenute;
+    }
+
+    private static IEnumerable<TurnoChat> Turni(MessaggioChat domanda, MessaggioChat risposta) =>
+    [
+        new TurnoChat.Persona(domanda.Testo),
+        new TurnoChat.Foresta(new RispostaScritta(risposta.Testo, risposta.Evidenza, [.. risposta.Fonti.Select(f => new FonteScritta(f.ContenutoId, f.Pagina))]).InJson()),
+    ];
+
+    /// <summary>Tutto ciò che si può controllare si controlla qui: del modello resta solo il testo.</summary>
+    private async Task<MessaggioChat> Concludi(
+        Chiamante chi,
+        DomandaAccolta accolta,
+        List<(MessaggioChat Domanda, MessaggioChat Risposta)> precedenti,
+        RispostaScritta scritta,
+        Dictionary<string, HashSet<int>> visti,
+        Lavoro lavoro,
+        DateOnly oggi,
+        CancellationToken annulla)
+    {
+        var citate = scritta.Fonti.Where(f => visti.ContainsKey(f.Id)).GroupBy(f => f.Id)
+            .Select(g => new FonteMessaggio(g.Key, g.Select(f => f.Pagina).FirstOrDefault(p => p is { } n && visti[g.Key].Contains(n)))).ToList();
+        var risposta = accolta.Risposta with
+        {
+            Stato = StatoMessaggio.Completo,
+            Testo = scritta.Testo,
+            Fonti = citate,
+            Visti = [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))],
+            TestoDiContenuti = lavoro.Letti.Count > 0 || precedenti.Any(p => p.Risposta.TestoDiContenuti),
+            Modello = modello.Modello,
+            VersionePrompt = modello.VersionePrompt,
+        };
+
+        // Rilette: tra la ricerca e la risposta un contenuto può essere finito nel cestino.
+        var disponibili = await conversazioni.Fonti(chi, [risposta], annulla);
+        var fonti = citate.Where(f => disponibili.ContainsKey(f.ContenutoId)).Take(FontiMassime).ToList();
+        var ids = fonti.Select(f => f.ContenutoId).ToHashSet();
+        var evidenza = Evidenza.Verifica(scritta.Evidenza, [.. lavoro.Letti.Where(l => ids.Contains(l.Contenuto.Id))], oggi);
+        lavoro.Fonti = fonti.Count;
+        lavoro.FontiScartate = scritta.Fonti.Select(f => f.Id).Distinct().Count() - fonti.Count;
+        lavoro.EvidenzaScartata = scritta.Evidenza is not null && evidenza is null;
+        return risposta with { Fonti = fonti, Evidenza = evidenza };
+    }
+
+    /// <returns>Nullo se è salvata.</returns>
+    private async Task<(string Codice, string? Motivo)?> Salva(MessaggioChat conclusa)
+    {
+        for (var tentativo = 1; ; tentativo++)
+        {
+            try
+            {
+                return await conversazioni.Concludi(conclusa, CancellationToken.None) ? null : ("non_trovato", null);
+            }
+            catch (Exception e)
+            {
+                if (tentativo == TentativiSalvataggio)
+                {
+                    // Il messaggio resta in corso e dopo tre minuti diventa un errore.
+                    return ("errore_interno", e.GetType().Name);
+                }
+            }
+        }
+    }
+}

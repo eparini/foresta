@@ -6,12 +6,13 @@ namespace Foresta.Application;
 public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, TimeProvider orologio)
 {
     /// <summary>F-ELI-01, F-ELI-02. Eliminare un file che si sta ancora caricando annulla l'invio.</summary>
-    public Task Elimina(Chiamante chi, string contenutoId, CancellationToken annulla) =>
-        Ripetizioni.SuConflitto(async () =>
+    public async Task Elimina(Chiamante chi, string contenutoId, CancellationToken annulla)
+    {
+        var eliminato = await Ripetizioni.SuConflitto(async () =>
         {
             if (await deposito.Leggi<CancellazioneContenuto>(chi.FamigliaId, contenutoId, annulla) is not null)
             {
-                return true;
+                return null;
             }
 
             var letto = await deposito.Trova(chi, contenutoId, annulla);
@@ -25,8 +26,13 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
                 await Sostituisci(letto, letto.Valore.Elimina(chi.Membro!.Id, adesso), annulla);
             }
 
-            return true;
+            return letto.Valore;
         });
+        if (eliminato is not null)
+        {
+            await coda.ChiediAllineamento(eliminato);
+        }
+    }
 
     /// <summary>Recupera lo stato precedente. Un'elaborazione che si era fermata nel cestino riparte.</summary>
     public async Task<Documento<Contenuto>> Ripristina(Chiamante chi, string contenutoId, CancellationToken annulla)
@@ -47,6 +53,8 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
             await coda.Accoda(new LavoroContenuto(ripristinato.Valore.FamigliaId, contenutoId), CancellationToken.None);
         }
 
+        await coda.ChiediAllineamento(ripristinato.Valore);
+
         return ripristinato;
     }
 
@@ -61,8 +69,9 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
     }
 
     /// <summary>Cancella un contenuto solo se, riletto, soddisfa ancora la condizione: può essere stato ripristinato.</summary>
-    internal Task<bool> Cancella(string famigliaId, string contenutoId, Func<Contenuto, bool> ancora, CancellationToken annulla) =>
-        Ripetizioni.SuConflitto(async () =>
+    internal async Task<bool> Cancella(string famigliaId, string contenutoId, Func<Contenuto, bool> ancora, CancellationToken annulla)
+    {
+        var cancellato = await Ripetizioni.SuConflitto(async () =>
         {
             var letto = await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla);
             if (letto is null || !ancora(letto.Valore))
@@ -73,6 +82,14 @@ public sealed class ServizioCestino(IDeposito deposito, IRicercaContenuti ricerc
             await Sostituisci(letto, Cancellazione(letto.Valore, orologio.GetUtcNow()), annulla);
             return true;
         });
+        if (cancellato)
+        {
+            // I frammenti sono testo del documento: il worker li toglie subito, il job ricontrolla insieme ai file.
+            await coda.ChiediAllineamento(famigliaId, contenutoId);
+        }
+
+        return cancellato;
+    }
 
     private static CancellazioneContenuto Cancellazione(Contenuto contenuto, DateTimeOffset adesso) =>
         new() { Id = contenuto.Id, FamigliaId = contenuto.FamigliaId, CancellatoIl = adesso };

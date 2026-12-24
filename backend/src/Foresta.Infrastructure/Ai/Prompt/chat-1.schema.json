@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["testo", "evidenza", "fonti"],
+  "properties": {
+    "testo": { "type": "string" },
+    "evidenza": { "type": ["string", "null"] },
+    "fonti": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pagina"],
+        "properties": {
+          "id": { "type": "string" },
+          "pagina": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  }
+}

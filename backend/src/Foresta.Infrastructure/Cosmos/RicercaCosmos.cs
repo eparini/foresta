@@ -22,10 +22,20 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
         for (var i = 0; i < filtro.Parole.Count; i++)
         {
             // CONTAINS cerca il testo così com'è: nessun carattere ha un significato speciale.
-            Aggiungi($"""
-                (CONTAINS(c.titolo, @parola{i}, true) OR CONTAINS(c.riassunto, @parola{i}, true)
-                OR CONTAINS(c.datiEstratti.fornitore, @parola{i}, true) OR CONTAINS(c.testo, @parola{i}, true))
-                """, $"@parola{i}", filtro.Parole[i]);
+            // Delle note si guarda il testo di adesso, non i frammenti: può essere appena cambiato.
+            var neiFile = "";
+            if (i < filtro.NeiFile.Count && filtro.NeiFile[i].Count > 0)
+            {
+                neiFile = $" OR (c.categoria != 'nota' AND ARRAY_CONTAINS(@neiFile{i}, c.id))";
+                parametri[$"@neiFile{i}"] = filtro.NeiFile[i];
+            }
+
+            // Qui il testo è com'è stato scritto: l'apostrofo può essere quello tipografico.
+            var parola = filtro.Parole[i];
+            var campi = new[] { "c.titolo", "c.riassunto", "c.datiEstratti.fornitore", "c.testo" }
+                .Select(c => parola.Contains('\'') ? $"REPLACE(REPLACE({c}, \"\u2019\", \"'\"), \"\u2018\", \"'\")" : c)
+                .Select(c => $"CONTAINS({c}, @parola{i}, true)");
+            Aggiungi($"({string.Join(" OR ", campi)}{neiFile})", $"@parola{i}", parola);
         }
 
         Aggiungi("c.categoria = @categoria", "@categoria", Nome(filtro.Categoria));
@@ -101,6 +111,11 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
                 .WithParameter("@sha256", sha256).WithParameter("@lettore", lettore).WithParameter("@escluso", escluso).WithParameter("@adesso", Testo(adesso)),
             new PartitionKey(famigliaId), Id, annulla)).Order(StringComparer.Ordinal).FirstOrDefault();
 
+    public Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT * {Contenuti} AND ARRAY_CONTAINS(@ids, c.id)").WithParameter("@ids", ids),
+            new PartitionKey(famigliaId), r => DepositoCosmos.Converti<Contenuto>(r).Valore, annulla);
+
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition($"SELECT c.id {Contenuti} AND ARRAY_CONTAINS(c.personeIds, @membroId)").WithParameter("@membroId", membroId),
@@ -128,6 +143,18 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
 
     public Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         DiTutti("FROM c WHERE c.tipo = 'riordino' AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.aggiornatoIl, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),
+            null,
+            r => new ContenutoIndicizzabile(
+                r.GetProperty("famigliaId").GetString()!, Id(r), r.GetProperty("_etag").GetString()!,
+                r.TryGetProperty("nelCestino", out var cestino) && cestino.ValueKind == JsonValueKind.True, r.GetProperty("aggiornatoIl").GetDateTimeOffset()),
+            annulla);
+
+    public Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>
+        Contenitore.Cerca(new QueryDefinition("SELECT * FROM c WHERE c.tipo = 'indice'"), null, r => DepositoCosmos.Converti<IndiceContenuto>(r).Valore, annulla);
 
     private Container Contenitore => database.GetContainer(SchemaDatabase.ContenitoreDi(typeof(Contenuto)));
 
