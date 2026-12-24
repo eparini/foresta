@@ -1,0 +1,236 @@
+package app.foresta.famiglia.visore
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.foresta.design.Colori
+import app.foresta.design.Icone
+import app.foresta.design.Stili
+import app.foresta.design.componenti.PulsanteIcona
+import app.foresta.design.componenti.Riga
+import app.foresta.design.componenti.SchedaElenco
+import app.foresta.design.componenti.StilePulsante
+import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Avviso
+import app.foresta.famiglia.comuni.Cornice
+import app.foresta.famiglia.comuni.DatiMancanti
+import app.foresta.famiglia.comuni.PulsanteLargo
+import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
+import app.foresta.famiglia.contenuti.FilePronto
+import app.foresta.famiglia.membri.NonCePiu
+import kotlin.math.roundToInt
+
+@Composable
+fun Visore(modello: VisoreModello, indietro: () -> Unit, passa: (FilePronto) -> Boolean) {
+    val azione by statoDi(modello)
+    val stato by modello.stato.collectAsStateWithLifecycle()
+    LaunchedEffect(stato.pronto) { stato.pronto?.let { modello.passato(passa(it)) } }
+    if (stato.sparito) NonCePiu(indietro)
+    else VisoreContenuto(stato, azione, indietro, modello::apri, modello::apriAltrove, modello::pagina)
+}
+
+/** PDF e immagini dentro Foresta. Con "Apri con un'altra app" si va dove si può copiare, stampare o firmare. */
+@Composable
+fun VisoreContenuto(
+    stato: StatoVisore,
+    azione: StatoAzione,
+    indietro: () -> Unit,
+    riprova: () -> Unit,
+    apriAltrove: () -> Unit,
+    carica: suspend (indice: Int, larghezza: Int) -> PaginaVista?,
+) {
+    // Nasce con il documento: è allora che si sa da che pagina partire.
+    val elenco = if (stato.quante == null) null else rememberLazyListState(stato.prima)
+    val zoom = remember(elenco) { elenco?.let(::Zoom) }
+    Cornice(
+        stato.titolo ?: stringResource(R.string.app_name),
+        indietro,
+        piede = {
+            Avviso(azione.avviso)
+            if (stato.quante != null && elenco != null && zoom != null) Comandi(stato.quante, elenco, zoom)
+            if (stato.scaricato) {
+                PulsanteLargo(
+                    stringResource(if (azione.inCorso) R.string.attendi else R.string.visore_altrove),
+                    apriAltrove,
+                    stile = StilePulsante.CHIARO,
+                    abilitato = !azione.inCorso,
+                )
+            }
+        },
+    ) {
+        when {
+            stato.guasto != null -> Scheda {
+                val protetto = stato.guasto == Guasto.PROTETTO
+                Riga(
+                    stringResource(if (protetto) R.string.visore_protetto else R.string.visore_rovinato),
+                    dettaglio = stringResource(if (protetto) R.string.visore_protetto_testo else R.string.visore_rovinato_testo),
+                )
+            }
+            stato.quante != null && elenco != null && zoom != null -> Pagine(stato.quante, elenco, zoom, carica)
+            else -> Column(Modifier.weight(1f).padding(16.dp)) { DatiMancanti(stato.errore, stato.errore == null, riprova) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Scheda(contenuto: @Composable () -> Unit) =
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { SchedaElenco { contenuto() } }
+
+@Composable
+private fun Comandi(quante: Int, elenco: LazyListState, zoom: Zoom) = Row(
+    Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    val attuale by remember(elenco) { derivedStateOf { elenco.alCentro() } }
+    Text(stringResource(R.string.visore_pagina, attuale + 1, quante), Modifier.weight(1f).padding(horizontal = 4.dp), style = Stili.voce)
+    // Per chi non può allargare con due dita.
+    if (zoom.puoRidurre) PulsanteIcona(Icone.riduci, stringResource(R.string.visore_riduci), zoom::riduci, fondo = Colori.carta)
+    if (zoom.puoIngrandire) PulsanteIcona(Icone.aggiungi, stringResource(R.string.visore_ingrandisci), zoom::ingrandisci, fondo = Colori.carta)
+}
+
+/** La pagina che occupa il centro: in cima può spuntare ancora il fondo di quella prima. */
+private fun LazyListState.alCentro(): Int {
+    val centro = layoutInfo.viewportSize.height / 2
+    return layoutInfo.visibleItemsInfo.lastOrNull { it.offset <= centro }?.index ?: firstVisibleItemIndex
+}
+
+@Composable
+private fun ColumnScope.Pagine(
+    quante: Int,
+    elenco: LazyListState,
+    zoom: Zoom,
+    carica: suspend (Int, Int) -> PaginaVista?,
+) {
+    // Si sanno solo dopo averla disegnata: aprirle tutte, se sono migliaia, sarebbe troppo lento.
+    val proporzioni = remember { mutableStateMapOf<Int, Float>() }
+    var solite by remember { mutableFloatStateOf(A4) }
+    val nitide by remember(zoom) { derivedStateOf { if (zoom.scala > 1.3f) 2 else 1 } }
+    val orizzontale = rememberScrollableState(zoom::scorri)
+    Box(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .clipToBounds()
+            .onSizeChanged { zoom.spazio = it }
+            .pointerInput(zoom) { pizzico(zoom) }
+            .pointerInput(zoom) { detectTapGestures(onDoubleTap = zoom::doppioTocco) }
+            .scrollable(orizzontale, Orientation.Horizontal, enabled = zoom.puoRidurre),
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize().layout { misurabile, vincoli ->
+                val larga = (vincoli.maxWidth * zoom.scala).roundToInt()
+                val disposta = misurabile.measure(vincoli.copy(minWidth = larga, maxWidth = larga))
+                layout(vincoli.maxWidth, disposta.height) {
+                    disposta.place(-zoom.x.roundToInt().coerceIn(0, larga - vincoli.maxWidth), 0)
+                }
+            },
+            state = elenco,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            items(quante) { indice ->
+                PaginaDocumento(
+                    indice,
+                    quante,
+                    zoom.spazio.width * nitide,
+                    proporzioni[indice] ?: solite,
+                    misurata = {
+                        proporzioni[indice] = it
+                        solite = it
+                    },
+                    carica,
+                )
+            }
+        }
+    }
+}
+
+private const val A4 = 1 / 1.414f
+
+/** Larghezza diviso altezza. Una pagina strettissima resta scorribile, con i margini ai lati. */
+private const val PIU_STRETTA = 1 / 8f
+
+/** Tiene la sua immagine solo finché è vicina allo schermo: in memoria ce ne sono poche, comunque lungo sia il documento. */
+@Composable
+private fun PaginaDocumento(
+    indice: Int,
+    quante: Int,
+    larghezza: Int,
+    proporzioni: Float,
+    misurata: (Float) -> Unit,
+    carica: suspend (Int, Int) -> PaginaVista?,
+) {
+    var vista by remember { mutableStateOf<PaginaVista?>(null) }
+    var fallita by remember { mutableStateOf(false) }
+    LaunchedEffect(larghezza) {
+        if (larghezza == 0) return@LaunchedEffect
+        val nuova = carica(indice, larghezza)
+        if (nuova != null) {
+            vista = nuova
+            misurata((nuova.immagine.width.toFloat() / nuova.immagine.height).coerceIn(PIU_STRETTA, 1 / PIU_STRETTA))
+        }
+        fallita = vista == null
+    }
+    val numero = stringResource(R.string.visore_pagina, indice + 1, quante)
+    val immagine = vista?.immagine
+    val testo = vista?.testo
+    val letto = when {
+        fallita -> stringResource(R.string.visore_pagina_no)
+        immagine == null -> stringResource(R.string.attendi)
+        testo == null -> stringResource(R.string.visore_testo_ignoto)
+        testo.isEmpty() -> stringResource(R.string.visore_senza_testo)
+        else -> testo
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(proporzioni)
+            .background(if (immagine == null) Colori.linea else Colori.carta)
+            .semantics(mergeDescendants = true) { contentDescription = "$numero. $letto" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (immagine != null) Image(immagine, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (fallita) Text(letto, Modifier.padding(16.dp), textAlign = TextAlign.Center)
+    }
+}

@@ -255,6 +255,17 @@
     <string name="apri_pdf">Apri il PDF</string>
     <string name="apri_file">Apri il file</string>
     <string name="condividi">Condividi</string>
+    <string name="visore_altrove">Apri con un’altra app</string>
+    <string name="visore_pagina">Pagina %1$d di %2$d</string>
+    <string name="visore_pagina_no">Non riesco a mostrare questa pagina</string>
+    <string name="visore_senza_testo">Qui non trovo testo da leggerti: può essere una foto o una scansione</string>
+    <string name="visore_testo_ignoto">Su questo telefono non riesco a leggerti il testo: prova con un’altra app</string>
+    <string name="visore_ingrandisci">Ingrandisci</string>
+    <string name="visore_riduci">Riduci</string>
+    <string name="visore_protetto">Il PDF è protetto</string>
+    <string name="visore_protetto_testo">Può servire una password: prova ad aprirlo con un’altra app</string>
+    <string name="visore_rovinato">Non riesco a mostrare questo file</string>
+    <string name="visore_rovinato_testo">Può essere rovinato: prova ad aprirlo con un’altra app</string>
     <string name="persone">Persone</string>
     <string name="titolo">Titolo</string>
     <string name="testo">Testo</string>

@@ -62,6 +62,11 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- F-CHA-02: legge i PDF, che possono essere ostili, senza permessi, rete né file dell'app. -->
+        <service
+            android:name=".visore.PdfServizio"
+            android:exported="false"
+            android:isolatedProcess="true" />
         <!-- WorkManager lo configura ForestaApp, che dà ai lavori la coda dei caricamenti. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

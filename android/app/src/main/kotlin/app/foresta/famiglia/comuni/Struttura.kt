@@ -127,14 +127,15 @@ val MargineElenco = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, botto
 fun LazyListScope.blocco(chiave: String, contenuto: @Composable () -> Unit) =
     item(chiave) { Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) { contenuto() } }
 
+/** Fascia e comandi fermi, e in mezzo ciò che si vuole. */
 @Composable
-private fun Cornice(
+fun Cornice(
     titolo: String,
     indietro: (() -> Unit)?,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     azioni: @Composable RowScope.() -> Unit = {},
-    avviso: @Composable () -> Unit,
-    piede: @Composable (ColumnScope.() -> Unit)?,
+    avviso: @Composable () -> Unit = {},
+    piede: @Composable (ColumnScope.() -> Unit)? = null,
     corpo: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
