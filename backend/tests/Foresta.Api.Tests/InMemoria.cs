@@ -78,7 +78,8 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
         var trovati = await Cerca<Contenuto>(k => k.Partizione == famigliaId, c =>
             c.EliminatoIl is not null == f.Cestino
             && Visibile(c, f.Lettore)
-            && f.Parole.All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Contains(p, StringComparison.OrdinalIgnoreCase) == true))
+            && f.Parole.Index().All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Contains(p.Item, StringComparison.OrdinalIgnoreCase) == true)
+                || (c.Categoria != Categoria.Nota && p.Index < f.NeiFile.Count && f.NeiFile[p.Index].Contains(c.Id)))
             && (f.Categoria is null || c.Categoria == f.Categoria)
             && (f.TipoDocumento is null || c.TipoDocumento == f.TipoDocumento)
             && (f.MembroId is null || c.PersoneIds.Contains(f.MembroId))
@@ -132,6 +133,13 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
     public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
+    public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))
+            .Select(d => new ContenutoIndicizzabile(d.Valore.FamigliaId, d.Valore.Id, d.Etag, d.Valore.EliminatoIl is not null))];
+
+    public async Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>
+        [.. (await Cerca<IndiceContenuto>(_ => true, _ => true)).Select(d => d.Valore)];
+
     private static bool Visibile(Contenuto c, string lettore) => c.Stato != StatoContenuto.InCaricamento || c.CreatoDa == lettore;
 
     private async Task<IReadOnlyList<string>> Id(Func<(string Contenitore, string Partizione, string Id), bool> dove, Func<Contenuto, bool> filtro) =>
@@ -152,6 +160,119 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
 
     private static Documento<T> Converti<T>((Type, byte[] Json, string Etag) d) where T : class, IDocumento =>
         new(JsonSerializer.Deserialize<T>(d.Json, FormatoJson.Opzioni)!, d.Etag);
+}
+
+/// <summary>Come il contenitore dei frammenti sull'emulatore: vettori e radici delle parole, uniti con <see cref="Fusione"/>.</summary>
+internal sealed class FrammentiInMemoria : IArchivioFrammenti
+{
+    private readonly ConcurrentDictionary<(string FamigliaId, string Id), byte[]> dati = [];
+
+    public Task<IReadOnlyList<Frammento>> Di(string famigliaId, string contenutoId, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<Frammento>>([.. Tutti(famigliaId).Where(f => f.ContenutoId == contenutoId)]);
+
+    public Task Salva(string famigliaId, IReadOnlyList<Frammento> frammenti, CancellationToken annulla)
+    {
+        annulla.ThrowIfCancellationRequested();
+        foreach (var f in frammenti)
+        {
+            Assert.Equal(famigliaId, f.FamigliaId);
+            dati[(famigliaId, f.Id)] = JsonSerializer.SerializeToUtf8Bytes(f, FormatoJson.Opzioni);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task Elimina(string famigliaId, IReadOnlyList<string> ids, CancellationToken annulla)
+    {
+        foreach (var id in ids)
+        {
+            dati.TryRemove((famigliaId, id), out _);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti f, CancellationToken annulla)
+    {
+        var ammessi = Tutti(famigliaId).Where(x => x.Attivo
+            && (f.MembroId is null || x.PersoneIds.Count == 0 || x.PersoneIds.Contains(f.MembroId))
+            && (f.AreaId is null || x.AreeIds.Contains(f.AreaId))
+            && (f.TipoDocumento is null || x.TipoDocumento == f.TipoDocumento)
+            && (f.Dal is null || x.Giorno >= f.Dal)
+            && (f.Al is null || x.Giorno <= f.Al)).ToDictionary(x => x.Id);
+        IReadOnlyList<string> perVettore = f.Vettore is null ? [] :
+            [.. ammessi.Values.Where(x => x.Vettore is not null).OrderByDescending(x => x.Vettore!.Zip(f.Vettore, (a, b) => (double)a * b).Sum()).Take(f.Massimo).Select(x => x.Id)];
+        var radici = f.Termini.Select(TerminiRicerca.Radice).ToList();
+        var perTesto = Fusione.PerTermini([.. ammessi.Values
+            .Select(x => (x.Id, Presenti: (IReadOnlyList<bool>)[.. radici.Select(r => x.Testo.Contains(r, StringComparison.OrdinalIgnoreCase))]))
+            .Where(x => x.Presenti.Any(p => p))]).Take(f.Massimo);
+        return Task.FromResult<IReadOnlyList<Frammento>>(
+            [.. Fusione.Unisci(perVettore, [.. perTesto]).Take(f.Massimo).Select(id => ammessi[id] with { Vettore = null, Impronta = null, ModelloVettore = null })]);
+    }
+
+    public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<string>>(
+            [.. Tutti(famigliaId).Where(f => f.Testo.Contains(parola, StringComparison.OrdinalIgnoreCase)).Select(f => f.ContenutoId).Distinct()]);
+
+    private IEnumerable<Frammento> Tutti(string famigliaId) =>
+        dati.Where(d => d.Key.FamigliaId == famigliaId).Select(d => JsonSerializer.Deserialize<Frammento>(d.Value, FormatoJson.Opzioni)!);
+}
+
+/// <summary>Le sue scritture si contano con quelle del deposito: un processo che muore le perde tutte.</summary>
+internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile deposito) : IArchivioFrammenti
+{
+    public int Scritti { get; private set; }
+
+    /// <summary>Contenuti inventati che hanno ogni parola cercata.</summary>
+    public IReadOnlyList<string> InPiu { get; set; } = [];
+
+    public Task<IReadOnlyList<Frammento>> Di(string famigliaId, string contenutoId, CancellationToken annulla) => vero.Di(famigliaId, contenutoId, annulla);
+
+    public async Task Salva(string famigliaId, IReadOnlyList<Frammento> frammenti, CancellationToken annulla)
+    {
+        // Muore a metà di un gruppo: una parte è già salvata.
+        if (frammenti.Count > 0 && deposito.Interrotta)
+        {
+            await vero.Salva(famigliaId, [.. frammenti.Take(frammenti.Count / 2)], CancellationToken.None);
+            throw new IOException(deposito.Messaggio);
+        }
+
+        await vero.Salva(famigliaId, frammenti, annulla);
+        Scritti += frammenti.Count;
+    }
+
+    public Task Elimina(string famigliaId, IReadOnlyList<string> ids, CancellationToken annulla) =>
+        ids.Count > 0 && deposito.Interrotta ? throw new IOException(deposito.Messaggio) : vero.Elimina(famigliaId, ids, annulla);
+
+    public Task<IReadOnlyList<Frammento>> Cerca(string famigliaId, FiltroFrammenti filtro, CancellationToken annulla) =>
+        vero.Cerca(famigliaId, filtro, annulla);
+
+    public async Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
+        [.. InPiu, .. await vero.ConParola(famigliaId, parola, annulla)];
+}
+
+internal sealed class VettoriFragili(IVettori veri) : IVettori
+{
+    private int testi;
+
+    /// <summary>Testi di cui si è pagato il vettore.</summary>
+    public int Testi => testi;
+
+    public Exception? Guasto { get; set; }
+
+    public Func<Task>? Durante { get; set; }
+
+    public string Modello => veri.Modello;
+
+    public long Stima(IReadOnlyList<string> daCalcolare) => veri.Stima(daCalcolare);
+
+    public async Task<VettoriCalcolati> Calcola(IReadOnlyList<string> daCalcolare, CancellationToken annulla)
+    {
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        var calcolati = Guasto is null ? await veri.Calcola(daCalcolare, annulla) : throw Guasto;
+        Interlocked.Add(ref testi, daCalcolare.Count);
+        return calcolati;
+    }
 }
 
 internal sealed class ArchivioInMemoria : IArchivioFile
@@ -259,7 +380,8 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Messaggio dell'errore quando le scritture sono finite.</summary>
     public string Messaggio { get; set; } = "Interrotto";
 
-    private bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
+    /// <summary>Conta una scrittura e dice se è una di troppo.</summary>
+    public bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
 
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }

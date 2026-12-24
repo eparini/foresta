@@ -24,11 +24,14 @@ public sealed record PaginaContenuti(IReadOnlyList<Documento<Contenuto>> Voci, s
 
 /// <summary>Acquisizione, consultazione e correzione dei contenuti (SPEC 4.2, 4.3, 4.9, 8.1).</summary>
 public sealed class ServizioContenuti(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, TimeProvider orologio)
 {
     public static readonly TimeSpan DurataScrittura = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan DurataLettura = TimeSpan.FromMinutes(5);
     private const int CaratteriTitolo = 80;
+
+    /// <summary>In una query, che può arrivare a 512 KB: ognuno ne occupa 29 byte.</summary>
+    private const int MassimoIdentificativi = 10_000;
 
     /// <summary>SPEC 8.1, passi 1 e 2. Ripetuta con la stessa chiave rinnova l'URL, o rimette in coda la nota.</summary>
     public async Task<ContenutoCreato> Crea(Chiamante chi, ChiaveRichiesta richiesta, NuovoContenuto nuovo, CancellationToken annulla)
@@ -112,15 +115,50 @@ public sealed class ServizioContenuti(
     public Task<Documento<Contenuto>> Leggi(Chiamante chi, string contenutoId, CancellationToken annulla) =>
         deposito.Trova(chi, contenutoId, annulla);
 
-    /// <summary>F-SEZ-01, F-SEZ-03, F-SEZ-05.</summary>
+    /// <summary>
+    /// F-SEZ-01, F-SEZ-03, F-SEZ-05. Il testo si cerca parola per parola, anche dentro i file, e l'ordine resta
+    /// quello dell'elenco: non servono vettori e non costa nulla di AI.
+    /// </summary>
     public async Task<PaginaContenuti> Elenca(Chiamante chi, FiltroContenuti filtro, string? cursore, CancellationToken annulla)
     {
         var famigliaId = chi.FamigliaId;
-        var voci = await ricerca.Cerca(
-            famigliaId, filtro with { Dopo = Cursore.Leggi(cursore, filtro.Cestino), Massimo = filtro.Massimo + 1 }, annulla);
+        var voci = await Cerca(famigliaId, filtro with { Dopo = Cursore.Leggi(cursore, filtro.Cestino), Massimo = filtro.Massimo + 1 }, annulla);
         return voci.Count <= filtro.Massimo
             ? new PaginaContenuti(voci, null)
             : new PaginaContenuti([.. voci.Take(filtro.Massimo)], Cursore.Scrivi(voci[filtro.Massimo - 1].Valore, filtro.Cestino));
+    }
+
+    /// <summary>
+    /// Una parola molto comune può stare in migliaia di file, e una query ha un limite di dimensione: gli
+    /// identificativi si dividono e i risultati si riuniscono. Ogni contenuto sta per intero in un solo gruppo.
+    /// </summary>
+    private async Task<IReadOnlyList<Documento<Contenuto>>> Cerca(string famigliaId, FiltroContenuti filtro, CancellationToken annulla)
+    {
+        var neiFile = await Task.WhenAll(filtro.Parole.Select(p => frammenti.ConParola(famigliaId, p, annulla)));
+        var gruppi = neiFile.SelectMany((ids, parola) => ids.Select(id => (Id: id, Parola: parola)))
+            .GroupBy(v => v.Id, v => v.Parola).Chunk(Math.Max(1, MassimoIdentificativi / Math.Max(1, filtro.Parole.Count)))
+            .Select(g => g.ToDictionary(c => c.Key, c => c.ToHashSet())).ToList();
+        if (gruppi.Count == 0)
+        {
+            return await ricerca.Cerca(famigliaId, filtro, annulla);
+        }
+
+        var trovati = new List<Documento<Contenuto>>();
+        foreach (var gruppo in gruppi)
+        {
+            trovati.AddRange(await ricerca.Cerca(famigliaId, filtro with
+            {
+                NeiFile = [.. filtro.Parole.Select((_, i) => gruppo.Where(c => c.Value.Contains(i)).Select(c => c.Key).ToList())],
+            }, annulla));
+        }
+
+        return gruppi.Count == 1 ? trovati :
+        [
+            .. trovati.DistinctBy(c => c.Valore.Id)
+                .OrderByDescending(c => filtro.Cestino ? c.Valore.EliminatoIl : c.Valore.CreatoIl)
+                .ThenByDescending(c => c.Valore.Id, StringComparer.Ordinal)
+                .Take(filtro.Massimo),
+        ];
     }
 
     public Task<Conteggi> Conta(Chiamante chi, CancellationToken annulla) => ricerca.Conta(chi.FamigliaId, annulla);
@@ -160,6 +198,7 @@ public sealed class ServizioContenuti(
             await AccodaSeInCoda(modificato.Valore);
         }
 
+        await coda.ChiediAllineamento(modificato.Valore);
         return modificato;
     }
 

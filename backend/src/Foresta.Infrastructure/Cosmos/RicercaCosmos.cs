@@ -22,9 +22,17 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
         for (var i = 0; i < filtro.Parole.Count; i++)
         {
             // CONTAINS cerca il testo così com'è: nessun carattere ha un significato speciale.
+            // Delle note si guarda il testo di adesso, non i frammenti: può essere appena cambiato.
+            var neiFile = "";
+            if (i < filtro.NeiFile.Count && filtro.NeiFile[i].Count > 0)
+            {
+                neiFile = $" OR (c.categoria != 'nota' AND ARRAY_CONTAINS(@neiFile{i}, c.id))";
+                parametri[$"@neiFile{i}"] = filtro.NeiFile[i];
+            }
+
             Aggiungi($"""
                 (CONTAINS(c.titolo, @parola{i}, true) OR CONTAINS(c.riassunto, @parola{i}, true)
-                OR CONTAINS(c.datiEstratti.fornitore, @parola{i}, true) OR CONTAINS(c.testo, @parola{i}, true))
+                OR CONTAINS(c.datiEstratti.fornitore, @parola{i}, true) OR CONTAINS(c.testo, @parola{i}, true){neiFile})
                 """, $"@parola{i}", filtro.Parole[i]);
         }
 
@@ -128,6 +136,18 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
 
     public Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         DiTutti("FROM c WHERE c.tipo = 'riordino' AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),
+            null,
+            r => new ContenutoIndicizzabile(
+                r.GetProperty("famigliaId").GetString()!, Id(r), r.GetProperty("_etag").GetString()!,
+                r.TryGetProperty("nelCestino", out var cestino) && cestino.ValueKind == JsonValueKind.True),
+            annulla);
+
+    public Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>
+        Contenitore.Cerca(new QueryDefinition("SELECT * FROM c WHERE c.tipo = 'indice'"), null, r => DepositoCosmos.Converti<IndiceContenuto>(r).Valore, annulla);
 
     private Container Contenitore => database.GetContainer(SchemaDatabase.ContenitoreDi(typeof(Contenuto)));
 

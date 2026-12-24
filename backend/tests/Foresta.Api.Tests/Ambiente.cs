@@ -73,6 +73,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(s => new DepositoFragile(
                     new DepositoCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database))));
                 servizi.AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
+                servizi.AddSingleton<IArchivioFrammenti>(s => new FrammentiFragile(
+                    new FrammentiCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database), testoItaliano: false),
+                    (DepositoFragile)s.GetRequiredService<IDeposito>()));
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
@@ -80,7 +83,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             else
             {
                 var deposito = new DepositoInMemoria();
-                servizi.AddSingleton<IDeposito>(new DepositoFragile(deposito));
+                var fragile = new DepositoFragile(deposito);
+                servizi.AddSingleton<IDeposito>(fragile);
+                servizi.AddSingleton<IArchivioFrammenti>(new FrammentiFragile(new FrammentiInMemoria(), fragile));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
@@ -134,6 +139,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
         servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));
+        servizi.AddSingleton<IVettori>(new VettoriFragili(Simulato<IVettori>()));
+        servizi.AddSingleton<Ricerca>();
 
         T Simulato<T>() => (T)servizi.Last(s => s.ServiceType == typeof(T)).ImplementationInstance!;
     }
@@ -147,6 +154,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
 
     internal DescrizioneFragile Descrizione => (DescrizioneFragile)Services.GetRequiredService<IDescrizioneImmagini>();
+
+    internal VettoriFragili Vettori => (VettoriFragili)Services.GetRequiredService<IVettori>();
+
+    internal FrammentiFragile Frammenti => (FrammentiFragile)Services.GetRequiredService<IArchivioFrammenti>();
 
     internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
 

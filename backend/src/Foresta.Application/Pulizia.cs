@@ -4,20 +4,26 @@ namespace Foresta.Application;
 
 /// <param name="Falliti">Contenuti saltati per un errore: li riprende l'esecuzione successiva.</param>
 public sealed record EsitoPulizia(
-    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
+    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, IReadOnlyList<(string ContenutoId, string Errore)> Falliti);
 
 /// <summary>
 /// Lavori di SPEC 10 sui contenuti, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
 /// che trova nel database: non serve ricordare che cosa è già stato fatto.
 /// </summary>
 public sealed class Pulizia(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFile file, ICodaElaborazione coda, ServizioCestino cestino, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, ServizioCestino cestino, TimeProvider orologio)
 {
     /// <summary>Ora di Roma. Dopo quest'ora ogni esecuzione ripete il controllo e recupera quelle saltate.</summary>
     private const int OraPulizia = 3;
 
     private static readonly TimeSpan DurataCaricamento = TimeSpan.FromHours(24);
     private static readonly TimeSpan MassimoInCoda = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// [A] Contenuti da riallineare a ogni esecuzione. Dopo un aggiornamento possono essere tutti quelli
+    /// dell'archivio: un po' per volta non tolgono il tetto di spesa e il worker ai documenti nuovi.
+    /// </summary>
+    private const int IndiciPerVolta = 200;
 
     public async Task<EsitoPulizia> Esegui(CancellationToken annulla)
     {
@@ -45,6 +51,7 @@ public sealed class Pulizia(
         var cartelle = await PerOgni(await ricerca.CancellatiEntro(adesso - CancellazioneContenuto.Attesa, annulla), async c =>
         {
             await file.EliminaCartella(PercorsiFile.Cartella(c.FamigliaId, c.Id), annulla);
+            await Indicizzatore.Elimina(deposito, frammenti, new LavoroContenuto(c.FamigliaId, c.Id), annulla);
             return await Ripetizioni.SuConflitto(async () =>
             {
                 if (await deposito.Leggi<CancellazioneContenuto>(c.FamigliaId, c.Id, annulla) is not { Valore.FileCancellatiIl: null } letta)
@@ -85,7 +92,22 @@ public sealed class Pulizia(
             return true;
         });
 
-        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, falliti);
+        // SPEC 7.4: contenuti elaborati prima che ci fosse la ricerca, vettori rinviati o non riusciti, modifiche il
+        // cui messaggio si è perso. Il testo è già estratto: non si rifanno né lettura né catalogazione.
+        var indici = (await ricerca.Indici(annulla)).ToDictionary(i => (i.FamigliaId, i.ContenutoId));
+        var daIndicizzare = (await ricerca.Indicizzabili(annulla))
+            .Where(c => !indici.TryGetValue((c.FamigliaId, c.Id), out var i)
+                || (!i.InCarico(adesso) && i.DaAllineare(Frammentazione.Versione, c.Etag, c.NelCestino, adesso)))
+            .OrderByDescending(c => c.Id, StringComparer.Ordinal)
+            .Take(IndiciPerVolta)
+            .Select(c => new RiferimentoContenuto(c.FamigliaId, c.Id)).ToList();
+        var indicizzati = await PerOgni(daIndicizzare, async c =>
+        {
+            await coda.Accoda(new LavoroContenuto(c.FamigliaId, c.Id), annulla);
+            return true;
+        });
+
+        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, falliti);
 
         async Task<int> PerOgni(IReadOnlyList<RiferimentoContenuto> contenuti, Func<RiferimentoContenuto, Task<bool>> azione)
         {

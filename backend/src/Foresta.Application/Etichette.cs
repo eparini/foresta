@@ -4,7 +4,7 @@ using Foresta.Domain;
 namespace Foresta.Application;
 
 /// <summary>Persone e aree di un contenuto (F-CAT-02, F-IMP-05).</summary>
-public sealed partial class Etichette(IDeposito deposito, IRicercaContenuti ricerca, TimeProvider orologio)
+public sealed partial class Etichette(IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, TimeProvider orologio)
 {
     public static bool AreaValida(string? id) => id is not null && FormatoArea().IsMatch(id);
 
@@ -59,8 +59,9 @@ public sealed partial class Etichette(IDeposito deposito, IRicercaContenuti rice
         return tolti.Count == 0 ? salvato : await Togli(contenuto.FamigliaId, contenuto.Id, tolti, annulla) ?? salvato;
     }
 
-    private Task<Documento<Contenuto>?> Togli(string famigliaId, string contenutoId, IReadOnlyCollection<string> membri, CancellationToken annulla) =>
-        Ripetizioni.SuConflitto(async () =>
+    private async Task<Documento<Contenuto>?> Togli(string famigliaId, string contenutoId, IReadOnlyCollection<string> membri, CancellationToken annulla)
+    {
+        var rimasto = await Ripetizioni.SuConflitto(async () =>
         {
             var letto = await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla);
             if (letto is null || !letto.Valore.PersoneIds.Intersect(membri).Any())
@@ -72,6 +73,13 @@ public sealed partial class Etichette(IDeposito deposito, IRicercaContenuti rice
             var etag = await deposito.Scrivi(famigliaId, [new Scrittura.Sostituisci(senza, letto.Etag)], annulla);
             return new Documento<Contenuto>(senza, etag[0]);
         });
+        if (rimasto is not null)
+        {
+            await coda.ChiediAllineamento(rimasto.Valore);
+        }
+
+        return rimasto;
+    }
 
     [GeneratedRegex(@"^(area-[a-z]+|[0-9A-HJKMNP-TV-Z]{26})\z")]
     private static partial Regex FormatoArea();

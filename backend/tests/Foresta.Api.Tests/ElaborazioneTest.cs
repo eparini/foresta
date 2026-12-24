@@ -471,6 +471,9 @@ public class ElaborazioneTest
         var log = new Registro();
         var id = await scena.Bolletta();
         scena.Ambiente.Modello.Durante = () => throw new RichiestaRifiutata(700) { Motivo = "risposta_anomala", Stimato = true };
+
+        // I frammenti nascono anche per un contenuto in errore: qui si guarda solo la spesa della catalogazione.
+        scena.Ambiente.Vettori.Guasto = new ServizioNonDisponibile();
         var prima = await Spesi(scena);
         await scena.Consuma(id, log);
         Assert.Equal(prima + 700, await Spesi(scena));

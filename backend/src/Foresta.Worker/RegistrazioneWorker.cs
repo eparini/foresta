@@ -18,6 +18,7 @@ public static class RegistrazioneWorker
             .AddSingleton<Etichette>()
             .AddSingleton<BudgetAi>()
             .AddSingleton<Elaboratore>()
+            .AddSingleton<Indicizzatore>()
             .AddSingleton(s => ActivatorUtilities.CreateInstance<CicloCoda>(s, Math.Max(1, inParallelo)));
     }
 }

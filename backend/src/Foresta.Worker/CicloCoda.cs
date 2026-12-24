@@ -8,7 +8,7 @@ namespace Foresta.Worker;
 /// secondo l'esito. Nei log solo identificativi, durate, costi e tipi di errore (SPEC 11).
 /// </summary>
 public sealed class CicloCoda(
-    ICodaLavori coda, Elaboratore elaboratore, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
+    ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
 {
     private static readonly TimeSpan CodaVuota = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan CodaGuasta = TimeSpan.FromSeconds(15);
@@ -91,12 +91,41 @@ public sealed class CicloCoda(
             "Contenuto {ContenutoId}: {Esito} {Stato} {Causa} in {Millisecondi} ms, {MicroEuro} milionesimi di euro, {MicroEuroPossibili} possibili, senza anteprima: {SenzaAnteprima}",
             lavoro.ContenutoId, esito.Tipo, esito.Stato, esito.Causa, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.CostoPossibile, esito.SenzaAnteprima ?? "no");
 
-        await (esito.Tipo switch
+        if (esito.Tipo is TipoEsito.DaRiprovare or TipoEsito.InCarico)
         {
-            TipoEsito.Fallito => coda.MettiTraGliErrori(messaggio, CancellationToken.None),
-            TipoEsito.DaRiprovare or TipoEsito.InCarico => coda.Rimanda(messaggio, esito.Fra!.Value, CancellationToken.None),
-            _ => coda.Elimina(messaggio, CancellationToken.None),
-        });
+            await coda.Rimanda(messaggio, esito.Fra!.Value, CancellationToken.None);
+            return true;
+        }
+
+        // Il contenuto è già salvato: da qui in poi un guasto non ne cambia lo stato (SPEC 8.1, passo 7).
+        var indice = await Allinea(lavoro, annulla);
+        await (esito.Tipo == TipoEsito.Fallito ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
+            : indice?.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+            : coda.Elimina(messaggio, CancellationToken.None));
         return true;
+    }
+
+    /// <summary>Nullo se non è riuscito nemmeno a salvare l'esito: ci riprova il job.</summary>
+    private async Task<EsitoIndice?> Allinea(LavoroContenuto lavoro, CancellationToken annulla)
+    {
+        var inizio = Stopwatch.GetTimestamp();
+        try
+        {
+            var esito = await indicizzatore.Allinea(lavoro, annulla);
+            if (esito.Tipo != TipoIndice.NonServe)
+            {
+                log.Log(
+                    esito.Tipo is TipoIndice.DaRiprovare or TipoIndice.Rifiutato ? LogLevel.Warning : LogLevel.Information,
+                    "Indice di {ContenutoId}: {Esito} {Causa}, {Frammenti} frammenti e {Vettori} vettori in {Millisecondi} ms, {MicroEuro} milionesimi di euro, {MicroEuroPossibili} possibili",
+                    lavoro.ContenutoId, esito.Tipo, esito.Causa, esito.Frammenti, esito.Vettori, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.CostoPossibile);
+            }
+
+            return esito;
+        }
+        catch (Exception e)
+        {
+            log.LogError("Indice di {ContenutoId}: esito non salvato, {Errore}", lavoro.ContenutoId, e.GetType().Name);
+            return null;
+        }
     }
 }

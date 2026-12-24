@@ -17,6 +17,12 @@ public sealed record ImpostazioniElaborazione
     public TimeSpan DurataPresa { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan MessaggioNascosto { get; init; } = TimeSpan.FromMinutes(12);
 
+    /// <summary>
+    /// Tempo per frammenti e vettori, dopo l'elaborazione dello stesso messaggio. Se non basta si riprende da
+    /// dove si era: ciò che è pagato è già salvato.
+    /// </summary>
+    public TimeSpan TempoIndice { get; init; } = TimeSpan.FromMinutes(3);
+
     /// <summary>Tetto di spesa AI al giorno per nucleo (SPEC 11), in centesimi.</summary>
     public int TettoGiornalieroCentesimi { get; init; } = 50;
 
@@ -33,7 +39,8 @@ public sealed record ImpostazioniElaborazione
     public TimeSpan Attesa(int falliti) => PrimaAttesa * Math.Pow(4, Math.Max(0, falliti - 1));
 
     public ImpostazioniElaborazione Verifica() =>
-        Tentativi >= 1 && TempoMassimo > TimeSpan.Zero && TempoMassimo < DurataPresa && DurataPresa < MessaggioNascosto && CaratteriModello > 0 && PagineOcr > 0
+        Tentativi >= 1 && TempoMassimo > TimeSpan.Zero && TempoMassimo < DurataPresa && DurataPresa < MessaggioNascosto
+        && TempoIndice > TimeSpan.Zero && TempoIndice < DurataPresa && TempoMassimo + TempoIndice < MessaggioNascosto && CaratteriModello > 0 && PagineOcr > 0
             ? this
             : throw new InvalidOperationException("Limiti dell'elaborazione incoerenti");
 }

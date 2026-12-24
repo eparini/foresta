@@ -10,6 +10,9 @@ public sealed record FiltroContenuti
 
     /// <summary>Tutte presenti, ognuna in un campo qualsiasi tra quelli cercati.</summary>
     public IReadOnlyList<string> Parole { get; init; } = [];
+
+    /// <summary>Per ogni parola, i contenuti che ce l'hanno nel testo dei file (F-SEZ-03). Vuoto se non si è cercato lì.</summary>
+    public IReadOnlyList<IReadOnlyCollection<string>> NeiFile { get; init; } = [];
     public Categoria? Categoria { get; init; }
     public TipoDocumento? TipoDocumento { get; init; }
     public string? MembroId { get; init; }
@@ -35,7 +38,9 @@ public sealed record Conteggi(
 
 public sealed record RiferimentoContenuto(string FamigliaId, string Id);
 
-/// <summary>Query sul contenitore `contenuti`. Le ultime cinque riguardano tutti i nuclei: solo per il job.</summary>
+public sealed record ContenutoIndicizzabile(string FamigliaId, string Id, string Etag, bool NelCestino);
+
+/// <summary>Query sul contenitore `contenuti`. Le ultime sette riguardano tutti i nuclei: solo per il job.</summary>
 public interface IRicercaContenuti
 {
     /// <summary>Dal più recente, a parità di istante per identificativo decrescente.</summary>
@@ -67,4 +72,9 @@ public interface IRicercaContenuti
 
     /// <summary>Contenuti con un <see cref="RiordinoFile"/> nato entro `istante`.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Tutti i contenuti già elaborati, anche con un errore, cestino compreso.</summary>
+    Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla);
+
+    Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla);
 }
