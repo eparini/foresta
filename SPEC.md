@@ -488,7 +488,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 7. Il worker crea frammenti e vettori, poi le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
 
-Ogni passo è idempotente. Tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
+Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
 ### 8.2 Estrazione del testo
 
@@ -551,6 +551,13 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 - importo o scadenza non compaiono nel testo citato;
 - la citazione non si ritrova nel testo del contenuto;
 - la scadenza precede di oltre un anno la data del documento.
+
+Il codice legge importi e date una volta sola dal testo intero. La citazione del modello indica solo dove guardare: un ritaglio non può mai confermare un valore diverso da quello scritto.
+
+- Un importo o una data vale solo se si trova intero nel testo; un importo, solo se è in euro e senza segno meno. Se il valore è ambiguo si chiede.
+- Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
+- Se la data del documento cambierebbe una scadenza relativa o senza anno, si chiede: per esempio "entro il 15 gennaio" in una bolletta del 2024 aggiunta nel 2026.
+- Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
 Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
 

@@ -1134,7 +1134,7 @@ components:
         dataRiferimento:
           type: string
           format: date-time
-          description: Quando l'utente ha aggiunto il contenuto, anche se era offline. Serve alle date relative
+          description: Quando l'utente ha aggiunto il contenuto, anche se era offline. Serve alle date relative. Ammessa dal 1900 al 2200, altrimenti `400 dati_non_validi`
         file: { $ref: '#/components/schemas/NuovoFile' }
         nota: { $ref: '#/components/schemas/NuovaNota' }
     NuovoFile:
