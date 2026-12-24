@@ -10,8 +10,11 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.StatoContenuto
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -47,9 +50,13 @@ class Sorgente(
     /** Senza percorsi né caratteri di controllo, al massimo 255 caratteri. */
     val nome: String,
     val mime: String?,
+    /** Se c'è, il file è già di Foresta: si sposta invece di copiarlo, e torna al suo posto se non si può tenere. */
+    val file: File?,
     /** Bloccante. Lancia [IOException] se non si può leggere. */
     val apri: () -> InputStream,
-)
+) {
+    constructor(nome: String, mime: String?, apri: () -> InputStream) : this(nome, mime, null, apri)
+}
 
 sealed interface EsitoCopia {
     class Riuscita(val id: String) : EsitoCopia
@@ -253,7 +260,10 @@ class Caricamenti(
             } catch (_: IOException) {
                 EsitoCopia.SenzaSpazio
             } finally {
-                if (!tenuta) archivio.elimina(id)
+                if (!tenuta) {
+                    sorgente.file?.let { if (!it.exists()) sposta(archivio.dati(id), it) }
+                    archivio.elimina(id)
+                }
             }
         }
 
@@ -263,8 +273,9 @@ class Caricamenti(
 
     /** Un blocco alla volta, e mai oltre il massimo: chi dà il file può mentire sulla dimensione o non finire mai. */
     private suspend fun versa(sorgente: Sorgente, dati: File): Copiato = coroutineScope {
+        val spostato = sorgente.file != null && sposta(sorgente.file, dati)
         val entrata = try {
-            sorgente.apri()
+            if (spostato) dati.inputStream() else sorgente.apri()
         } catch (e: RuntimeException) { // Le app di origine lanciano di tutto, e arriva fin qui.
             throw IOException(e)
         }
@@ -281,7 +292,7 @@ class Caricamenti(
             val blocco = ByteArray(BLOCCO)
             var inizio = ByteArray(0)
             var byte = 0L
-            val uscita = scrivendo { dati.outputStream() }
+            val uscita = scrivendo { FileOutputStream(dati, spostato) } // In coda: un file spostato resta com'è.
             uscita.use {
                 while (byte <= FormatoFile.MASSIMO_AUDIO) {
                     ensureActive()
@@ -295,7 +306,7 @@ class Caricamenti(
                         inizio += blocco.copyOf(minOf(letti, FormatoFile.BYTE_INIZIALI - inizio.size))
                     }
                     impronta.update(blocco, 0, letti)
-                    scrivendo { it.write(blocco, 0, letti) }
+                    if (!spostato) scrivendo { it.write(blocco, 0, letti) }
                     byte += letti
                 }
                 scrivendo { it.fd.sync() }
@@ -304,6 +315,14 @@ class Caricamenti(
         } finally {
             guardia.cancel()
         }
+    }
+
+    /** Non occupa altro spazio, nemmeno per un momento. Falso se non si può, per esempio tra due dischi. */
+    private fun sposta(da: File, a: File) = try {
+        Files.move(da.toPath(), a.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        true
+    } catch (_: IOException) {
+        false
     }
 
     private fun chiudi(entrata: InputStream) = try {
