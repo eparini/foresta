@@ -78,15 +78,15 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ACQ-04** "Incolla in Foresta": pulsante che legge gli appunti e crea una nota generica. Persona e area sono facoltative.
 - **F-ACQ-05** Nota scritta a mano, con la stessa struttura della nota incollata.
 - **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento.
-- **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF.
+- **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF. Una scansione che non entra in coda resta sul telefono, legata a chi l'ha fatta in quella famiglia, con Riprova e Togli. Si elimina dopo 30 giorni se quella persona non rientra [A].
 - **F-ACQ-08** L'invio continua in background e riprende quando torna la rete. Nessun file va perso se l'app viene chiusa o resta offline a lungo: l'URL di caricamento si rinnova e, se il record non esiste più, l'app lo ricrea dalla copia locale.
 - **F-ACQ-09** I file dello stesso invio condividono un `lottoId`.
 - **F-ACQ-10** Un file già presente (stesso SHA-256) viene segnalato, con le scelte "Apri quello esistente" e "Aggiungi comunque". Dal pannello di condivisione l'apertura richiede lo sblocco; se il telefono non ha un blocco schermo si apre direttamente [A]. Un file nel cestino non conta.
 - **F-ACQ-11** La condivisione apre un pannello sopra l'app di origine, senza lasciarla: anteprima dei file, poi avanzamento, poi conferma. Dopo la conferma si chiude da solo in 3 secondi, salvo che TalkBack sia attivo.
 - **F-ACQ-12** Il pannello mostra l'avanzamento di ogni file e si può chiudere in qualsiasi momento: il caricamento continua in background.
-- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici (5, senza contare la rete assente [A]) offre "Riprova".
+- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici (5 [A]; non contano i giri in cui Foresta non risponde affatto, né le ripartenze chieste riaprendo l'app: in quei casi si riprova con attesa crescente, senza limite) offre "Riprova".
 - **F-ACQ-14** Finito il caricamento, il contenuto compare in "Appena aggiunti" con lo stato di lettura. Caricato e letto sono due momenti distinti: il pannello non aspetta il secondo.
-- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito, oppure dopo 30 giorni se chi ha aggiunto il file non rientra [A]. I file in attesa appartengono a quella persona in quella famiglia: chi entra dopo non li vede e non li invia.
+- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito, oppure dopo 30 giorni se chi ha aggiunto il file non rientra [A]. I file in attesa appartengono a quella persona in quella famiglia: chi entra dopo non li vede e non li invia. Se i file in attesa non si possono più leggere, un avviso senza nomi lo dice in Aggiungi e con una notifica, finché non viene chiuso.
 
 **Accettazione:** dal menu Condividi alla conferma "Aggiunto" servono al massimo due tocchi. L'utente non aspetta mai la fine dell'elaborazione.
 
@@ -693,7 +693,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Identità gestita per Storage, Cosmos DB, Key Vault e servizi AI; chiavi locali disattivate dove possibile.
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
-- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A].
+- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
