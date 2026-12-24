@@ -87,11 +87,11 @@ import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.testoDi
 import java.util.Locale
 
-/** I comandi della chat. [parla] è nullo se il telefono non sa ascoltare. */
+/** I comandi della chat. [fonte] apre un contenuto, alla pagina se è nota. [parla] è nullo se il telefono non sa ascoltare. */
 class AzioniChat(
     val indietro: () -> Unit,
     val cronologia: () -> Unit,
-    val fonte: (String) -> Unit,
+    val fonte: (String, Int?) -> Unit,
     val invia: () -> Unit,
     val parla: (() -> Unit)?,
     val riprova: () -> Unit,
@@ -111,7 +111,7 @@ fun Chat(
     parlaSubito: Boolean,
     indietro: () -> Unit,
     cronologia: () -> Unit,
-    fonte: (String) -> Unit,
+    fonte: (String, Int?) -> Unit,
 ) {
     LifecycleResumeEffect(modello) {
         modello.davanti(true)
@@ -177,7 +177,7 @@ fun ChatContenuto(stato: StatoChat, testo: TextFieldState, lettura: Lettura, azi
 private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lettura, azioni: AzioniChat, scorrimento: LazyListState) = PaginaElenco(
     stringResource(R.string.chat_titolo),
     azioni.indietro,
-    azioni = { PulsanteIcona(Icone.liste, stringResource(R.string.chat_cronologia), azioni.cronologia) },
+    azioni = { PulsanteIcona(Icone.cronologia, stringResource(R.string.chat_cronologia), azioni.cronologia) },
     avviso = {
         if (stato.errore != null && stato.lettiAlle != null) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
     },
@@ -250,7 +250,7 @@ private fun Esempi(proponi: (String) -> Unit) = Column(verticalArrangement = Arr
  * incomprensibile. Quella intera arriva alla fine, con [Risposta].
  */
 @Composable
-private fun RispostaInArrivo(arrivo: InArrivo, fonte: (String) -> Unit) {
+private fun RispostaInArrivo(arrivo: InArrivo, fonte: (String, Int?) -> Unit) {
     val fase = stringResource(fase(arrivo))
     val semantica = if (arrivo.interrotta) {
         Modifier
@@ -282,7 +282,7 @@ private fun fase(arrivo: InArrivo): Int = when {
 
 /** Il testo è testo e basta: niente link, immagini, HTML o markdown (SPEC 8.6). */
 @Composable
-private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, fonte: (String) -> Unit, richiedi: (() -> Unit)?) {
+private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, fonte: (String, Int?) -> Unit, richiedi: (() -> Unit)?) {
     val semantica = if (appenaFinita) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
     if (messaggio.stato != StatoMessaggio.errore) {
         // In corso è la risposta a una domanda fatta da un altro telefono.
@@ -323,9 +323,9 @@ private fun causa(codice: CodiceErrore?): Int = when (codice) {
     else -> R.string.errore_server
 }
 
-/** F-CHA-02. La pagina si dice: Foresta non ha ancora un visore, il documento si apre in un'altra app. */
+/** F-CHA-02. Se la fonte dice la pagina, il documento si apre lì. */
 @Composable
-private fun Fonti(fonti: List<Fonte>, apri: (String) -> Unit) {
+private fun Fonti(fonti: List<Fonte>, apri: (String, Int?) -> Unit) {
     if (fonti.isEmpty()) return
     Column {
         fonti.forEach { fonte ->
@@ -339,7 +339,7 @@ private fun Fonti(fonti: List<Fonte>, apri: (String) -> Unit) {
                 } else {
                     stringResource(R.string.chat_fonte_sparita_testo)
                 },
-                premi = { apri(fonte.contenutoId) }.takeIf { disponibile },
+                premi = { apri(fonte.contenutoId, fonte.pagina) }.takeIf { disponibile },
             ) { IconaSuFondo(icona(fonte.categoria)) }
         }
     }
@@ -386,7 +386,7 @@ private fun CampoDomanda(testo: TextFieldState, abilitato: Boolean, invia: () ->
         },
     )
     when {
-        testo.text.isNotBlank() -> if (abilitato) PulsanteIcona(Icone.avanti, stringResource(R.string.chat_invia), invia, fondo = Colori.sole)
+        testo.text.isNotBlank() -> if (abilitato) PulsanteIcona(Icone.invia, stringResource(R.string.chat_invia), invia, fondo = Colori.sole)
         parla != null -> PulsanteIcona(Icone.voce, stringResource(R.string.chat_parla), parla, fondo = Colori.foglia)
     }
 }

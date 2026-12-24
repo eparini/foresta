@@ -24,7 +24,11 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Fonte
 import app.foresta.design.TemaForesta
+import app.foresta.famiglia.visore.ApriPagine
+import app.foresta.famiglia.visore.ApriSulTelefono
 import java.util.concurrent.CountDownLatch
+import mockwebserver3.MockResponse
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,7 +65,14 @@ class PercorsoChatTest {
     }
 
     private fun apri() {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application, voce = voce)
+        val pagine: ApriPagine = if (conRobolectric) PagineFinte() else ApriSulTelefono(compose.activity.application)
+        if (!conRobolectric) {
+            val pdf = pdfInventato(3)
+            backend.file = { MockResponse.Builder().body(Buffer().write(pdf)).build() }
+        }
+        val dipendenze = Dipendenze(
+            backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application, voce = voce, pagine = pagine,
+        )
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registro) { TemaForesta { Radice(dipendenze) } }
         }
@@ -98,7 +109,10 @@ class PercorsoChatTest {
         aspetta(hasText("12 giugno"))
 
         tocca(hasText("PDF, pagina 2", substring = true))
-        aspetta(hasText("Cosa ho letto") or hasText("Correggi"))
+        aspetta(hasText("Pagina 2 di 3"))
+        // Indietro si passa dal dettaglio, che non riapre il visore.
+        tocca(hasContentDescription("Indietro"))
+        aspetta(hasText("Cosa ho letto"))
         tocca(hasContentDescription("Indietro"))
         aspetta(hasText("La festa è il 12 giugno."))
         assertEquals(listOf("Quando è la festa della scuola?"), backend.chat.domande)
@@ -117,6 +131,24 @@ class PercorsoChatTest {
         tocca(hasContentDescription("Indietro"))
         aspetta(hasText("Per esempio"))
         assertTrue(backend.chat.tutte.isEmpty())
+    }
+
+    @Test
+    fun fonteSenzaPaginaApreIlDettaglio() { // F-CHA-02
+        val circolare = backend.contenuti.aggiungi("Circolare della scuola")
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, true))) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Quando è la festa?")
+        tocca(hasContentDescription("Invia"))
+        tocca(hasText("Circolare della scuola") and hasText("PDF"))
+        aspetta(hasText("Cosa ho letto"))
+        aspetta(hasText("Apri il PDF"))
+        compose.waitForIdle()
+        assertEquals("il visore si apre solo se lo si chiede", 0, quanti(hasText(" di 3", substring = true)))
+        tocca(hasContentDescription("Indietro"))
+        aspetta(hasText("È il 12."))
     }
 
     @Test

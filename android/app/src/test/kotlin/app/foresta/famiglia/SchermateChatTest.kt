@@ -70,7 +70,7 @@ class SchermateChatTest(private val scala: Float) {
     private fun azioni(voce: Boolean = true) = AzioniChat(
         indietro = {},
         cronologia = { toccate += "cronologia" },
-        fonte = { toccate += it },
+        fonte = { id, pagina -> toccate += "$id $pagina" },
         invia = { toccate += "invia" },
         parla = { val _ = toccate.add("parla") }.takeIf { voce },
         riprova = { toccate += "riprova" },
@@ -97,7 +97,7 @@ class SchermateChatTest(private val scala: Float) {
         c("PDF, pagina 2")
         compose.fotografa("Chat-$scala")
         compose.onNode(hasText("Ricevuta del bollo auto 2025") and hasClickAction()).performClick()
-        assertEquals(listOf(bollo.contenutoId), toccate)
+        assertEquals(listOf("${bollo.contenutoId} 2"), toccate)
         compose.onNode(hasText("Contenuto non disponibile") and hasClickAction()).assertDoesNotExist()
         c("Contenuto non disponibile")
     }
@@ -111,6 +111,8 @@ class SchermateChatTest(private val scala: Float) {
         )
         verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = fonti))) }
         c("JPG")
+        compose.onNodeWithText("Nota").performClick()
+        assertEquals(listOf("${bollo.contenutoId} null"), toccate)
         c("Pagina 3")
         nonC("null")
         compose.fotografa("ChatFonti-$scala")
