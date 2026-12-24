@@ -223,6 +223,19 @@ public class CasiTest
     public void I_fornitori_veri_non_si_attivano_per_errore(string ambiente, string nome, string? valore) =>
         Assert.Throws<InvalidOperationException>(() => Avvia(new(Vera()) { [nome] = valore }, ambiente));
 
+    [Fact] // SPEC 7.4: il job confronta il modello senza chiamarlo, con le stesse impostazioni del worker
+    public void Il_job_conosce_il_modello_dei_vettori_o_non_parte()
+    {
+        using var worker = Avvia(Vera());
+        static IConfiguration Con(Dictionary<string, string?> valori) => new ConfigurationBuilder().AddInMemoryCollection(valori).Build();
+        Assert.Equal(worker.GetRequiredService<IVettori>().Modello, RegistrazioneAi.ModelloDeiVettori(Con(Vera()), "Production").Nome);
+        Assert.Equal("vettori-simulati", RegistrazioneAi.ModelloDeiVettori(Configurazione(), "Development").Nome);
+        foreach (var (nome, valore) in new[] { ("Ai:Embedding:Distribuzione", null), ("Ai:Fornitore", null), ("Ai:Fornitore", "nessuno"), ("Ai:Fornitore", "simulato") })
+        {
+            Assert.Throws<InvalidOperationException>(() => RegistrazioneAi.ModelloDeiVettori(Con(new(Vera()) { [nome] = valore }), "Production"));
+        }
+    }
+
     private static Dictionary<string, string?> VeraChat() => new(Vera())
     {
         // Nulla di ciò che serve solo al worker.

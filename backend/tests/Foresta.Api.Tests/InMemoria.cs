@@ -162,7 +162,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))
-            .Select(d => new ContenutoIndicizzabile(d.Valore.FamigliaId, d.Valore.Id, d.Etag, d.Valore.EliminatoIl is not null))];
+            .Select(d => new ContenutoIndicizzabile(d.Valore.FamigliaId, d.Valore.Id, d.Etag, d.Valore.EliminatoIl is not null, d.Valore.AggiornatoIl))];
 
     public async Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>
         [.. (await Cerca<IndiceContenuto>(_ => true, _ => true)).Select(d => d.Valore)];
@@ -351,23 +351,36 @@ internal sealed class RegistroLog : Microsoft.Extensions.Logging.ILoggerProvider
 internal sealed class VettoriFragili(IVettori veri) : IVettori
 {
     private int testi;
+    private int chiamate;
 
     /// <summary>Testi di cui si è pagato il vettore.</summary>
     public int Testi => testi;
 
     public Exception? Guasto { get; set; }
 
-    public Func<Task>? Durante { get; set; }
+    /// <summary>Mentre il servizio lavora: riceve la scadenza della chiamata.</summary>
+    public Func<CancellationToken, Task>? Durante { get; set; }
 
-    public string Modello => veri.Modello;
+    /// <summary>La risposta è arrivata, e quindi pagata.</summary>
+    public Action? Arrivata { get; set; }
+
+    /// <summary>Anche quelle non riuscite.</summary>
+    public int Chiamate => chiamate;
+
+    /// <summary>Guasto solo per le richieste con questo testo.</summary>
+    public string? SoloCon { get; set; }
+
+    public string Modello { get; set; } = veri.Modello;
 
     public long Stima(IReadOnlyList<string> daCalcolare) => veri.Stima(daCalcolare);
 
     public async Task<VettoriCalcolati> Calcola(IReadOnlyList<string> daCalcolare, CancellationToken annulla)
     {
-        await (Durante?.Invoke() ?? Task.CompletedTask);
-        var calcolati = Guasto is null ? await veri.Calcola(daCalcolare, annulla) : throw Guasto;
+        Interlocked.Increment(ref chiamate);
+        await (Durante?.Invoke(annulla) ?? Task.CompletedTask);
+        var calcolati = Guasto is null || (SoloCon is { } parte && !daCalcolare.Any(t => t.Contains(parte, StringComparison.Ordinal))) ? await veri.Calcola(daCalcolare, annulla) : throw Guasto;
         Interlocked.Add(ref testi, daCalcolare.Count);
+        Arrivata?.Invoke();
         return calcolati;
     }
 }

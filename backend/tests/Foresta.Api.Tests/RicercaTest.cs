@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Foresta.Api.Tests;
 
 /// <summary>
-/// Frammenti, vettori e ricerca (SPEC 7.4, 8.1 passo 7, 8.2, 8.5; F-CHA-01, F-CHA-02, F-SEZ-03, F-ELI-02). I vettori
+/// Frammenti, vettori e ricerca (SPEC 7.4, 8.1 passo 9, 8.2, 8.5; F-CHA-01, F-CHA-02, F-SEZ-03, F-ELI-02). I vettori
 /// sono simulati: qui si prova il meccanismo, non la qualità.
 /// </summary>
 public class RicercaTest
@@ -24,6 +24,13 @@ public class RicercaTest
     private static CancellationToken Annulla => TestContext.Current.CancellationToken;
 
     private static Task<Scena> Prepara() => Scena.Prepara("foresta-prove-ricerca");
+
+    /// <summary>Il job aspetta che il messaggio di una modifica appena salvata non possa più essere in coda.</summary>
+    private static async Task Dopo(Scena scena)
+    {
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(61));
+        await scena.Anna.Accedi();
+    }
 
     private static Task<Scena> NuovoNucleo(Ambiente ambiente) => Scena.NuovoNucleo(ambiente);
 
@@ -142,8 +149,9 @@ public class RicercaTest
         Assert.Empty(await scena.Elenco("testo=girasole"));
         Assert.Equal([id], await scena.Elenco("testo=girasole&cestino=true"));
 
-        // Lo riallinea il job, senza pagare nulla.
+        // Lo riallinea il job, senza pagare nulla, quando il messaggio della modifica non può più essere in coda.
         scena.Ambiente.Coda.Guasta = false;
+        await Dopo(scena);
         var prima = (scena.Ambiente.Coda.Volte(id), scena.Ambiente.Vettori.Testi);
         await scena.Job();
         Assert.Equal(prima.Item1 + 1, scena.Ambiente.Coda.Volte(id));
@@ -160,6 +168,7 @@ public class RicercaTest
         // Definitivo: basta il messaggio per il worker.
         await scena.Anna.Ok(HttpMethod.Delete, $"{Contenuti}/{id}");
         await scena.Anna.Ok(HttpMethod.Delete, "/v1/cestino");
+        Assert.Equal(prima.Item1 + 4, scena.Ambiente.Coda.Volte(id));
         Assert.Empty(await scena.Trovati("tenda girasole"));
         Assert.Equal(TipoIndice.Eliminato, (await scena.Allinea(id)).Tipo);
         Assert.Empty(await scena.Frammenti(id));
@@ -286,7 +295,7 @@ public class RicercaTest
         var id = await scena.Pronto("Manuale", [Lungo(3)]);
         var arrivato = new TaskCompletionSource();
         var riprendi = new TaskCompletionSource();
-        scena.Ambiente.Vettori.Durante = () =>
+        scena.Ambiente.Vettori.Durante = _ =>
         {
             arrivato.SetResult();
             return riprendi.Task;
@@ -316,7 +325,7 @@ public class RicercaTest
         {
             var id = await scena.Pronto("Manuale", [Lungo(Indicizzatore.PerRichiesta + 2, $"s{cestina}")]);
             var prima = scena.Ambiente.Vettori.Testi;
-            scena.Ambiente.Vettori.Durante = () =>
+            scena.Ambiente.Vettori.Durante = _ =>
             {
                 scena.Ambiente.Vettori.Durante = null;
                 return cestina ? scena.Anna.Ok(HttpMethod.Delete, $"{Contenuti}/{id}") : scena.Correggi(id, new { fornitore = "Ditta Finta" });
@@ -386,28 +395,6 @@ public class RicercaTest
         Assert.True(e.Costo > 0);
     }
 
-    [Fact] // SPEC 8.1: una risposta pagata non si ripete da sola
-    public async Task Una_richiesta_rifiutata_si_paga_una_volta()
-    {
-        await using var scena = await Prepara();
-        var id = await scena.Pronto("Garanzia", ["Aspirapolvere Ciclone"]);
-        scena.Ambiente.Vettori.Guasto = new RichiestaRifiutata(7) { Motivo = "vettori_anomali" };
-        var esito = await scena.Allinea(id);
-        Assert.Equal((TipoIndice.Rifiutato, null, "RichiestaRifiutata vettori_anomali", 7L), (esito.Tipo, esito.Fra, esito.Causa, esito.Costo));
-        scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(2));
-        await scena.Anna.Accedi();
-        var volte = scena.Ambiente.Coda.Volte(id);
-        await scena.Job();
-        Assert.Equal(volte, scena.Ambiente.Coda.Volte(id));
-        Assert.Equal(TipoIndice.NonServe, (await scena.Allinea(id)).Tipo);
-        Assert.Equal([id], await scena.Elenco("testo=ciclone"));
-
-        // Un contenuto cambiato merita un'altra prova.
-        scena.Ambiente.Vettori.Guasto = null;
-        await scena.Correggi(id, new { titolo = "Garanzia dell'aspirapolvere" });
-        Assert.Equal((TipoIndice.Allineato, 1), ((await scena.Allinea(id)) is var e ? (e.Tipo, e.Vettori) : default));
-    }
-
     [Fact] // Riempimento: un po' per volta, senza rifare lettura né catalogazione
     public async Task Il_job_indicizza_i_contenuti_gia_presenti_un_po_per_volta()
     {
@@ -422,6 +409,8 @@ public class RicercaTest
         // Anche chi è finito in errore dopo la lettura; non chi è ancora in elaborazione.
         await scena.Ambiente.Cambia(scena.FamigliaId, ids[204], c => c with { Stato = StatoContenuto.Errore });
         await scena.Ambiente.Cambia(scena.FamigliaId, ids[203], c => c with { Stato = StatoContenuto.InElaborazione, AggiornatoIl = adesso.AddDays(1) });
+
+        await Dopo(scena);
 
         async Task<List<string>> Passata()
         {
@@ -577,6 +566,7 @@ public class RicercaTest
         Assert.True(await ciclo.TrattaProssimo(Annulla));
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         Assert.False(await ciclo.TrattaProssimo(Annulla));
+        await Dopo(scena);
         await scena.Job();
         Assert.True(await ciclo.TrattaProssimo(Annulla));
         Assert.Equal((0, null), (await scena.Indice(nota)) is { } i ? (i.VettoriMancanti, i.Presa) : default);
@@ -603,8 +593,14 @@ public class RicercaTest
             });
             var trovati = esito.Trovati.Select(t => ids[t.Contenuto.Id]).ToList();
             var posti = d["attesi"]!.AsArray().Select(a => trovati.IndexOf((string)a!) + 1).ToList();
+            var riservata = (bool?)d["vettoriVeri"] ?? false;
+            TestContext.Current.TestOutputHelper!.WriteLine($"{(riservata ? "[vettori veri] " : "")}{(string)d["testo"]!}: posti {string.Join(", ", posti)}; primo {trovati.FirstOrDefault()}");
+            if (riservata)
+            {
+                continue;
+            }
+
             reciproci.Add(posti.Max(p => p == 0 ? 0 : 1.0 / p));
-            TestContext.Current.TestOutputHelper!.WriteLine($"{(string)d["testo"]!}: posti {string.Join(", ", posti)}; primo {trovati.FirstOrDefault()}");
             Assert.DoesNotContain(0, posti);
             if (d["pagina"] is { } pagina)
             {

@@ -146,11 +146,11 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
 
     public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         Contenitore.Cerca(
-            new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),
+            new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.aggiornatoIl, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),
             null,
             r => new ContenutoIndicizzabile(
                 r.GetProperty("famigliaId").GetString()!, Id(r), r.GetProperty("_etag").GetString()!,
-                r.TryGetProperty("nelCestino", out var cestino) && cestino.ValueKind == JsonValueKind.True),
+                r.TryGetProperty("nelCestino", out var cestino) && cestino.ValueKind == JsonValueKind.True, r.GetProperty("aggiornatoIl").GetDateTimeOffset()),
             annulla);
 
     public Task<IReadOnlyList<IndiceContenuto>> Indici(CancellationToken annulla) =>

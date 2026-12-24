@@ -364,6 +364,9 @@ public sealed record IndiceContenuto : IDocumento
     /// <summary>Regole con cui sono stati creati i frammenti: se cambiano, si rifanno tutti.</summary>
     public string? Versione { get; init; }
 
+    /// <summary>Con cui si sono chiesti i vettori.</summary>
+    public string? ModelloVettori { get; init; }
+
     /// <summary>ETag del contenuto a cui i frammenti corrispondono. Se è cambiato, vanno riallineati.</summary>
     public string? EtagContenuto { get; init; }
     public int Frammenti { get; init; }
@@ -371,8 +374,12 @@ public sealed record IndiceContenuto : IDocumento
     /// <summary>Frammenti che si trovano solo per testo, o con il vettore di un titolo precedente.</summary>
     public int VettoriMancanti { get; init; }
 
-    /// <summary>Il servizio ha rifiutato una richiesta pagata: non si ripete finché il contenuto non cambia.</summary>
-    public bool Rifiutato { get; init; }
+    /// <summary>Di quelli mancanti, rifiutati una volta: si riprovano una volta sola, da <see cref="RifareDopo"/>.</summary>
+    public int DaRifare { get; init; }
+    public DateTimeOffset? RifareDopo { get; init; }
+
+    /// <summary>Di quelli mancanti, rifiutati due volte: non si chiedono più finché il loro testo non cambia.</summary>
+    public int Rifiutati { get; init; }
 
     /// <summary>Di seguito.</summary>
     public int Falliti { get; init; }
@@ -382,14 +389,19 @@ public sealed record IndiceContenuto : IDocumento
     public string? Presa { get; init; }
     public DateTimeOffset? PresaFinoAl { get; init; }
 
+    /// <summary>Da quando un messaggio per questo contenuto aspetta in coda. Nullo se nessuno lo ha messo da parte.</summary>
+    public DateTimeOffset? AccodatoIl { get; init; }
+
     public static string IdDi(string contenutoId) => $"indice-{contenutoId}";
 
     public bool InCarico(DateTimeOffset adesso) => Presa is not null && PresaFinoAl > adesso;
 
+    /// <param name="modello">Quello di adesso: vettori di modelli diversi non si confrontano.</param>
     /// <param name="nelCestino">Per un contenuto nel cestino non si spende: i vettori possono aspettare.</param>
-    public bool DaAllineare(string versione, string etagContenuto, bool nelCestino, DateTimeOffset adesso) =>
-        Versione != versione || EtagContenuto != etagContenuto
-        || (VettoriMancanti > 0 && !nelCestino && !Rifiutato && !(RiprovaDopo > adesso));
+    public bool DaAllineare(string versione, string modello, string etagContenuto, bool nelCestino, DateTimeOffset adesso) =>
+        Versione != versione || ModelloVettori != modello || EtagContenuto != etagContenuto
+        || (!nelCestino && !(RiprovaDopo > adesso)
+            && (VettoriMancanti > DaRifare + Rifiutati || (DaRifare > 0 && !(RifareDopo > adesso))));
 }
 
 public sealed record Frammento : IDocumento
@@ -416,6 +428,13 @@ public sealed record Frammento : IDocumento
 
     /// <summary>SHA-256 di modello e testo da cui viene il vettore: se è la stessa non si ripaga.</summary>
     public string? Impronta { get; init; }
+
+    /// <summary>Come `Impronta`, di ciò per cui il servizio ha dato una risposta inutilizzabile, e quante volte.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImprontaRifiutata { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Rifiuti { get; init; }
     public IReadOnlyList<string> PersoneIds { get; init; } = [];
     public IReadOnlyList<string> AreeIds { get; init; } = [];
     public TipoDocumento? TipoDocumento { get; init; }

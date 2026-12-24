@@ -1,5 +1,6 @@
 using Foresta.Application;
 using Foresta.Infrastructure;
+using Foresta.Infrastructure.Ai;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging;
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AggiungiDati(builder.Configuration);
+builder.Services.AddSingleton(RegistrazioneAi.ModelloDeiVettori(builder.Configuration, builder.Environment.EnvironmentName));
 builder.Services.AddSingleton<ServizioCestino>();
 builder.Services.AddSingleton<Pulizia>();
 using var host = builder.Build();

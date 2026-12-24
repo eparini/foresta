@@ -19,6 +19,7 @@ internal static class RegistrazioneChat
             .AddSingleton(limiti)
             .AddSingleton(chat)
             .AddSingleton<BudgetAi>()
+            .AddSingleton<ServizioVettori>()
             .AddSingleton<Ricerca>()
             .AddSingleton<ServizioConversazioni>()
             .AddSingleton<StrumentiChat>()

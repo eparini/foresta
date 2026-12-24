@@ -23,7 +23,7 @@ public enum TipoIndice
     /// <summary>Mancano vettori: si riprova presto.</summary>
     DaRiprovare,
 
-    /// <summary>Una richiesta pagata è stata rifiutata: restano i frammenti, che si trovano per testo.</summary>
+    /// <summary>La risposta ad almeno una richiesta non si può usare: quei frammenti si trovano solo per testo.</summary>
     Rifiutato,
 }
 
@@ -43,7 +43,7 @@ public sealed class Indicizzatore(
     IDeposito deposito,
     IArchivioFrammenti archivio,
     ArchivioTesti testi,
-    IVettori vettori,
+    ServizioVettori vettori,
     BudgetAi budget,
     ImpostazioniElaborazione impostazioni,
     TimeProvider orologio)
@@ -55,6 +55,13 @@ public sealed class Indicizzatore(
     private static readonly TimeSpan AttesaPresa = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PrimaPausa = TimeSpan.FromHours(1);
     private static readonly TimeSpan MassimaPausa = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Una risposta inutilizzabile è già pagata e non si ripete da sola, ma può dipendere da un guasto passeggero, come
+    /// una pagina di errore al posto dei vettori: si concede una seconda prova, molto dopo, e poi basta.
+    /// </summary>
+    private static readonly TimeSpan AttesaRifiuto = TimeSpan.FromDays(1);
+    private const int MassimoRifiuti = 2;
 
     /// <summary>L'indice non è più di questa esecuzione, o il contenuto è cambiato: non si paga altro.</summary>
     private sealed class Superato : Exception;
@@ -104,7 +111,7 @@ public sealed class Indicizzatore(
             var id = IndiceContenuto.IdDi(lavoro.ContenutoId);
             var indice = await deposito.Leggi<IndiceContenuto>(lavoro.FamigliaId, id, annulla);
             if (letto.Valore.Stato is StatoContenuto.InCaricamento or StatoContenuto.InElaborazione
-                || indice?.Valore.DaAllineare(Frammentazione.Versione, letto.Etag, letto.Valore.EliminatoIl is not null, adesso) == false)
+                || indice?.Valore.DaAllineare(Frammentazione.Versione, vettori.Modello, letto.Etag, letto.Valore.EliminatoIl is not null, adesso) == false)
             {
                 return (null, new EsitoIndice(TipoIndice.NonServe));
             }
@@ -116,7 +123,7 @@ public sealed class Indicizzatore(
             }
 
             var attuale = indice?.Valore ?? new IndiceContenuto { Id = id, FamigliaId = lavoro.FamigliaId, ContenutoId = lavoro.ContenutoId };
-            var preso = attuale with { Presa = presa, PresaFinoAl = adesso + impostazioni.DurataPresa };
+            var preso = attuale with { Presa = presa, PresaFinoAl = adesso + impostazioni.DurataPresa, AccodatoIl = null };
             await deposito.Scrivi(lavoro.FamigliaId, [indice is null ? new Scrittura.Crea(preso) : new Scrittura.Sostituisci(preso, indice.Etag)], annulla);
             return (letto, null);
         });
@@ -127,9 +134,9 @@ public sealed class Indicizzatore(
         tempo.CancelAfter(impostazioni.TempoIndice);
         try
         {
-            var completo = await Esegui(lavoro, letto, presa, conto, tempo.Token);
-            await Rilascia(lavoro, presa, i => completo ? i with { Falliti = 0, RiprovaDopo = null } : i);
-            return new EsitoIndice(completo ? TipoIndice.Allineato : TipoIndice.Rinviato);
+            var esito = await Esegui(lavoro, letto, presa, conto, tempo.Token, annulla);
+            await Rilascia(lavoro, presa, i => esito.Tipo == TipoIndice.Rinviato ? i : i with { Falliti = 0, RiprovaDopo = null });
+            return esito;
         }
         catch (Superato)
         {
@@ -142,20 +149,21 @@ public sealed class Indicizzatore(
             await Rilascia(lavoro, presa, i => i with { RiprovaDopo = e.Riprende });
             return new EsitoIndice(TipoIndice.Rinviato, Causa: nameof(TettoSuperato));
         }
-        catch (RichiestaRifiutata e)
+        catch (VettoriInPausa e)
         {
-            await Rilascia(lavoro, presa, i => i with { Rifiutato = true });
-            return new EsitoIndice(TipoIndice.Rifiutato, Causa: Causa(e, e.Motivo));
+            // Non è colpa di questo contenuto. Il messaggio non resta in coda: il testo si trova già, il resto lo riprende il job.
+            await Rilascia(lavoro, presa, i => i with { RiprovaDopo = e.Riprende });
+            return new EsitoIndice(TipoIndice.Rinviato, Causa: nameof(VettoriInPausa));
         }
         catch (Exception) when (annulla.IsCancellationRequested)
         {
-            await Rilascia(lavoro, presa, i => i);
+            await Rilascia(lavoro, presa, InAttesa);
             return new EsitoIndice(TipoIndice.DaRiprovare, TimeSpan.Zero, "Spegnimento");
         }
         catch (OperationCanceledException) when (conto.Vettori > 0)
         {
             // Un documento lungo: non è un guasto, si continua da qui.
-            await Rilascia(lavoro, presa, i => i with { Falliti = 0 });
+            await Rilascia(lavoro, presa, i => InAttesa(i) with { Falliti = 0 });
             return new EsitoIndice(TipoIndice.DaRiprovare, TimeSpan.Zero, "TempoScaduto");
         }
         catch (Exception e)
@@ -170,16 +178,21 @@ public sealed class Indicizzatore(
 
                 // Finiti i tentativi ravvicinati si continua con il job, sempre più di rado ma senza arrendersi.
                 var pausa = Math.Min(PrimaPausa.Ticks << Math.Clamp(falliti - impostazioni.Tentativi, 0, 10), MassimaPausa.Ticks);
-                return i with { Falliti = falliti, RiprovaDopo = orologio.GetUtcNow() + (presto ?? TimeSpan.FromTicks(pausa)) };
+                return (presto is null ? i : InAttesa(i)) with { Falliti = falliti, RiprovaDopo = orologio.GetUtcNow() + (presto ?? TimeSpan.FromTicks(pausa)) };
             });
             return new EsitoIndice(presto is null ? TipoIndice.Rinviato : TipoIndice.DaRiprovare, presto, Causa(e, servizio?.Motivo));
         }
     }
 
+    /// <summary>Il messaggio torna in coda: il job non deve aggiungerne un altro.</summary>
+    private IndiceContenuto InAttesa(IndiceContenuto indice) => indice with { AccodatoIl = orologio.GetUtcNow() };
+
     private static string Causa(Exception errore, string? motivo) => motivo is null ? errore.GetType().Name : $"{errore.GetType().Name} {motivo}";
 
-    /// <summary>Falso se restano vettori da calcolare più tardi.</summary>
-    private async Task<bool> Esegui(LavoroContenuto lavoro, Documento<Contenuto> letto, string presa, Conto conto, CancellationToken annulla)
+    /// <param name="annulla">Scade con <see cref="ImpostazioniElaborazione.TempoIndice"/>.</param>
+    /// <param name="spegnimento">L'unico, oltre alla sua scadenza, che interrompe una chiamata già partita.</param>
+    private async Task<EsitoIndice> Esegui(
+        LavoroContenuto lavoro, Documento<Contenuto> letto, string presa, Conto conto, CancellationToken annulla, CancellationToken spegnimento)
     {
         var contenuto = letto.Valore;
         var pezzi = await testi.Leggi(contenuto, annulla) is { } testo ? Frammentazione.Dividi(testo) : [];
@@ -201,24 +214,28 @@ public sealed class Indicizzatore(
         var indice = await Aggiorna(lavoro, presa, i => i with
         {
             Versione = Frammentazione.Versione,
+            ModelloVettori = vettori.Modello,
             EtagContenuto = letto.Etag,
             Frammenti = nuovi.Count,
             VettoriMancanti = mancanti.Count,
-
-            // Un contenuto cambiato merita un'altra prova.
-            Rifiutato = i.Rifiutato && i.EtagContenuto == letto.Etag && i.Versione == Frammentazione.Versione,
+            DaRifare = mancanti.Count(f => f.Rifiuti == 1),
+            Rifiutati = mancanti.Count(f => f.Rifiuti >= MassimoRifiuti),
         }) ?? throw new Superato();
         if (mancanti.Count == 0 || contenuto.EliminatoIl is not null)
         {
-            return true;
+            return new EsitoIndice(TipoIndice.Allineato);
         }
 
-        if (indice.RiprovaDopo > orologio.GetUtcNow())
+        var adesso = orologio.GetUtcNow();
+        if (indice.RiprovaDopo > adesso)
         {
-            return false;
+            return new EsitoIndice(TipoIndice.Rinviato);
         }
 
-        foreach (var gruppo in mancanti.Chunk(PerRichiesta))
+        // Chi è già stato rifiutato va a parte: non deve far rifiutare gli altri.
+        string? rifiuto = null;
+        foreach (var gruppo in mancanti.Where(f => f.Rifiuti == 0 || (f.Rifiuti < MassimoRifiuti && !(indice.RifareDopo > adesso)))
+            .GroupBy(f => f.Rifiuti).OrderBy(g => g.Key).SelectMany(g => g.Chunk(PerRichiesta)))
         {
             // Ultimo controllo prima di pagare.
             if ((await deposito.Leggi<Contenuto>(lavoro.FamigliaId, lavoro.ContenutoId, annulla))?.Etag != letto.Etag
@@ -228,8 +245,18 @@ public sealed class Indicizzatore(
             }
 
             string[] ingressi = [.. gruppo.Select(f => attesi[f.Ordine])];
-            var calcolati = await conto.Spendi(
-                lavoro.FamigliaId, vettori.Stima(ingressi), () => vettori.Calcola(ingressi, annulla), v => v.Costo, annulla);
+            VettoriCalcolati calcolati;
+            try
+            {
+                calcolati = await vettori.Calcola(lavoro.FamigliaId, ingressi, conto, spegnimento);
+            }
+            catch (RichiestaRifiutata e)
+            {
+                rifiuto = Causa(e, e.Motivo);
+                await SegnaRifiuto(lavoro, presa, gruppo, ingressi);
+                continue;
+            }
+
             conto.Vettori += gruppo.Length;
 
             // Pagati: si salvano anche se nel frattempo il tempo è scaduto.
@@ -238,14 +265,40 @@ public sealed class Indicizzatore(
                 Vettore = calcolati.Vettori[i],
                 ModelloVettore = vettori.Modello,
                 Impronta = Frammentazione.Impronta(vettori.Modello, ingressi[i]),
+                ImprontaRifiutata = null,
+                Rifiuti = 0,
             })], CancellationToken.None);
-            if (await Aggiorna(lavoro, presa, i => i with { VettoriMancanti = i.VettoriMancanti - gruppo.Length }) is null)
+            if (await Aggiorna(lavoro, presa, i => i with
+            {
+                VettoriMancanti = i.VettoriMancanti - gruppo.Length,
+                DaRifare = i.DaRifare - gruppo.Count(f => f.Rifiuti > 0),
+            }) is null)
             {
                 throw new Superato();
             }
         }
 
-        return true;
+        return new EsitoIndice(rifiuto is null ? TipoIndice.Allineato : TipoIndice.Rifiutato, Causa: rifiuto);
+    }
+
+    /// <summary>Si segna sui frammenti: così gli altri gruppi vanno avanti, e un testo cambiato riparte da capo.</summary>
+    private async Task SegnaRifiuto(LavoroContenuto lavoro, string presa, Frammento[] gruppo, string[] ingressi)
+    {
+        await archivio.Salva(lavoro.FamigliaId, [.. gruppo.Select((f, i) => f with
+        {
+            ImprontaRifiutata = Frammentazione.Impronta(vettori.Modello, ingressi[i]),
+            Rifiuti = f.Rifiuti + 1,
+        })], CancellationToken.None);
+        var ultimi = gruppo.Count(f => f.Rifiuti + 1 >= MassimoRifiuti);
+        if (await Aggiorna(lavoro, presa, i => i with
+        {
+            DaRifare = i.DaRifare + gruppo.Length - (2 * ultimi),
+            RifareDopo = ultimi == gruppo.Length ? i.RifareDopo : orologio.GetUtcNow() + AttesaRifiuto,
+            Rifiutati = i.Rifiutati + ultimi,
+        }) is null)
+        {
+            throw new Superato();
+        }
     }
 
     /// <summary>
@@ -260,10 +313,13 @@ public sealed class Indicizzatore(
         var perImpronta = conVettore.DistinctBy(f => f.Impronta).ToDictionary(f => f.Impronta!);
         var perTesto = conVettore.DistinctBy(f => f.Testo).ToDictionary(f => f.Testo);
         var attesi = pezzi.Select(p => Frammentazione.PerVettore(contenuto, p)).ToList();
+        var rifiuti = presenti.Where(f => f.ImprontaRifiutata is not null).DistinctBy(f => f.ImprontaRifiutata).ToDictionary(f => f.ImprontaRifiutata!, f => f.Rifiuti);
         var titolo = Frammentazione.Cercabile(Riscontri.Riga(contenuto.Titolo, 255));
         var nuovi = pezzi.Select((p, i) =>
         {
-            var usabile = perImpronta.GetValueOrDefault(Frammentazione.Impronta(vettori.Modello, attesi[i])) ?? perTesto.GetValueOrDefault(p.Testo);
+            var impronta = Frammentazione.Impronta(vettori.Modello, attesi[i]);
+            var rifiutato = rifiuti.TryGetValue(impronta, out var volte);
+            var usabile = perImpronta.GetValueOrDefault(impronta) ?? perTesto.GetValueOrDefault(p.Testo);
             return new Frammento
             {
                 Id = Frammento.IdDi(contenuto.Id, p.Ordine),
@@ -277,6 +333,8 @@ public sealed class Indicizzatore(
                 Vettore = usabile?.Vettore,
                 ModelloVettore = usabile?.ModelloVettore,
                 Impronta = usabile?.Impronta,
+                ImprontaRifiutata = rifiutato ? impronta : null,
+                Rifiuti = volte,
                 PersoneIds = contenuto.PersoneIds,
                 AreeIds = contenuto.AreeIds,
                 TipoDocumento = contenuto.TipoDocumento,

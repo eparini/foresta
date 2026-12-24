@@ -109,7 +109,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
 
-            AggiungiWorker(servizi);
+            AggiungiWorker(servizi, Valori);
         });
     }
 
@@ -142,7 +142,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Il worker vero con i fornitori simulati. Non parte da solo: lo muovono le prove.</summary>
-    private static void AggiungiWorker(IServiceCollection servizi)
+    private static void AggiungiWorker(IServiceCollection servizi, IReadOnlyDictionary<string, string> valori)
     {
         var configurazione = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -151,8 +151,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             ["File:Endpoint"] = "http://localhost",
             ["Code:Endpoint"] = "http://localhost",
             ["Ai:Simulato:PausaMs"] = "0",
-        }).Build();
-        servizi.AggiungiAiChat(configurazione, "Development").AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione);
+        }).AddInMemoryCollection(valori.Select(v => KeyValuePair.Create(v.Key, (string?)v.Value))).Build();
+        servizi.AggiungiAiChat(configurazione, "Development").AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione)
+            .AddSingleton(RegistrazioneAi.ModelloDeiVettori(configurazione, "Development"));
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
         servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));

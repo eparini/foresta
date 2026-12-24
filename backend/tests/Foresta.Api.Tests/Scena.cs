@@ -74,7 +74,7 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
         await Anna.Ok(HttpMethod.Patch, $"{Contenuti}/{id}", modifica, etag: etag);
     }
 
-    public Task<EsitoPulizia> Job() => ActivatorUtilities.CreateInstance<Pulizia>(Ambiente.Services).Esegui(Annulla);
+    public Task<EsitoPulizia> Job() => ActivatorUtilities.CreateInstance<Pulizia>(Ambiente.Services, new ModelloVettori(Ambiente.Vettori.Modello)).Esegui(Annulla);
 
     /// <summary>Un file di `eval/`.</summary>
     public static async Task<JsonNode> Eval(string nome)
@@ -106,10 +106,11 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
             var id = await Pronto((string)d["titolo"]!, pagine, c => c with
             {
                 TipoDocumento = Valore<TipoDocumento>(d["tipo"]),
+                Riassunto = (string?)d["riassunto"],
                 DataDocumento = data,
                 PersoneIds = [.. (d["persone"]?.AsArray() ?? []).Select(p => persone[(string)p!])],
                 AreeIds = [.. d["aree"]!.AsArray().Select(a => (string)a!)],
-                DatiEstratti = new() { ImportoCentesimi = new TestoCercabile(pagine[0], data).Importi.FirstOrDefault(i => i.Certo)?.Centesimi },
+                DatiEstratti = new() { ImportoCentesimi = new TestoCercabile(pagine.FirstOrDefault() ?? "", data).Importi.FirstOrDefault(i => i.Certo)?.Centesimi },
             });
             await Allinea(id);
             nomi[id] = (string)d["id"]!;

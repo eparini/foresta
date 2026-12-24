@@ -38,7 +38,7 @@ public sealed record Conteggi(
 
 public sealed record RiferimentoContenuto(string FamigliaId, string Id);
 
-public sealed record ContenutoIndicizzabile(string FamigliaId, string Id, string Etag, bool NelCestino);
+public sealed record ContenutoIndicizzabile(string FamigliaId, string Id, string Etag, bool NelCestino, DateTimeOffset AggiornatoIl);
 
 /// <summary>Query sul contenitore `contenuti`. Le ultime sette riguardano tutti i nuclei: solo per il job.</summary>
 public interface IRicercaContenuti

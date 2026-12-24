@@ -19,6 +19,7 @@ public sealed class Pulizia(
     IArchivioFile file,
     ICodaElaborazione coda,
     ServizioCestino cestino,
+    ModelloVettori modello,
     TimeProvider orologio)
 {
     /// <summary>Ora di Roma. Dopo quest'ora ogni esecuzione ripete il controllo e recupera quelle saltate.</summary>
@@ -32,6 +33,9 @@ public sealed class Pulizia(
     /// dell'archivio: un po' per volta non tolgono il tetto di spesa e il worker ai documenti nuovi.
     /// </summary>
     private const int IndiciPerVolta = 200;
+
+    /// <summary>[A] Dopo tanto un messaggio che nessuno ha trattato si considera perso.</summary>
+    private static readonly TimeSpan MessaggioPerso = TimeSpan.FromHours(6);
 
     public async Task<EsitoPulizia> Esegui(CancellationToken annulla)
     {
@@ -102,16 +106,31 @@ public sealed class Pulizia(
 
         // SPEC 7.4: contenuti elaborati prima che ci fosse la ricerca, vettori rinviati o non riusciti, modifiche il
         // cui messaggio si è perso. Il testo è già estratto: non si rifanno né lettura né catalogazione.
+        // Chi ha già un messaggio in coda, messo dal job, da un nuovo tentativo o dalla modifica appena salvata, aspetta quello.
         var indici = (await ricerca.Indici(annulla)).ToDictionary(i => (i.FamigliaId, i.ContenutoId));
         var daIndicizzare = (await ricerca.Indicizzabili(annulla))
-            .Where(c => !indici.TryGetValue((c.FamigliaId, c.Id), out var i)
-                || (!i.InCarico(adesso) && i.DaAllineare(Frammentazione.Versione, c.Etag, c.NelCestino, adesso)))
+            .Where(c => indici.GetValueOrDefault((c.FamigliaId, c.Id)) is var i
+                && !(i?.EtagContenuto != c.Etag && c.AggiornatoIl > adesso - MassimoInCoda)
+                && (i is null || (!i.InCarico(adesso) && !(i.AccodatoIl > adesso - MessaggioPerso)
+                    && i.DaAllineare(Frammentazione.Versione, modello.Nome, c.Etag, c.NelCestino, adesso))))
             .OrderByDescending(c => c.Id, StringComparer.Ordinal)
             .Take(IndiciPerVolta)
             .Select(c => new RiferimentoContenuto(c.FamigliaId, c.Id)).ToList();
         var indicizzati = await PerOgni(daIndicizzare, async c =>
         {
+            // Si legge prima di accodare: se il worker è più veloce, la scrittura va in conflitto e il segno non resta.
+            var letto = await deposito.Leggi<IndiceContenuto>(c.FamigliaId, IndiceContenuto.IdDi(c.Id), annulla);
             await coda.Accoda(new LavoroContenuto(c.FamigliaId, c.Id), annulla);
+            var segnato = (letto?.Valore ?? new IndiceContenuto { Id = IndiceContenuto.IdDi(c.Id), FamigliaId = c.FamigliaId, ContenutoId = c.Id }) with { AccodatoIl = adesso };
+            try
+            {
+                await deposito.Scrivi(c.FamigliaId, [letto is null ? new Scrittura.Crea(segnato) : new Scrittura.Sostituisci(segnato, letto.Etag)], annulla);
+            }
+            catch (ConflittoScrittura)
+            {
+                // Vedi sopra.
+            }
+
             return true;
         });
 

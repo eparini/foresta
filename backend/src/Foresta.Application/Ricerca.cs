@@ -34,7 +34,7 @@ public sealed record EsitoRicerca(IReadOnlyList<Trovato> Trovati, string? SoloTe
 /// guardare; che cosa si può mostrare lo decide il contenuto, riletto adesso: così chi è nel cestino sparisce
 /// subito, anche se i suoi frammenti non sono ancora allineati.
 /// </summary>
-public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, IVettori vettori, BudgetAi budget)
+public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, ServizioVettori vettori, BudgetAi budget)
 {
     /// <summary>[A] Quanti brani al massimo per contenuto.</summary>
     private const int BraniPerContenuto = 3;
@@ -77,12 +77,16 @@ public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, IV
     {
         try
         {
-            var calcolati = await conto.Spendi(famigliaId, vettori.Stima([testo]), () => vettori.Calcola([testo], annulla), v => v.Costo, annulla);
+            var calcolati = await vettori.Calcola(famigliaId, [testo], conto, annulla);
             return (calcolati.Vettori[0], null);
         }
         catch (TettoSuperato)
         {
             return (null, nameof(TettoSuperato));
+        }
+        catch (VettoriInPausa)
+        {
+            return (null, nameof(VettoriInPausa));
         }
         catch (ServizioNonDisponibile e)
         {

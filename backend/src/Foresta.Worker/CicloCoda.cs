@@ -10,6 +10,12 @@ namespace Foresta.Worker;
 public sealed class CicloCoda(
     ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
 {
+    /// <summary>Uno per gli indici e uno che resta sempre alla catalogazione.</summary>
+    public const int MinimoInParallelo = 2;
+
+    /// <summary>[A] Quando ripassa chi trova occupati i posti degli indici.</summary>
+    private static readonly TimeSpan IndiciOccupati = TimeSpan.FromSeconds(15);
+
     private static readonly TimeSpan CodaVuota = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan CodaGuasta = TimeSpan.FromSeconds(15);
 
@@ -19,8 +25,16 @@ public sealed class CicloCoda(
     /// </summary>
     private const int MassimoConsegne = 10;
 
+    private readonly int posti = Math.Max(MinimoInParallelo, inParallelo);
+
+    /// <summary>
+    /// Frammenti e vettori usano la stessa coda, ma mai tutti i posti: anche con un servizio bloccato e molti contenuti
+    /// da riallineare, un documento nuovo trova subito chi lo elabora.
+    /// </summary>
+    private readonly SemaphoreSlim indici = new(Math.Max(MinimoInParallelo, inParallelo) - 1);
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(Enumerable.Range(0, inParallelo).Select(_ => Consuma(stoppingToken)));
+        Task.WhenAll(Enumerable.Range(0, posti).Select(_ => Consuma(stoppingToken)));
 
     private async Task Consuma(CancellationToken annulla)
     {
@@ -84,6 +98,9 @@ public sealed class CicloCoda(
         {
             TipoEsito.Fallito => LogLevel.Error,
             TipoEsito.DaRiprovare => LogLevel.Warning,
+
+            // Capita a ogni messaggio che serve solo all'indice, anche più volte.
+            TipoEsito.Superato => LogLevel.Debug,
             _ => LogLevel.Information,
         };
         log.Log(
@@ -97,8 +114,26 @@ public sealed class CicloCoda(
             return true;
         }
 
-        // Il contenuto è già salvato: da qui in poi un guasto non ne cambia lo stato (SPEC 8.1, passo 7).
-        var indice = await Allinea(lavoro, annulla);
+        // Il contenuto è già salvato: da qui in poi un guasto non ne cambia lo stato (SPEC 8.1, passo 9).
+        if (!indici.Wait(0, CancellationToken.None))
+        {
+            // Per un contenuto finito in errore il messaggio è già servito: ci pensa il job.
+            await (esito.Tipo == TipoEsito.Fallito
+                ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
+                : coda.Rimanda(messaggio, IndiciOccupati, CancellationToken.None));
+            return true;
+        }
+
+        EsitoIndice? indice;
+        try
+        {
+            indice = await Allinea(lavoro, annulla);
+        }
+        finally
+        {
+            indici.Release();
+        }
+
         await (esito.Tipo == TipoEsito.Fallito ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
             : indice?.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));

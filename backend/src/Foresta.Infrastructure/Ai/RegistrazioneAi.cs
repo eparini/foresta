@@ -56,6 +56,18 @@ public static class RegistrazioneAi
     }
 
     /// <summary>
+    /// Per il job, che non chiama nessun modello: deve solo accorgersi se quello dei vettori è cambiato. Sono le stesse
+    /// impostazioni del worker, `Ai:Fornitore` e `Ai:Embedding:Distribuzione`.
+    /// </summary>
+    public static ModelloVettori ModelloDeiVettori(IConfiguration configurazione, string ambiente) =>
+        new(Fornitore(configurazione, ambiente) switch
+        {
+            Simulato => VettoriSimulati.Nome,
+            Vero => Richiesto(configurazione.GetSection("Ai:Embedding"), "Distribuzione"),
+            _ => throw SenzaFornitore(),
+        });
+
+    /// <summary>
     /// Senza un `Ai:Fornitore` valido l'avvio si ferma: non si ripiega mai sui simulati, né si paga per caso con
     /// quelli veri.
     /// </summary>
