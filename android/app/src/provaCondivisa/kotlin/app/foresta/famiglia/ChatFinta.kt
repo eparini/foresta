@@ -58,6 +58,9 @@ class ChatFinta(private val backend: BackendFinto) {
     @Volatile
     var cancello = CountDownLatch(0)
 
+    /** Come dopo 24 ore. */
+    fun dimenticaChiavi() = synchronized(backend) { risposte.clear() }
+
     val domande get() = synchronized(backend) { tutte.flatMap { it.messaggi }.filter { it.autore == AutoreMessaggio.persona }.map { it.testo } }
 
     fun aggiungi(titolo: String, vararg messaggi: Messaggio, autoreId: String? = backend.io.membroId, quando: OffsetDateTime = adesso()): Tenuta =
