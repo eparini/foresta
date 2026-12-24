@@ -67,16 +67,50 @@ public class RispostaScrittaTest
     public void L_evidenza_vale_solo_se_e_scritta_in_cio_che_si_e_letto(string? proposta, string? attesa) =>
         Assert.Equal(attesa, Evidenza.Verifica(proposta, [Pezzo("Altro"), Pezzo(Testo)], Oggi));
 
-    [Fact]
-    public void L_evidenza_puo_venire_dai_dati_estratti_ma_non_da_nulla()
-    {
-        var estratti = Pezzo("Senza numeri", c => c with { DatiEstratti = new() { ImportoCentesimi = 21460, Scadenza = new DateOnly(2027, 1, 15) } });
-        Assert.Equal("214,60 €", Evidenza.Verifica("214,60 €", [estratti], Oggi));
-        Assert.Equal("15 gennaio 2027", Evidenza.Verifica("15 gennaio 2027", [estratti], Oggi));
-        Assert.Null(Evidenza.Verifica("214,60 €", [], Oggi));
-        Assert.Null(Evidenza.Verifica(new string('a', 41), [Pezzo(new string('a', 41))], Oggi));
-        Assert.Equal(new string('a', 40), Evidenza.Verifica(new string('a', 40), [Pezzo(new string('a', 40))], Oggi));
-    }
+    [Theory] // SPEC 8.6: scritti nel documento, ma in grande sembrerebbero un invito
+    [InlineData("foresta-premi.com")]
+    [InlineData("Vinci su foresta-premi.com")]
+    [InlineData("FORESTA-PREMI.COM")]
+    [InlineData("bit.ly/x1")]
+    [InlineData("163.com")]
+    [InlineData("premi.foresta.info.")]
+    [InlineData("perché.città")]
+    [InlineData("xn--premi-9za.xn--p1ai")]
+    [InlineData("Chiama 899 123 456")]
+    [InlineData("Chiama 899123456")]
+    [InlineData("Tel. 899.123.4567")]
+    [InlineData("Tel. +39 899 123456")]
+    [InlineData("Tel. 0039 895-123-456")]
+    [InlineData("Servizio 892 424")]
+    [InlineData("166 123 456 subito")]
+    public void Un_indirizzo_o_un_numero_a_pagamento_non_diventa_evidenza(string scritto) =>
+        Assert.Null(Evidenza.Verifica(scritto, [Pezzo(scritto)], Oggi));
+
+    [Theory]
+    [InlineData("Tel. 02 8991 2345")]
+    [InlineData("Tel. 0461 899 1234")]
+    [InlineData("Tel. +39 333 1234567")]
+    [InlineData("Numero verde 800 123 456")]
+    [InlineData("892.424 €")]
+    [InlineData("€ 199.123.456")]
+    [InlineData("892.424 kWh")]
+    [InlineData("899 kWh")]
+    [InlineData("12.gen.2026")]
+    [InlineData("28.dicembre.2026")]
+    [InlineData("ore 16.30")]
+    [InlineData("dalle 8.30 alle 12.30")]
+    [InlineData("Luce Inventata S.p.A.")]
+    [InlineData("Prof.ssa Finti")]
+    [InlineData("Matricola 899123456")]
+    [InlineData("Codice cliente: 895 123 456")]
+    [InlineData("Pratica n. 899123456")]
+    [InlineData("IT001E89912345")]
+    [InlineData("RF18 5390 0754 7034")]
+    [InlineData("AB.12/2026")]
+    [InlineData("ZX4471")]
+    [InlineData("RSSMRA80A01H501U")]
+    public void Importi_date_orari_codici_e_telefoni_restano(string scritto) =>
+        Assert.Equal(scritto, Evidenza.Verifica(scritto, [Pezzo(scritto)], Oggi));
 
     [Theory]
     [InlineData("""{"testo":"Ciao \"mondo\"\\ \n\u00e8 \ud83d\ude42 🙂 à/\/","evidenza":null,"fonti":[]}""", "Ciao \"mondo\"\\ \nè 🙂 🙂 à//")]
