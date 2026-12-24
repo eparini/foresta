@@ -3,6 +3,7 @@ package app.foresta.design
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,12 +11,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +42,7 @@ import app.foresta.design.componenti.IconaSuFondo
 import app.foresta.design.componenti.MeseCalendario
 import app.foresta.design.componenti.PannelloDecisione
 import app.foresta.design.componenti.Pulsante
+import app.foresta.design.componenti.PulsanteIcona
 import app.foresta.design.componenti.Riga
 import app.foresta.design.componenti.RigaErrore
 import app.foresta.design.componenti.RigaEsito
@@ -174,6 +178,12 @@ private fun Moduli() {
     CampoTesto("Email Google", rememberTextFieldState("paola@"), errore = "Controlla l’indirizzo")
     CampoTesto("Soprannomi", rememberTextFieldState(), esempio = "Giuli, la piccola")
     Pulsante("Aggiungi un membro", {}, Modifier.fillMaxWidth(), StilePulsante.AZIONE, icona = Icone.aggiungi)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icone.scansiona, null, tint = Colori.bosco)
+        PulsanteIcona(Icone.invia, "Invia", {}, fondo = Colori.sole)
+        PulsanteIcona(Icone.cronologia, "Conversazioni precedenti", {})
+        PulsanteIcona(Icone.riduci, "Riduci", {})
+    }
     var colore by remember { mutableStateOf(ColorePersona.GERMOGLIO) }
     SceltaColore(colore, { colore = it })
     AzioneDistruttiva("Rimuovi dalla famiglia", {})

@@ -141,7 +141,7 @@ fun DomandaChat(testo: String, modifier: Modifier = Modifier) {
         Text(
             testo,
             Modifier
-                .widthIn(max = 300.dp)
+                .widthIn(max = 280.dp)
                 .clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
                 .background(Colori.bosco)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
