@@ -107,6 +107,141 @@ public class RegressioniTest
         }
     }
 
+    /// <summary>Testo, che è anche la citazione, e importo letto dal modello.</summary>
+    public static TheoryData<string, long> ImportiAmbigui => new()
+    {
+        { "Totale € 84\u00b3\u2070", 843000 },
+        { "Prezzo 24\u2079\u2070 €", 249000 },
+        { "Prezzo € 84\u00bd", 8400 },
+        { "Prezzo €84\u00b9", 84100 },
+        { "Bonus sociale - € 20,00", 2000 },
+        { "Totale a credito - € 84,30", 8430 },
+        { "Rimborso - €84,30", 8430 },
+        { "Totale \u2212 € 84,30", 8430 },
+        { "Totale \u2013 € 84,30", 8430 },
+        { "Quota di 12 euro e cinquanta", 1200 },
+        { "Quota di 12 euro e cinquanta centesimi", 1200 },
+        { "Quota di 12 euro cinquanta", 1200 },
+        { "Quota: 12 €, cinquanta centesimi", 1200 },
+        { "Prezzo 1.799 euro al litro", 179900 },
+        { "Totale € 84,30 a credito", 8430 },
+        { "Totale l 284,30 €", 28430 },
+        { "Totale duemila 284,30 €", 28430 },
+        { "Totale centomila\n84 euro", 8400 },
+        { "importi in migliaia di euro\nTotale € 84,30", 8430 },
+        { "Totale € 84,30\nx 12 rate", 8430 },
+        { "Totale € 25\n000", 2500 },
+        { "Totale € 25\n.000", 2500 },
+        { "Totale 84,30 € cent", 8430 },
+        { "84,30\neuro\nmila", 8430 },
+        { "€ 25 (mila)", 2500 },
+        { "€ 25 M", 2500 },
+        { "€ 25, milioni", 2500 },
+        { "€ 25. 000", 2500 },
+        { "€ 25 : 30", 2500 },
+        { "€ 84 | 30", 8400 },
+        { "| € 84 | , | 30 |", 8400 },
+        { "€ 1.284 | 30", 128400 },
+        { "Totale € 84 30", 8400 },
+        { "- (€ 84,30)", 8430 },
+        { "meno di 84,30 €", 8430 },
+        { "Totale -\n€ 84,30", 8430 },
+        { "Totale - \t€ 84,30", 8430 },
+        { "€ 84,30 DR", 8430 },
+        { "84,30 euro in meno", 8430 },
+        { "+/- € 84,30", 8430 },
+        { "€ 84,30 * 3", 8430 },
+        { "3 x 84,30 €", 8430 },
+        { "3x 84,30 €", 8430 },
+        { "€ 84,30 - scadenza", 8430 },
+        { "€ 84,30 - sconto", 8430 },
+        { "€ 84,30 -\nscadenza", 8430 },
+        { "€ 2,\nPagina 2\n51", 200 },
+        { "€ 2,\nentro", 200 },
+        { "Quota 25 euro e il resto\ncinquanta centesimi", 2500 },
+        { "Quota 12 euro\ne cinquanta", 1200 },
+        { "Quota 12 euro (cinquanta)", 1200 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ImportiAmbigui))]
+    public void Un_importo_ambiguo_non_si_conferma(string testo, long importo)
+    {
+        var esito = Valuta(testo, testo, importo, null);
+        Assert.Null(esito.DatiEstratti.ImportoCentesimi);
+        Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
+    }
+
+    /// <summary>Testo dopo l'importo e scadenza letta dal modello.</summary>
+    public static TheoryData<string, string> ScadenzeAmbigue => new()
+    {
+        { "entro il 15 dicembre", "2027-12-15" },
+        { "entro il 15 dicembre", "2026-12-15" },
+        { "entro mercoledì 15 gennaio", "2027-01-15" },
+        { "entro venerdì 15 gennaio", "2027-01-15" },
+        { "Milano, 10 dicembre\nentro domani", "2026-12-24" },
+        { "10/12 08:15 Ada: entro domani", "2026-12-24" },
+        { "Ieri 08:15 Ada: entro domani", "2026-12-24" },
+        { "Lunedì 14 dicembre\nentro giovedì", "2026-12-24" },
+        { "dicembre\nentro domani", "2026-12-24" },
+        { "entro dopo domani", "2026-12-24" },
+        { "entro giovedì a otto", "2026-12-24" },
+        { "Periodo 11/24, entro il 15 gennaio", "2027-01-15" },
+        { "Bolletta 12/24 entro il 15 gennaio", "2027-01-15" },
+        { "A.S. 24/25\nentro il 15 gennaio", "2027-01-15" },
+        { "Anno scolastico 2024-25\nentro il 15 gennaio", "2027-01-15" },
+        { "nov. 24\nentro il 15 gennaio", "2027-01-15" },
+        { "nov. 2024\nentro il 15 gennaio", "2027-01-15" },
+        { "dicembre-24\nentro il 15 gennaio", "2027-01-15" },
+        { "entro il 24 dicembre (dell'anno prossimo)", "2026-12-24" },
+        { "entro il 24 dicembre, anno prossimo", "2026-12-24" },
+        { "entro il 24 dicembre\ndell'anno prossimo", "2026-12-24" },
+        { "entro lunedì\nprossimo", "2026-12-28" },
+        { "entro lunedì, 11 gennaio", "2026-12-28" },
+        { "entro lunedì (11 gennaio)", "2026-12-28" },
+        { "Lunedì 11 gennaio riunione, quota entro lunedì", "2026-12-28" },
+        { "scad 27-01-15", "2015-01-27" },
+        { "scadenza 15/01/2027-31/01/2027", "2027-01-15" },
+        { "entro il 15 gennaio 2027 o 2028", "2027-01-15" },
+        { "scadenza 15/01/2\n027", "2027-01-15" },
+        { "il primo o 5 gennaio 2027", "2027-01-05" },
+        { "entro il 15 gennaio duemilaventiquattro", "2027-01-15" },
+        { "entro il 15 gennaio\nduemilaventiquattro", "2027-01-15" },
+        { "Fattura 241/24 entro il 15 gennaio", "2027-01-15" },
+        { "Fattura del 3/11/24 entro il 15 gennaio", "2027-01-15" },
+        { "scadenza lunedì 15/01/2027", "2027-01-15" },
+        { "scadenza 15 gennaio 2027 (gio)", "2027-01-15" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ScadenzeAmbigue))]
+    public void Una_scadenza_ambigua_non_si_conferma(string testo, string scadenza)
+    {
+        var esito = Valuta($"Quota € 84,30\n{testo}", $"€ 84,30 … {testo}", 8430, scadenza);
+        Assert.Null(esito.DatiEstratti.Scadenza);
+        Assert.Contains(esito.Domande, d => d.Campo == "scadenza");
+    }
+
+    /// <summary>In un file la data senza anno o relativa si chiede sempre, anche quando il modello la conta bene e il testo la conferma.</summary>
+    [Fact]
+    public void Nessuna_data_senza_anno_o_relativa_si_conferma()
+    {
+        string[] date = ["il 15 gennaio", "il 15 gen", "il 15/01", "il 15/1", "il 1° marzo", "il 24 dicembre", "il 24/12", "oggi", "stasera", "domani", "dopodomani", "giovedì", "venerdì", "venerdì 15 gennaio"];
+        string[] contorni = ["{0}", "Scadenza 2026/2027\n{0}", "Emessa il 10/12/2026\n{0}", "[23/12/2026, 08:15] Ada: {0}", "{0}\nDicembre 2026", "Anno 2027\n{0}", "Giovedì 24 dicembre 2026\n{0}"];
+        var riferimento = new DateOnly(2026, 12, 23);
+        foreach (var testo in from d in date from c in contorni select string.Format(null, c, $"€ 84,30 entro {d}"))
+        {
+            for (var giorno = -380; giorno <= 440; giorno++)
+            {
+                var data = riferimento.AddDays(giorno);
+
+                // Le date scritte intere sono altre, e la citazione non le comprende.
+                var esito = Valuta(testo, testo[testo.IndexOf("€ 84,30", StringComparison.Ordinal)..].Split('\n')[0], 8430, data.ToString("yyyy-MM-dd"));
+                Assert.True(esito.DatiEstratti.Scadenza is null && esito.Domande.Any(d => d.Campo == "scadenza"), $"{data:O} in «{testo}»");
+            }
+        }
+    }
+
     /// <summary>Nome, testo, citazione, importo giusto (la scadenza è sempre il 15 gennaio 2027), e se passa senza domande.</summary>
     public static TheoryData<string, string, string, long, bool> Veri => new()
     {
@@ -143,7 +278,7 @@ public class RegressioniTest
         { "franco", "Gentile Franco Inventato\nTotale 84,30\nScadenza 15/01/2027", "Totale 84,30 … 15/01/2027", 8430, false },
         { "comma", "Totale 84,30 (IVA inclusa)\nScadenza 15/01/2027", "Totale 84,30 (IVA inclusa) … 15/01/2027", 8430, false },
         { "comprensivo", "Totale 84,30 comprensivo di IVA\nScadenza 15/01/2027", "Totale 84,30 comprensivo di IVA … 15/01/2027", 8430, false },
-        { "intero", "Quota 25 euro\nentro venerdì 15 gennaio", "Quota 25 euro\nentro venerdì 15 gennaio", 2500, true },
+        { "intero", "Quota 25 euro\nentro venerdì 15 gennaio", "Quota 25 euro\nentro venerdì 15 gennaio", 2500, false },
         { "virgola trattini", "Totale € 84,--\nScadenza 15/01/2027", "Totale € 84,-- … 15/01/2027", 8400, false },
         { "citazione corta ambigua", "Rata 84,30 € 15/01/2027\nRata 84,30 € 15/02/2027", "84,30 € … 15/01/2027", 8430, true },
     };

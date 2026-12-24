@@ -169,19 +169,20 @@ public class ValutazioneTest
         Assert.Equal(new DateOnly(2036, 6, 30), esito.DatiEstratti.Scadenza);
     }
 
-    [Theory] // "Domani" e "15 gennaio" non dipendono da una data proposta dal modello
-    [InlineData("Totale 84,30 euro entro domani", "2027-05-04", "2027-05-05", null)]
-    [InlineData("Totale 84,30 euro entro domani", "2027-05-04", "2026-12-24", "2026-12-24")]
-    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-11", null)]
-    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-24", null)]
-    [InlineData("Emessa il 10/12/2024\nTotale 84,30 euro entro il 15 gennaio", "2024-12-10", "2027-01-15", null)]
-    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro il 15 gennaio", "2026-12-10", "2027-01-15", "2027-01-15")]
-    public void Le_date_relative_non_seguono_il_modello(string testo, string documento, string scadenza, string? accettata)
+    [Theory] // SPEC 8.3: in un file si chiede sempre, e il valore del modello si propone se cade su quel giorno
+    [InlineData("Totale 84,30 euro entro domani", null, "2026-12-24", "2026-12-24")]
+    [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-11", "2026-12-11 2026-12-24")]
+    [InlineData("Emessa il 10/12/2024\nTotale 84,30 euro entro il 15 gennaio", "2024-12-10", "2027-01-15", "2027-01-15 2025-01-15")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2023-01-15", "2023-01-15 2027-01-15")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2027-01-16", "2027-01-15")]
+    [InlineData("Totale 84,30 euro entro venerdì", null, "2027-01-08", "2027-01-08 2026-12-25")]
+    [InlineData("Totale 84,30 euro entro venerdì", null, "2027-01-07", "2026-12-25")]
+    public void Una_data_senza_anno_o_relativa_si_chiede(string testo, string? documento, string scadenza, string proposte)
     {
         var esito = Valuta(r =>
             (r["dataDocumento"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = (documento, scadenza, testo.Split('\n')[^1]), testo);
-        Assert.Equal(accettata, esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd"));
-        Assert.Equal(accettata is null ? ["scadenza"] : [], esito.Domande.Select(d => d.Campo));
+        Assert.Null(esito.DatiEstratti.Scadenza);
+        Assert.Equal($"{proposte} ", string.Join(' ', Unica(esito, "scadenza").Opzioni.Select(o => string.Concat(o.Valori))));
     }
 
     [Theory] // Ogni citazione è un ritaglio vero del testo

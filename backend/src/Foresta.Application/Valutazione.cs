@@ -178,7 +178,7 @@ public sealed class Valutazione
 
         var scadenza = Data(pagamento.Scadenza);
         var scadenzaCerta = !Dubbi("scadenza").Any() && (pagamento.Scadenza is null || (scadenza is { } giorno
-            && citato?.Date.Any(d => d.Certa && d.Valore == giorno) == true
+            && citato?.Date.Any(d => d.Valore == giorno && (d.Certa || (richiesta.Categoria == Categoria.Nota && !d.Intera && testo.UnicaDedotta() == giorno))) == true
             && !(dataDocumento is { } data && giorno < data.AddYears(-1))));
         if (!scadenzaCerta)
         {
@@ -239,7 +239,7 @@ public sealed class Valutazione
     {
         var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
         var candidate = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
-            .Prepend(proposta).OfType<DateOnly>().Where(nelTesto.Contains).Concat(citato?.Date.Select(d => d.Valore) ?? [])
+            .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || testo.Plausibile(d)).Concat(citato?.Date.Select(d => d.Valore) ?? [])
             .Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
