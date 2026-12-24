@@ -24,7 +24,12 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 sealed interface EsitoGoogle {
     /** @property nome come proposta per chi crea la famiglia. Resta in memoria. */
     class Riuscito(val idToken: String, val nome: String?) : EsitoGoogle
-    data object Annullato : EsitoGoogle
+
+    /**
+     * Chi accede ha chiuso la finestra, oppure Google o Android l'hanno chiusa da soli, per esempio
+     * per confermare l'account: l'eccezione è la stessa, e a distinguerle ci sarebbe solo il messaggio.
+     */
+    data object NonCompletato : EsitoGoogle
     data object NessunAccount : EsitoGoogle
     data object NonDisponibile : EsitoGoogle
     data object ReteAssente : EsitoGoogle
@@ -67,7 +72,7 @@ class CredentialManagerGoogle(private val applicazione: Context) : AccessoGoogle
         } catch (e: GetCredentialException) {
             // Il messaggio può contenere l'email: non si registra.
             when {
-                e is GetCredentialCancellationException -> EsitoGoogle.Annullato
+                e is GetCredentialCancellationException -> EsitoGoogle.NonCompletato
                 !connesso() -> EsitoGoogle.ReteAssente
                 e is NoCredentialException -> EsitoGoogle.NessunAccount
                 e is GetCredentialProviderConfigurationException -> EsitoGoogle.NonDisponibile

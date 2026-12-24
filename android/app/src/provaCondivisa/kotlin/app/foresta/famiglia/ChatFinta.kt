@@ -1,0 +1,192 @@
+package app.foresta.famiglia
+
+import app.foresta.contratto.models.AutoreMessaggio
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Conversazione
+import app.foresta.contratto.models.ConversazioneConMessaggi
+import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.Messaggio
+import app.foresta.contratto.models.NuovoMessaggio
+import app.foresta.contratto.models.PaginaConversazioni
+import app.foresta.contratto.models.StatoMessaggio
+import app.foresta.dati.FormatoJson
+import app.foresta.famiglia.chat.RiconoscimentoVocale
+import android.content.Intent
+import java.text.Normalizer
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.encodeToString
+import mockwebserver3.MockResponse
+import mockwebserver3.MockResponseBody
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okio.BufferedSink
+
+/** Ciò che direbbe il modello. Con [errore] la risposta non riesce. */
+class RispostaFinta(
+    val pezzi: List<String>,
+    val evidenza: String? = null,
+    val fonti: List<Fonte> = emptyList(),
+    val strumenti: List<String> = listOf("cerca_contenuti", "leggi_contenuto"),
+    val errore: String? = null,
+)
+
+/** La chat del contratto 1.1.0, in memoria. Si usa con il blocco di [BackendFinto]. */
+class ChatFinta(private val backend: BackendFinto) {
+    class Tenuta(val conversazione: Conversazione, val autoreId: String?, val messaggi: MutableList<Messaggio> = mutableListOf())
+
+    val tutte = mutableListOf<Tenuta>()
+    private val risposte = mutableMapOf<String, Triple<String, String, List<String>>>()
+
+    @Volatile
+    var risponde: (String) -> RispostaFinta = { RispostaFinta(listOf("Non trovo ", "niente.")) }
+
+    /** Il collegamento cade dopo questi eventi, una volta sola. Il server intanto finisce. */
+    @Volatile
+    var cadeDopo: Int? = null
+
+    /** Quante riletture trovano ancora la risposta in corso. */
+    @Volatile
+    var inCorsoPer = 0
+
+    /** Il server rifiuta le prossime domande prima di prenderle: stato e codice. */
+    val rifiuti = ArrayDeque<Pair<Int, String>>()
+
+    /** Finché non arriva a zero la risposta resta ferma prima della fine. */
+    @Volatile
+    var cancello = CountDownLatch(0)
+
+    val domande get() = synchronized(backend) { tutte.flatMap { it.messaggi }.filter { it.autore == AutoreMessaggio.persona }.map { it.testo } }
+
+    fun aggiungi(titolo: String, vararg messaggi: Messaggio, autoreId: String? = backend.io.membroId, quando: OffsetDateTime = adesso()): Tenuta =
+        Tenuta(Conversazione(backend.nuovoId(), titolo, quando, quando), autoreId, messaggi.toMutableList()).also { tutte += it }
+
+    fun domanda(testo: String) =
+        Messaggio(backend.nuovoId(), AutoreMessaggio.persona, StatoMessaggio.completo, testo, null, emptyList(), adesso())
+
+    fun risposta(testo: String, evidenza: String? = null, fonti: List<Fonte> = emptyList(), stato: StatoMessaggio = StatoMessaggio.completo) =
+        Messaggio(backend.nuovoId(), AutoreMessaggio.foresta, stato, testo, evidenza, fonti, adesso())
+
+    internal fun esegui(r: RecordedRequest, percorso: List<String>): MockResponse {
+        val chiave = r.headers["Idempotency-Key"]
+        if (percorso.size == 1) {
+            if (r.method == "GET") return elenca(r)
+            check(CHIAVE.matches(chiave.orEmpty())) { "Chiave non valida" }
+            val nuova = risposte[chiave]?.let { (_, id) -> tutte.single { it.conversazione.id == id } }
+                ?: aggiungi("").also { risposte[chiave!!] = Triple("", it.conversazione.id, emptyList()) }
+            return json(Conversazione.serializer(), nuova.conversazione.copy(titolo = null), 201)
+        }
+        val tenuta = tutte.find { it.conversazione.id == percorso[1] && it.autoreId == backend.io.membroId } ?: throw Rifiuto(404, "non_trovato")
+        return when {
+            percorso.size == 3 -> chiedi(tenuta, chiave!!, FormatoJson.decodeFromString(NuovoMessaggio.serializer(), r.body!!.utf8()).testo)
+            r.method == "DELETE" -> {
+                tutte -= tenuta
+                MockResponse.Builder().code(204).build()
+            }
+            else -> leggi(tenuta, r)
+        }
+    }
+
+    private fun elenca(r: RecordedRequest): MockResponse {
+        val mie = tutte.filter { it.autoreId == backend.io.membroId && it.messaggi.isNotEmpty() }.map { it.conversazione }.sortedByDescending { it.aggiornataIl }
+        val (pagina, cursore) = mie.pagina(r)
+        return json(PaginaConversazioni.serializer(), PaginaConversazioni(pagina, cursore))
+    }
+
+    private fun leggi(tenuta: Tenuta, r: RecordedRequest): MockResponse {
+        val ultima = tenuta.messaggi.lastOrNull()
+        val messaggi = if (inCorsoPer > 0 && ultima?.autore == AutoreMessaggio.foresta) {
+            inCorsoPer--
+            tenuta.messaggi.dropLast(1) + ultima.copy(stato = StatoMessaggio.in_corso, testo = "", evidenza = null, fonti = emptyList(), codiceErrore = null)
+        } else {
+            tenuta.messaggi
+        }
+        val (pagina, cursore) = messaggi.asReversed().pagina(r)
+        return json(ConversazioneConMessaggi.serializer(), ConversazioneConMessaggi(tenuta.conversazione, pagina, cursore))
+    }
+
+    private fun <T> List<T>.pagina(r: RecordedRequest): Pair<List<T>, String?> {
+        val da = r.url.queryParameter("cursore")?.toInt() ?: 0
+        val fino = da + (r.url.queryParameter("limite")?.toInt() ?: 30)
+        return drop(da).take(fino - da) to fino.toString().takeIf { fino < size }
+    }
+
+    private fun chiedi(tenuta: Tenuta, chiave: String, testo: String): MockResponse {
+        check(CHIAVE.matches(chiave) && testo.length in 1..2_000) { "Domanda non valida" }
+        risposte[chiave]?.let { (prima, _, eventi) ->
+            if (prima != testo) throw Rifiuto(409, "chiave_riutilizzata")
+            if (inCorsoPer > 0) {
+                inCorsoPer--
+                throw Rifiuto(409, "risposta_in_corso")
+            }
+            return flusso(eventi.filter { it.startsWith("event: inizio") || it.startsWith("event: fonte") || it.startsWith("event: fine") || it.startsWith("event: errore") })
+        }
+        if (tenuta.messaggi.lastOrNull()?.stato == StatoMessaggio.in_corso) throw Rifiuto(409, "risposta_in_corso")
+        rifiuti.removeFirstOrNull()?.let { (stato, codice) -> throw Rifiuto(stato, codice) }
+        val r = risponde(testo)
+        // Il server salva il testo ripulito: senza caratteri invisibili e con gli accenti uniti.
+        val domanda = domanda(Normalizer.normalize(testo.replace("\u200B", ""), Normalizer.Form.NFC))
+        val risposta = risposta(r.pezzi.joinToString(""), r.evidenza, r.fonti, if (r.errore == null) StatoMessaggio.completo else StatoMessaggio.errore)
+            .copy(codiceErrore = r.errore?.let(CodiceErrore::valueOf))
+        tenuta.messaggi += listOf(domanda, risposta)
+        tutte[tutte.indexOf(tenuta)] = Tenuta(
+            tenuta.conversazione.copy(titolo = tenuta.conversazione.titolo?.ifEmpty { null } ?: testo.take(80), aggiornataIl = adesso()),
+            tenuta.autoreId,
+            tenuta.messaggi,
+        )
+        val eventi = listOf(evento("inizio", """{"domandaId":"${domanda.id}","rispostaId":"${risposta.id}"}"""), ": vivo\n\n") +
+            r.strumenti.map { evento("strumento", """{"strumento":"$it"}""") } +
+            r.pezzi.map { evento("testo", """{"testo":${FormatoJson.encodeToString(it)}}""") } +
+            r.fonti.map { evento("fonte", """{"fonte":${FormatoJson.encodeToString(Fonte.serializer(), it)}}""") } +
+            if (r.errore == null) {
+                evento("fine", """{"messaggio":${FormatoJson.encodeToString(Messaggio.serializer(), risposta)}}""")
+            } else {
+                evento("errore", """{"codice":"${r.errore}"}""")
+            }
+        risposte[chiave] = Triple(testo, tenuta.conversazione.id, eventi)
+        return flusso(eventi)
+    }
+
+    private fun evento(nome: String, dati: String) = "event: $nome\ndata: $dati\n\n"
+
+    private fun flusso(eventi: List<String>): MockResponse {
+        val risposta = MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
+        cadeDopo?.let { quanti ->
+            cadeDopo = null
+            val arrivati = eventi.take(quanti).joinToString("").encodeToByteArray()
+            return risposta.body(object : MockResponseBody {
+                override val contentLength = arrivati.size + 1L // L'ultimo byte non arriverà.
+                override fun writeTo(sink: BufferedSink) {
+                    sink.write(arrivati).flush()
+                }
+            }).onResponseEnd(SocketEffect.CloseSocket()).build()
+        }
+        val attesa = cancello
+        return risposta.body(object : MockResponseBody {
+            override val contentLength = -1L
+            override fun writeTo(sink: BufferedSink) {
+                eventi.forEachIndexed { indice, evento ->
+                    if (indice == eventi.lastIndex) attesa.await()
+                    sink.writeUtf8(evento).flush()
+                }
+            }
+        }).build()
+    }
+
+    private fun adesso(): OffsetDateTime = OffsetDateTime.now(ZoneOffset.UTC)
+
+    private fun <T> json(tipo: KSerializer<T>, valore: T, stato: Int = 200) = MockResponse.Builder().code(stato)
+        .addHeader("Content-Type", "application/json").body(FormatoJson.encodeToString(tipo, valore)).build()
+
+    private companion object {
+        val CHIAVE = Regex("^[A-Za-z0-9_-]{16,64}$")
+    }
+}
+
+/** Nessuno ascolta davvero: l'esito lo decide la prova. */
+class VoceFinta(var presente: Boolean = true) : RiconoscimentoVocale {
+    override fun disponibile() = presente
+    override fun richiesta() = Intent("app.foresta.prova.VOCE")
+}

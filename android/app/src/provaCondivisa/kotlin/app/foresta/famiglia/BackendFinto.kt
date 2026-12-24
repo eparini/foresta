@@ -75,6 +75,10 @@ class BackendFinto : AutoCloseable {
     var conteggi: Conteggi? = null
     val contenuti = ContenutiFinti(this)
     val caricamenti = CaricamentiFinti(this)
+    val chat = ChatFinta(this)
+
+    /** Le attese della chat, che qui non aspettano. */
+    val pause = CopyOnWriteArrayList<Long>()
 
     /** Ciò che risponde l'archivio dei file. */
     var file: () -> MockResponse = { MockResponse.Builder().body("contenuto inventato").build() }
@@ -184,6 +188,7 @@ class BackendFinto : AutoCloseable {
         letture.countDown()
         modifiche.countDown()
         archivio.countDown()
+        chat.cancello.countDown()
         server.close()
     }
 
@@ -195,6 +200,7 @@ class BackendFinto : AutoCloseable {
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).build(),
+        pausa = { pause += it },
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -289,6 +295,7 @@ class BackendFinto : AutoCloseable {
         }
         if (chiamata == "GET io") return json(Io.serializer(), io)
         if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
+        if (percorso[0] == "conversazioni") return chat.esegui(r, percorso)
         r.headers["Idempotency-Key"]?.let { chiave ->
             guasti.removeFirstOrNull()?.let { return problema(it, "errore_interno") }
             val corpo = r.body?.utf8().orEmpty()

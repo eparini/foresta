@@ -17,6 +17,9 @@ import app.foresta.dati.Turno
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
 import app.foresta.famiglia.caricamento.AvvisoScanner
+import app.foresta.famiglia.chat.AvvisoVoce
+import app.foresta.famiglia.chat.RiconoscimentoVocale
+import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.ScannerDocumenti
@@ -27,6 +30,8 @@ import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.visore.ApriPagine
+import app.foresta.famiglia.visore.ApriSulTelefono
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +43,8 @@ import kotlinx.coroutines.launch
 sealed interface Verso {
     data object Aggiungi : Verso
 
-    /** Vale solo per chi l'ha chiesto. */
-    class Contenuto(val mio: Turno, val id: String) : Verso
+    /** Vale solo per chi l'ha chiesto. [pagina] come in `RottaContenuto`. */
+    class Contenuto(val mio: Turno, val id: String, val pagina: Int? = null) : Verso
 
     companion object {
         /** Non porta dati: chiunque può aprire l'app con questa azione. */
@@ -58,6 +63,8 @@ class Dipendenze(
     cifra: Cifra = cifraCaricamenti(),
     pianifica: (Boolean) -> Unit = { subito -> pianificaCaricamenti(contesto, subito) },
     val scanner: ScannerDocumenti = ScannerGoogle(contesto),
+    val voce: RiconoscimentoVocale = VoceDelTelefono(contesto, contesto.getString(R.string.voce_invito)),
+    val pagine: ApriPagine = ApriSulTelefono(contesto),
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
 ) {
@@ -68,6 +75,7 @@ class Dipendenze(
     /** Le copie non finiscono nei backup né su un altro telefono (SPEC 11). */
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, connesso = connesso, cifra = cifra, pianifica = pianifica)
     val avvisoScanner = AvvisoScanner(contesto)
+    val avvisoVoce = AvvisoVoce(contesto)
     val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, orologioLocale)
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val verso = MutableStateFlow<Verso?>(null)
@@ -106,6 +114,8 @@ interface ConDipendenze {
 class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
     override fun onCreate() {
         super.onCreate()
+        // Sono i processi che leggono PDF e foto: qui non deve partire nient'altro.
+        if (getProcessName() != packageName) return
         // Se Android ha chiuso l'app con lo scanner davanti, al rientro ricrea per prima l'activity di
         // ML Kit, che senza questo lancia. Prima di Continua lo scanner non può essere davanti.
         if (AvvisoScanner(this).lettoDaQualcuno()) avviaMlKit(this)

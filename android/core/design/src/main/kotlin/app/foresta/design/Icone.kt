@@ -16,8 +16,8 @@ private fun piena(nome: String, misura: Int, tracciato: String) =
         .addPath(addPathNodes(tracciato), pathFillType = PathFillType.EvenOdd, fill = Inchiostro)
         .build()
 
-private fun linea(nome: String, tracciato: String, spessore: Float = 2f) =
-    ImageVector.Builder(nome, 24.dp, 24.dp, 24f, 24f)
+private fun linea(nome: String, tracciato: String, spessore: Float = 2f, misura: Int = 24, riquadro: Float = 24f) =
+    ImageVector.Builder(nome, misura.dp, misura.dp, riquadro, riquadro)
         .addPath(
             addPathNodes(tracciato),
             stroke = Inchiostro,
@@ -45,6 +45,18 @@ object Icone {
     val cerca = linea("cerca", "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M16 16l4.5 4.5", 2.2f)
     val voce = linea("voce", "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3")
     val spunta = linea("spunta", "M5 12.5l4.5 4.5L19 7.5", 2.6f)
+    val riduci = linea("riduci", "M5 12h14", 2.6f)
+    val invia = linea("invia", "M12 19V5M6 11l6-6 6 6", 2.4f)
+    val cronologia = linea("cronologia", "M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4.5v4h4M12 8v4.5l3 2")
+
+    /** Il primo comando di `Aggiungi`, senza fondo: 52 dp. */
+    val scansiona = linea(
+        "scansiona",
+        "M4 10V6a2 2 0 0 1 2-2h4M18 4h4a2 2 0 0 1 2 2v4M24 18v4a2 2 0 0 1-2 2h-4M10 24H6a2 2 0 0 1-2-2v-4M6 14h16",
+        2.6f,
+        misura = 52,
+        riquadro = 28f,
+    )
 }
 
 /** Icone su fondo colorato: DESIGN.md, sezione 5. Una nuova area usa [ALTRO]. */

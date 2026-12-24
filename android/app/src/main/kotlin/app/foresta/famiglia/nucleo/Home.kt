@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ import app.foresta.dati.Lettura
 import app.foresta.design.Colori
 import app.foresta.design.componenti.Avatar
 import app.foresta.design.componenti.Azione
+import app.foresta.design.componenti.CampoChat
 import app.foresta.design.componenti.FasciaHome
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StatoVuoto
@@ -70,6 +73,9 @@ class VersoHome(
     val correggi: (String) -> Unit,
     val daVerificare: () -> Unit,
     val archivio: () -> Unit,
+    val chiedi: () -> Unit,
+    /** Nullo se il telefono non sa ascoltare. */
+    val parla: (() -> Unit)?,
 )
 
 @Composable
@@ -83,8 +89,8 @@ fun Home(verifica: VerificaModello, incerti: ElencoModello, ultimi: ElencoModell
 }
 
 /**
- * La home della fase 1 (SPEC 16): contenuti da verificare e ultimi arrivi. Il briefing, che si apre
- * anche senza rete, e la chat arrivano con le loro fasi.
+ * Contenuti da verificare, ultimi arrivi e il campo della chat, sempre in basso. Il briefing, che si
+ * apre anche senza rete, arriva con la sua fase.
  */
 @Composable
 fun HomeContenuto(
@@ -159,6 +165,7 @@ fun HomeContenuto(
                 }) { voce -> RigaContenuto(voce, famiglia, { vai.contenuto(voce.id) }) }
                 if (arrivi.cursore != null) blocco("tutto") { AzioneTesto(stringResource(R.string.vedi_archivio), vai.archivio) }
             }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CampoChat(stringResource(R.string.chat_titolo), vai.chiedi, vai.parla) }
         }
     }
 }

@@ -82,6 +82,10 @@ import app.foresta.famiglia.contenuti.Correggi
 import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
+import app.foresta.famiglia.chat.Chat
+import app.foresta.famiglia.chat.ChatModello
+import app.foresta.famiglia.chat.Cronologia
+import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
@@ -100,6 +104,8 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.visore.Visore
+import app.foresta.famiglia.visore.VisoreModello
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -261,8 +267,12 @@ internal data class RottaSezione(
     }
 }
 
+/** [pagina] da 1, se si arriva da una fonte che la dice (F-CHA-02). */
 @Serializable
-internal data class RottaContenuto(val id: String)
+internal data class RottaContenuto(val id: String, val pagina: Int? = null)
+
+@Serializable
+internal data class RottaVisore(val id: String, val pagina: Int? = null)
 
 @Serializable
 internal data class RottaCorreggi(val id: String)
@@ -275,6 +285,13 @@ internal data class RottaNota(val incolla: Boolean = false)
 
 @Serializable
 internal data object RottaCestino
+
+/** @property parla dal pulsante della voce: si comincia ascoltando. */
+@Serializable
+internal data class RottaChat(val parla: Boolean = false)
+
+@Serializable
+internal data object RottaCronologia
 
 private const val DURATA = 200
 
@@ -292,9 +309,10 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     // Due tocchi veloci non devono togliere anche la home né aprire due volte la stessa schermata.
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
     fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
-    fun apriContenuto(id: String) = apri(RottaContenuto(id))
+    fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
+    val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
 
     val verso by dipendenze.verso.collectAsStateWithLifecycle()
     LaunchedEffect(verso, voce == null) {
@@ -303,7 +321,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         dipendenze.verso.value = null
         when (dove) {
             is Verso.Aggiungi -> apri(RottaAggiungi)
-            is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id)
+            is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id, dove.pagina)
         }
     }
 
@@ -328,6 +346,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
                         archivio = { apri(RottaArchivio) },
+                        chiedi = { apri(RottaChat()) },
+                        parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
                 )
             }
@@ -368,7 +388,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                 )
             }
             composable<RottaContenuto> { voce ->
-                val id = voce.toRoute<RottaContenuto>().id
+                val (id, pagina) = voce.toRoute<RottaContenuto>()
                 Dettaglio(
                     viewModel { DettaglioModello(foresta, dipendenze.operazioni, dipendenze.file, id) },
                     lettura,
@@ -376,6 +396,16 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     correggi = { apri(RottaCorreggi(id)) },
                     passa = contesto::passa,
                     condividiTesto = contesto::condividi,
+                    subito = pagina != null,
+                    mostra = { apri(RottaVisore(id, pagina)) },
+                )
+            }
+            composable<RottaVisore> { voce ->
+                val (id, pagina) = voce.toRoute<RottaVisore>()
+                Visore(
+                    viewModel { VisoreModello(foresta, dipendenze.operazioni, dipendenze.file, dipendenze.pagine, id, pagina) },
+                    indietro,
+                    contesto::passa,
                 )
             }
             composable<RottaCorreggi> { voce ->
@@ -396,6 +426,21 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             }
             composable<RottaNota> { voce ->
                 ScriviNota(nota, lettura, voce.toRoute<RottaNota>().incolla, indietro)
+            }
+            composable<RottaChat> { voce ->
+                Chat(
+                    chat,
+                    dipendenze.voce,
+                    dipendenze.avvisoVoce,
+                    lettura,
+                    voce.toRoute<RottaChat>().parla,
+                    indietro,
+                    cronologia = { apri(RottaCronologia) },
+                    fonte = ::apriContenuto,
+                )
+            }
+            composable<RottaCronologia> {
+                Cronologia(viewModel { CronologiaModello(foresta, dipendenze.operazioni) }, chat, indietro)
             }
             composable<RottaCestino> {
                 Cestino(

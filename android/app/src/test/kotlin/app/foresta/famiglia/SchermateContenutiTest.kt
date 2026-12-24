@@ -175,7 +175,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Composable
     private fun CasaCon(incerti: StatoElenco, arrivi: StatoElenco, risposto: ContenutoSintesi? = null, azione: StatoAzione = fermo) =
-        HomeContenuto(lettura, incerti, arrivi, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {})
+        HomeContenuto(lettura, incerti, arrivi, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {})
 
     @Test
     fun `F-CAT-03 Home con la domanda e gli ultimi arrivi`() {

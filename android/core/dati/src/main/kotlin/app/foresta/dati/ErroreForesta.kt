@@ -41,6 +41,9 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
         }
 }
 
+/** L'errore che ha lasciato l'esito incerto, o questo. */
+val ErroreForesta.radice: ErroreForesta get() = if (this is ErroreForesta.EsitoIncerto) cause as? ErroreForesta ?: this else this
+
 // OkHttp lascia passare dagli intercettori solo le IOException.
 internal class SessioneFinitaIO : IOException()
 

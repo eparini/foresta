@@ -3,6 +3,9 @@ package app.foresta.design
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -26,6 +29,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.foresta.design.componenti.Azione
+import app.foresta.design.componenti.CampoChat
+import app.foresta.design.componenti.DomandaChat
 import app.foresta.design.componenti.Filtri
 import app.foresta.design.componenti.PannelloDecisione
 import org.junit.Assert.assertTrue
@@ -120,6 +125,23 @@ class CatalogoTest(private val scala: Float) {
         val campo = compose.onNode(hasText("Soprannomi") and hasSetTextAction())
         campo.assert(hasText("Giuli, la piccola")).performScrollTo().performTextInput("Giu")
         compose.onNodeWithText("Giuli, la piccola", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `senza riconoscimento vocale il campo della chat non ha il microfono`() { // F-CHA-07
+        var parla by mutableStateOf<(() -> Unit)?>(null)
+        compose.setContent { TemaForesta { CampoChat("Chiedi a Foresta", {}, parla) } }
+        compose.onNodeWithText("Chiedi a Foresta").assert(hasClickAction())
+        compose.onNodeWithContentDescription("Parla").assertDoesNotExist()
+        parla = {}
+        compose.onNodeWithContentDescription("Parla").assert(hasClickAction())
+    }
+
+    @Test
+    fun `una domanda lunga va a capo a 280 dp`() { // DESIGN, Chat
+        compose.setContent { TemaForesta { DomandaChat("Quanto ho speso di bollo auto, in tutto, negli ultimi tre anni?") } }
+        val largo = compose.onNodeWithText("Quanto ho speso", substring = true).fetchSemanticsNode().boundsInRoot.width
+        assertTrue("$largo", largo <= with(compose.density) { 280.dp.toPx() })
     }
 
     @Test

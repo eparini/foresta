@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import app.foresta.dati.nuovoUlid
 import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.IconaVoce
+import app.foresta.design.Icone
 import app.foresta.design.Stili
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.IconaSuFondo
@@ -425,7 +427,7 @@ fun AggiungiContenuto(
     }
 }
 
-/** DESIGN, `Aggiungi`: il primo comando, 92 dp su `sole`. L'icona disegnata per lo scanner manca ancora in `core:design`. */
+/** DESIGN, `Aggiungi`: il primo comando, 92 dp su `sole`. */
 @Composable
 private fun RiquadroScanner(apro: Boolean, premi: () -> Unit) = Row(
     Modifier
@@ -438,7 +440,7 @@ private fun RiquadroScanner(apro: Boolean, premi: () -> Unit) = Row(
     horizontalArrangement = Arrangement.spacedBy(16.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    IconaSuFondo(IconaVoce.DOCUMENTO)
+    Icon(Icone.scansiona, null, tint = Colori.bosco)
     Column(Modifier.weight(1f)) {
         Text(stringResource(R.string.scansiona), style = Stili.titoloDecisione)
         Text(

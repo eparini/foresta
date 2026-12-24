@@ -1,5 +1,6 @@
 package app.foresta.dati
 
+import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
@@ -11,6 +12,7 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.TipoDocumento
 import java.net.URI
 import java.time.DateTimeException
@@ -80,6 +82,15 @@ val FormatoJson = Json {
             DaTesto("ErroreElaborazione", ErroreElaborazione::value) {
                 ErroreElaborazione.decode(it) ?: ErroreElaborazione.sconosciuto
             },
+        )
+        // Ciò che non si riconosce non deve passare per una domanda della persona.
+        contextual(
+            AutoreMessaggio::class,
+            DaTesto("AutoreMessaggio", AutoreMessaggio::value) { AutoreMessaggio.decode(it) ?: AutoreMessaggio.foresta },
+        )
+        contextual(
+            StatoMessaggio::class,
+            DaTesto("StatoMessaggio", StatoMessaggio::value) { StatoMessaggio.decode(it) ?: StatoMessaggio.completo },
         )
         // `Contenuto.file` è annullabile e descritto con `allOf`: il generatore lo dichiara `Any?`.
         // È l'unico campo con quel tipo; si legge con `Contenuto.documento`.

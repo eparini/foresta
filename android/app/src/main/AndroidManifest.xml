@@ -11,6 +11,13 @@
     <!-- F-ACQ-10: lo sblocco prima di aprire un contenuto dal pannello di condivisione. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- F-CHA-07: per sapere se c'è chi ascolta. Il microfono lo usa quell'app, non Foresta. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!-- Backup disattivato: SPEC 11. -->
     <application
         android:name=".ForestaApp"
@@ -55,6 +62,16 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- F-CHA-02: legge PDF e foto, che possono essere ostili, senza permessi, rete né file dell'app. -->
+        <service
+            android:name=".visore.LettoreServizio"
+            android:exported="false"
+            android:isolatedProcess="true" />
+        <!-- Le foto HEIC non si possono leggere da un processo isolato: qui basta che sia un altro. -->
+        <service
+            android:name=".visore.LettoreHeic"
+            android:exported="false"
+            android:process=":heic" />
         <!-- WorkManager lo configura ForestaApp, che dà ai lavori la coda dei caricamenti. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
