@@ -19,12 +19,15 @@ public enum ErroreElaborazione
     FileIlleggibile, FileProtetto, FileNonCorrispondente, ServizioNonDisponibile, Sconosciuto,
 }
 
-public sealed record Contenuto
+public sealed record Contenuto : IDocumento
 {
     public static readonly TimeSpan PermanenzaCestino = TimeSpan.FromDays(30);
 
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
+
+    /// <summary>Lo distingue dagli altri documenti del contenitore `contenuti`.</summary>
+    public string Tipo { get; init; } = "contenuto";
     public int SchemaVersione { get; init; } = 1;
     public required Categoria Categoria { get; init; }
     public required Origine Origine { get; init; }
@@ -143,6 +146,41 @@ public sealed record Contenuto
         DomandaVerifica = domande.Count == 0 ? null : domande[0],
         AltreDomande = [.. domande.Skip(1)],
     };
+}
+
+/// <summary>
+/// Prende il posto di un contenuto cancellato in modo definitivo, con lo stesso identificativo. Il
+/// contenuto sparisce subito; il job cancella i file e poi questo promemoria.
+/// </summary>
+public sealed record CancellazioneContenuto : IDocumento
+{
+    /// <summary>
+    /// Supera la durata di un URL di scrittura e di un'elaborazione in corso: nessuno può più
+    /// aggiungere file alla cartella dopo che è stata svuotata.
+    /// </summary>
+    public static readonly TimeSpan Attesa = TimeSpan.FromHours(1);
+
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "cancellazione";
+    public int SchemaVersione { get; init; } = 1;
+    public required DateTimeOffset CancellatoIl { get; init; }
+}
+
+/// <summary>
+/// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello
+/// stesso file entrano in conflitto e la seconda trova la prima (F-ACQ-10).
+/// </summary>
+public sealed record ImprontaFile : IDocumento
+{
+    /// <summary>Lo SHA-256.</summary>
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "impronta";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>TTL di Cosmos DB, in secondi: serve solo mentre due richieste si sovrappongono.</summary>
+    public int Ttl { get; init; } = 60 * 60;
 }
 
 public sealed record DatiEstratti

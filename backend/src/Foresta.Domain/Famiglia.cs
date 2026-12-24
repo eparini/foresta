@@ -33,6 +33,9 @@ public sealed record Membro : IDocumento
     /// <summary>Un membro rimosso resta salvato: serve il nome di chi ha aggiunto i contenuti.</summary>
     public DateTimeOffset? RimossoIl { get; init; }
 
+    /// <summary>Per un membro rimosso: se non aveva un account, i contenuti perdono la sua etichetta (F-IMP-05).</summary>
+    public bool AvevaAccount { get; init; }
+
     /// <summary>F-NUC-07: identificativo ed etichette restano gli stessi.</summary>
     public Membro CollegaAccount(string utenteId) =>
         UtenteId is null && RimossoIl is null
@@ -70,7 +73,7 @@ public static class RegoleMembri
         }
 
         RichiediAltroAmministratore(membri, membro);
-        return membro with { RimossoIl = adesso, UtenteId = null, Ruolo = null, FotoVersione = null };
+        return membro with { RimossoIl = adesso, AvevaAccount = membro.UtenteId is not null, UtenteId = null, Ruolo = null, FotoVersione = null };
     }
 
     private static void RichiediAltroAmministratore(IEnumerable<Membro> membri, Membro membro)
