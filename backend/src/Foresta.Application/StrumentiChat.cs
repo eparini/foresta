@@ -162,8 +162,8 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
     }
 
     /// <summary>
-    /// Una pagina troppo lunga per una lettura. I tagli sono sempre gli stessi e mai dentro un numero: "1.284,00 €"
-    /// spezzato farebbe sembrare scritto anche "284,00 €" (F-CHA-02).
+    /// Una pagina troppo lunga per una lettura. I tagli sono sempre gli stessi e, finché si può, mai dentro un numero:
+    /// "1.284,00 €" spezzato farebbe sembrare scritto anche "284,00 €" (F-CHA-02).
     /// </summary>
     public static IEnumerable<string> Parti(string testo, int massimo)
     {
@@ -178,27 +178,53 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         yield return testo[inizio..];
     }
 
-    /// <summary>Dopo un a capo, o almeno dopo uno spazio, nella seconda metà. Se no dove capita.</summary>
+    /// <summary>
+    /// Nella seconda metà: dopo un a capo, o dopo uno spazio, o tra due lettere, ma non dove ci sono cifre da entrambe
+    /// le parti. Solo se non c'è altro, come in una tabella di soli numeri, dopo un a capo o uno spazio qualsiasi.
+    /// </summary>
     private static int Taglio(string testo, int inizio, int limite)
     {
+        Func<int, bool>[] regole =
+        [
+            i => testo[i - 1] == '\n' && !TraCifre(testo, i),
+            i => char.IsWhiteSpace(testo[i - 1]) && !TraCifre(testo, i),
+            i => !char.IsHighSurrogate(testo[i - 1]) && !TraCifre(testo, i),
+            i => testo[i - 1] == '\n',
+            i => char.IsWhiteSpace(testo[i - 1]),
+        ];
         var minimo = inizio + ((limite - inizio) / 2);
-        for (var i = limite; i > minimo; i--)
+        foreach (var regola in regole)
         {
-            if (testo[i - 1] == '\n')
+            for (var i = limite; i > minimo; i--)
             {
-                return i;
-            }
-        }
-
-        for (var i = limite; i > minimo; i--)
-        {
-            if (char.IsWhiteSpace(testo[i - 1]) && !(i - 2 >= inizio && char.IsDigit(testo[i - 2]) && char.IsDigit(testo[i])))
-            {
-                return i;
+                if (regola(i))
+                {
+                    return i;
+                }
             }
         }
 
         return !char.IsHighSurrogate(testo[limite - 1]) ? limite : limite - 1 > inizio ? limite - 1 : limite + 1;
+    }
+
+    /// <summary>Anche con spazi, a capo o segni in mezzo, come in "1. 284,00".</summary>
+    private static bool TraCifre(string testo, int taglio)
+    {
+        const int Lontano = 20;
+        var (prima, dopo) = (taglio - 1, taglio);
+        while (prima > 0 && taglio - prima < Lontano && Separatore(testo[prima]))
+        {
+            prima--;
+        }
+
+        while (dopo < testo.Length - 1 && dopo - taglio < Lontano && Separatore(testo[dopo]))
+        {
+            dopo++;
+        }
+
+        return char.IsDigit(testo[prima]) && char.IsDigit(testo[dopo]);
+
+        static bool Separatore(char c) => char.IsWhiteSpace(c) || c is '.' or ',' or '\'' or '’' or '/' or '-' or ':';
     }
 
     private static object Scheda(Contenuto contenuto, AnagrafeChat anagrafe) => new
