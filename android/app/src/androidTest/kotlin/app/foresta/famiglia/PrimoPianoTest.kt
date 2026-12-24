@@ -68,7 +68,7 @@ class PrimoPianoTest {
     }
 
     private fun finche(motivo: String, condizione: () -> Boolean) {
-        val limite = System.nanoTime() + 30_000_000_000
+        val limite = System.nanoTime() + LIMITE * 1_000_000
         while (!condizione()) {
             check(System.nanoTime() < limite) { "Non è successo: $motivo. Notifiche: ${avvisi()}" }
             Thread.sleep(50)

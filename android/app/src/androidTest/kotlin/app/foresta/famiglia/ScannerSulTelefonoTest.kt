@@ -55,7 +55,7 @@ class ScannerSulTelefonoTest {
     private fun premi(tasto: String) = strumenti.uiAutomation.executeShellCommand("input keyevent $tasto").close()
 
     private fun finche(motivo: String, condizione: () -> Boolean) {
-        val limite = System.nanoTime() + 30_000_000_000
+        val limite = System.nanoTime() + LIMITE * 1_000_000
         while (!condizione()) {
             check(System.nanoTime() < limite) { "Non è successo: $motivo" }
             compose.waitForIdle() // Gli effetti delle schermate avanzano solo da qui.
@@ -90,7 +90,7 @@ class ScannerSulTelefonoTest {
     }
 
     private fun arriva() {
-        premi("KEYCODE_ENTER")
+        app.sendBroadcast(Intent("com.example.altra.FINISCI").setPackage("${app.packageName}.test"))
         finche("in coda") { coda() == 1 }
         finche("PDF spostato") { File(app.cacheDir, "mlkit_docscan_ui_client").list().orEmpty().isEmpty() }
     }

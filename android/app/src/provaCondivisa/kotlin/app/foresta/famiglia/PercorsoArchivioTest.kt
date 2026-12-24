@@ -121,14 +121,14 @@ class PercorsoArchivioTest {
     }
 
     private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes().size
-    private fun aspetta(cerca: SemanticsMatcher) = compose.waitUntil(10_000) { quanti(cerca) > 0 }
+    private fun aspetta(cerca: SemanticsMatcher) = compose.waitUntil(LIMITE) { quanti(cerca) > 0 }
     private fun aspetta(testo: String) = aspetta(hasText(testo))
-    private fun sparisce(testo: String) = compose.waitUntil(10_000) { quanti(hasText(testo)) == 0 }
+    private fun sparisce(testo: String) = compose.waitUntil(LIMITE) { quanti(hasText(testo)) == 0 }
 
     /** Porta in vista, anche dentro un elenco che compone solo ciò che si vede. */
     private fun cerca(testo: String) {
         aspetta(hasScrollToNodeAction() or hasText(testo))
-        compose.waitUntil(10_000) {
+        compose.waitUntil(LIMITE) {
             if (quanti(hasText(testo)) == 0 && quanti(hasScrollToNodeAction()) > 0) {
                 // Finché l'elenco non è arrivato non c'è nulla da raggiungere.
                 val _ = runCatching { compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(testo)) }
@@ -140,7 +140,7 @@ class PercorsoArchivioTest {
     private fun tocca(testo: String) {
         cerca(testo)
         val nodo = compose.onAllNodes(hasText(testo) and hasClickAction() and isEnabled())
-        compose.waitUntil(10_000) { nodo.fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(LIMITE) { nodo.fetchSemanticsNodes().isNotEmpty() }
         val _ = runCatching { nodo[0].performScrollTo() } // Fallisce se non c'è nulla da scorrere.
         nodo[0].performClick()
     }
@@ -216,7 +216,7 @@ class PercorsoArchivioTest {
         val id = backend.contenuti.tutti.single { it.titolo == "Bolletta della luce" }.id
         fun verso(mio: Turno) {
             dipendenze.verso.value = Verso.Contenuto(mio, id)
-            compose.waitUntil(10_000) { dipendenze.verso.value == null }
+            compose.waitUntil(LIMITE) { dipendenze.verso.value == null }
             compose.waitForIdle()
         }
         verso(backend.foresta(DepositoFinto(null)).turno) // Di chi c'era prima.
@@ -244,8 +244,13 @@ class PercorsoArchivioTest {
         assertEquals(Origine.scritta, creata.origine)
         assertEquals(setOf(giulia.id), creata.personeIds)
 
-        compose.runOnUiThread {
-            compose.activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
+        // Android dà gli appunti solo alla finestra attiva, e una sua finestra può passarci davanti per un momento.
+        val appunti = compose.activity.getSystemService(ClipboardManager::class.java)
+        compose.waitUntil(LIMITE) {
+            compose.runOnUiThread {
+                appunti.setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
+                compose.activity.hasWindowFocus() && appunti.primaryClip != null
+            }
         }
         tocca("Incolla")
         aspetta(hasText("Codice del cancello: inventato", substring = true))
@@ -253,7 +258,7 @@ class PercorsoArchivioTest {
         sparisce("Salva la nota")
         assertEquals("Codice del cancello: inventato", backend.contenuti.tutti.last().testo)
         assertEquals(Origine.incolla, backend.contenuti.tutti.last().origine)
-        compose.waitUntil(10_000) { bozze.scritte.isEmpty() }
+        compose.waitUntil(LIMITE) { bozze.scritte.isEmpty() }
     }
 
     @Test
@@ -263,12 +268,12 @@ class PercorsoArchivioTest {
         premi("Aggiungi")
         tocca("Scrivi nota")
         scrivi("Testo", "Segreto di Ema")
-        compose.waitUntil(10_000) { bozze.scritte.isNotEmpty() }
+        compose.waitUntil(LIMITE) { bozze.scritte.isNotEmpty() }
         val lente = CountDownLatch(1)
         bozze.lente = lente
         val iniziate = bozze.iniziate.get()
         tocca("Salva la nota")
-        compose.waitUntil(10_000) { bozze.iniziate.get() > iniziate }
+        compose.waitUntil(LIMITE) { bozze.iniziate.get() > iniziate }
 
         dipendenze.operazioni.ambito.launch { dipendenze.foresta.esci(dipendenze.foresta.turno) }
         aspetta("Accedi con Google")
@@ -309,7 +314,7 @@ class PercorsoArchivioTest {
         backend.modifiche = lente
         tocca("Salva")
         // Mentre parte non si cambia nulla: ciò che si vede è ciò che arriva.
-        compose.waitUntil(10_000) { backend.inAttesa > 0 && quanti(hasSetTextAction()) == 0 }
+        compose.waitUntil(LIMITE) { backend.inAttesa > 0 && quanti(hasSetTextAction()) == 0 }
         compose.onNodeWithText("Va bene così").assertIsNotEnabled()
         fotografa("A-CorreggiBloccata")
         lente.countDown()
