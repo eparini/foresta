@@ -613,7 +613,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - `famigliaId` e `membroId` li inserisce il server dalla sessione. Il modello non può indicarli.
 - Massimo 8 chiamate a strumenti per turno e tetto di token configurabile.
 - Le citazioni sono identificativi restituiti dagli strumenti. Il server scarta quelle inventate.
-- Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che ne derivano; se il contenuto è ripristinato, rientrano (F-ELI-03).
+- Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che possono derivarne. Le interazioni nate dopo l'eliminazione restano; se il contenuto è ripristinato, rientrano tutte (F-ELI-03).
 
 ### 8.6 Difesa da istruzioni nei documenti
 
