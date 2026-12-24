@@ -703,10 +703,17 @@ public class ChatTest
     {
         await using var scena = await Prepara();
         var conversazione = await Apri(scena.Anna);
-        var via = new TaskCompletionSource();
-        scena.Ambiente.Chat.Durante = (numero, _) => numero == 1 ? via.Task : Task.CompletedTask;
+        var (partita, via) = (new TaskCompletionSource(), new TaskCompletionSource());
+        scena.Ambiente.Chat.Durante = (numero, _) =>
+        {
+            partita.TrySetResult();
+            return numero == 1 ? via.Task : Task.CompletedTask;
+        };
         var chiave = Persona.NuovaChiave();
         using var persa = await Invia(scena.Anna, conversazione, "Domanda persa", chiave);
+
+        // Se scadesse prima di chiamare il modello, la prima chiamata sarebbe quella della domanda nuova.
+        await partita.Task;
 
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(2));
         await Rifiutata(scena.Anna, conversazione, HttpStatusCode.Conflict, "risposta_in_corso");
