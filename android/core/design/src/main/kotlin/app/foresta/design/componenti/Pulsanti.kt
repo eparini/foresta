@@ -110,7 +110,7 @@ fun PulsanteIcona(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Filtri(voci: List<String>, scelta: Int, scegli: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Filtri(voci: List<String>, scelta: Int, scegli: (Int) -> Unit, modifier: Modifier = Modifier, abilitati: Boolean = true) {
     FlowRow(
         modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -123,7 +123,7 @@ fun Filtri(voci: List<String>, scelta: Int, scegli: (Int) -> Unit, modifier: Mod
                     .minimumInteractiveComponentSize()
                     .clip(Pillola)
                     .background(if (attiva) Colori.bosco else Colori.carta)
-                    .selectable(attiva, role = Role.RadioButton) { scegli(indice) }
+                    .selectable(attiva, abilitati, Role.RadioButton) { scegli(indice) }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,

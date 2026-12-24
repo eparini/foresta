@@ -29,7 +29,11 @@ import app.foresta.design.Forme
 import app.foresta.design.Icone
 import app.foresta.design.Stili
 
-/** Etichetta sempre visibile sopra il campo. [esempio] si vede finché è vuoto, [errore] prende il posto di [aiuto]. */
+/**
+ * Etichetta sempre visibile sopra il campo. [esempio] si vede finché è vuoto, [errore] prende il posto di [aiuto].
+ *
+ * @param bloccato si legge ma non si cambia, come mentre lo si sta inviando.
+ */
 @Composable
 fun CampoTesto(
     etichetta: String,
@@ -40,12 +44,14 @@ fun CampoTesto(
     unaRiga: Boolean = true,
     tastiera: KeyboardOptions = KeyboardOptions.Default,
     esempio: String? = null,
+    bloccato: Boolean = false,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicTextField(
             stato,
             Modifier.fillMaxWidth().semantics { if (errore != null) error(errore) },
-            textStyle = Stili.testo.copy(color = Colori.bosco),
+            readOnly = bloccato,
+            textStyle = Stili.testo.copy(color = if (bloccato) Colori.muschio else Colori.bosco),
             lineLimits = if (unaRiga) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
             keyboardOptions = tastiera,
             cursorBrush = SolidColor(Colori.bosco),
