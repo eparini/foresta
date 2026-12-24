@@ -78,13 +78,10 @@ public sealed class ServizioConversazioni(
     public async Task<IReadOnlyDictionary<string, Contenuto>> Fonti(Chiamante chi, IEnumerable<MessaggioChat> messaggi, CancellationToken annulla)
     {
         var ids = messaggi.SelectMany(m => m.Fonti).Select(f => f.ContenutoId).Distinct().ToList();
-        return await Consultabili(chi.FamigliaId, ids, annulla);
-    }
-
-    private async Task<IReadOnlyDictionary<string, Contenuto>> Consultabili(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
-        ids.Count == 0
+        return ids.Count == 0
             ? new Dictionary<string, Contenuto>()
-            : (await contenuti.Alcuni(famigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id);
+            : (await contenuti.Alcuni(chi.FamigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id);
+    }
 
     /// <summary>
     /// Prima sparisce per tutti, poi si eliminano i messaggi e per ultima la conversazione: se si interrompe, la
@@ -214,6 +211,23 @@ public sealed class ServizioConversazioni(
             && risposta.Attuale(orologio.GetUtcNow()).Stato == StatoMessaggio.InCorso;
     }
 
+    /// <summary>
+    /// Annota che cosa ha letto una risposta ancora in corso, prima che se ne mostri il testo: se poi non si riesce a
+    /// salvarla, si sa comunque da che cosa può derivare ciò che la persona ha visto (F-ELI-02, F-ELI-03).
+    /// </summary>
+    /// <returns>Falso se non è più attesa.</returns>
+    public Task<bool> SegnaVisti(MessaggioChat risposta, IReadOnlyList<ContenutoVisto> visti, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
+    {
+        if (await deposito.Leggi<MessaggioChat>(risposta.MembroId, risposta.Id, annulla) is not { } salvata
+            || salvata.Valore.Attuale(orologio.GetUtcNow()).Stato != StatoMessaggio.InCorso)
+        {
+            return false;
+        }
+
+        await deposito.Scrivi(risposta.MembroId, [new Scrittura.Sostituisci(salvata.Valore with { Visti = visti }, salvata.Etag)], annulla);
+        return true;
+    });
+
     /// <summary>Falso se non era più attesa: il risultato si butta.</summary>
     public Task<bool> Concludi(MessaggioChat conclusa, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
     {
@@ -247,11 +261,12 @@ public sealed class ServizioConversazioni(
     private async Task<IReadOnlyList<int>> Escluse(Conversazione conversazione, CancellationToken annulla)
     {
         var risposte = await ricerca.Provenienze(conversazione.MembroId, conversazione.Id, annulla);
-        var consultabili = await Consultabili(conversazione.FamigliaId, [.. risposte.SelectMany(r => r.Visti).Distinct()], annulla);
+        var visti = risposte.SelectMany(r => r.Visti).ToHashSet();
+        var consultabili = visti.Count == 0 ? [] : (await contenuti.Consultabili(conversazione.FamigliaId, visti, annulla)).ToHashSet();
         var escluse = new List<int>();
         foreach (var risposta in risposte)
         {
-            if (!risposta.Visti.All(consultabili.ContainsKey) || escluse.Except(risposta.Escluse).Any())
+            if (!risposta.Visti.All(consultabili.Contains) || escluse.Except(risposta.Escluse).Any())
             {
                 escluse.Add(risposta.Numero);
             }

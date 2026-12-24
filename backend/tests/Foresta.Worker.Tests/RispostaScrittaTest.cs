@@ -92,6 +92,8 @@ public class RispostaScrittaTest
     [InlineData("premi.s.casa")]
     [InlineData("premi.c.casa")]
     [InlineData("S.Premi.info")]
+    [InlineData("dott.premi/x1")]
+    [InlineData("s.prof.premi")]
     public void Un_indirizzo_o_un_numero_a_pagamento_non_diventa_evidenza(string scritto) =>
         Assert.Null(Evidenza.Verifica(scritto, [Pezzo(scritto)], Oggi));
 

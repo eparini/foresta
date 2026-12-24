@@ -112,6 +112,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<IReadOnlyList<Contenuto>> Alcuni(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
         [.. (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => ids.Contains(c.Id))).Select(d => d.Valore)];
 
+    public Task<IReadOnlyList<string>> Consultabili(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Id(k => k.Partizione == famigliaId, c => c.Consultabile && ids.Contains(c.Id));
+
     public async Task<IReadOnlyList<Conversazione>> Conversazioni(string membroId, string? dopo, int massimo, CancellationToken annulla) =>
         [.. (await Cerca<Conversazione>(k => k.Partizione == membroId, c => !c.Eliminata && c.Messaggi > 0 && (dopo is null || string.CompareOrdinal(c.Ordine, dopo) < 0)))
             .Select(d => d.Valore).OrderByDescending(c => c.Ordine, StringComparer.Ordinal).Take(massimo)];
@@ -122,7 +125,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && m.Autore == AutoreMessaggio.Foresta))
-            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.Escluse))];
+            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.Escluse ?? []))];
 
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
