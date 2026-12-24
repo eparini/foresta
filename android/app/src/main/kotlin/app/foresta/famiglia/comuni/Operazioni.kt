@@ -26,6 +26,11 @@ class Operazioni(sessione: StateFlow<StatoSessione>) {
     /** Il primo è quello da mostrare. */
     val avvisi: StateFlow<List<AvvisoGenerale>> = _avvisi.asStateFlow()
 
+    private val _eliminato = MutableStateFlow<String?>(null)
+
+    /** L'ultimo contenuto spostato nel cestino, finché si può annullare (SPEC 5). */
+    val eliminato: StateFlow<String?> = _eliminato.asStateFlow()
+
     /** @property chiudeSessione la fine della sessione può essere proprio il suo esito. */
     class Modifica(val chiudeSessione: Boolean)
 
@@ -35,6 +40,7 @@ class Operazioni(sessione: StateFlow<StatoSessione>) {
     init {
         ambito.launch {
             sessione.collect {
+                _eliminato.value = null
                 when (it) {
                     // Si dice subito, a chi c'è: quando la modifica finirà potrebbe essere entrato qualcun altro.
                     is StatoSessione.Assente -> if (modifiche.removeAll { m -> !m.chiudeSessione }) segnala(INTERROTTA)
@@ -52,6 +58,10 @@ class Operazioni(sessione: StateFlow<StatoSessione>) {
 
     /** @return falso se chi l'ha chiesta lo sa già, o se intanto è entrato qualcun altro. */
     fun concludi(modifica: Modifica): Boolean = modifiche.remove(modifica)
+
+    fun eliminato(contenutoId: String?) {
+        _eliminato.value = contenutoId
+    }
 
     fun segnala(avviso: AvvisoGenerale) = _avvisi.update { if (avviso in it) it else it + avviso }
 
