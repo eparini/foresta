@@ -105,6 +105,10 @@ class BackendFinto : AutoCloseable {
     val sessioneAperta @Synchronized get() = sessione != null
 
     private val creazioni = mutableMapOf<String, Pair<String, MockResponse>>()
+
+    /** Come dopo 24 ore. */
+    @Synchronized
+    fun dimenticaChiavi() = creazioni.clear()
     private var contatore = 0
     private var versione = 0
 

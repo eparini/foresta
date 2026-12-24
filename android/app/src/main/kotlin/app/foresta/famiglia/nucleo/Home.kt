@@ -126,7 +126,7 @@ fun HomeContenuto(
                 if (azione.avviso != null) blocco("avviso") { Avviso(azione.avviso) }
                 incerti.firstOrNull()?.let { voce ->
                     blocco("decisione") {
-                        PannelloVerifica(voce, { rispondi(voce, it) }, { vai.correggi(voce.id) }, { vai.contenuto(voce.id) })
+                        PannelloVerifica(voce, azione, { rispondi(voce, it) }, { vai.correggi(voce.id) }, { vai.contenuto(voce.id) })
                     }
                 }
                 val altri = maxOf(dati.conteggi?.daVerificare ?: 0, incerti.size) - 1

@@ -31,7 +31,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.DatiEstratti
-import app.foresta.contratto.models.DomandaVerifica
 import app.foresta.contratto.models.Elaborazione
 import app.foresta.contratto.models.ErroreElaborazione
 import app.foresta.contratto.models.Origine
@@ -95,7 +94,7 @@ class PercorsoArchivioTest {
             quando = adesso().minusHours(6),
             domande = listOf(
                 DomandaFinta(
-                    DomandaVerifica.Campo.personeIds,
+                    "personeIds",
                     "Per chi è?",
                     OpzioneFinta("Giulia", listOf(giulia.id)),
                     OpzioneFinta("Marco", listOf(marco.id)),

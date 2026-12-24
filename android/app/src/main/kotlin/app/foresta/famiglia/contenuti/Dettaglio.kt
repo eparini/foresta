@@ -290,7 +290,7 @@ fun DettaglioContenuto(
             }
         },
     ) {
-        Situazione(contenuto, eliminato, rispondi, correggi, riprova)
+        Situazione(contenuto, azione, rispondi, correggi, riprova)
         Presentazione(contenuto, anteprima, famiglia)
         contenuto.testo?.let { testo ->
             SelectionContainer {
@@ -319,16 +319,16 @@ fun DettaglioContenuto(
 
 /** Ciò che c'è da sapere o da decidere adesso, prima del resto. */
 @Composable
-private fun Situazione(contenuto: Contenuto, eliminato: Boolean, rispondi: (String) -> Unit, correggi: () -> Unit, riprova: () -> Unit) {
+private fun Situazione(contenuto: Contenuto, azione: StatoAzione, rispondi: (String) -> Unit, correggi: () -> Unit, riprova: () -> Unit) {
     when {
-        eliminato -> SchedaElenco {
+        contenuto.eliminatoIl != null -> SchedaElenco {
             Riga(
                 stringResource(R.string.nel_cestino),
                 dettaglio = contenuto.cancellazioneIl?.let { stringResource(R.string.cancello, scadenza(it)) },
             )
         }
         contenuto.stato == StatoContenuto.da_verificare ->
-            PannelloVerifica(contenuto.sintesi(), rispondi, correggi, apri = null)
+            PannelloVerifica(contenuto.sintesi(), azione, rispondi, correggi, apri = null)
         contenuto.stato == StatoContenuto.errore -> SchedaElenco {
             RigaErrore(stringResource(R.string.lettura_fallita), stringResource(causa(contenuto.elaborazione.errore)), riprova)
         }

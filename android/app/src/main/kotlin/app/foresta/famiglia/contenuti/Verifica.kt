@@ -17,6 +17,7 @@ import app.foresta.design.componenti.SchedaAzione
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.Operazioni
+import app.foresta.famiglia.comuni.StatoAzione
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,20 +48,23 @@ fun risposta(domanda: DomandaVerifica, opzioneId: String) =
     ModificaContenuto(rispostaVerifica = ModificaContenutoRispostaVerifica(domanda.id, opzioneId))
 
 /**
- * La domanda su un contenuto. Senza risposte pronte si corregge il campo.
+ * La domanda su un contenuto. Senza risposte pronte, o se riguarda un campo che questa app non conosce,
+ * porta alla correzione.
  *
  * @param apri nullo se il contenuto è già aperto.
  */
 @Composable
-fun PannelloVerifica(voce: ContenutoSintesi, rispondi: (String) -> Unit, correggi: () -> Unit, apri: (() -> Unit)?) {
+fun PannelloVerifica(voce: ContenutoSintesi, azione: StatoAzione, rispondi: (String) -> Unit, correggi: () -> Unit, apri: (() -> Unit)?) {
     val domanda = voce.domandaVerifica ?: return
-    val azioni = domanda.opzioni.map { Azione(it.etichetta) { rispondi(it.id) } }
+    val opzioni = if (campoDi(domanda) == null) emptyList() else domanda.opzioni
+    val azioni = opzioni.map { Azione(it.etichetta) { rispondi(it.id) } }
         .ifEmpty { listOf(Azione(stringResource(R.string.correggi), correggi)) }
     PannelloDecisione(
         voce.titolo,
         domanda.domanda,
         azioni.first(),
         alternative = azioni.drop(1) + listOfNotNull(apri?.let { Azione(stringResource(R.string.apri), it) }),
+        abilitato = !azione.inCorso,
     )
 }
 

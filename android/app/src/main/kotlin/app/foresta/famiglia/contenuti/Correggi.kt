@@ -14,12 +14,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.DomandaVerifica
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.ModificaContenuto
-import app.foresta.contratto.models.ModificaContenuto.CampiDaAzzerare
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
@@ -37,6 +37,8 @@ import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
+import app.foresta.famiglia.comuni.Pillola
+import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.SceltaAree
 import app.foresta.famiglia.comuni.SceltaPersone
@@ -69,7 +71,34 @@ data class ModuloCorreggi(
     @Contextual val scadenza: LocalDate?,
     @Contextual val periodoDa: LocalDate?,
     @Contextual val periodoA: LocalDate?,
+    /** Il [valore] che va bene com'è, per il campo in dubbio. Se il valore cambia, la conferma non vale più. */
+    val confermato: String? = null,
 )
+
+/** I campi su cui il server può fare una domanda (`CampoVerifica` nel contratto), con i nomi di [ModificaContenuto]. */
+enum class CampoInDubbio(val nome: String) {
+    PERSONE(ModificaContenuto::personeIds.name),
+    AREE(ModificaContenuto::areeIds.name),
+    DATA_DOCUMENTO(ModificaContenuto::dataDocumento.name),
+    IMPORTO(ModificaContenuto::importoCentesimi.name),
+    SCADENZA(ModificaContenuto::scadenza.name),
+}
+
+/** Nullo se non c'è una domanda, o se riguarda un campo che questa versione dell'app non conosce. */
+fun campoDi(domanda: DomandaVerifica?) = domanda?.let { d -> CampoInDubbio.entries.find { it.nome == d.campo } }
+
+/** Il valore di [campo] in una forma che si può confrontare. */
+fun ModuloCorreggi.valore(campo: CampoInDubbio): String = "${campo.nome}=" + when (campo) {
+    CampoInDubbio.PERSONE -> persone.sorted().joinToString()
+    CampoInDubbio.AREE -> aree.sorted().joinToString()
+    CampoInDubbio.DATA_DOCUMENTO -> dataDocumento
+    CampoInDubbio.IMPORTO -> centesimiDa(importo) ?: importo.trim()
+    CampoInDubbio.SCADENZA -> scadenza
+}
+
+/** La persona ha deciso [campo], anche se il valore è quello di prima. Conta solo se è quello [inDubbio]. */
+fun ModuloCorreggi.deciso(campo: CampoInDubbio, inDubbio: CampoInDubbio?) =
+    if (campo == inDubbio) copy(confermato = valore(campo)) else this
 
 fun moduloDi(contenuto: Contenuto) = ModuloCorreggi(
     titolo = contenuto.titolo,
@@ -87,14 +116,14 @@ fun moduloDi(contenuto: Contenuto) = ModuloCorreggi(
 )
 
 /**
- * F-CAT-05: solo i campi cambiati, perché ogni campo inviato vale come corretto da una persona. Quello
- * della domanda aperta si invia comunque: salvarlo com'è vuol dire confermarlo. Nullo se non c'è nulla da inviare.
+ * F-CAT-05: solo i campi toccati, perché ogni campo inviato vale come corretto da una persona. Quello in
+ * dubbio si invia uguale a prima solo se è stato confermato. Nullo se non c'è nulla da inviare.
  */
 fun correzione(base: Contenuto, modulo: ModuloCorreggi): ModificaContenuto? {
     val prima = moduloDi(base)
-    val domanda = base.domandaVerifica?.campo
-    val vuoti = mutableSetOf<CampiDaAzzerare>()
-    fun <T : Any> nuovo(attuale: T?, vecchio: T?, azzera: CampiDaAzzerare? = null, chiesto: Boolean = false): T? {
+    val confermato = campoDi(base.domandaVerifica)?.takeIf { modulo.confermato == modulo.valore(it) }
+    val vuoti = mutableSetOf<CampoAzzerabile>()
+    fun <T : Any> nuovo(attuale: T?, vecchio: T?, azzera: CampoAzzerabile? = null, chiesto: Boolean = false): T? {
         if (attuale == vecchio && !chiesto) return null
         if (attuale == null && azzera != null) vuoti += azzera
         return attuale
@@ -103,29 +132,34 @@ fun correzione(base: Contenuto, modulo: ModuloCorreggi): ModificaContenuto? {
     val modifica = ModificaContenuto(
         titolo = nuovo(modulo.titolo.pulito(), prima.titolo),
         tipoDocumento = nuovo(modulo.tipo, prima.tipo),
-        riassunto = nuovo(modulo.riassunto.pulito(), prima.riassunto.pulito(), CampiDaAzzerare.riassunto),
-        personeIds = nuovo(modulo.persone, prima.persone, chiesto = domanda == DomandaVerifica.Campo.personeIds),
-        areeIds = nuovo(modulo.aree, prima.aree, chiesto = domanda == DomandaVerifica.Campo.areeIds),
+        riassunto = nuovo(modulo.riassunto.pulito(), prima.riassunto.pulito(), CampoAzzerabile.riassunto),
+        personeIds = nuovo(modulo.persone, prima.persone, chiesto = confermato == CampoInDubbio.PERSONE),
+        areeIds = nuovo(modulo.aree, prima.aree, chiesto = confermato == CampoInDubbio.AREE),
         dataDocumento = nuovo(
-            modulo.dataDocumento, prima.dataDocumento, CampiDaAzzerare.dataDocumento, domanda == DomandaVerifica.Campo.dataDocumento,
+            modulo.dataDocumento, prima.dataDocumento, CampoAzzerabile.dataDocumento, confermato == CampoInDubbio.DATA_DOCUMENTO,
         ),
-        fornitore = nuovo(modulo.fornitore.pulito(), prima.fornitore.pulito(), CampiDaAzzerare.fornitore),
+        fornitore = nuovo(modulo.fornitore.pulito(), prima.fornitore.pulito(), CampoAzzerabile.fornitore),
         importoCentesimi = nuovo(
             centesimiDa(modulo.importo),
             base.datiEstratti.importoCentesimi,
-            CampiDaAzzerare.importoCentesimi,
-            domanda == DomandaVerifica.Campo.importoCentesimi,
+            CampoAzzerabile.importoCentesimi,
+            confermato == CampoInDubbio.IMPORTO,
         ),
-        scadenza = nuovo(modulo.scadenza, prima.scadenza, CampiDaAzzerare.scadenza, domanda == DomandaVerifica.Campo.scadenza),
-        periodoDa = nuovo(modulo.periodoDa, prima.periodoDa, CampiDaAzzerare.periodoDa),
-        periodoA = nuovo(modulo.periodoA, prima.periodoA, CampiDaAzzerare.periodoA),
+        scadenza = nuovo(modulo.scadenza, prima.scadenza, CampoAzzerabile.scadenza, confermato == CampoInDubbio.SCADENZA),
+        periodoDa = nuovo(modulo.periodoDa, prima.periodoDa, CampoAzzerabile.periodoDa),
+        periodoA = nuovo(modulo.periodoA, prima.periodoA, CampoAzzerabile.periodoA),
         testo = nuovo(modulo.testo, prima.testo).takeIf { base.testo != null },
     )
     return modifica.copy(campiDaAzzerare = vuoti.ifEmpty { null }).takeIf { it != ModificaContenuto() }
 }
 
-/** Ciò che la persona ha cambiato resta, il resto prende i valori di [nuovo]. */
-fun ModuloCorreggi.riportatoSu(vecchio: ModuloCorreggi, nuovo: ModuloCorreggi): ModuloCorreggi {
+/**
+ * Ciò che la persona ha cambiato resta, il resto prende i valori di [nuovo].
+ *
+ * @param inDubbio il campo della domanda di adesso: se la persona l'aveva già cambiato l'ha deciso, anche
+ * se intanto il server è arrivato allo stesso valore.
+ */
+fun ModuloCorreggi.riportatoSu(vecchio: ModuloCorreggi, nuovo: ModuloCorreggi, inDubbio: CampoInDubbio?): ModuloCorreggi {
     fun <T> scelto(campo: ModuloCorreggi.() -> T) = if (campo() == vecchio.campo()) nuovo.campo() else campo()
     return ModuloCorreggi(
         scelto { titolo },
@@ -140,7 +174,8 @@ fun ModuloCorreggi.riportatoSu(vecchio: ModuloCorreggi, nuovo: ModuloCorreggi): 
         scelto { scadenza },
         scelto { periodoDa },
         scelto { periodoA },
-    )
+        confermato,
+    ).let { if (inDubbio != null && valore(inDubbio) != vecchio.valore(inDubbio)) it.deciso(inDubbio, inDubbio) else it }
 }
 
 data class ErroriCorreggi(
@@ -265,7 +300,7 @@ class CorreggiModello(
             } catch (e: ErroreForesta.Rifiutato) {
                 if (e.codice == CodiceErrore.versione_superata) {
                     val nuova = foresta.contenuti.leggi(id)
-                    attuale()?.let { riempi(nuova, it.riportatoSu(moduloDi(base), moduloDi(nuova))) }
+                    attuale()?.let { riempi(nuova, it.riportatoSu(moduloDi(base), moduloDi(nuova), campoDi(nuova.domandaVerifica))) }
                 }
                 throw e
             }
@@ -311,12 +346,13 @@ private enum class Campo { TITOLO, TESTO, TIPO, PERSONE, AREE, FORNITORE, IMPORT
 
 @Composable
 internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: ModuloCorreggi, errori: ErroriCorreggi, famiglia: Famiglia) {
-    val chiesto = when (base.domandaVerifica?.campo) {
-        DomandaVerifica.Campo.personeIds -> Campo.PERSONE
-        DomandaVerifica.Campo.areeIds -> Campo.AREE
-        DomandaVerifica.Campo.dataDocumento -> Campo.DATA_DOCUMENTO
-        DomandaVerifica.Campo.importoCentesimi -> Campo.IMPORTO
-        DomandaVerifica.Campo.scadenza -> Campo.SCADENZA
+    val inDubbio = campoDi(base.domandaVerifica)
+    val chiesto = when (inDubbio) {
+        CampoInDubbio.PERSONE -> Campo.PERSONE
+        CampoInDubbio.AREE -> Campo.AREE
+        CampoInDubbio.DATA_DOCUMENTO -> Campo.DATA_DOCUMENTO
+        CampoInDubbio.IMPORTO -> Campo.IMPORTO
+        CampoInDubbio.SCADENZA -> Campo.SCADENZA
         null -> null
     }
     val nota = base.testo != null
@@ -357,14 +393,21 @@ internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: Mo
                 tastiera = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 esempio = stringResource(R.string.importo_esempio),
             )
-            Campo.SCADENZA -> CampoData(stringResource(R.string.scadenza), modulo.scadenza, { modello.cambia { copy(scadenza = it) } })
+            Campo.SCADENZA -> CampoData(
+                stringResource(R.string.scadenza),
+                modulo.scadenza,
+                { modello.cambia { copy(scadenza = it).deciso(CampoInDubbio.SCADENZA, inDubbio) } },
+            )
             Campo.PERIODO -> {
                 CampoData(stringResource(R.string.inizio_periodo), modulo.periodoDa, { modello.cambia { copy(periodoDa = it) } })
                 CampoData(stringResource(R.string.fine_periodo), modulo.periodoA, { modello.cambia { copy(periodoA = it) } })
                 Avviso(errori.periodo)
             }
-            Campo.DATA_DOCUMENTO ->
-                CampoData(stringResource(R.string.data_documento), modulo.dataDocumento, { modello.cambia { copy(dataDocumento = it) } })
+            Campo.DATA_DOCUMENTO -> CampoData(
+                stringResource(R.string.data_documento),
+                modulo.dataDocumento,
+                { modello.cambia { copy(dataDocumento = it).deciso(CampoInDubbio.DATA_DOCUMENTO, inDubbio) } },
+            )
             Campo.RIASSUNTO -> CampoLungo(
                 stringResource(R.string.riassunto),
                 modello.riassunto,
@@ -372,7 +415,29 @@ internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: Mo
                 righe = 96.dp,
             )
         }
+        if (inDubbio != null && campo == chiesto) {
+            Conferma(modulo.copy(importo = modello.importo.text.toString()), moduloDi(base), inDubbio) { confermato ->
+                modello.cambia { copy(confermato = confermato) }
+            }
+        }
     }
+}
+
+/** Per dire che il valore in dubbio è giusto com'è, anche se è vuoto. Se è già stato cambiato non serve. */
+@Composable
+private fun Conferma(modulo: ModuloCorreggi, prima: ModuloCorreggi, campo: CampoInDubbio, conferma: (String?) -> Unit) {
+    val valore = modulo.valore(campo)
+    if (valore != prima.valore(campo)) return
+    val vuoto = valore == "${campo.nome}=" || valore == "${campo.nome}=null"
+    val testo = when {
+        !vuoto -> R.string.va_bene_cosi
+        campo == CampoInDubbio.PERSONE -> R.string.per_tutta_la_famiglia
+        campo == CampoInDubbio.AREE -> R.string.nessuna_area
+        campo == CampoInDubbio.IMPORTO -> R.string.nessun_importo
+        campo == CampoInDubbio.SCADENZA -> R.string.nessuna_scadenza
+        else -> R.string.nessuna_data
+    }
+    PilloleMultiple(listOf(Pillola(stringResource(testo), modulo.confermato == valore) { conferma(valore.takeIf { _ -> it }) }))
 }
 
 private val Frasi = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

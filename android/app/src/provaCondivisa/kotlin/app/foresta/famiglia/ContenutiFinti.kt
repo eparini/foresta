@@ -2,6 +2,7 @@ package app.foresta.famiglia
 
 import android.content.Context
 import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
@@ -12,7 +13,6 @@ import app.foresta.contratto.models.Elaborazione
 import app.foresta.contratto.models.FileContenuto
 import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.ModificaContenuto
-import app.foresta.contratto.models.ModificaContenuto.CampiDaAzzerare
 import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.PaginaContenuti
@@ -37,8 +37,8 @@ class Rifiuto(val stato: Int, val codice: String) : Exception(codice)
 
 class OpzioneFinta(val etichetta: String, val valori: List<String>)
 
-class DomandaFinta(val campo: DomandaVerifica.Campo, val domanda: String, vararg val opzioni: OpzioneFinta) {
-    val id = "domanda-${campo.value}"
+class DomandaFinta(val campo: String, val domanda: String, vararg val opzioni: OpzioneFinta) {
+    val id = "domanda-$campo"
     fun contratto() =
         DomandaVerifica(id, campo, domanda, opzioni.mapIndexed { i, o -> DomandaVerificaOpzioniInner("$i", o.etichetta) })
 }
@@ -48,6 +48,9 @@ class ContenutiFinti(private val backend: BackendFinto) {
     private class Voce(val contenuto: Contenuto, val domande: List<DomandaFinta> = emptyList())
 
     private val voci = LinkedHashMap<String, Voce>()
+
+    /** Cancellati per sempre: eliminarli ancora non è un errore. */
+    private val cancellati = mutableSetOf<String>()
     val tutti get() = voci.values.map { it.contenuto }
     fun di(id: String) = voci.getValue(id).contenuto
 
@@ -98,7 +101,8 @@ class ContenutiFinti(private val backend: BackendFinto) {
     }
 
     /** Lo cambia qualcun altro, o il worker. */
-    fun cambiaAltrove(id: String, cambia: Contenuto.() -> Contenuto) = synchronized(backend) { salva(id, voci.getValue(id).domande, cambia) }
+    fun cambiaAltrove(id: String, domande: List<DomandaFinta> = voci.getValue(id).domande, cambia: Contenuto.() -> Contenuto) =
+        synchronized(backend) { salva(id, domande) { cambia().copy(domandaVerifica = domande.firstOrNull()?.contratto()) } }
 
     fun conta(): Conteggi {
         val attivi = tutti.filter { it.eliminatoIl == null && visibile(it) }
@@ -205,16 +209,16 @@ class ContenutiFinti(private val backend: BackendFinto) {
                 throw Rifiuto(409, "stato_non_compatibile")
             }
             val valori = domanda.opzioni.getOrNull(r.opzioneId.toInt())?.valori ?: throw Rifiuto(400, "dati_non_validi")
-            if (domanda.campo.value in inviati) throw Rifiuto(400, "dati_non_validi")
+            if (domanda.campo in inviati) throw Rifiuto(400, "dati_non_validi")
             when (domanda.campo) {
-                DomandaVerifica.Campo.personeIds -> m = m.copy(personeIds = valori.toSet())
-                DomandaVerifica.Campo.areeIds -> m = m.copy(areeIds = valori.toSet())
+                "personeIds" -> m = m.copy(personeIds = valori.toSet())
+                "areeIds" -> m = m.copy(areeIds = valori.toSet())
                 else -> if (valori.isEmpty()) {
-                    vuoti += CampiDaAzzerare.valueOf(domanda.campo.name)
+                    vuoti += CampoAzzerabile.valueOf(domanda.campo)
                 } else {
                     m = when (domanda.campo) {
-                        DomandaVerifica.Campo.dataDocumento -> m.copy(dataDocumento = LocalDate.parse(valori[0]))
-                        DomandaVerifica.Campo.scadenza -> m.copy(scadenza = LocalDate.parse(valori[0]))
+                        "dataDocumento" -> m.copy(dataDocumento = LocalDate.parse(valori[0]))
+                        "scadenza" -> m.copy(scadenza = LocalDate.parse(valori[0]))
                         else -> m.copy(importoCentesimi = valori[0].toLong())
                     }
                 }
@@ -224,26 +228,26 @@ class ContenutiFinti(private val backend: BackendFinto) {
         if (prima.eliminatoIl != null || prima.stato == StatoContenuto.in_caricamento || m.testo != null && prima.testo == null) {
             throw Rifiuto(409, "stato_non_compatibile")
         }
-        fun <T> nuovo(campo: CampiDaAzzerare, inviato: T?, attuale: T?) = if (campo in vuoti || inviato == "") null else inviato ?: attuale
+        fun <T> nuovo(campo: CampoAzzerabile, inviato: T?, attuale: T?) = if (campo in vuoti || inviato == "") null else inviato ?: attuale
         val campi = toccati()
-        val domande = voce.domande.filter { it.campo.value !in campi }
+        val domande = voce.domande.filter { it.campo !in campi }
         val dati = prima.datiEstratti
-        val importo = nuovo(CampiDaAzzerare.importoCentesimi, m.importoCentesimi, dati.importoCentesimi)
+        val importo = nuovo(CampoAzzerabile.importoCentesimi, m.importoCentesimi, dati.importoCentesimi)
         return salva(id, domande) {
             copy(
                 titolo = m.titolo?.trim() ?: titolo,
                 tipoDocumento = m.tipoDocumento ?: tipoDocumento,
-                riassunto = nuovo(CampiDaAzzerare.riassunto, m.riassunto, riassunto),
+                riassunto = nuovo(CampoAzzerabile.riassunto, m.riassunto, riassunto),
                 personeIds = m.personeIds ?: personeIds,
                 areeIds = m.areeIds ?: areeIds,
-                dataDocumento = nuovo(CampiDaAzzerare.dataDocumento, m.dataDocumento, dataDocumento),
+                dataDocumento = nuovo(CampoAzzerabile.dataDocumento, m.dataDocumento, dataDocumento),
                 datiEstratti = DatiEstratti(
-                    nuovo(CampiDaAzzerare.fornitore, m.fornitore, dati.fornitore),
+                    nuovo(CampoAzzerabile.fornitore, m.fornitore, dati.fornitore),
                     importo,
                     if (importo == null) null else dati.valuta ?: "EUR",
-                    nuovo(CampiDaAzzerare.scadenza, m.scadenza, dati.scadenza),
-                    nuovo(CampiDaAzzerare.periodoDa, m.periodoDa, dati.periodoDa),
-                    nuovo(CampiDaAzzerare.periodoA, m.periodoA, dati.periodoA),
+                    nuovo(CampoAzzerabile.scadenza, m.scadenza, dati.scadenza),
+                    nuovo(CampoAzzerabile.periodoDa, m.periodoDa, dati.periodoDa),
+                    nuovo(CampoAzzerabile.periodoA, m.periodoA, dati.periodoA),
                 ),
                 campiCorretti = (campiCorretti + campi).distinct(),
                 testo = m.testo ?: testo,
@@ -259,9 +263,11 @@ class ContenutiFinti(private val backend: BackendFinto) {
     }
 
     fun elimina(id: String) {
+        if (id in cancellati) return
         val contenuto = trova(id).contenuto
         if (contenuto.stato == StatoContenuto.in_caricamento) {
             voci -= id
+            cancellati += id
         } else if (contenuto.eliminatoIl == null) {
             val io = backend.famiglia!!.membri.single { it.id == backend.io.membroId }
             val adesso = OffsetDateTime.now(ZoneOffset.UTC)
@@ -278,7 +284,8 @@ class ContenutiFinti(private val backend: BackendFinto) {
     }
 
     fun svuota() {
-        voci.values.removeAll { it.contenuto.eliminatoIl != null }
+        cancellati += voci.filterValues { it.contenuto.eliminatoIl != null }.keys
+        voci -= cancellati
     }
 
     fun riprova(id: String): Contenuto {

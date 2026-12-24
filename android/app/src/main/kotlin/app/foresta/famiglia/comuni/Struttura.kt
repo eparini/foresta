@@ -322,15 +322,15 @@ class Pillola(val testo: String, val scelta: Boolean, val cambia: (Boolean) -> U
 /** Come `Filtri`, ma se ne può scegliere più di una. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier) =
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier, abilitate: Boolean = true) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         voci.forEach { voce ->
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(if (voce.scelta) Colori.bosco else Colori.carta)
-                    .toggleable(voce.scelta, role = Role.Checkbox, onValueChange = voce.cambia)
+                    .toggleable(voce.scelta, abilitate, Role.Checkbox, onValueChange = voce.cambia)
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,

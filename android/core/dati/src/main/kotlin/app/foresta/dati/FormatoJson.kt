@@ -1,5 +1,6 @@
 package app.foresta.dati
 
+import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
@@ -56,6 +57,8 @@ val FormatoJson = Json {
         )
         contextual(LocalDate::class, DaTesto("Giorno", LocalDate::toString, LocalDate::parse))
         contextual(URI::class, DaTesto("Indirizzo", URI::toString, URI::create))
+        // Solo in scrittura.
+        contextual(CampoAzzerabile::class, DaTesto("CampoAzzerabile", CampoAzzerabile::value, CampoAzzerabile::valueOf))
         contextual(Categoria::class, DaTesto("Categoria", Categoria::value) { Categoria.decode(it) ?: Categoria.documento })
         contextual(Origine::class, DaTesto("Origine", Origine::value) { Origine.decode(it) ?: Origine.file })
         contextual(
