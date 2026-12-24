@@ -1,13 +1,16 @@
 package app.foresta.famiglia
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -15,7 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.unit.Density
 import app.foresta.dati.ErroreForesta
+import app.foresta.design.TemaForesta
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.visore.Guasto
 import app.foresta.famiglia.visore.Pagine
@@ -30,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** F-CHA-02. Come [SchermateTest], per il visore. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -75,7 +81,7 @@ class SchermateVisoreTest(private val scala: Float) {
         elenco.performScrollToIndex(1)
         compose.onNodeWithContentDescription("Pagina 2 di 3. Su questo telefono non riesco", substring = true).assertExists()
         elenco.performScrollToIndex(2)
-        compose.onNodeWithContentDescription("Pagina 3 di 3. Non riesco a mostrare questa pagina").assertExists()
+        compose.onNodeWithContentDescription("Pagina 3 di 3. Non riesco a mostrare questa pagina", substring = true).assertExists()
         compose.fotografa("VisorePaginaGuasta-$scala")
     }
 
@@ -135,6 +141,53 @@ class SchermateVisoreTest(private val scala: Float) {
         compose.onNode(hasText("Apri con un’altra app") and hasClickAction()).assertExists()
         compose.onNode(hasContentDescription("Ingrandisci")).assertDoesNotExist()
         compose.fotografa("VisoreProtetto-$scala")
+    }
+
+    @Test
+    fun `troppo grande si spiega, e si apre altrove`() {
+        compose.verifica(scala, schermata(StatoVisore("Foto del cortile", guasto = Guasto.TROPPO_GRANDE)))
+        compose.onNodeWithText("L’immagine è troppo grande").assertIsDisplayed()
+        compose.onNodeWithText("Apri con un’altra app").performClick()
+        assertEquals(listOf("altrove"), tocchi)
+    }
+
+    @Test
+    fun `interrotto non e rovinato, e si riprova`() {
+        compose.verifica(scala, schermata(StatoVisore("Bolletta della luce", guasto = Guasto.INTERROTTO)))
+        compose.onNodeWithText("Non sono riuscito ad aprirlo").assertIsDisplayed()
+        compose.fotografa("VisoreInterrotto-$scala")
+        compose.onNodeWithText("Riprova").performClick()
+        compose.onNodeWithText("Apri con un’altra app").performClick()
+        assertEquals(listOf("riprova", "altrove"), tocchi)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-mdpi")
+    fun `con il telefono girato resta spazio alla pagina`() {
+        mostra(5)
+        val alto = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().size.height
+        compose.fotografa("VisoreOrizzontale-$scala")
+        assertTrue("$alto su 360", alto >= 360 * 55 / 100)
+        compose.onNodeWithText("Bolletta della luce").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Ingrandisci").assertIsDisplayed()
+        compose.onNodeWithText("Apri con un’altra app").performClick()
+        assertEquals(listOf("altrove"), tocchi)
+    }
+
+    @Test
+    fun `l'ingrandimento resta quando la schermata si ricrea`() {
+        val ricrea = StateRestorationTester(compose)
+        finte.quante = 2
+        val contenuto = schermata(StatoVisore("Bolletta della luce", 2))
+        ricrea.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) { TemaForesta(contenuto) }
+        }
+        val normale = larga()
+        compose.onNodeWithContentDescription("Ingrandisci").performClick()
+        compose.waitForIdle()
+        ricrea.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals(normale * 1.5f, larga().toFloat(), 1f)
     }
 
     @Test

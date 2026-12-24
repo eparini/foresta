@@ -2,7 +2,6 @@ package app.foresta.famiglia
 
 import android.app.Application
 import android.content.Context
-import android.os.Process
 import androidx.work.Configuration
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.Caricamenti
@@ -115,8 +114,8 @@ interface ConDipendenze {
 class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
     override fun onCreate() {
         super.onCreate()
-        // È il processo che legge i PDF: non ha né file né permessi, e qui non deve partire nient'altro.
-        if (Process.isIsolated()) return
+        // Sono i processi che leggono PDF e foto: qui non deve partire nient'altro.
+        if (getProcessName() != packageName) return
         // Se Android ha chiuso l'app con lo scanner davanti, al rientro ricrea per prima l'activity di
         // ML Kit, che senza questo lancia. Prima di Continua lo scanner non può essere davanti.
         if (AvvisoScanner(this).lettoDaQualcuno()) avviaMlKit(this)

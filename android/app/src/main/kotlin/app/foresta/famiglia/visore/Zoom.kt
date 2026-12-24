@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -20,14 +21,26 @@ import kotlin.math.roundToInt
  * L'ingrandimento allarga le pagine dentro l'elenco, che continua a scorrere in verticale da sé.
  * Qui si tiene lo spostamento orizzontale e si fa in modo che il punto sotto le dita resti fermo.
  */
-class Zoom(private val elenco: LazyListState) {
-    var scala by mutableFloatStateOf(1f)
+class Zoom(private val elenco: LazyListState, scala: Float = 1f, x: Float = 0f, private var larga: Int = 0) {
+    var scala by mutableFloatStateOf(scala)
         private set
-    var x by mutableFloatStateOf(0f)
+    var x by mutableFloatStateOf(x)
         private set
 
     /** Lo spazio in cui si vedono le pagine. */
     var spazio by mutableStateOf(IntSize.Zero)
+        private set
+
+    /** Se il telefono è stato girato, le pagine cambiano misura: si resta sullo stesso punto. */
+    fun disponi(nuovo: IntSize) {
+        spazio = nuovo
+        if (larga != 0 && larga != nuovo.width) {
+            val k = nuovo.width / larga.toFloat()
+            x = entro(x * k)
+            elenco.requestScrollToItem(elenco.firstVisibleItemIndex, (elenco.firstVisibleItemScrollOffset * k).roundToInt())
+        }
+        larga = nuovo.width
+    }
 
     val puoIngrandire get() = scala < MASSIMO
     val puoRidurre get() = scala > 1f
@@ -61,6 +74,11 @@ class Zoom(private val elenco: LazyListState) {
         const val MASSIMO = 5f
         private const val PASSO = 1.5f
         private const val DOPPIO_TOCCO = 2.5f
+
+        fun custode(elenco: LazyListState) = listSaver<Zoom, Any>(
+            save = { listOf(it.scala, it.x, it.larga) },
+            restore = { Zoom(elenco, it[0] as Float, it[1] as Float, it[2] as Int) },
+        )
     }
 }
 

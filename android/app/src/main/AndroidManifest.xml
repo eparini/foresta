@@ -62,11 +62,16 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
-        <!-- F-CHA-02: legge i PDF, che possono essere ostili, senza permessi, rete né file dell'app. -->
+        <!-- F-CHA-02: legge PDF e foto, che possono essere ostili, senza permessi, rete né file dell'app. -->
         <service
-            android:name=".visore.PdfServizio"
+            android:name=".visore.LettoreServizio"
             android:exported="false"
             android:isolatedProcess="true" />
+        <!-- Le foto HEIC non si possono leggere da un processo isolato: qui basta che sia un altro. -->
+        <service
+            android:name=".visore.LettoreHeic"
+            android:exported="false"
+            android:process=":heic" />
         <!-- WorkManager lo configura ForestaApp, che dà ai lavori la coda dei caricamenti. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

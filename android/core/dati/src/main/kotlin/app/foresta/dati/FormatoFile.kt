@@ -9,6 +9,7 @@ object FormatoFile {
     private const val PDF = "application/pdf"
     private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    private const val HEIC = "image/heic"
     private const val TESTO = "text/plain"
     private const val GENERICO = "application/octet-stream"
     private const val MEGA = 1024 * 1024L
@@ -23,7 +24,7 @@ object FormatoFile {
 
     private val nomi = mapOf(
         PDF to "PDF", DOCX to "Word", XLSX to "Excel", TESTO to "TXT", "image/jpeg" to "JPEG", "image/png" to "PNG",
-        "image/webp" to "WebP", "image/heic" to "HEIC", "audio/ogg" to "OGG", "audio/mp4" to "M4A", "audio/mpeg" to "MP3",
+        "image/webp" to "WebP", HEIC to "HEIC", "audio/ogg" to "OGG", "audio/mp4" to "M4A", "audio/mpeg" to "MP3",
         "audio/aac" to "AAC", "audio/wav" to "WAV", "audio/amr" to "AMR",
     )
     private val sinonimi = mapOf(
@@ -43,6 +44,8 @@ object FormatoFile {
     private val forma = Regex("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 
     fun immagine(mime: String) = mime.startsWith("image/")
+
+    fun heic(mime: String) = mime == HEIC
 
     /** F-SEZ-04. Ciò che si vede dentro Foresta: il resto si apre con un'altra app. */
     fun mostrabile(mime: String) = mime == PDF || immagine(mime) && mime in nomi
