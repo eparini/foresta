@@ -66,7 +66,7 @@ public sealed partial class TestoCercabile
             i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
         }
 
-        if (InMigliaia().IsMatch(this.testo))
+        if (ImportiDaChiedere().IsMatch(this.testo))
         {
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
@@ -633,7 +633,7 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"^[^.;!?]*\bcent(?:esim[oi])?\b", RegexOptions.CultureInvariant)]
     private static partial Regex CentesimiDopo();
 
-    /// <summary>"Importi in migliaia di euro" vale per tutto il documento.</summary>
-    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b", RegexOptions.CultureInvariant)]
-    private static partial Regex InMigliaia();
+    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" non conta.</summary>
+    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di credito\b|rimbors)", RegexOptions.CultureInvariant)]
+    private static partial Regex ImportiDaChiedere();
 }

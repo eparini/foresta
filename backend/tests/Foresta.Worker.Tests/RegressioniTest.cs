@@ -162,6 +162,13 @@ public class RegressioniTest
         { "Quota 12 euro\ne cinquanta", 1200 },
         { "Quota 12 euro (cinquanta)", 1200 },
         { "€ 84,30\na credito", 8430 },
+        { "Totale a Suo credito € 84,30", 8430 },
+        { "Totale € 84,30\nImporto a\ntuo credito", 8430 },
+        { "Saldo a vostro credito\n84,30 euro", 8430 },
+        { "Importo a credito: 84,30 €", 8430 },
+        { "Importo che ti rimborseremo € 84,30", 8430 },
+        { "RIMBORSO\nTotale € 84,30", 8430 },
+        { "Nota di credito\nTotale € 84,30", 8430 },
         { "(migliaia di euro)\nTotale € 84,30", 8430 },
         { "Quota € 25\ne cinquanta", 2500 },
         { "€ 25\nottantamila", 2500 },
@@ -177,6 +184,17 @@ public class RegressioniTest
         var esito = Valuta(testo, testo, importo, null);
         Assert.Null(esito.DatiEstratti.ImportoCentesimi);
         Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
+    }
+
+    [Theory] // F-PAG-01: parole simili che non parlano di soldi da ricevere
+    [InlineData("Carta di credito\nTotale € 84,30")]
+    [InlineData("Credito residuo 5,00 €\nTotale € 84,30")]
+    [InlineData("Totale € 84,30\nAddebito su carta di credito")]
+    public void Un_credito_che_non_c_entra_non_fa_domande(string testo)
+    {
+        var esito = Valuta(testo, "Totale € 84,30", 8430, null);
+        Assert.Empty(esito.Domande);
+        Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
     }
 
     /// <summary>Testo dopo l'importo e scadenza letta dal modello.</summary>

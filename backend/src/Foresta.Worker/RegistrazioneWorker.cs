@@ -8,10 +8,12 @@ public static class RegistrazioneWorker
     public static IServiceCollection AggiungiElaborazione(this IServiceCollection servizi, IConfiguration configurazione)
     {
         var limiti = (configurazione.GetSection("Elaborazione").Get<ImpostazioniElaborazione>() ?? new()).Verifica();
+        var lettura = new LetturaIsolata(new LimitiLettura());
         var inParallelo = configurazione.GetValue("Worker:InParallelo", 2);
         return servizi
             .AddSingleton(limiti)
-            .AddSingleton<ILetturaLocale>(new LetturaIsolata(new LimitiLettura()))
+            .AddSingleton<ILetturaLocale>(lettura)
+            .AddSingleton<IAnteprime>(lettura)
             .AddSingleton<Etichette>()
             .AddSingleton<BudgetAi>()
             .AddSingleton<Elaboratore>()

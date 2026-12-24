@@ -68,6 +68,9 @@ public static class FormatoFile
     /// <summary>F-ACQ-02. Nella fase 1 gli audio si archiviano senza testo: dalla fase 4 basta `Supportato`.</summary>
     public static bool TestoRicercabile(string mime) => Supportato(mime) && CategoriaDi(mime) != Categoria.Audio;
 
+    /// <summary>F-SEZ-04. HEIC no: la libreria usata non lo legge.</summary>
+    public static bool ConAnteprima(string mime) => mime is Pdf or "image/jpeg" or "image/png" or "image/webp";
+
     public static bool Supportato(string mime) => Estensioni.ContainsKey(mime);
 
     /// <summary>Solo lettere e cifre: finisce nel percorso del file.</summary>

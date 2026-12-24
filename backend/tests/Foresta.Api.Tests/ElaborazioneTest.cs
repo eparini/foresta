@@ -700,6 +700,66 @@ public class ElaborazioneTest
         Assert.Null(scena.Ambiente.Modello.UltimeOpzioni!.Tools);
     }
 
+    [Fact] // F-SEZ-04. I file di un contenuto eliminato li cancella il job: PuliziaTest.
+    public async Task L_anteprima_si_vede_finche_c_e_il_contenuto()
+    {
+        await using var scena = await Prepara();
+        var foto = Documenti.ConExif(Documenti.Quadranti(1600, 800), 6);
+        string[] nuovi =
+        [
+            await scena.Bolletta(),
+            await scena.Aggiungi([.. foto, .. Documenti.Foto("Scontrino inventato", "Totale 12,00 euro")], "foto.jpg", "image/jpeg"),
+        ];
+        foreach (var id in nuovi)
+        {
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima");
+            Assert.Equal((TipoEsito.Concluso, null), ((await scena.Elabora(id)) is var esito ? (esito.Tipo, esito.SenzaAnteprima) : default));
+            Assert.True((bool)(await scena.Vedi(id))["haAnteprima"]!);
+            var jpeg = await scena.Ambiente.Scarica(await scena.Anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima"));
+            Assert.Equal([0xFF, 0xD8, 0xFF], jpeg[..3]);
+            Assert.Equal(-1, jpeg.AsSpan().IndexOf(Encoding.ASCII.GetBytes(Documenti.PostoSegreto)));
+
+            var cartella = PercorsiFile.Cartella(scena.FamigliaId, id);
+            Assert.Contains($"{cartella}anteprima.jpg", await scena.Ambiente.Archivio.Elenca(cartella, Annulla));
+            await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+            await scena.Anna.Ok(HttpMethod.Delete, "/v1/cestino");
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima");
+        }
+    }
+
+    [Fact] // SPEC 8.1: manca solo un'immagine, la catalogazione vale lo stesso e si paga una volta
+    public async Task Senza_anteprima_la_catalogazione_non_cambia()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Scontrino inventato della spesa di casa", "Totale 12,00 euro"), "rotta.jpg", "image/jpeg");
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Concluso, nameof(FileNonLeggibile), 1), (esito.Tipo, esito.SenzaAnteprima, scena.Ambiente.Modello.Chiamate));
+        Assert.False((await scena.Leggi(id)).HaAnteprima);
+
+        // HEIC: non ci si prova nemmeno.
+        byte[] heic = [0, 0, 0, 24, .. "ftypheic"u8, .. Documenti.Foto("Altro scontrino inventato della spesa di casa", "Totale 13,00 euro")[4..]];
+        id = await scena.Aggiungi(heic, "foto.heic", "image/heic");
+        Assert.Equal((TipoEsito.Concluso, null), ((await scena.Elabora(id)) is var altro ? (altro.Tipo, altro.SenzaAnteprima) : default));
+        Assert.False((await scena.Leggi(id)).HaAnteprima);
+    }
+
+    [Fact] // SPEC 8.1: ogni passo è idempotente
+    public async Task Un_nuovo_tentativo_non_rifa_l_anteprima()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new ServizioNonDisponibile();
+        Assert.Equal(TipoEsito.DaRiprovare, (await scena.Elabora(id)).Tipo);
+
+        // C'è già anche se la catalogazione non è riuscita. Tolto il file, si vede che non viene rifatto.
+        var contenuto = await scena.Leggi(id);
+        Assert.True(contenuto.HaAnteprima);
+        await scena.Ambiente.Archivio.Elimina(PercorsiFile.Anteprima(contenuto), Annulla);
+        scena.Ambiente.Modello.Durante = null;
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.DoesNotContain(PercorsiFile.Anteprima(contenuto), await scena.Ambiente.Archivio.Elenca(PercorsiFile.Cartella(scena.FamigliaId, id), Annulla));
+    }
+
     [Fact] // SPEC 11
     public async Task Nei_log_non_c_e_nulla_del_documento()
     {
