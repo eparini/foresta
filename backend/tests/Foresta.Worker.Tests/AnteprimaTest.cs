@@ -116,6 +116,24 @@ public class AnteprimaTest
         Assert.DoesNotContain("BN", Colori(letta));
     }
 
+    [Fact] // Un JPEG si riduce decodificando, quindi lo ferma solo la misura dichiarata
+    public async Task Oltre_i_pixel_ammessi_un_jpeg_si_rifiuta_dalla_sola_intestazione()
+    {
+        Assert.Equal(14_000L * 15_000, Limiti.PixelImmagine);
+        using var letta = SKBitmap.Decode(await Crea("image/jpeg", Dichiarata(14_000, 15_000)));
+        Assert.Equal((1195, 1280), (letta.Width, letta.Height));
+        await Rifiutata("image/jpeg", Dichiarata(14_000, 15_001));
+
+        static byte[] Dichiarata(ushort larghezza, ushort altezza)
+        {
+            var jpeg = Documenti.Quadranti(64, 64);
+            var misure = jpeg.AsSpan(jpeg.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xC0]) + 5);
+            BinaryPrimitives.WriteUInt16BigEndian(misure, altezza);
+            BinaryPrimitives.WriteUInt16BigEndian(misure[2..], larghezza);
+            return jpeg;
+        }
+    }
+
     [Fact]
     public async Task Un_pdf_smisurato_o_rovinato_non_fa_danni()
     {
