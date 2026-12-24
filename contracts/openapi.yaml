@@ -1,12 +1,15 @@
 openapi: 3.0.3
 info:
   title: Foresta API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Contratto della fase 1 (Archivio). Approvato il 23 dicembre 2026.
 
     Copre accesso, nucleo, membri, inviti, aree, contenuti, catalogazione e cestino.
     Le fasi successive aggiungono percorsi, senza cambiare quelli già pubblicati.
+
+    Dalla versione 1.1.0 copre anche la fase 2 (Chat): domande sui contenuti, fonti e cronologia
+    personale. Le azioni dalla chat arrivano con la fase 4.
 
     **Convenzioni**
 
@@ -33,6 +36,7 @@ tags:
   - name: Aree
   - name: Contenuti
   - name: Cestino
+  - name: Chat
   - name: Servizio
 
 paths:
@@ -708,6 +712,130 @@ paths:
         '401': { $ref: '#/components/responses/NonAutenticato' }
         '404': { $ref: '#/components/responses/NonTrovato' }
 
+  /conversazioni:
+    get:
+      tags: [Chat]
+      operationId: elencaConversazioni
+      summary: Cronologia personale, dalla più recente (F-CHA-03)
+      description: Solo le conversazioni di chi chiama. Quelle senza messaggi non compaiono.
+      parameters:
+        - name: cursore
+          in: query
+          schema: { type: string, maxLength: 2000 }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Pagina di conversazioni
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaConversazioni' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    post:
+      tags: [Chat]
+      operationId: creaConversazione
+      summary: Apre una conversazione vuota
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      responses:
+        '201':
+          description: Conversazione creata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversazione' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /conversazioni/{conversazioneId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversazioneId'
+    get:
+      tags: [Chat]
+      operationId: leggiConversazione
+      summary: Conversazione con i suoi messaggi, dai più recenti
+      description: |
+        Una conversazione di un altro membro risponde `404`, anche se è dello stesso nucleo e
+        anche a un amministratore (F-CHA-03).
+      parameters:
+        - name: cursore
+          in: query
+          description: Per i messaggi più vecchi
+          schema: { type: string, maxLength: 2000 }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Conversazione e pagina di messaggi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversazioneConMessaggi' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    delete:
+      tags: [Chat]
+      operationId: eliminaConversazione
+      summary: Elimina la conversazione in modo definitivo
+      description: Non passa dal cestino. I contenuti citati non cambiano.
+      responses:
+        '204': { description: Eliminata }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /conversazioni/{conversazioneId}/messaggi:
+    parameters:
+      - $ref: '#/components/parameters/ConversazioneId'
+    post:
+      tags: [Chat]
+      operationId: inviaMessaggio
+      summary: Fa una domanda e riceve la risposta in streaming (F-CHA-01, F-CHA-02)
+      description: |
+        Risponde con eventi SSE. Il nome dell'evento è `event:`, il corpo è un `EventoChat` in `data:`.
+
+        | Evento | Campi | Significato |
+        |---|---|---|
+        | `inizio` | `domandaId`, `rispostaId` | Domanda salvata, risposta in preparazione |
+        | `strumento` | `strumento` | Che cosa sta cercando. Solo il nome, mai i parametri |
+        | `testo` | `testo` | Un pezzo di risposta, da accodare |
+        | `fonte` | `fonte` | Un contenuto usato, già verificato dal server |
+        | `fine` | `messaggio` | Risposta completa: sostituisce ciò che è arrivato a pezzi |
+        | `errore` | `codice` | La risposta non è riuscita. È sempre l'ultimo evento |
+
+        Ogni 15 secondi senza eventi arriva una riga di commento, per tenere viva la connessione.
+
+        **Connessione persa.** Il server finisce e salva la risposta anche se l'app se ne va: si
+        rilegge la conversazione. Ripetere la richiesta con la stessa `Idempotency-Key` non paga
+        un'altra risposta: se è pronta arriva subito `inizio`, `fonte` e `fine`; se è in corso
+        risponde `409 risposta_in_corso`.
+
+        Una conversazione prepara una risposta per volta. Gli errori precedenti allo streaming
+        arrivano in Problem Details, come negli altri percorsi.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoMessaggio' }
+      responses:
+        '200':
+          description: Flusso di eventi
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/EventoChat' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+
   /salute:
     get:
       tags: [Servizio]
@@ -766,6 +894,11 @@ components:
       schema: { $ref: '#/components/schemas/AreaIdValore' }
     ContenutoId:
       name: contenutoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    ConversazioneId:
+      name: conversazioneId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Ulid' }
@@ -894,6 +1027,9 @@ components:
         - versione_superata
         - versione_mancante
         - troppe_richieste
+        - risposta_in_corso
+        - tetto_ai_raggiunto
+        - chat_non_disponibile
         - errore_interno
 
     AccessoGoogle:
@@ -1370,3 +1506,102 @@ components:
       properties:
         stato: { type: string, enum: [attivo, degradato] }
         versione: { type: string }
+
+    Conversazione:
+      type: object
+      required: [id, titolo, creataIl, aggiornataIl]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        titolo:
+          type: string
+          nullable: true
+          maxLength: 80
+          description: Inizio della prima domanda, scelto dal server e non dal modello. Nullo finché non c'è
+        creataIl: { type: string, format: date-time }
+        aggiornataIl: { type: string, format: date-time }
+    PaginaConversazioni:
+      type: object
+      required: [elementi, cursore]
+      properties:
+        elementi:
+          type: array
+          items: { $ref: '#/components/schemas/Conversazione' }
+        cursore: { type: string, nullable: true, description: Nullo se non c'è altro }
+    ConversazioneConMessaggi:
+      type: object
+      required: [conversazione, messaggi, cursore]
+      properties:
+        conversazione: { $ref: '#/components/schemas/Conversazione' }
+        messaggi:
+          type: array
+          description: Dal più recente
+          items: { $ref: '#/components/schemas/Messaggio' }
+        cursore: { type: string, nullable: true, description: Nullo se non c'è altro }
+    NuovoMessaggio:
+      type: object
+      required: [testo]
+      properties:
+        testo: { type: string, minLength: 1, maxLength: 2000 }
+    AutoreMessaggio:
+      type: string
+      enum: [persona, foresta]
+    StatoMessaggio:
+      type: string
+      description: Una domanda è sempre `completo`
+      enum: [in_corso, completo, errore]
+    Messaggio:
+      type: object
+      required: [id, autore, stato, testo, evidenza, fonti, creatoIl]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        autore: { $ref: '#/components/schemas/AutoreMessaggio' }
+        stato: { $ref: '#/components/schemas/StatoMessaggio' }
+        testo:
+          type: string
+          description: Testo semplice. L'app non interpreta link, immagini o HTML
+        evidenza:
+          type: string
+          nullable: true
+          maxLength: 40
+          description: |
+            Dato principale da mostrare in grande, per esempio "214,60 €". C'è solo se il server
+            lo ha ritrovato nei dati letti dagli strumenti
+        fonti:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Fonte' }
+        codiceErrore:
+          description: Solo se `stato` è `errore`
+          allOf: [{ $ref: '#/components/schemas/CodiceErrore' }]
+        creatoIl: { type: string, format: date-time }
+    Fonte:
+      type: object
+      required: [contenutoId, titolo, pagina, disponibile]
+      properties:
+        contenutoId: { $ref: '#/components/schemas/Ulid' }
+        titolo:
+          type: string
+          nullable: true
+          description: Titolo attuale. Nullo se il contenuto non è più disponibile
+        pagina:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Da aprire direttamente, se è nota
+        disponibile:
+          type: boolean
+          description: Falso se il contenuto è nel cestino o cancellato
+    StrumentoChat:
+      type: string
+      enum: [cerca_contenuti, leggi_contenuto]
+    EventoChat:
+      type: object
+      description: Un evento dello streaming. Sono presenti solo i campi del suo tipo
+      properties:
+        domandaId: { $ref: '#/components/schemas/Ulid' }
+        rispostaId: { $ref: '#/components/schemas/Ulid' }
+        strumento: { $ref: '#/components/schemas/StrumentoChat' }
+        testo: { type: string }
+        fonte: { $ref: '#/components/schemas/Fonte' }
+        messaggio: { $ref: '#/components/schemas/Messaggio' }
+        codice: { $ref: '#/components/schemas/CodiceErrore' }

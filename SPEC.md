@@ -660,7 +660,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
 
-**Eventi SSE della chat:** `testo`, `strumento`, `fonte`, `azione`, `fine`, `errore`.
+**Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione` (dalla fase 4), `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
 
 Confermare un evento di tipo `pagamento` e confermare il pagamento collegato sono la stessa operazione, eseguita in una transazione applicativa idempotente: le due voci non devono mai divergere.
 
