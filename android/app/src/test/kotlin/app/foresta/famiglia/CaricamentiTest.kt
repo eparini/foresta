@@ -25,6 +25,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -319,8 +320,11 @@ class CaricamentiTest {
         val lavoro = ambito.async { coda.carica() }
         withContext(Dispatchers.IO) { scritto.await() }
         val elimina = ambito.async { foresta.contenuti.elimina(foresta.turno, finto.contenuti.tutti.single().id) }
-        lavoro.await()
-        finito.countDown()
+        try {
+            lavoro.await()
+        } finally {
+            finito.countDown() // Se no il server finto non si chiuderebbe.
+        }
         elimina.await()
         assertEquals(1, creazioni().size)
         assertFalse(coda.carica())
@@ -328,8 +332,11 @@ class CaricamentiTest {
         assertEquals(emptyList<File>(), suDisco())
     }
 
+    /** Secondi, solo per non restare appesi se qualcosa non va: nessuna prova li misura. */
+    private val limite = 20L
+
     /** Un'app che non risponde finché non la si lascia andare. */
-    private class Bloccata(val apre: Boolean) : InputStream() {
+    private inner class Bloccata(val apre: Boolean) : InputStream() {
         val via = CountDownLatch(1)
         val chiusa = CountDownLatch(1)
         val chiesta = CompletableDeferred<Unit>()
@@ -340,10 +347,11 @@ class CaricamentiTest {
         }
         override fun read() = -1
         override fun read(b: ByteArray, off: Int, len: Int): Int {
-            chiusa.await() // Come una pipe: chi chiude sveglia chi legge.
+            chiusa.await(limite, TimeUnit.SECONDS) // Come una pipe: chi chiude sveglia chi legge.
             throw IOException()
         }
         override fun close() = chiusa.countDown()
+        fun siChiude() = assertTrue("non si chiude", chiusa.await(limite, TimeUnit.SECONDS))
     }
 
     @Test
@@ -353,7 +361,7 @@ class CaricamentiTest {
             val app = Bloccata(apre)
             assertEquals(EsitoCopia.NonLeggibile, impaziente.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("x", null, app::apri)))
             app.via.countDown()
-            app.chiusa.await() // Anche se arriva tardi, ciò che ha dato si chiude.
+            app.siChiude() // Anche se arriva tardi, ciò che ha dato.
         }
         assertEquals(emptyList<File>(), suDisco())
     }
@@ -366,7 +374,7 @@ class CaricamentiTest {
             app.chiesta.await()
             copia.cancelAndJoin()
             app.via.countDown()
-            app.chiusa.await()
+            app.siChiude()
         }
         assertEquals(emptyList<File>(), suDisco())
     }
