@@ -812,11 +812,17 @@ paths:
 
         **Connessione persa.** Il server finisce e salva la risposta anche se l'app se ne va: si
         rilegge la conversazione. Ripetere la richiesta con la stessa `Idempotency-Key` non paga
-        un'altra risposta: se è pronta arriva subito `inizio`, `fonte` e `fine`; se è in corso
-        risponde `409 risposta_in_corso`.
+        un'altra risposta: se è pronta arrivano subito `inizio`, `fonte` e `fine`; se era finita
+        male, `inizio` ed `errore` con lo stesso codice; se è in corso risponde
+        `409 risposta_in_corso`. Per un nuovo tentativo dopo un errore serve una chiave nuova.
 
-        Una conversazione prepara una risposta per volta. Gli errori precedenti allo streaming
-        arrivano in Problem Details, come negli altri percorsi.
+        Una conversazione prepara una risposta per volta: finché è in corso, anche una domanda
+        diversa risponde `409 risposta_in_corso`. Una risposta rimasta `in_corso` oltre 3 minuti,
+        per esempio per un riavvio del server, diventa `errore` con `errore_interno`.
+
+        Gli errori precedenti allo streaming arrivano in Problem Details: `429 tetto_ai_raggiunto`
+        se la spesa di oggi è finita, `503 chat_non_disponibile` se il modello non risponde.
+        Dopo `inizio` gli stessi codici arrivano nell'evento `errore`.
       parameters:
         - $ref: '#/components/parameters/ChiaveIdempotenza'
       requestBody:
@@ -835,6 +841,7 @@ paths:
         '404': { $ref: '#/components/responses/NonTrovato' }
         '409': { $ref: '#/components/responses/Conflitto' }
         '429': { $ref: '#/components/responses/TroppeRichieste' }
+        '503': { $ref: '#/components/responses/NonDisponibile' }
 
   /salute:
     get:
@@ -949,8 +956,13 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problema' }
+    NonDisponibile:
+      description: Un servizio necessario non risponde. Riprovare più tardi
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
     TroppeRichieste:
-      description: Limite di richieste superato
+      description: Limite di richieste superato, o tetto di spesa AI del giorno raggiunto
       headers:
         Retry-After:
           description: Secondi da attendere
@@ -1576,13 +1588,21 @@ components:
         creatoIl: { type: string, format: date-time }
     Fonte:
       type: object
-      required: [contenutoId, titolo, pagina, disponibile]
+      required: [contenutoId, titolo, estensione, pagina, disponibile]
       properties:
         contenutoId: { $ref: '#/components/schemas/Ulid' }
         titolo:
           type: string
           nullable: true
           description: Titolo attuale. Nullo se il contenuto non è più disponibile
+        categoria:
+          description: Per l'icona. Assente se il contenuto non è più disponibile
+          allOf: [{ $ref: '#/components/schemas/Categoria' }]
+        estensione:
+          type: string
+          nullable: true
+          maxLength: 10
+          description: Per esempio `pdf`. Nulla per le note e per i contenuti non disponibili
         pagina:
           type: integer
           minimum: 1
