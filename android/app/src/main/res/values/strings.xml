@@ -490,7 +490,7 @@
     <string name="chat_in_sospeso">Non so ancora la risposta</string>
     <string name="chat_in_sospeso_testo">Ci sto mettendo più del solito. Riprova: non mando la domanda due volte</string>
     <string name="chat_tetto">Per oggi la famiglia ha raggiunto il limite di spesa. Riprova domani</string>
-    <string name="chat_non_disponibile">In questo momento non posso rispondere. Riprova tra poco</string>
+    <string name="chat_non_disponibile">Adesso non posso rispondere. Riprova tra poco</string>
     <string name="chat_domanda_non_valida">Non posso leggere questa domanda. Prova a scriverla in un altro modo</string>
     <string name="chat_sparita">Questa conversazione è stata eliminata. Riprova e ne apro un’altra</string>
     <string name="cronologia_titolo">Conversazioni</string>

@@ -140,7 +140,7 @@ class SchermateChatTest(private val scala: Float) {
         c("Per oggi la famiglia ha raggiunto il limite di spesa")
         compose.fotografa("ChatTetto-$scala")
         ferma(ErroreForesta.Rifiutato(503, CodiceErrore.chat_non_disponibile))
-        c("In questo momento non posso rispondere")
+        c("Adesso non posso rispondere")
         ferma(ErroreForesta.ReteAssente(IOException()))
         c("Non c’è connessione")
         ferma(null)
