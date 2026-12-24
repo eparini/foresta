@@ -70,6 +70,17 @@ public class AnteprimaTest
         }
     }
 
+    [Fact] // SPEC 8.2: l'OCR non legge WebP, e le lettere devono restare leggibili
+    public async Task Un_webp_per_l_ocr_diventa_jpeg_quasi_senza_perdere_misura()
+    {
+        var jpeg = await Isolata.InJpeg("image/webp", new MemoryStream(Documenti.Quadranti(3000, 2000, SKEncodedImageFormat.Webp)), TestContext.Current.CancellationToken);
+        using var codec = SKCodec.Create(new MemoryStream(jpeg));
+        Assert.Equal((SKEncodedImageFormat.Jpeg, 3000, 2000), (codec.EncodedFormat, codec.Info.Width, codec.Info.Height));
+        using var letta = SKBitmap.Decode(jpeg);
+        Assert.Equal("RVBN", Colori(letta));
+        await Assert.ThrowsAsync<FileNonLeggibile>(() => Isolata.InJpeg("image/webp", new MemoryStream([.. "RIFF"u8, .. new byte[50]]), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Di_un_pdf_si_vede_la_prima_pagina()
     {
@@ -91,6 +102,36 @@ public class AnteprimaTest
         // Una foto grande davvero invece passa: un JPEG si riduce mentre si decodifica.
         using var letta = SKBitmap.Decode(await Crea("image/jpeg", Documenti.Quadranti(9_000, 9_000)));
         Assert.Equal((1280, 1280, "RVBN"), (letta.Width, letta.Height, Colori(letta)));
+    }
+
+    [Theory] // Una foto arrivata a metà vale più di niente: la parte mancante non si inventa
+    [InlineData("image/jpeg", SKEncodedImageFormat.Jpeg)]
+    [InlineData("image/png", SKEncodedImageFormat.Png)]
+    public async Task Di_una_immagine_troncata_si_vede_la_parte_arrivata(string mime, SKEncodedImageFormat formato)
+    {
+        var intera = Documenti.Quadranti(1000, 1000, formato);
+        using var letta = SKBitmap.Decode(await Crea(mime, intera[..(intera.Length * 6 / 10)]));
+        Assert.Equal((1000, 1000), (letta.Width, letta.Height));
+        Assert.StartsWith("RV", Colori(letta));
+        Assert.DoesNotContain("BN", Colori(letta));
+    }
+
+    [Fact] // Un JPEG si riduce decodificando, quindi lo ferma solo la misura dichiarata
+    public async Task Oltre_i_pixel_ammessi_un_jpeg_si_rifiuta_dalla_sola_intestazione()
+    {
+        Assert.Equal(14_000L * 15_000, Limiti.PixelImmagine);
+        using var letta = SKBitmap.Decode(await Crea("image/jpeg", Dichiarata(14_000, 15_000)));
+        Assert.Equal((1195, 1280), (letta.Width, letta.Height));
+        await Rifiutata("image/jpeg", Dichiarata(14_000, 15_001));
+
+        static byte[] Dichiarata(ushort larghezza, ushort altezza)
+        {
+            var jpeg = Documenti.Quadranti(64, 64);
+            var misure = jpeg.AsSpan(jpeg.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xC0]) + 5);
+            BinaryPrimitives.WriteUInt16BigEndian(misure, altezza);
+            BinaryPrimitives.WriteUInt16BigEndian(misure[2..], larghezza);
+            return jpeg;
+        }
     }
 
     [Fact]

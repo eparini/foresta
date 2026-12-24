@@ -57,8 +57,16 @@ public sealed partial class TestoCercabile
     /// <summary>Le date del testo, contando anche mesi con anno e anni: servono solo a fare proposte.</summary>
     private readonly SortedSet<DateOnly> basi = [];
 
-    public TestoCercabile(string testo, DateOnly riferimento)
+    /// <summary>
+    /// Le parole con cui un modello ha descritto un'immagine (SPEC 8.2): si analizzano a parte, così non
+    /// possono completare né confermare ciò che si è letto davvero.
+    /// </summary>
+    private readonly TestoCercabile? descritto;
+
+    /// <param name="descrizione">Importi e date che contiene si propongono, ma non sono mai certi (SPEC 8.3).</param>
+    public TestoCercabile(string testo, DateOnly riferimento, string? descrizione = null)
     {
+        descritto = descrizione is null ? null : new TestoCercabile(descrizione, riferimento);
         (this.testo, spazi) = TestoNormale.Di(testo);
         Riferimento = riferimento;
         for (var i = 0; i < this.testo.Length;)
@@ -66,7 +74,7 @@ public sealed partial class TestoCercabile
             i = char.IsAsciiDigit(this.testo[i]) ? Numero(i) : char.IsLetter(this.testo[i]) ? Parola(i) : i + 1;
         }
 
-        if (ImportiDaChiedere().IsMatch(this.testo))
+        if (ImportiDaChiedere().IsMatch(descritto is null ? this.testo : $"{this.testo} {descritto.testo}"))
         {
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
@@ -74,19 +82,30 @@ public sealed partial class TestoCercabile
         var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
         senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
         date = [.. date.Concat(dedotte.SelectMany(Proposte)).OrderBy(d => d.Inizio)];
+        Importi = descritto is null ? importi : [.. importi, .. descritto.Importi.Select(Incerto)];
+        Date = descritto is null ? date : [.. date, .. descritto.Date.Select(Incerta)];
     }
 
     public DateOnly Riferimento { get; }
 
-    public IReadOnlyList<ImportoTrovato> Importi => importi;
+    public IReadOnlyList<ImportoTrovato> Importi { get; }
 
-    public IReadOnlyList<DataTrovata> Date => date;
+    public IReadOnlyList<DataTrovata> Date { get; }
 
     /// <summary>
     /// Nullo se la citazione non si ritrova nel testo. Può essere fatta di più pezzi uniti da "…". Se un
     /// pezzo si trova in più punti con valori diversi, non si sa quale intendesse e nessuno è certo.
     /// </summary>
-    public Riscontro? Cerca(string citazione)
+    public Riscontro? Cerca(string citazione) =>
+        CercaQui(citazione) ?? (descritto?.CercaQui(citazione) is { } riscontro
+            ? new Riscontro([.. riscontro.Importi.Select(Incerto)], [.. riscontro.Date.Select(Incerta)])
+            : null);
+
+    private static ImportoTrovato Incerto(ImportoTrovato importo) => importo with { Certo = false };
+
+    private static DataTrovata Incerta(DataTrovata data) => data with { Certa = false };
+
+    private Riscontro? CercaQui(string citazione)
     {
         // I puntini di sospensione normalizzati sono tre punti, come quelli che riempiono una riga: conta prima la citazione intera.
         var normale = citazione.Length > MassimoCitazione ? "" : Riscontri.Normalizza(citazione);
@@ -105,8 +124,8 @@ public sealed partial class TestoCercabile
             if (punti.Count <= MassimoRipetizioni)
             {
                 riscontro = new Riscontro(
-                    [.. riscontro.Importi, .. Toccati(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => i.Centesimi, i => i with { Certo = false })],
-                    [.. riscontro.Date, .. Toccati(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => d.Valore, d => d with { Certa = false })]);
+                    [.. riscontro.Importi, .. Toccati(punti, pezzo.Length, importi, i => (i.Inizio, i.Fine), i => i.Centesimi, Incerto)],
+                    [.. riscontro.Date, .. Toccati(punti, pezzo.Length, date, d => (d.Inizio, d.Fine), d => d.Valore, Incerta)]);
             }
         }
 

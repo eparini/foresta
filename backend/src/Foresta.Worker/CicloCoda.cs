@@ -88,8 +88,8 @@ public sealed class CicloCoda(
         };
         log.Log(
             livello,
-            "Contenuto {ContenutoId}: {Esito} {Stato} {Causa} in {Millisecondi} ms, {MicroEuro} milionesimi di euro, senza anteprima: {SenzaAnteprima}",
-            lavoro.ContenutoId, esito.Tipo, esito.Stato, esito.Causa, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.SenzaAnteprima ?? "no");
+            "Contenuto {ContenutoId}: {Esito} {Stato} {Causa} in {Millisecondi} ms, {MicroEuro} milionesimi di euro, {MicroEuroPossibili} possibili, senza anteprima: {SenzaAnteprima}",
+            lavoro.ContenutoId, esito.Tipo, esito.Stato, esito.Causa, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.CostoPossibile, esito.SenzaAnteprima ?? "no");
 
         await (esito.Tipo switch
         {

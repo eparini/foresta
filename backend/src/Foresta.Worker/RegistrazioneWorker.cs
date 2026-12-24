@@ -14,6 +14,7 @@ public static class RegistrazioneWorker
             .AddSingleton(limiti)
             .AddSingleton<ILetturaLocale>(lettura)
             .AddSingleton<IAnteprime>(lettura)
+            .AddSingleton<IConversioneImmagini>(lettura)
             .AddSingleton<Etichette>()
             .AddSingleton<BudgetAi>()
             .AddSingleton<Elaboratore>()

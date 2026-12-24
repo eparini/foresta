@@ -17,6 +17,9 @@ public sealed record Catalogazione(
     DatiEstratti DatiEstratti,
     IReadOnlyList<DomandaVerifica> Domande)
 {
+    /// <summary>Qualche elenco del modello era troppo lungo ed è stato tagliato.</summary>
+    public bool Incompleta { get; init; }
+
     /// <summary>F-CAT-05: i campi corretti da una persona restano come sono adesso.</summary>
     public Contenuto Applica(Contenuto attuale)
     {
@@ -101,7 +104,8 @@ public sealed class Valutazione
         }
 
         return new Catalogazione(
-            Testo(risposta.Titolo, 200), RispostaCatalogo.Tipi[risposta.TipoDocumento], Testo(risposta.Riassunto, 1000), persone, aree, data, dati, domande);
+            Testo(risposta.Titolo, 200), RispostaCatalogo.Tipi[risposta.TipoDocumento], Testo(risposta.Riassunto, 1000), persone, aree, data, dati, domande)
+        { Incompleta = risposta.Incompleta };
     }
 
     private IReadOnlyList<string> Persone()
