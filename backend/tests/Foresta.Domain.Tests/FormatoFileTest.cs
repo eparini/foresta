@@ -6,6 +6,8 @@ namespace Foresta.Domain.Tests;
 /// <summary>F-ACQ-02, F-ACQ-03.</summary>
 public class FormatoFileTest
 {
+    private const string Ole = "\u00D0\u00CF\u0011\u00E0\u00A1\u00B1\u001A\u00E1";
+
     private static byte[] Byte(string testo) => Encoding.Latin1.GetBytes(testo);
 
     [Theory]
@@ -13,17 +15,17 @@ public class FormatoFileTest
     [InlineData("rumore\n%PDF-1.7", "application/pdf", "a.pdf", "application/pdf")]
     [InlineData("%PDF-1.7", "application/octet-stream", "a", "application/pdf")]
     [InlineData("%PDF-1.7", "image/jpeg", "a.jpg", null)]
-    [InlineData("MZ programma", "application/pdf", "a.pdf", null)]
+    [InlineData("MZ programma", "application/pdf", "a.pdf", "application/pdf")]
     [InlineData("\u00FF\u00D8\u00FF\u00E0", "image/png", "a.png", "image/jpeg")]
     [InlineData("\u0089PNG\r\n\u001A\n", "image/jpeg", "a.jpg", "image/png")]
     [InlineData("RIFF\0\0\0\0WEBPVP8 ", "image/webp", "a.webp", "image/webp")]
     [InlineData("RIFF\0\0\0\0WAVEfmt ", "audio/wav", "a.wav", "audio/wav")]
-    [InlineData("RIFF\0\0\0\0AVI LIST", "audio/wav", "a.wav", null)]
+    [InlineData("RIFF\0\0\0\0AVI LIST", "audio/wav", "a.wav", "audio/wav")]
     [InlineData("\0\0\0\u0018ftypheic", "image/heic", "a.heic", "image/heic")]
     [InlineData("\0\0\0\u0018ftypM4A ", "audio/mp4", "a.m4a", "audio/mp4")]
     [InlineData("\0\0\0\u0018ftyp3gp4", "audio/amr", "a.3gp", "audio/mp4")]
     [InlineData("\0\0\0\u0018ftypisom", "video/mp4", "a.mp4", "video/mp4")]
-    [InlineData("\0\0\0\u0018ftypisom", "application/pdf", "a.pdf", null)]
+    [InlineData("\0\0\0\u0018ftypisom", "application/pdf", "a.pdf", "application/pdf")]
     [InlineData("OggS", "audio/ogg", "a.opus", "audio/ogg")]
     [InlineData("#!AMR\n", "audio/amr", "a.amr", "audio/amr")]
     [InlineData("ID3\u0004", "audio/mpeg", "a.mp3", "audio/mpeg")]
@@ -33,10 +35,19 @@ public class FormatoFileTest
     [InlineData("PK\u0003\u0004", FormatoFile.Docx, "a.docx", FormatoFile.Docx)]
     [InlineData("PK\u0003\u0004", "application/zip", "a.XLSX", FormatoFile.Xlsx)]
     [InlineData("PK\u0003\u0004", "application/zip", "a.zip", "application/zip")]
-    [InlineData("PK\u0003\u0004", "application/pdf", "a.pdf", null)]
+    [InlineData("PK\u0003\u0004", "application/pdf", "a.pdf", "application/pdf")]
+    [InlineData("PK\u0003\u0004", "image/jpeg", "a.jpg", null)]
+    [InlineData(Ole, FormatoFile.Docx, "a.docx", FormatoFile.Docx)]
+    [InlineData(Ole, FormatoFile.Xlsx, "a.xlsx", FormatoFile.Xlsx)]
+    [InlineData(Ole, "application/octet-stream", "a.xlsx", FormatoFile.Xlsx)]
+    [InlineData(Ole, "application/msword", "a.doc", "application/msword")]
+    [InlineData(Ole, "audio/mpeg", "a.mp3", null)]
+    [InlineData("%PDF-1.7", FormatoFile.Docx, "a.docx", "application/pdf")]
+    [InlineData("OggS", "application/pdf", "a.pdf", null)]
+    [InlineData("\0\0\0\u0018ftypavif", "image/heic", "a.heic", "image/heic")]
     [InlineData("ciao, vedi %PDF-1.7", "text/plain", "a.txt", "text/plain")]
     [InlineData("\u00FF\u00FEc\0", "text/plain", "a.txt", "text/plain")]
-    [InlineData("a\0b", "text/plain", "a.txt", null)]
+    [InlineData("a\0b", "text/plain", "a.txt", "text/plain")]
     [InlineData("ciao", "application/octet-stream", "a.txt", "text/plain")]
     [InlineData("", "text/plain", "a.txt", "text/plain")]
     public void Il_tipo_reale_si_legge_dai_primi_byte(string inizio, string dichiarato, string nome, string? atteso) =>

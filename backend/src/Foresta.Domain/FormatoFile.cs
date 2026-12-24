@@ -84,7 +84,8 @@ public static class FormatoFile
 
     /// <summary>
     /// Tipo reale, dai primi byte. Le app di origine sbagliano spesso il tipo tra formati simili:
-    /// in quel caso vale quello reale. Nullo se il file non è ciò che è stato dichiarato.
+    /// in quel caso vale quello reale. Nullo solo se la firma dimostra un'altra categoria: ciò che
+    /// non si riconosce si accetta com'è stato dichiarato e lo giudica il worker.
     /// </summary>
     public static string? Riconosci(ReadOnlySpan<byte> inizio, string dichiarato, string nome)
     {
@@ -93,10 +94,11 @@ public static class FormatoFile
             return dichiarato;
         }
 
-        if (inizio.StartsWith("PK\u0003\u0004"u8))
+        // ZIP e OLE sono contenitori. Un file di Office protetto da password è OLE anche se si chiama docx.
+        if (inizio.StartsWith("PK\u0003\u0004"u8) || inizio.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]))
         {
             return dichiarato is Docx or Xlsx ? dichiarato
-                : Supportato(dichiarato) ? null
+                : Supportato(dichiarato) && CategoriaDi(dichiarato) != Categoria.Documento ? null
                 : EstensioneNome(nome) switch { "docx" => Docx, "xlsx" => Xlsx, _ => dichiarato };
         }
 
@@ -106,14 +108,7 @@ public static class FormatoFile
             return !Supportato(dichiarato) || CategoriaDi(reale) == CategoriaDi(dichiarato) ? reale : null;
         }
 
-        if (dichiarato == Testo)
-        {
-            return SembraTesto(inizio) ? Testo : null;
-        }
-
-        return Supportato(dichiarato) ? null
-            : EstensioneNome(nome) == "txt" && SembraTesto(inizio) ? Testo
-            : dichiarato;
+        return !Supportato(dichiarato) && EstensioneNome(nome) == "txt" && SembraTesto(inizio) ? Testo : dichiarato;
     }
 
     private static string? DaFirma(ReadOnlySpan<byte> inizio, string dichiarato)
