@@ -53,6 +53,7 @@ builder.Services.AddSingleton<ServizioAree>();
 builder.Services.AddSingleton<Etichette>();
 builder.Services.AddSingleton<ServizioContenuti>();
 builder.Services.AddSingleton<ServizioCestino>();
+builder.Services.AggiungiChat(configurazione, builder.Environment.EnvironmentName);
 builder.Services.AggiungiSessioni();
 builder.Services.AggiungiLimiti(configurazione);
 
@@ -81,6 +82,7 @@ v1.MapFamiglia();
 v1.MapInviti();
 v1.MapAree();
 v1.MapContenuti();
+v1.MapConversazioni();
 app.Run();
 
 public partial class Program;
