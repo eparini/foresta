@@ -1,4 +1,182 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Foresta</string>
+
+    <!-- Comuni -->
+    <string name="annulla">Annulla</string>
+    <string name="salva">Salva</string>
+    <string name="nome">Nome</string>
+    <string name="colore">Colore</string>
+    <string name="offline">Sei offline. Dati aggiornati alle %1$s</string>
+    <string name="non_aggiornati">Non riesco ad aggiornare. Dati delle %1$s</string>
+    <string name="oggi">oggi</string>
+    <string name="domani">domani</string>
+    <string name="il_giorno">il %1$s</string>
+
+    <!-- Errori -->
+    <string name="errore_lettura">Non riesco a leggere i dati</string>
+    <string name="errore_rete">Non c’è connessione. Controlla la rete e riprova</string>
+    <string name="errore_server">Foresta non risponde. Riprova tra poco</string>
+    <string name="errore_troppe_richieste">Troppi tentativi. Riprova tra qualche minuto</string>
+    <string name="errore_dati">Qualcosa non va nei dati inseriti. Controllali e riprova</string>
+    <string name="errore_versione">Nel frattempo qualcun altro ha cambiato questi dati. Li ho riletti: controlla e salva di nuovo</string>
+    <string name="errore_solo_amministratore">Può farlo solo un amministratore</string>
+    <string name="errore_non_trovato">Non c’è più: forse qualcun altro l’ha tolto</string>
+    <string name="errore_ultimo_amministratore">È l’unico amministratore. Prima nominane un altro</string>
+    <string name="errore_gia_in_famiglia">Fai già parte di una famiglia</string>
+    <string name="errore_creazione">Con questo account non puoi creare una famiglia</string>
+    <string name="errore_invito_non_valido">L’invito è scaduto o è stato revocato. Chiedine un altro</string>
+    <string name="errore_gia_presente">Questa email è già in famiglia o ha già un invito in attesa</string>
+    <string name="errore_nome_area">C’è già un’area con questo nome, magari archiviata</string>
+    <string name="errore_area_protetta">Altro non si può archiviare</string>
+    <string name="errore_ordine_aree">Le aree sono cambiate nel frattempo. Le ho rilette: riprova</string>
+    <string name="errore_stato">Non si può più fare: qualcosa è cambiato nel frattempo</string>
+    <string name="errore_nome_vuoto">Scrivi un nome</string>
+    <string name="errore_nome_lungo">Al massimo 60 caratteri</string>
+    <string name="errore_email">Controlla l’indirizzo</string>
+    <string name="errore_soprannomi">Al massimo 10, di 40 caratteri ciascuno</string>
+
+    <!-- Accesso -->
+    <string name="accesso_descrizione">Documenti, scadenze e spese di casa, in un posto solo.</string>
+    <string name="accesso_google">Accedi con Google</string>
+    <string name="accesso_in_corso">Sto accedendo…</string>
+    <string name="accesso_invitato">Ti hanno invitato? Usa l’email a cui è arrivato l’invito.</string>
+    <string name="accesso_scaduto">La sessione è finita. Accedi di nuovo</string>
+    <string name="accesso_annullato">Accesso annullato</string>
+    <string name="accesso_nessun_account">Su questo telefono non c’è un account Google da usare. Aggiungilo dalle impostazioni del telefono</string>
+    <string name="accesso_non_disponibile">Google Play Services manca o va aggiornato</string>
+    <string name="accesso_errore">Google non ha completato l’accesso. Riprova</string>
+    <string name="accesso_email_non_verificata">Google non ha ancora verificato questa email</string>
+
+    <!-- Senza invito -->
+    <string name="attesa_titolo">Non c’è un invito per te</string>
+    <string name="attesa_testo">Chiedi a chi gestisce la famiglia di invitare questa email. Se l’invito è arrivato a un’altra, cambia account.</string>
+    <string name="attesa_controlla">Controlla di nuovo</string>
+    <string name="cambia_account">Cambia account</string>
+
+    <!-- Invito ricevuto -->
+    <string name="invito_titolo">%1$s ti invita nella sua famiglia</string>
+    <string name="invito_titolo_anonimo">Ti hanno invitato in una famiglia</string>
+    <string name="invito_membri">%1$s: %2$s</string>
+    <string name="invito_vedrai">Vedrai tutto quello che c’è:</string>
+    <string name="invito_vedrai_cosa">documenti, note, calendario, spese e liste.</string>
+    <string name="invito_vedranno">Gli altri vedranno ciò che aggiungi.</string>
+    <string name="invito_vedranno_cosa">Solo le tue conversazioni con Foresta restano private.</string>
+    <string name="invito_account">Accesso con %1$s</string>
+    <string name="invito_entra">Entra nella famiglia</string>
+    <string name="invito_rifiuta">Rifiuta</string>
+    <string name="invito_rifiuta_titolo">Rifiuti l’invito?</string>
+    <string name="invito_rifiuta_testo">Per entrare in questa famiglia te ne servirà un altro.</string>
+    <string name="invito_rifiuta_conferma">Rifiuta l’invito</string>
+
+    <!-- Crea la famiglia -->
+    <string name="crea_titolo">Crea la famiglia</string>
+    <string name="crea_nome">Come si chiama?</string>
+    <string name="crea_nome_aiuto">Per esempio: Casa nostra</string>
+    <string name="crea_membri">Chi ne fa parte</string>
+    <string name="crea_tu">Tu, amministratore</string>
+    <string name="crea_tu_senza_nome">Il tuo nome</string>
+    <string name="crea_tu_tocca">Tocca per scriverlo</string>
+    <string name="crea_tu_titolo">Come ti vedranno gli altri</string>
+    <string name="crea_tu_fatto">Fatto</string>
+    <string name="crea_altri">Gli altri li aggiungi subito dopo.</string>
+    <string name="crea_aree">Di cosa vuoi tenere traccia?</string>
+    <string name="crea_aree_altro">Quello che non rientra finisce in Altro.</string>
+    <string name="area_casa">Casa</string>
+    <string name="area_auto">Auto</string>
+    <string name="area_salute">Salute</string>
+    <string name="area_scuola">Scuola</string>
+    <string name="area_redditi">Redditi</string>
+    <string name="area_bollette">Bollette</string>
+
+    <!-- Home -->
+    <string name="home_saluto">Ciao, %1$s</string>
+    <string name="home_solo">In %1$s per ora ci sei solo tu.</string>
+    <plurals name="home_famiglia">
+        <item quantity="one">In %2$s c’è %1$d persona.</item>
+        <item quantity="other">In %2$s siete in %1$d.</item>
+    </plurals>
+
+    <!-- Impostazioni -->
+    <string name="impostazioni">Impostazioni</string>
+    <string name="impostazioni_famiglia">La tua famiglia</string>
+    <string name="impostazioni_app">App</string>
+    <string name="stato_amministratore">Amministratore</string>
+    <string name="stato_usa_app">Usa l’app</string>
+    <string name="stato_senza_account">Senza account, solo etichetta</string>
+    <string name="stato_invito">Invito in attesa, scade %1$s</string>
+    <string name="aggiungi_membro">Aggiungi un membro</string>
+    <string name="aree">Aree</string>
+    <string name="esci">Esci</string>
+    <string name="esci_titolo">Vuoi uscire?</string>
+    <string name="esci_testo">Per rientrare userai di nuovo il tuo account Google.</string>
+
+    <!-- Nuovo membro -->
+    <string name="nuovo_membro">Nuovo membro</string>
+    <string name="usera_app">Userà l’app</string>
+    <string name="usera_app_testo">Lo inviti con il suo account Google</string>
+    <string name="non_usera_app">Non userà l’app</string>
+    <string name="non_usera_app_testo">Per esempio un figlio: serve a raggruppare documenti ed eventi</string>
+    <string name="nome_aiuto">Come lo chiamate in casa</string>
+    <string name="email_google">Email Google</string>
+    <string name="email_aiuto">Prepariamo un invito da mandare come preferisci. Vale 7 giorni.</string>
+    <string name="soprannomi">Soprannomi</string>
+    <string name="soprannomi_aiuto">Mi aiutano a capire di chi parla un messaggio. Separali con una virgola.</string>
+    <string name="prepara_invito">Prepara l’invito</string>
+    <string name="aggiungi_alla_famiglia">Aggiungi alla famiglia</string>
+    <string name="collega_titolo">Collega un account</string>
+    <string name="collega_testo">Quando accetterà l’invito, %1$s userà l’app. Nome, colore ed etichette restano gli stessi.</string>
+
+    <!-- Invito mandato -->
+    <string name="invito_per">Invito per %1$s</string>
+    <string name="invito_pronto">L’invito è pronto</string>
+    <string name="invito_come">Foresta non manda email: condividi tu questo testo, come preferisci.</string>
+    <string name="invito_messaggio">Ciao %1$s! Ti aspetto nella nostra famiglia su Foresta, l’app dove teniamo documenti, scadenze e spese di casa. Apri l’app e accedi con Google usando %2$s: troverai il mio invito. Scade %3$s.</string>
+    <string name="invito_condividi">Condividi l’invito</string>
+    <string name="invito_revoca">Revoca l’invito</string>
+    <string name="invito_revoca_titolo">Revochi l’invito?</string>
+    <string name="invito_revoca_testo">%1$s non potrà più usarlo. Potrai mandarne un altro.</string>
+
+    <!-- Membro -->
+    <string name="membro_amministratore">Amministratore</string>
+    <string name="membro_usa_app">Usa l’app</string>
+    <string name="membro_senza_account">Senza account</string>
+    <plurals name="contenuti">
+        <item quantity="one">%1$d contenuto</item>
+        <item quantity="other">%1$d contenuti</item>
+    </plurals>
+    <string name="ruolo">Ruolo</string>
+    <string name="ruolo_amministratore">Amministratore</string>
+    <string name="ruolo_amministratore_testo">Gestisce membri, inviti e aree</string>
+    <string name="ruolo_membro">Membro</string>
+    <string name="ruolo_membro_testo">Usa l’app senza gestire la famiglia</string>
+    <string name="ruolo_unico">È l’unico amministratore: per togliere il ruolo, prima nominane un altro.</string>
+    <string name="collega_account">Collega un account Google</string>
+    <string name="collega_account_testo">Quando vorrà usare l’app. Non si perde nulla</string>
+    <string name="rimuovi">Rimuovi dalla famiglia</string>
+    <string name="rimuovi_titolo">Rimuovi %1$s?</string>
+    <string name="rimuovi_con_account">Uscirà subito dall’app. Ciò che ha aggiunto resta alla famiglia, con il suo nome.</string>
+    <string name="rimuovi_te">Uscirai subito dalla famiglia e dall’app. Ciò che hai aggiunto resta agli altri, con il tuo nome.</string>
+    <string name="rimuovi_senza_account">I suoi contenuti e i suoi eventi perderanno l’etichetta, ma non si cancellano.</string>
+    <plurals name="rimuovi_senza_account_numero">
+        <item quantity="one">%1$d contenuto e i suoi eventi perderanno l’etichetta, ma non si cancellano.</item>
+        <item quantity="other">%1$d contenuti e i suoi eventi perderanno l’etichetta, ma non si cancellano.</item>
+    </plurals>
+
+    <!-- Aree -->
+    <string name="aree_istruzioni">Tocca per modificare, trascina per riordinare.</string>
+    <string name="aree_altro">Raccoglie il resto, non si elimina</string>
+    <string name="aree_archiviate">Archiviate</string>
+    <string name="aree_aggiungi">Aggiungi un’area</string>
+    <string name="area_nuova">Nuova area</string>
+    <string name="area_nome_aiuto">Per esempio: Animali</string>
+    <string name="area_posizione">Posizione</string>
+    <string name="area_posizione_testo">%1$d di %2$d</string>
+    <string name="sposta_su">Sposta su</string>
+    <string name="sposta_giu">Sposta giù</string>
+    <string name="area_archivia">Archivia l’area</string>
+    <string name="area_archivia_titolo">Archivi %1$s?</string>
+    <string name="area_archivia_testo">I contenuti la conservano come etichetta, ma non potrai più sceglierla. Puoi riattivarla quando vuoi.</string>
+    <string name="area_archiviata">Archiviata: non si può scegliere per i nuovi contenuti.</string>
+    <string name="area_riattiva">Riattiva l’area</string>
 </resources>

@@ -1,6 +1,9 @@
+import com.android.build.api.variant.BuildConfigField
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // google-services.json non è nel repository: senza, l'app compila ma non riceve notifiche.
@@ -20,16 +23,61 @@ android {
         versionName = "0.1.0"
         val clientId = providers.gradleProperty("foresta.googleServerClientId").get()
         buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"$clientId\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+    // Il server finto e il percorso completo girano sia con Robolectric sia sull'emulatore.
+    sourceSets {
+        named("test") { kotlin.directories += "src/provaCondivisa/kotlin" }
+        named("androidTest") { kotlin.directories += "src/provaCondivisa/kotlin" }
+    }
     lint { warningsAsErrors = true; disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion") }
+}
+
+// Indirizzo dell'API, con la barra finale. Il traffico in chiaro è ammesso solo in debug e solo
+// verso il computer che ospita l'emulatore (src/debug/res/xml/rete.xml).
+androidComponents.onVariants { variante ->
+    val proprieta = providers.gradleProperty("foresta.indirizzoApi")
+    val indirizzo = if (variante.buildType == "debug") {
+        proprieta.orElse("http://10.0.2.2:8080/v1/")
+    } else {
+        proprieta.orElse("").map {
+            require(it.startsWith("https://")) { "Per il rilascio serve -Pforesta.indirizzoApi=https://…/v1/" }
+            it
+        }
+    }
+    variante.buildConfigFields?.put("INDIRIZZO_API", indirizzo.map { BuildConfigField("String", "\"$it\"", null) })
 }
 
 dependencies {
     implementation(project(":core:design"))
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
+    implementation(project(":core:dati"))
+    implementation(libs.coroutines.android)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.navigation.compose)
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services)
+    implementation(libs.googleid)
+
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(libs.compose.ui.test)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+    debugImplementation(libs.compose.ui.test.manifest)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }

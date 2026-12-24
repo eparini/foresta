@@ -1,0 +1,299 @@
+package app.foresta.famiglia.comuni
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Lettura
+import app.foresta.design.ColorePersona
+import app.foresta.design.Colori
+import app.foresta.design.Forme
+import app.foresta.design.Icone
+import app.foresta.design.Stili
+import app.foresta.design.componenti.AzioneDistruttiva
+import app.foresta.design.componenti.FasciaSuperiore
+import app.foresta.design.componenti.Pulsante
+import app.foresta.design.componenti.RigaErrore
+import app.foresta.design.componenti.RigaOffline
+import app.foresta.design.componenti.RigheInCaricamento
+import app.foresta.design.componenti.SchedaElenco
+import app.foresta.design.componenti.StilePulsante
+import app.foresta.famiglia.R
+
+/** Schermata con fascia, contenuto che scorre e comandi fermi in basso. */
+@Composable
+fun Pagina(
+    titolo: String,
+    indietro: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    lettura: Lettura? = null,
+    piede: @Composable (ColumnScope.() -> Unit)? = null,
+    contenuto: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Colori.radura)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+    ) {
+        FasciaSuperiore(titolo, indietro = indietro)
+        if (lettura != null) DatiNonAggiornati(lettura)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = contenuto,
+        )
+        if (piede != null) Piede(contenuto = piede)
+    }
+}
+
+@Composable
+fun Piede(modifier: Modifier = Modifier, contenuto: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    content = contenuto,
+)
+
+/** Sotto la fascia, quando si vedono dati letti prima. */
+@Composable
+fun DatiNonAggiornati(lettura: Lettura) {
+    val dati = lettura.dati ?: return
+    val errore = lettura.errore ?: return
+    val testo = if (errore is ErroreForesta.ReteAssente) R.string.offline else R.string.non_aggiornati
+    RigaOffline(stringResource(testo, orario(dati.lettiAlle)))
+}
+
+/** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */
+@Composable
+fun DatiMancanti(lettura: Lettura, riprova: () -> Unit, righe: Int = 4) {
+    val errore = lettura.errore
+    if (errore == null || lettura.inCorso) {
+        RigheInCaricamento(righe)
+    } else {
+        SchedaElenco {
+            RigaErrore(
+                stringResource(R.string.errore_lettura),
+                stringResource(testoDi(errore) ?: R.string.errore_server),
+                riprova,
+            )
+        }
+    }
+}
+
+@Composable
+fun PulsanteLargo(
+    testo: String,
+    premi: () -> Unit,
+    modifier: Modifier = Modifier,
+    stile: StilePulsante = StilePulsante.AZIONE,
+    abilitato: Boolean = true,
+) = Pulsante(testo, premi, modifier.fillMaxWidth().heightIn(min = 52.dp), stile, abilitato)
+
+/** Alternativa senza fondo sotto il pulsante principale. */
+@Composable
+fun AzioneTesto(testo: String, premi: () -> Unit, modifier: Modifier = Modifier, abilitata: Boolean = true) = Box(
+    modifier
+        .fillMaxWidth()
+        .clip(CircleShape)
+        .clickable(enabled = abilitata, role = Role.Button, onClick = premi)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 18.dp, vertical = 8.dp),
+    contentAlignment = Alignment.Center,
+) {
+    Text(testo, style = Stili.voce, color = if (abilitata) Colori.bosco else Colori.muschio, textAlign = TextAlign.Center)
+}
+
+/** Esito negativo di un'azione, vicino al comando. TalkBack lo legge appena compare. */
+@Composable
+fun Avviso(@StringRes testo: Int?, modifier: Modifier = Modifier) {
+    Box(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        if (testo != null) Text(stringResource(testo), style = Stili.dettaglio, color = Colori.bacca)
+    }
+}
+
+@Composable
+fun TitoloSezione(testo: String, modifier: Modifier = Modifier) = Text(
+    testo,
+    modifier.padding(start = 4.dp, top = 4.dp, end = 4.dp).semantics { heading() },
+    style = Stili.titoloSezione,
+)
+
+@Composable
+fun Etichetta(testo: String) = Text(testo, Modifier.padding(horizontal = 4.dp), style = Stili.voce)
+
+@Composable
+fun Nota(testo: String) =
+    Text(testo, Modifier.padding(horizontal = 4.dp), style = Stili.dettaglio, color = Colori.muschio)
+
+/**
+ * Riga che apre qualcosa, con la freccia in fondo. `Riga` del design system non ha posto per un
+ * elemento a destra.
+ */
+@Composable
+fun RigaApribile(
+    titolo: String,
+    modifier: Modifier = Modifier,
+    dettaglio: String? = null,
+    valore: String? = null,
+    altezza: Dp = 64.dp,
+    premi: (() -> Unit)?,
+    inizio: @Composable (() -> Unit)? = null,
+) = Row(
+    modifier
+        .fillMaxWidth()
+        .then(if (premi == null) Modifier else Modifier.clickable(role = Role.Button, onClick = premi))
+        .semantics(mergeDescendants = true) {}
+        .heightIn(min = altezza)
+        .padding(vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    inizio?.invoke()
+    TestiRiga(titolo, dettaglio, Modifier.weight(1f))
+    if (valore != null) Text(valore, style = Stili.dettaglio, color = Colori.muschio)
+    if (premi != null) Icon(Icone.avanti, null, Modifier.size(20.dp), tint = Colori.muschio)
+}
+
+@Composable
+fun TestiRiga(titolo: String, dettaglio: String?, modifier: Modifier = Modifier) = Column(modifier) {
+    Text(titolo, style = Stili.voce)
+    if (dettaglio != null) Text(dettaglio, style = Stili.dettaglio, color = Colori.muschio)
+}
+
+/** Iniziale su un cerchio più grande di quello delle righe. Il testo non supera mai il cerchio. */
+@Composable
+fun AvatarGrande(nome: String, colore: ColorePersona, modifier: Modifier = Modifier, misura: Dp = 64.dp) = Box(
+    modifier.size(misura).clip(CircleShape).background(colore.fondo).clearAndSetSemantics {},
+    contentAlignment = Alignment.Center,
+) {
+    val testo = with(LocalDensity.current) { (misura * 0.42f).toSp() }
+    Text(nome.trim().take(1).uppercase(), style = Stili.titoloSezione.copy(fontSize = testo), color = colore.testo)
+}
+
+/** DESIGN, `Impostazioni`: chi non ha ancora accettato l'invito è su fondo neutro. */
+@Composable
+fun AvatarInAttesa(nome: String, modifier: Modifier = Modifier) = Box(
+    modifier.size(44.dp).clip(CircleShape).background(Colori.linea).clearAndSetSemantics {},
+    contentAlignment = Alignment.Center,
+) {
+    Text(nome.trim().take(1).uppercase(), style = Stili.voce)
+}
+
+/**
+ * [valore], o l'ultimo che c'era: mentre si toglie una risorsa la scheda resta com'è, finché non si
+ * chiude.
+ */
+@Composable
+fun <T : Any> ultimoValore(valore: T?): T? {
+    val ultimo = remember { mutableStateOf(valore) }
+    SideEffect { if (valore != null) ultimo.value = valore }
+    return valore ?: ultimo.value
+}
+
+class Pillola(val testo: String, val scelta: Boolean, val cambia: (Boolean) -> Unit)
+
+/** Come `Filtri`, ma se ne può scegliere più di una. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        voci.forEach { voce ->
+            Box(
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(if (voce.scelta) Colori.bosco else Colori.carta)
+                    .toggleable(voce.scelta, role = Role.Checkbox, onValueChange = voce.cambia)
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(voce.testo, style = Stili.voce, color = if (voce.scelta) Colori.carta else Colori.bosco)
+            }
+        }
+    }
+
+@Composable
+fun DialogoConferma(
+    titolo: String,
+    testo: String,
+    conferma: String,
+    confermato: () -> Unit,
+    chiudi: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = chiudi,
+    confirmButton = { AzioneDistruttiva(conferma, { chiudi(); confermato() }) },
+    dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
+    title = { Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
+    text = { Text(testo, Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco) },
+    shape = Forme.scheda,
+    containerColor = Colori.carta,
+)
+
+/** Icona, titolo e testo a tutta altezza su fondo alba: accesso, invito, attesa. */
+@Composable
+fun PaginaAlba(piede: @Composable ColumnScope.() -> Unit, contenuto: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier
+        .fillMaxSize()
+        .background(Colori.alba)
+        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars)),
+) {
+    // Al centro finché c'è spazio; con il testo ingrandito scorre.
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            content = contenuto,
+        )
+    }
+    Piede(contenuto = piede)
+}
+
+val TitoloGrande: TextStyle = Stili.titoloSchermata.copy(fontSize = 32.sp, lineHeight = 35.sp)

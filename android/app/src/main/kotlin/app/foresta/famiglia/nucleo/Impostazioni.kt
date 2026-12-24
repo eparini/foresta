@@ -1,0 +1,114 @@
+package app.foresta.famiglia.nucleo
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.foresta.contratto.models.Invito
+import app.foresta.contratto.models.Membro
+import app.foresta.contratto.models.Ruolo
+import app.foresta.dati.Foresta
+import app.foresta.dati.Lettura
+import app.foresta.design.componenti.Avatar
+import app.foresta.design.componenti.Divisorio
+import app.foresta.design.componenti.SchedaElenco
+import app.foresta.famiglia.R
+import app.foresta.famiglia.accesso.AccessoGoogle
+import app.foresta.famiglia.comuni.AvatarInAttesa
+import app.foresta.famiglia.comuni.DialogoConferma
+import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Pagina
+import app.foresta.famiglia.comuni.PulsanteLargo
+import app.foresta.famiglia.comuni.RigaApribile
+import app.foresta.famiglia.comuni.TitoloSezione
+import app.foresta.famiglia.comuni.persona
+import app.foresta.famiglia.comuni.scadenza
+
+class ImpostazioniModello(private val foresta: Foresta, private val google: AccessoGoogle) : ModelloAzioni() {
+    fun esci() = esegui {
+        foresta.esci()
+        google.dimentica()
+    }
+}
+
+@Composable
+fun Impostazioni(
+    modello: ImpostazioniModello,
+    lettura: Lettura,
+    indietro: () -> Unit,
+    apriMembro: (String) -> Unit,
+    apriInvito: (String) -> Unit,
+    aggiungi: () -> Unit,
+    apriAree: () -> Unit,
+) = ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, modello::esci)
+
+/** F-IMP-02, F-IMP-07, F-IMP-08. Le voci non ancora pronte non si mostrano. */
+@Composable
+fun ImpostazioniContenuto(
+    lettura: Lettura,
+    indietro: () -> Unit,
+    apriMembro: (String) -> Unit,
+    apriInvito: (String) -> Unit,
+    aggiungi: () -> Unit,
+    apriAree: () -> Unit,
+    esci: () -> Unit,
+) {
+    val dati = lettura.dati ?: return
+    val famiglia = dati.famiglia ?: return
+    var esce by rememberSaveable { mutableStateOf(false) }
+    Pagina(stringResource(R.string.impostazioni), indietro, lettura = lettura) {
+        TitoloSezione(stringResource(R.string.impostazioni_famiglia))
+        SchedaElenco {
+            famiglia.membri.forEachIndexed { indice, membro ->
+                if (indice > 0) Divisorio()
+                RigaApribile(
+                    membro.nome,
+                    dettaglio = statoDi(membro, dati.invitoDi(membro.id)),
+                    premi = { apriMembro(membro.id) }.takeIf { dati.amministratore || membro.id == dati.io.membroId },
+                ) { Avatar(membro.nome, membro.colore.persona) }
+            }
+            // Chi collega un account a un membro che c'è già compare una volta sola, sopra.
+            famiglia.inviti.filter { i -> famiglia.membri.none { it.id == i.membroId } }.forEach { invito ->
+                Divisorio()
+                RigaApribile(
+                    invito.nome,
+                    dettaglio = stringResource(R.string.stato_invito, scadenza(invito.scadeIl)),
+                    premi = { apriInvito(invito.id) }.takeIf { dati.amministratore },
+                ) { AvatarInAttesa(invito.nome) }
+            }
+        }
+        if (dati.amministratore) PulsanteLargo(stringResource(R.string.aggiungi_membro), aggiungi)
+        TitoloSezione(stringResource(R.string.impostazioni_app))
+        SchedaElenco {
+            if (dati.amministratore) {
+                RigaApribile(
+                    stringResource(R.string.aree),
+                    valore = famiglia.aree.count { !it.archiviata }.toString(),
+                    altezza = 52.dp,
+                    premi = apriAree,
+                )
+                Divisorio()
+            }
+            RigaApribile(stringResource(R.string.esci), altezza = 52.dp, premi = { esce = true })
+        }
+    }
+    if (esce) {
+        DialogoConferma(
+            stringResource(R.string.esci_titolo),
+            stringResource(R.string.esci_testo),
+            stringResource(R.string.esci),
+            esci,
+        ) { esce = false }
+    }
+}
+
+@Composable
+private fun statoDi(membro: Membro, invito: Invito?): String = when {
+    invito != null -> stringResource(R.string.stato_invito, scadenza(invito.scadeIl))
+    !membro.haAccount -> stringResource(R.string.stato_senza_account)
+    membro.ruolo == Ruolo.amministratore -> stringResource(R.string.stato_amministratore)
+    else -> stringResource(R.string.stato_usa_app)
+}
