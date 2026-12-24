@@ -360,7 +360,8 @@ public class IndiceTest
         {
             scena.Ambiente.Deposito.DopoScrittura = (typeof(IndiceContenuto), () => CambiaIndice(scena, id, i => i with { Presa = "ALTRO" }));
             return Task.CompletedTask;
-        });
+        }
+        );
         Assert.Equal((TipoIndice.Rinviato, "Superato"), ((await scena.Allinea(id)) is var e ? (e.Tipo, e.Causa) : default));
         Assert.Equal(0, scena.Ambiente.Vettori.Chiamate);
         Assert.Equal("ALTRO", (await scena.Indice(id))!.Presa);
