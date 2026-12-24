@@ -453,8 +453,8 @@ paths:
       summary: Elenco con ricerca e filtri (F-SEZ-01, F-SEZ-03, F-SEZ-05)
       description: |
         Dal più recente per `creatoIl`; nel cestino per `eliminatoIl`. I filtri si sommano.
-        Nella fase 1 `testo` cerca in titolo, riassunto, fornitore e testo delle note. La ricerca
-        dentro i file arriva con la fase 2, senza cambiare questo contratto.
+        `testo` cerca parola per parola in titolo, riassunto, fornitore, note e dentro i file.
+        Un file appena arrivato si trova dal suo testo quando l'indicizzazione è finita.
         I contenuti `in_caricamento` compaiono solo a chi li ha aggiunti.
       parameters:
         - name: testo

@@ -92,6 +92,7 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 
 - **Emulatore Cosmos DB Linux:** niente indice `quantizedFlat` né full-text: in locale si creano i contenitori con `DiskANN` e senza testo italiano. La ricerca sta dietro un'interfaccia e la parte ibrida si prova su un account reale, con autorizzazione.
 - **Cosmos DB:** policy e indice dei vettori vanno decisi alla creazione del contenitore. Il full-text in italiano è in anteprima e toglie le parole vuote solo in inglese.
+- **Ricerca su Cosmos DB:** i vettori non funzionano con throughput condiviso tra contenitori. Il full-text in italiano va attivato sull'account e non c'è in tutte le regioni. In locale i contenuti già presenti si indicizzano lanciando `Foresta.Jobs`.
 - **Document Intelligence Read:** HEIF è supportato, WebP non è elencato: va convertito prima. Il piano gratuito legge solo 2 pagine e 4 MB.
 - **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono.
 - **Job di Container Apps:** cron solo in UTC. L'ora di Roma la decide il codice.

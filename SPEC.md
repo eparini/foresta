@@ -405,6 +405,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "areeIds": ["area-bollette"],
   "tipoDocumento": "bolletta",
   "dataDocumento": "2026-12-10",
+  "giorno": "2026-12-10",
+  "impronta": "…",
   "attivo": true
 }
 ```
@@ -413,7 +415,11 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 - Escludere `/vettore/*` dall'indice normale.
 - Indice full-text su `/testo` in italiano (`it-IT`) [V: stato del supporto e funzionalità da abilitare]. Se non disponibile, usare solo la ricerca vettoriale più un filtro testuale.
 - La policy dei vettori non si modifica dopo la creazione del contenitore: un nuovo modello richiede `frammenti-v2` e una rielaborazione dai `testo.json`.
-- Quando cambiano i tag di un contenuto si aggiornano i frammenti, senza ricalcolare i vettori.
+- `giorno` è `dataDocumento` o, se manca, il giorno di creazione a Roma. `impronta` riassume ciò che entra nel vettore. `vettore` e `modelloVettore` mancano finché non sono calcolati: il documento si trova comunque per testo.
+- Un documento `indice-{contenutoId}` tiene lo stato dell'indicizzazione, così l'ETag del contenuto non cambia.
+- Quando cambiano persone, aree o cestino si aggiornano i frammenti senza ricalcolare i vettori. Si ricalcolano solo se cambiano titolo, tipo o data, che danno contesto al brano; nel frattempo vale il vettore vecchio.
+- Un contenuto senza testo ha un frammento con titolo, tipo, data e riassunto, così la chat lo trova.
+- Ogni risultato della ricerca rilegge il contenuto attuale: cestino, etichette e correzioni valgono subito, anche con l'indice in ritardo.
 - Nel cestino `attivo` diventa `false`.
 
 ### 7.5 Evento
@@ -486,8 +492,9 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 4. L'API verifica dimensione, tipo reale e hash, passa a `in_elaborazione` e accoda il lavoro.
 5. Il worker crea l'anteprima, poi estrae il testo e salva `testo.json`. L'anteprima è un JPEG con lato massimo 1280 px [A], per JPEG, PNG, WebP e prima pagina dei PDF, raddrizzato e senza metadati. HEIC e gli altri formati non ce l'hanno. Se non riesce, il contenuto prosegue senza.
 6. Il modello cataloga ed estrae i dati in formato strutturato.
-7. Il worker crea frammenti e vettori, poi le proposte di eventi e pagamenti.
+7. Il worker crea le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
+9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario.
 
 Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
@@ -502,7 +509,7 @@ Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si
 | Audio | Azure Speech in italiano, con marcatori di tempo |
 | Note | Testo così com'è |
 
-I frammenti sono di circa 500 token con sovrapposizione di 80, senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
+I frammenti sono di 1800 caratteri (circa 500 token) con sovrapposizione di 290 (circa 80) [A], senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
 
 ### 8.3 Dati estratti e incertezza
 
@@ -675,7 +682,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, elimina i file dei contenuti cancellati e i resti dei caricamenti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
