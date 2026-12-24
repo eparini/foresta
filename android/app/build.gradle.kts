@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.scanner.documenti)
     implementation(libs.work.runtime)
 
     testImplementation(platform(libs.compose.bom))

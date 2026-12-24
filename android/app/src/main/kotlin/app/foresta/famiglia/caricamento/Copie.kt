@@ -13,6 +13,7 @@ import app.foresta.contratto.models.Origine
 import app.foresta.dati.Caricamenti
 import app.foresta.dati.EsitoCopia
 import app.foresta.dati.FormatoFile
+import app.foresta.dati.Sorgente
 import app.foresta.dati.Turno
 import app.foresta.famiglia.R
 import kotlinx.coroutines.Dispatchers
@@ -28,14 +29,24 @@ fun motivoDi(rifiutato: Rifiutato) =
 /** Nullo se la copia è riuscita. */
 suspend fun Caricamenti.copiaDa(contesto: Context, mio: Turno, lottoId: String, origine: Origine, indirizzo: Uri, mime: String?): Rifiutato? {
     val sorgente = withContext(Dispatchers.IO) { contesto.sorgente(indirizzo, mime) }
-    return when (val esito = copia(mio, lottoId, origine, sorgente)) {
+    return copiaDa(mio, lottoId, origine, sorgente)
+}
+
+/** Per un file che non viene da un'altra app. Nullo se la copia è riuscita. */
+suspend fun Caricamenti.copiaDa(
+    mio: Turno,
+    lottoId: String,
+    origine: Origine,
+    sorgente: Sorgente,
+    @StringRes illeggibile: Int = R.string.rifiutato_illeggibile,
+): Rifiutato? =
+    when (val esito = copia(mio, lottoId, origine, sorgente)) {
         is EsitoCopia.Riuscita -> null
         is EsitoCopia.TroppoGrande -> Rifiutato(sorgente.nome, R.string.rifiutato_grande, FormatoFile.massimo(esito.mime) / (1024 * 1024))
         EsitoCopia.Vuoto -> Rifiutato(sorgente.nome, R.string.rifiutato_vuoto)
-        EsitoCopia.NonLeggibile -> Rifiutato(sorgente.nome, R.string.rifiutato_illeggibile)
+        EsitoCopia.NonLeggibile -> Rifiutato(sorgente.nome, illeggibile)
         EsitoCopia.SenzaSpazio -> Rifiutato(sorgente.nome, R.string.rifiutato_spazio)
     }
-}
 
 /**
  * Il permesso delle notifiche si chiede una volta, quando servono: subito dopo aver aggiunto il primo
