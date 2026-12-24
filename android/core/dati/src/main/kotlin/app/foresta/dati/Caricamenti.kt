@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,7 +53,9 @@ class Sorgente(
 
 sealed interface EsitoCopia {
     class Riuscita(val id: String) : EsitoCopia
-    data object TroppoGrande : EsitoCopia
+
+    /** @property mime il tipo riconosciuto, da cui dipende il massimo. */
+    class TroppoGrande(val mime: String) : EsitoCopia
     data object Vuoto : EsitoCopia
     data object NonLeggibile : EsitoCopia
     data object SenzaSpazio : EsitoCopia
@@ -117,10 +121,10 @@ class Caricamenti(
     /** I contenuti che si stanno eliminando: vedi [Contenuti.eliminando]. */
     private val inEliminazione = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Quelli di chi è dentro, dal più vecchio. */
-    val file: Flow<List<FileInCarico>> = combine(voci, inviati, foresta.utente) { tutte, inviati, utente ->
-        tutte?.values.orEmpty().filter { it.utente == utente }.map { it.vista(inviati[it.id]) }
-    }.distinctUntilChanged()
+    /** Quelli di chi è dentro, dal più vecchio. Il primo valore arriva dopo aver letto il disco. */
+    val file: Flow<List<FileInCarico>> = combine(voci.filterNotNull(), inviati, foresta.utente) { tutte, inviati, utente ->
+        tutte.values.filter { it.utente == utente }.map { it.vista(inviati[it.id]) }
+    }.distinctUntilChanged().onStart { withContext(Dispatchers.IO) { lette() } }
 
     init {
         foresta.contenuti.eliminando = { contenutoId, elimina ->
@@ -186,8 +190,8 @@ class Caricamenti(
         val adesso = OffsetDateTime.now(orologio)
         val utente = foresta.utente.value
         togliDove { it.stato == StatoCaricamento.PREPARATO && it.quando < adesso - ATTESA_CONFERMA }
-        // Dentro c'è qualcuno, ma non si sa ancora chi: può essere proprio il padrone.
-        if (utente == null && foresta.statoSessione.value == StatoSessione.Aperta) return@withContext
+        // Non si sa ancora chi c'è: può essere proprio il padrone.
+        if (utente == null && foresta.statoSessione.value !is StatoSessione.Assente) return@withContext
         togliDove {
             it.utente != utente && it.senzaPadroneDal != null && it.senzaPadroneDal < adesso - ATTESA_PADRONE
         }
@@ -234,7 +238,7 @@ class Caricamenti(
                     return@withContext EsitoCopia.NonLeggibile
                 }
                 if (copiato.byte == 0L) return@withContext EsitoCopia.Vuoto
-                if (copiato.byte > FormatoFile.massimo(copiato.mime)) return@withContext EsitoCopia.TroppoGrande
+                if (copiato.byte > FormatoFile.massimo(copiato.mime)) return@withContext EsitoCopia.TroppoGrande(copiato.mime)
                 val voce = VoceCaricamento(
                     id, utente, lottoId, origine, nota, sorgente.nome, copiato.mime, copiato.byte, copiato.sha256,
                     OffsetDateTime.now(orologio), UUID.randomUUID().toString(), StatoCaricamento.PREPARATO,

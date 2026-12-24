@@ -171,6 +171,13 @@ class CaricamentiTest {
     }
 
     @Test
+    fun `F-ACQ-15 la coda appena aperta non si dice vuota prima di aver letto il disco`() = prova {
+        aggiungi(file())
+        val altra = Caricamenti(cartella, foresta, orologio) {}
+        assertEquals(1, altra.file.first().size)
+    }
+
+    @Test
     fun `F-ACQ-08 senza rete resta tutto, anche dopo un riavvio`() = prova {
         aggiungi(file("uno"), file("due"))
         finto.offline = true
@@ -504,7 +511,7 @@ class CaricamentiTest {
             }
         }
         val esito = coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("Infinito.mp3", "audio/mpeg") { infinito })
-        assertEquals(EsitoCopia.TroppoGrande, esito)
+        assertEquals("audio/mpeg", (esito as EsitoCopia.TroppoGrande).mime)
         assertTrue(letti <= FormatoFile.MASSIMO_AUDIO + 64 * 1024)
         assertEquals(64 * 1024, massimo)
         assertEquals(emptyList<File>(), suDisco())
@@ -524,7 +531,7 @@ class CaricamentiTest {
             coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente(nome, mime) { grande(byte) })
         assertTrue(copia("Lezione.mp3", "audio/mpeg", FormatoFile.MASSIMO_AUDIO) is EsitoCopia.Riuscita)
         assertEquals(FormatoFile.MASSIMO_AUDIO, solo().byte)
-        assertEquals(EsitoCopia.TroppoGrande, copia("Atti.pdf", "application/pdf", FormatoFile.MASSIMO_DOCUMENTO + 1))
+        assertTrue(copia("Atti.pdf", "application/pdf", FormatoFile.MASSIMO_DOCUMENTO + 1) is EsitoCopia.TroppoGrande)
         assertTrue(copia("Atti.pdf", "application/pdf", FormatoFile.MASSIMO_DOCUMENTO) is EsitoCopia.Riuscita)
         assertEquals(EsitoCopia.Vuoto, copia("Vuoto.pdf", "application/pdf", 0))
     }
