@@ -598,6 +598,12 @@ public class RicercaTest
         // Corretto un attimo fa: i frammenti non lo sanno ancora, ma non esce dove non deve.
         await scena.Correggi(mio, new { areeIds = new[] { "area-auto" } });
         await Trova(base_ with { AreaId = "area-casa" }, suo);
+        await scena.Correggi(mio, new { personeIds = new[] { lia }, tipoDocumento = "fattura", dataDocumento = "2025-05-05" });
+        await Trova(base_ with { MembroId = io }, tutti);
+        await Trova(base_ with { TipoDocumento = TipoDocumento.Ricetta });
+        await Trova(base_ with { Dal = new DateOnly(2026, 1, 1) }, tutti);
+        await scena.Correggi(suo, new { dataDocumento = "2026-02-02" });
+        await Trova(base_ with { Al = new DateOnly(2025, 12, 31) });
     }
 
     [Fact] // SPEC 11
