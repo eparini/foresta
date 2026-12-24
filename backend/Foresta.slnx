@@ -11,5 +11,6 @@
     <Project Path="tests/Foresta.Api.Tests/Foresta.Api.Tests.csproj" />
     <Project Path="tests/Foresta.Domain.Tests/Foresta.Domain.Tests.csproj" />
     <Project Path="tests/Foresta.Infrastructure.Tests/Foresta.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Foresta.Worker.Tests/Foresta.Worker.Tests.csproj" />
   </Folder>
 </Solution>
