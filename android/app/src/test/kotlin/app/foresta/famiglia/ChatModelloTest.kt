@@ -330,6 +330,61 @@ class ChatModelloTest {
     }
 
     @Test
+    fun `F-CHA-02 se la sessione finisce prima dell'inizio la domanda riprende al rientro`() {
+        val prima = entra()
+        senzaRisposta {
+            prima.chiedi("Quando?")
+            finche("presa") { backend.chat.domande.size == 1 }
+            runBlocking { foresta.esci(foresta.turno) }
+        }
+        finche("interrotta") { prima.stato.value.arrivo?.errore is ErroreForesta.SessioneFinita }
+        assertFalse(prima.stato.value.arrivo!!.ferma)
+        magazzino.clear()
+        val dopo = entra()
+        finche("ritrovata") { dopo.testi == listOf("Quando?", "Non trovo niente.") && dopo.stato.value.arrivo == null }
+        assertEquals(listOf("Quando?"), backend.chat.domande)
+    }
+
+    /** Il server si rompe mentre riceve la domanda: può averla salvata. */
+    private fun rotta(): ChatModello = entra().also {
+        it.chiedi("Prima?")
+        it.fino()
+        backend.chat.rifiuti += 500 to "errore_interno"
+        it.chiedi("Quando?")
+        it.fermo()
+        assertFalse(it.stato.value.arrivo!!.ferma)
+    }
+
+    @Test
+    fun `F-CHA-02 un rifiuto dopo un esito ignoto non la dichiara non presa`() {
+        val modello = rotta()
+        backend.chat.rifiuti += 429 to "tetto_ai_raggiunto"
+        modello.riprova()
+        finche("rifiutata") { (modello.stato.value.arrivo?.errore as? ErroreForesta.EsitoIncerto)?.cause.let { it is ErroreForesta.Rifiutato && it.stato == 429 } }
+        assertFalse(modello.stato.value.arrivo!!.ferma)
+        assertFalse(modello.stato.value.puoChiedere)
+    }
+
+    @Test
+    fun `F-CHA-02 una rilettura riuscita fa ripartire la domanda, se la chiave vale ancora`() {
+        val modello = rotta()
+        modello.rileggi()
+        modello.fino()
+        assertEquals(listOf("Prima?", "Quando?"), backend.chat.domande)
+        assertEquals(2, chiavi().size)
+    }
+
+    @Test
+    fun `F-CHA-02 una rilettura riuscita con la chiave scaduta chiede alla persona`() {
+        val modello = rotta()
+        val inviate = invii().size
+        ora += Duration.ofHours(24)
+        modello.rileggi()
+        finche("scaduta") { modello.stato.value.arrivo?.scaduta == true && modello.stato.value.letta && !modello.stato.value.leggo }
+        mai("non riparte da sola") { invii().size > inviate }
+    }
+
+    @Test
     fun `F-CHA-02 una rilettura con la risposta la mostra sempre`() {
         val prima = entra()
         prima.chiedi("Quando?")
@@ -344,8 +399,11 @@ class ChatModelloTest {
         finche("senza rete") { dopo.stato.value.errore != null && dopo.stato.value.arrivo?.errore != null }
         assertFalse(dopo.stato.value.arrivo!!.ferma)
         backend.offline = false
+        fun riletture() = backend.richieste.count { it.method == "GET" && "/conversazioni/" in it.url.encodedPath }
+        val prime = riletture()
         dopo.rileggi()
         finche("si vede") { dopo.stato.value.visibili.lastOrNull()?.id == risposta.id && dopo.stato.value.arrivo == null }
+        assertEquals("basta quella rilettura", prime + 1, riletture())
         assertEquals(1, invii().size)
         finche("niente in sospeso") { deposito.scritte.isEmpty() }
     }
@@ -515,6 +573,8 @@ class ChatModelloTest {
         dopo.davanti(false)
         magazzino.clear()
         finche("tolto") { deposito.scritte.isEmpty() }
+        dopo.davanti(false) // La schermata può chiudersi dopo il modello.
+        mai("non torna") { deposito.scritte.isNotEmpty() }
     }
 
     /** Una domanda presa dal server senza che il telefono lo sappia, in una conversazione che ne ha già una. */
