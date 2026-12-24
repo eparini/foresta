@@ -200,6 +200,7 @@
           "Foresta.Application": "[1.0.0, )",
           "Microsoft.Azure.Cosmos": "[3.65.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )",
+          "Microsoft.Extensions.AI.Abstractions": "[10.11.1, )",
           "Microsoft.IdentityModel.Protocols.OpenIdConnect": "[8.25.0, )",
           "Newtonsoft.Json": "[13.0.4, )"
         }
@@ -251,6 +252,12 @@
         "requested": "[10.0.16, )",
         "resolved": "10.0.16",
         "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
+      },
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.11.1, )",
+        "resolved": "10.11.1",
+        "contentHash": "LcfA+SF7/GYZcI/XIC6WW17g7xytFvMQOzlBvbK5rvcltQKYXqnX47WaE/tvFqNm2GQtqhWnG/EkJC+T5PBKMw=="
       },
       "Newtonsoft.Json": {
         "type": "CentralTransitive",

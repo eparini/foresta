@@ -8,6 +8,8 @@
     <!-- Dipendenza indiretta: la versione portata dagli altri pacchetti ha CVE-2026-128145. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <PackageReference Include="Newtonsoft.Json" />
+    <EmbeddedResource Include="Ai/Prompt/*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
