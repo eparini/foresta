@@ -60,12 +60,15 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
 /**
  * Accesso ai dati di Foresta: sessione, profilo, nucleo. Tiene una copia in memoria di ciò che ha
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
+ *
+ * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
 class Foresta(
     private val indirizzo: String,
     deposito: DepositoToken,
     private val orologio: Clock = Clock.systemUTC(),
     client: OkHttpClient = OkHttpClient(),
+    pausa: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
@@ -89,6 +92,7 @@ class Foresta(
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val contenuti = Contenuti(this, client)
+    val conversazioni = Conversazioni(this, pausa)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
