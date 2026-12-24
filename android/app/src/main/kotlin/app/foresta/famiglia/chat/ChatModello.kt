@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * La risposta che si sta preparando.
@@ -91,9 +92,8 @@ data class StatoChat(
             val resto = messaggi.filter { it.id != arrivo.domandaId && it.id != arrivo.rispostaId }
             // Se il collegamento è caduto prima dell'inizio non se ne conoscono gli id, ma il server può averle già.
             val incorso = resto.lastOrNull()?.takeIf { it.stato == StatoMessaggio.in_corso } ?: return resto
-            val senza = resto - incorso
-            val doppia = senza.lastOrNull()?.takeIf { it.autore == AutoreMessaggio.persona && it.testo == arrivo.domanda }
-            return if (doppia == null) senza else senza - doppia
+            val doppia = resto.getOrNull(resto.lastIndex - 1)?.takeIf { it.autore == AutoreMessaggio.persona && it.testo == arrivo.domanda }
+            return if (doppia == null || arrivo.ferma) resto else resto - incorso - doppia
         }
 }
 
@@ -101,6 +101,7 @@ data class StatoChat(
  * Una domanda non conclusa.
  *
  * @property ferma non è partita, o è stata rifiutata: si rimanda solo se lo chiede la persona.
+ * @property scaduta non si sa se era arrivata, e il server ne ha dimenticato la chiave: questa è nuova.
  */
 @Serializable
 private data class Sospesa(
@@ -112,14 +113,19 @@ private data class Sospesa(
     val domandaId: String? = null,
     val rispostaId: String? = null,
     val ferma: Boolean = false,
+    val scaduta: Boolean = false,
 )
+
+/** Una domanda che il server non ha ancora confermato, per la cronologia. */
+data class DomandaSospesa(val chiave: String, val conversazioneId: String?, val testo: String)
 
 /**
  * F-CHA-01, F-CHA-02, F-CHA-03. Uno solo per sessione: chi torna indietro mentre la risposta arriva
  * la ritrova. Domande e risposte stanno solo in memoria e finiscono con la sessione.
  *
- * Sul telefono resta soltanto la domanda non conclusa, cifrata come le bozze: se Android chiude
- * l'app, al rientro si riprende con la stessa chiave e non se ne paga un'altra.
+ * Sul telefono restano soltanto le domande non concluse, cifrate come le bozze: se Android chiude
+ * l'app, o se si passa a un'altra conversazione, si riprendono con la stessa chiave. Al massimo una
+ * per conversazione.
  */
 class ChatModello(
     private val foresta: Foresta,
@@ -133,7 +139,17 @@ class ChatModello(
     /** Quello di chi è entrato: il modello non gli sopravvive. */
     private val mio = foresta.turno
     private val nome = "chat-" + foresta.lettura.value.dati?.io?.utenteId.orEmpty()
-    private var sospesa: Sospesa? = null
+
+    /** L'ultima è quella più recente. */
+    private var tutte = emptyList<Sospesa>()
+    private var corrente: String? = null
+
+    /** Quella della conversazione che si vede. */
+    private val sospesa get() = tutte.find { it.chiave == corrente }
+    private val _sospese = MutableStateFlow<List<DomandaSospesa>>(emptyList())
+
+    /** Quelle che nella conversazione potrebbero non esserci. */
+    val sospese: StateFlow<List<DomandaSospesa>> = _sospese.asStateFlow()
 
     /** La domanda in corso, o l'attesa di una risposta. */
     private var lavoro: Job? = null
@@ -147,34 +163,41 @@ class ChatModello(
 
     init {
         viewModelScope.launch {
-            foresta.conversazioni.eliminate.collect { if (it == _stato.value.conversazioneId) nuova() }
+            foresta.conversazioni.eliminate.collect { id ->
+                conserva(tutte.filter { it.conversazioneId != id })
+                if (id == _stato.value.conversazioneId) nuova()
+            }
         }
         viewModelScope.launch {
             foresta.contenuti.cambiamenti.collect { daRileggere = true }
         }
         viewModelScope.launch {
-            val salvata = bozze.leggi(nome)?.let {
+            val salvate = bozze.leggi(nome)?.let {
                 try {
-                    FormatoJson.decodeFromString(Sospesa.serializer(), it)
+                    FormatoJson.decodeFromString(ListSerializer(Sospesa.serializer()), it)
                 } catch (_: IllegalArgumentException) {
                     null // Scritta da una versione diversa dell'app.
                 }
             }
-            if (salvata != null) ritrova(salvata)
+            if (salvate != null) {
+                tutte = salvate.map(::valida)
+                pubblicaSospese()
+                tutte.lastOrNull()?.let(::mostra)
+            }
             pronta = true
             _stato.update { it.copy(pronta = true) }
             if (davanti) riprendi()
         }
     }
 
-    private fun ritrova(salvata: Sospesa) {
-        if (salvata.quando.toInstant() + SCADENZA_CHIAVE < orologio.instant()) {
-            // Il server ha dimenticato la chiave: rimandarla potrebbe fare la domanda due volte.
-            if (salvata.rispostaId == null && testo.text.isEmpty()) testo.setTextAndPlaceCursorAtEnd(salvata.testo)
-            annota(null)
-            return
-        }
-        sospesa = salvata
+    /** Dopo un giorno il server ha dimenticato la chiave: rimandarla da soli potrebbe fare la domanda due volte. */
+    private fun valida(s: Sospesa): Sospesa {
+        if (s.rispostaId != null || s.quando.toInstant() + SCADENZA_CHIAVE >= orologio.instant()) return s
+        return s.copy(chiave = nuovaChiave(), chiaveConversazione = nuovaChiave(), ferma = true, scaduta = s.scaduta || !s.ferma)
+    }
+
+    private fun mostra(salvata: Sospesa) {
+        corrente = salvata.chiave
         _stato.value = StatoChat(
             conversazioneId = salvata.conversazioneId,
             letta = salvata.conversazioneId == null,
@@ -206,12 +229,15 @@ class ChatModello(
     fun invia() {
         val domanda = testo.text.toString().trim()
         if (domanda.isEmpty() || !_stato.value.puoChiedere) return
-        testo.clearText()
+        // Quella non presa lascia il posto a questa, ma non sparisce: torna nel campo.
+        val lasciata = sospesa
+        lasciata?.let { conserva(tutte - it) }
+        if (lasciata == null) testo.clearText() else testo.setTextAndPlaceCursorAtEnd(lasciata.testo)
         chiedi(domanda)
     }
 
     private fun chiedi(domanda: String) = manda(
-        Sospesa(domanda, nuovaChiave(), nuovaChiave(), OffsetDateTime.now(orologio).withOffsetSameInstant(ZoneOffset.UTC), _stato.value.conversazioneId),
+        Sospesa(domanda, nuovaChiave(), nuovaChiave(), adesso(), _stato.value.conversazioneId),
     )
 
     fun riprova() {
@@ -223,18 +249,18 @@ class ChatModello(
     /** Il server ha concluso senza rispondere: è una domanda nuova, con una chiave nuova. */
     fun richiedi(fallita: Messaggio) {
         val attuale = _stato.value
-        if (!attuale.puoChiedere) return
+        if (!attuale.puoChiedere || attuale.arrivo != null) return
         val domanda = attuale.messaggi.takeWhile { it.id != fallita.id }.lastOrNull { it.autore == AutoreMessaggio.persona } ?: return
         chiedi(domanda.testo)
     }
 
     private fun manda(s: Sospesa) {
         lettura?.cancel()
-        annota(s.copy(ferma = false))
+        annota(s.copy(ferma = false, scaduta = false, quando = if (s.ferma) adesso() else s.quando))
         _stato.update {
             it.copy(leggo = false, arrivo = InArrivo(s.testo, s.domandaId, s.rispostaId), conclusa = null, avviso = null)
         }
-        segui {
+        segui(rilegge = true) {
             // Prima si conserva la chiave: se l'app si chiude da qui in poi, la domanda è una sola.
             salvataggio?.join()
             val id = s.conversazioneId ?: foresta.conversazioni.crea(mio, s.chiaveConversazione).id.also { id ->
@@ -246,7 +272,8 @@ class ChatModello(
         }
     }
 
-    private fun segui(risposta: suspend () -> Flow<EventoRisposta>) {
+    /** @param rilegge alla fine, se ciò che si vede può non essere tutto. */
+    private fun segui(rilegge: Boolean = false, risposta: suspend () -> Flow<EventoRisposta>) {
         lavoro?.cancel()
         lavoro = viewModelScope.launch {
             try {
@@ -254,7 +281,8 @@ class ChatModello(
             } catch (e: ErroreForesta) {
                 nonRiuscita(e)
             }
-            if (!_stato.value.letta) rileggi()
+            val adesso = _stato.value
+            if (rilegge && (daRileggere || !adesso.letta || adesso.messaggi.any { it.stato == StatoMessaggio.in_corso })) rileggi()
         }
     }
 
@@ -301,8 +329,13 @@ class ChatModello(
             )
         }
         annota(null)
+        if (lettura?.isActive == true) {
+            // Può essere partita prima di questa risposta: la coprirebbe.
+            lettura?.cancel()
+            daRileggere = true
+        }
         _stato.update {
-            it.copy(messaggi = it.visibili.uniti(listOfNotNull(domanda, risposta)), arrivo = null, conclusa = risposta.id)
+            it.copy(leggo = false, messaggi = it.visibili.uniti(listOfNotNull(domanda, risposta)), arrivo = null, conclusa = risposta.id)
         }
     }
 
@@ -315,6 +348,8 @@ class ChatModello(
                 _stato.value = StatoChat(arrivo = InArrivo(s.testo))
             } else {
                 annota(s.copy(ferma = errore !is ErroreForesta.EsitoIncerto))
+                // C'è un'altra domanda, fatta da un altro telefono: la si fa vedere.
+                if (errore.codice == CodiceErrore.risposta_in_corso) daRileggere = true
             }
         }
         arriva { copy(cerca = false, riprende = false, errore = errore, ferma = sospesa?.ferma == true) }
@@ -323,15 +358,42 @@ class ChatModello(
     fun apri(conversazioneId: String) {
         if (conversazioneId == _stato.value.conversazioneId) return
         ricomincia(StatoChat(conversazioneId = conversazioneId, letta = false, leggo = true))
+        tutte.find { it.conversazioneId == conversazioneId }?.let(::riapri)
         rileggi()
+    }
+
+    /** Dalla cronologia: può non avere ancora una conversazione. */
+    fun apriSospesa(chiave: String) {
+        val s = tutte.find { it.chiave == chiave } ?: return
+        if (chiave == corrente) return
+        if (s.conversazioneId != null) return apri(s.conversazioneId)
+        ricomincia(StatoChat())
+        riapri(s)
+    }
+
+    private fun riapri(s: Sospesa) {
+        val valida = valida(s)
+        conserva(tutte.map { if (it.chiave == s.chiave) valida else it })
+        mostra(valida)
+        if (!valida.ferma) manda(valida)
+    }
+
+    /** Rinuncia a una domanda in sospeso. Se il server l'aveva presa, resta nella sua conversazione. */
+    fun scarta(chiave: String) {
+        if (chiave == corrente) nuova()
+        conserva(tutte.filter { it.chiave != chiave })
     }
 
     fun nuova() = ricomincia(StatoChat())
 
-    /** Se una risposta è in corso il server la finisce: resta nella sua conversazione. */
+    /**
+     * Se il server ha preso la domanda la finisce, e la si ritrova nella sua conversazione. Se non
+     * lo ha confermato resta tra le [sospese].
+     */
     private fun ricomincia(stato: StatoChat) {
         listOf(lavoro, lettura, altri).forEach { it?.cancel() }
-        annota(null)
+        if (sospesa?.rispostaId != null) annota(null)
+        corrente = null
         _stato.value = stato
     }
 
@@ -358,6 +420,12 @@ class ChatModello(
                     errore = null,
                     lettiAlle = orologio.instant(),
                 )
+            }
+            sospesa?.takeIf { it.scaduta }?.let { s ->
+                val arrivata = letta.messaggi.any {
+                    it.autore == AutoreMessaggio.persona && it.testo == s.testo && it.creatoIl > s.quando.minus(OROLOGI_DIVERSI)
+                }
+                if (arrivata) annota(null)
             }
             val ultima = letta.messaggi.firstOrNull()
             if (sospesa == null && ultima?.stato == StatoMessaggio.in_corso) {
@@ -413,10 +481,25 @@ class ChatModello(
 
     private var salvataggio: Job? = null
 
+    /** Mette [s] al posto di quella della conversazione che si vede. */
     private fun annota(s: Sospesa?) {
-        if (s == null && sospesa == null && pronta) return
-        sospesa = s
-        salvataggio = bozze.scrivi(nome, s?.let { FormatoJson.encodeToString(Sospesa.serializer(), it) })
+        val prima = corrente
+        corrente = s?.chiave
+        conserva(tutte.filter { it.chiave != prima && it.chiave != corrente } + listOfNotNull(s))
+    }
+
+    private fun conserva(nuove: List<Sospesa>) {
+        if (nuove == tutte) return
+        tutte = nuove
+        pubblicaSospese()
+        salvataggio = bozze.scrivi(
+            nome,
+            if (nuove.isEmpty()) null else FormatoJson.encodeToString(ListSerializer(Sospesa.serializer()), nuove),
+        )
+    }
+
+    private fun pubblicaSospese() {
+        _sospese.value = tutte.filter { it.rispostaId == null }.map { DomandaSospesa(it.chiave, it.conversazioneId, it.testo) }
     }
 
     private fun adesso() = OffsetDateTime.ofInstant(orologio.instant(), ZoneOffset.UTC)
@@ -427,6 +510,8 @@ class ChatModello(
 
         /** Il server conserva le chiavi 24 ore: un'ora di margine per gli orologi diversi. */
         private val SCADENZA_CHIAVE: Duration = Duration.ofHours(23)
+
+        private val OROLOGI_DIVERSI: Duration = Duration.ofMinutes(10)
 
         private fun nuovaChiave() = UUID.randomUUID().toString()
     }

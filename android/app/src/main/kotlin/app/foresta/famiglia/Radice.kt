@@ -424,18 +424,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                 )
             }
             composable<RottaCronologia> {
-                Cronologia(
-                    viewModel { CronologiaModello(foresta, dipendenze.operazioni) },
-                    indietro,
-                    apri = {
-                        chat.apri(it)
-                        indietro()
-                    },
-                    nuova = {
-                        chat.nuova()
-                        indietro()
-                    },
-                )
+                Cronologia(viewModel { CronologiaModello(foresta, dipendenze.operazioni) }, chat, indietro)
             }
             composable<RottaCestino> {
                 Cestino(

@@ -120,8 +120,9 @@ class ChatFinta(private val backend: BackendFinto) {
                 inCorsoPer--
                 throw Rifiuto(409, "risposta_in_corso")
             }
-            return flusso(eventi.filter { it.startsWith("event: inizio") || it.startsWith("event: fonte") || it.startsWith("event: fine") })
+            return flusso(eventi.filter { it.startsWith("event: inizio") || it.startsWith("event: fonte") || it.startsWith("event: fine") || it.startsWith("event: errore") })
         }
+        if (tenuta.messaggi.lastOrNull()?.stato == StatoMessaggio.in_corso) throw Rifiuto(409, "risposta_in_corso")
         rifiuti.removeFirstOrNull()?.let { (stato, codice) -> throw Rifiuto(stato, codice) }
         val r = risponde(testo)
         val domanda = domanda(testo)

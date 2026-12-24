@@ -94,7 +94,7 @@ class ChatModelloTest {
     private val ChatModello.testi get() = stato.value.messaggi.map { it.testo }
     private fun invii() = backend.richieste.filter { it.url.encodedPath.endsWith("/messaggi") }
     private fun chiavi() = invii().map { it.headers["Idempotency-Key"] }.toSet()
-    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", 2, true)
+    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", "pdf", 2, true)
 
     @Test
     fun `F-CHA-01 F-CHA-02 la risposta cresce e finisce con fonti e dato principale`() {
@@ -160,9 +160,10 @@ class ChatModelloTest {
     fun `F-CHA-02 dopo il limite si puo riprovare, con la stessa chiave`() {
         val modello = entra()
         backend.chat.cadeDopo = 0
-        backend.chat.inCorsoPer = 7
+        backend.chat.inCorsoPer = 1_000
         modello.chiedi("Quando?")
         modello.fermo()
+        backend.chat.inCorsoPer = 0
         assertTrue(modello.stato.value.arrivo!!.errore is ErroreForesta.EsitoIncerto)
         assertFalse(modello.stato.value.puoChiedere)
         modello.riprova()
@@ -199,7 +200,7 @@ class ChatModelloTest {
     }
 
     @Test
-    fun `dopo un giorno la chiave non vale piu e la domanda torna nel campo`() {
+    fun `dopo un giorno la chiave non vale piu e la domanda aspetta un tocco`() {
         val prima = entra()
         backend.offline = true
         prima.chiedi("Quando?")
@@ -209,10 +210,12 @@ class ChatModelloTest {
         backend.offline = false
         ora += Duration.ofHours(24)
         val dopo = entra()
-        finche("nel campo") { dopo.testo.text.toString() == "Quando?" }
-        gira()
-        assertTrue(dopo.stato.value.vuota)
+        dopo.fermo()
+        assertEquals("Quando?", dopo.stato.value.arrivo!!.domanda)
         assertEquals(emptyList<Any>(), invii())
+        dopo.riprova()
+        dopo.fino()
+        assertEquals(listOf("Quando?"), backend.chat.domande)
     }
 
     @Test
@@ -232,6 +235,102 @@ class ChatModelloTest {
         dopo.fino()
         assertEquals(1, chiavi().size)
         assertEquals(listOf("Quando?", "Non trovo niente."), dopo.testi)
+    }
+
+    /** Una domanda presa dal server senza che il telefono lo sappia, in una conversazione che ne ha già una. */
+    private fun incerta(modello: ChatModello): String {
+        modello.chiedi("Quando?")
+        modello.fino()
+        val id = modello.stato.value.conversazioneId!!
+        backend.chat.cadeDopo = 0
+        backend.chat.inCorsoPer = 1_000
+        // Finché si legge non risulta in corso: resta solo il 409, e non si sa.
+        modello.chiedi("E dove?")
+        finche("presa") { backend.chat.domande.size == 2 }
+        modello.nuova()
+        backend.chat.inCorsoPer = 0
+        return id
+    }
+
+    @Test
+    fun `F-CHA-03 passando ad altro la domanda non confermata resta alla sua conversazione`() {
+        val modello = entra()
+        val id = incerta(modello)
+        assertTrue(modello.stato.value.vuota)
+        assertEquals(listOf("E dove?"), modello.sospese.value.map { it.testo })
+        modello.chiedi("Altro?")
+        modello.fino()
+        modello.apri(id)
+        finche("ritrovata") { modello.stato.value.arrivo == null && modello.testi.size == 4 }
+        assertEquals(listOf("Quando?", "Non trovo niente.", "E dove?", "Non trovo niente."), modello.testi)
+        assertEquals("una volta sola", 1, backend.chat.domande.count { it == "E dove?" })
+        assertTrue(modello.sospese.value.isEmpty())
+    }
+
+    @Test
+    fun `F-CHA-03 la domanda lasciata sopravvive anche a un riavvio`() {
+        val id = incerta(entra())
+        finche("salvata") { deposito.scritte.values.any { "E dove?" in it } }
+        magazzino.clear()
+        val dopo = entra()
+        finche("ripresa") { dopo.stato.value.arrivo == null && dopo.testi.size == 4 }
+        assertEquals(id, dopo.stato.value.conversazioneId)
+        assertEquals(1, backend.chat.domande.count { it == "E dove?" })
+    }
+
+    @Test
+    fun `F-CHA-03 si ritrova o si scarta una domanda senza conversazione`() {
+        val modello = entra()
+        backend.offline = true
+        modello.chiedi("Quando?")
+        modello.fermo()
+        modello.nuova()
+        modello.chiedi("Dove?")
+        modello.fermo()
+        modello.nuova()
+        backend.offline = false
+        assertEquals(listOf("Quando?", "Dove?"), modello.sospese.value.map { it.testo })
+        modello.scarta(modello.sospese.value.last().chiave)
+        modello.apriSospesa(modello.sospese.value.single().chiave)
+        modello.fino() // Non si sapeva se era arrivata: riprende da sola, con la stessa chiave.
+        assertEquals(listOf("Quando?"), backend.chat.domande)
+        finche("bozza eliminata") { deposito.scritte.isEmpty() }
+    }
+
+    @Test
+    fun `F-CHA-02 se si risponde ad altro la domanda non e presa ma non si perde`() {
+        backend.conFamiglia()
+        val c = backend.chat
+        val modello = entra()
+        modello.chiedi("Quando?")
+        modello.fino()
+        // Intanto, da un altro telefono.
+        val messaggi = c.tutte.single().messaggi
+        messaggi += listOf(c.domanda("Quanto?"), c.risposta("", stato = StatoMessaggio.in_corso))
+        modello.chiedi("E dove?")
+        modello.fermo()
+        val arrivo = modello.stato.value.arrivo!!
+        assertEquals(CodiceErrore.risposta_in_corso, arrivo.errore!!.codice)
+        assertTrue(arrivo.ferma)
+        assertEquals("E dove?", arrivo.domanda)
+        assertEquals(1, invii().count { "E dove?" in it.body!!.utf8() })
+        finche("l'altra si vede") { "Quanto?" in modello.testi }
+        messaggi[messaggi.lastIndex] = messaggi.last().copy(stato = StatoMessaggio.completo, testo = "10 €")
+        modello.riprova()
+        modello.fino()
+        finche("in ordine") { modello.testi == listOf("Quando?", "Non trovo niente.", "Quanto?", "10 €", "E dove?", "Non trovo niente.") }
+    }
+
+    @Test
+    fun `chi chiede altro ritrova nel campo la domanda non presa`() {
+        val modello = entra()
+        backend.chat.rifiuti += 503 to "chat_non_disponibile"
+        modello.chiedi("Quando?")
+        modello.fermo()
+        modello.chiedi("Dove?")
+        modello.fino()
+        assertEquals(listOf("Dove?"), backend.chat.domande)
+        assertEquals("Quando?", modello.testo.text.toString())
     }
 
     @Test
@@ -308,7 +407,7 @@ class ChatModelloTest {
     fun `una fonte eliminata si vede tornando alla chat`() {
         val modello = entra()
         val contenuto = backend.contenuti.aggiungi("Circolare")
-        val viva = Fonte(contenuto.id, "Circolare", null, true)
+        val viva = Fonte(contenuto.id, "Circolare", null, null, true)
         backend.chat.risponde = { RispostaFinta(listOf("Il 12."), fonti = listOf(viva)) }
         modello.chiedi("Quando?")
         modello.fino()

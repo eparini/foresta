@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
+import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conversazione
 import app.foresta.contratto.models.Fonte
@@ -32,6 +33,7 @@ import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.chat.AzioniChat
 import app.foresta.famiglia.chat.ChatContenuto
 import app.foresta.famiglia.chat.CronologiaContenuto
+import app.foresta.famiglia.chat.DomandaSospesa
 import app.foresta.famiglia.chat.FinestraVoce
 import app.foresta.famiglia.chat.InArrivo
 import app.foresta.famiglia.chat.StatoChat
@@ -59,8 +61,8 @@ class SchermateChatTest(private val scala: Float) {
     private val finto = BackendFinto().also { it.close() }.conFamiglia()
     private val chat = finto.chat
     private val lettura = Lettura(Dati(finto.io, finto.famiglia, null, Instant.parse("2026-12-24T09:00:00Z")))
-    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", 2, true)
-    private val sparita = Fonte(ulid('Z'), null, null, false)
+    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", "pdf", 2, true, Categoria.documento)
+    private val sparita = Fonte(ulid('Z'), null, null, null, false)
     private val domanda = chat.domanda("Quanto ho speso di bollo auto l’anno scorso?")
     private val risposta = chat.risposta("Un solo pagamento, il 28 gennaio 2025.", "214,60 €", listOf(bollo, sparita))
     private val toccate = mutableListOf<String>()
@@ -92,12 +94,55 @@ class SchermateChatTest(private val scala: Float) {
         verifica { Mostra(conMessaggi(domanda, risposta)) }
         c("214,60 €")
         c("Un solo pagamento")
-        c("Pagina 2")
+        c("PDF, pagina 2")
         compose.fotografa("Chat-$scala")
         compose.onNode(hasText("Ricevuta del bollo auto 2025") and hasClickAction()).performClick()
         assertEquals(listOf(bollo.contenutoId), toccate)
         compose.onNode(hasText("Contenuto non disponibile") and hasClickAction()).assertDoesNotExist()
         c("Contenuto non disponibile")
+    }
+
+    @Test
+    fun `F-CHA-02 di ogni fonte si dice il formato e la pagina che si sanno`() {
+        val fonti = listOf(
+            bollo.copy(titolo = "Senza pagina", estensione = "jpg", pagina = null, categoria = Categoria.immagine),
+            bollo.copy(titolo = "Senza formato", estensione = null, pagina = 3),
+            bollo.copy(titolo = "Nota", estensione = null, pagina = null, categoria = Categoria.nota),
+        )
+        verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = fonti))) }
+        c("JPG")
+        c("Pagina 3")
+        nonC("null")
+        compose.fotografa("ChatFonti-$scala")
+    }
+
+    @Test
+    fun `la risposta a un'altra domanda si vede in corso`() {
+        val altra = chat.risposta("", stato = StatoMessaggio.in_corso)
+        val rifiuto = ErroreForesta.Rifiutato(409, CodiceErrore.risposta_in_corso)
+        verifica { Mostra(conMessaggi(domanda, altra).copy(arrivo = InArrivo(domanda.testo, errore = rifiuto, ferma = true))) }
+        c("Ci sto lavorando…")
+        c("Non ho preso la domanda")
+        compose.fotografa("ChatAltra-$scala")
+    }
+
+    @Test
+    fun `F-CHA-03 le domande in sospeso si ritrovano nella cronologia`() {
+        val sospese = listOf(DomandaSospesa("chiave", null, "Quando scade il passaporto?"))
+        verifica {
+            CronologiaContenuto(
+                StatoCronologia(emptyList()), StatoAzione(), {}, {}, {}, {}, {}, {},
+                sospese = sospese, apriSospesa = { toccate += "apri $it" }, scarta = { toccate += "scarta $it" },
+            )
+        }
+        compose.fotografa("CronologiaSospese-$scala")
+        nonC("Non hai ancora fatto domande")
+        compose.onNodeWithText("Quando scade il passaporto?").performClick()
+        compose.onNode(hasContentDescription("Elimina, Quando scade il passaporto?")).performClick()
+        compose.waitForIdle()
+        assertEquals("senza conferma non si elimina", listOf("apri chiave"), toccate)
+        compose.onNode(hasText("Elimina") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        assertEquals("scarta chiave", toccate.last())
     }
 
     @Test
@@ -141,6 +186,8 @@ class SchermateChatTest(private val scala: Float) {
         compose.fotografa("ChatTetto-$scala")
         ferma(ErroreForesta.Rifiutato(503, CodiceErrore.chat_non_disponibile))
         c("Adesso non posso rispondere")
+        ferma(ErroreForesta.Rifiutato(409, CodiceErrore.risposta_in_corso))
+        c("sto già rispondendo a un’altra domanda")
         ferma(ErroreForesta.ReteAssente(IOException()))
         c("Non c’è connessione")
         ferma(null)

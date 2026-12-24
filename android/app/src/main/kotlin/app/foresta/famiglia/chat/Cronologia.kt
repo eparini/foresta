@@ -42,6 +42,7 @@ import app.foresta.famiglia.comuni.PaginaElenco
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.giorno
 import app.foresta.famiglia.comuni.giornoDetto
@@ -117,14 +118,36 @@ class CronologiaModello(
 }
 
 @Composable
-fun Cronologia(modello: CronologiaModello, indietro: () -> Unit, apri: (String) -> Unit, nuova: () -> Unit) {
+fun Cronologia(modello: CronologiaModello, chat: ChatModello, indietro: () -> Unit) {
     LifecycleResumeEffect(modello) {
         modello.aggiorna()
         onPauseOrDispose {}
     }
     val stato by modello.stato.collectAsStateWithLifecycle()
     val azione by statoDi(modello)
-    CronologiaContenuto(stato, azione, indietro, apri, nuova, modello::elimina, modello::aggiorna, modello::altre)
+    val sospese by chat.sospese.collectAsStateWithLifecycle()
+    CronologiaContenuto(
+        stato,
+        azione,
+        indietro,
+        apri = {
+            chat.apri(it)
+            indietro()
+        },
+        nuova = {
+            chat.nuova()
+            indietro()
+        },
+        modello::elimina,
+        modello::aggiorna,
+        modello::altre,
+        sospese = sospese,
+        apriSospesa = {
+            chat.apriSospesa(it)
+            indietro()
+        },
+        scarta = chat::scarta,
+    )
 }
 
 @Composable
@@ -138,8 +161,12 @@ fun CronologiaContenuto(
     riprova: () -> Unit,
     altre: () -> Unit,
     oggi: LocalDate = LocalDate.now(),
+    sospese: List<DomandaSospesa> = emptyList(),
+    apriSospesa: (String) -> Unit = {},
+    scarta: (String) -> Unit = {},
 ) {
     var scelta by rememberSaveable { mutableStateOf<String?>(null) }
+    var daScartare by rememberSaveable { mutableStateOf<String?>(null) }
     PaginaElenco(
         stringResource(R.string.cronologia_titolo),
         indietro,
@@ -149,13 +176,30 @@ fun CronologiaContenuto(
             PulsanteLargo(stringResource(R.string.cronologia_nuova), nuova, stile = StilePulsante.AZIONE)
         },
     ) {
+        // Prima di tutto e anche senza rete: stanno solo su questo telefono.
+        if (sospese.isNotEmpty()) {
+            blocco("sospese") { TitoloSezione(stringResource(R.string.cronologia_sospese)) }
+            items(sospese.size, key = { "sospesa-" + sospese[it].chiave }) { indice ->
+                val sospesa = sospese[indice]
+                ParteScheda(prima = indice == 0, ultima = indice == sospese.lastIndex) {
+                    if (indice > 0) Divisorio()
+                    VoceCronologia(
+                        sospesa.testo,
+                        stringResource(R.string.cronologia_sospesa_testo),
+                        abilitata = true,
+                        { apriSospesa(sospesa.chiave) },
+                        { daScartare = sospesa.chiave },
+                    )
+                }
+            }
+        }
         val voci = stato.voci
         if (voci == null) {
             blocco("attesa") { DatiMancanti(stato.errore, stato.inCorso, riprova) }
             return@PaginaElenco
         }
         if (voci.isEmpty()) {
-            blocco("vuota") { StatoVuoto(stringResource(R.string.cronologia_vuota)) }
+            if (sospese.isEmpty()) blocco("vuota") { StatoVuoto(stringResource(R.string.cronologia_vuota)) }
             return@PaginaElenco
         }
         blocco("nota") { Nota(stringResource(R.string.cronologia_personale)) }
@@ -163,7 +207,13 @@ fun CronologiaContenuto(
             val voce = voci[indice]
             ParteScheda(prima = indice == 0, ultima = indice == voci.lastIndex) {
                 if (indice > 0) Divisorio()
-                VoceCronologia(voce, oggi, abilitata = !azione.inCorso, { apri(voce.id) }, { scelta = voce.id })
+                VoceCronologia(
+                    voce.titolo ?: stringResource(R.string.cronologia_senza_titolo),
+                    giornoDetto(voce.aggiornataIl.giorno(), oggi),
+                    abilitata = !azione.inCorso,
+                    { apri(voce.id) },
+                    { scelta = voce.id },
+                )
             }
         }
         if (stato.cursore != null) {
@@ -187,13 +237,22 @@ fun CronologiaContenuto(
             chiudi = { scelta = null },
         )
     }
+    daScartare?.let { chiave ->
+        DialogoConferma(
+            stringResource(R.string.cronologia_sospesa_elimina),
+            stringResource(R.string.cronologia_sospesa_elimina_testo),
+            stringResource(R.string.elimina),
+            confermabile = true,
+            confermato = { scarta(chiave) },
+            chiudi = { daScartare = null },
+        )
+    }
 }
 
 @Composable
-private fun VoceCronologia(voce: Conversazione, oggi: LocalDate, abilitata: Boolean, apri: () -> Unit, elimina: () -> Unit) {
-    val titolo = voce.titolo ?: stringResource(R.string.cronologia_senza_titolo)
+private fun VoceCronologia(titolo: String, dettaglio: String, abilitata: Boolean, apri: () -> Unit, elimina: () -> Unit) {
     val riga = @Composable { modifier: Modifier ->
-        Riga(titolo, modifier.semantics { role = Role.Button }, dettaglio = giornoDetto(voce.aggiornataIl.giorno(), oggi), premi = apri)
+        Riga(titolo, modifier.semantics { role = Role.Button }, dettaglio = dettaglio, premi = apri)
     }
     // "Elimina" da solo, ripetuto a ogni riga, a TalkBack non direbbe che cosa.
     val descrizione = stringResource(R.string.cronologia_elimina_voce, titolo)

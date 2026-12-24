@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.AutoreMessaggio
+import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
@@ -84,6 +85,7 @@ import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.testoDi
+import java.util.Locale
 
 /** I comandi della chat. [parla] è nullo se il telefono non sa ascoltare. */
 class AzioniChat(
@@ -202,7 +204,7 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
                     messaggio,
                     appenaFinita = messaggio.id == stato.conclusa,
                     azioni.fonte,
-                    richiedi = { azioni.richiedi(messaggio) }.takeIf { stato.puoChiedere && messaggio.id == visibili.last().id },
+                    richiedi = { azioni.richiedi(messaggio) }.takeIf { stato.puoChiedere && stato.arrivo == null && messaggio.id == visibili.last().id },
                 )
             }
         }
@@ -283,7 +285,9 @@ private fun fase(arrivo: InArrivo): Int = when {
 private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, fonte: (String) -> Unit, richiedi: (() -> Unit)?) {
     val semantica = if (appenaFinita) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
     if (messaggio.stato != StatoMessaggio.errore) {
-        return RispostaChat(messaggio.testo, semantica, messaggio.evidenza) { Fonti(messaggio.fonti, fonte) }
+        // In corso è la risposta a una domanda fatta da un altro telefono.
+        val testo = messaggio.testo.ifEmpty { stringResource(R.string.chat_lavoro) }
+        return RispostaChat(testo, semantica, messaggio.evidenza) { Fonti(messaggio.fonti, fonte) }
     }
     Column(semantica, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (messaggio.testo.isNotEmpty()) RispostaChat(messaggio.testo) { Fonti(messaggio.fonti, fonte) }
@@ -312,6 +316,7 @@ private fun Interrotta(arrivo: InArrivo, riprova: () -> Unit) = SchedaElenco {
 private fun causa(codice: CodiceErrore?): Int = when (codice) {
     CodiceErrore.tetto_ai_raggiunto -> R.string.chat_tetto
     CodiceErrore.chat_non_disponibile -> R.string.chat_non_disponibile
+    CodiceErrore.risposta_in_corso -> R.string.chat_altra_in_corso
     CodiceErrore.troppe_richieste -> R.string.errore_troppe_richieste
     CodiceErrore.dati_non_validi -> R.string.chat_domanda_non_valida
     CodiceErrore.non_trovato -> R.string.chat_sparita
@@ -330,14 +335,29 @@ private fun Fonti(fonti: List<Fonte>, apri: (String) -> Unit) {
                 if (disponibile) fonte.titolo.orEmpty() else stringResource(R.string.chat_fonte_sparita),
                 if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
                 dettaglio = if (disponibile) {
-                    fonte.pagina?.let { stringResource(R.string.chat_pagina, it) }
+                    dettaglio(fonte)
                 } else {
                     stringResource(R.string.chat_fonte_sparita_testo)
                 },
                 premi = { apri(fonte.contenutoId) }.takeIf { disponibile },
-            ) { IconaSuFondo(IconaVoce.DOCUMENTO) }
+            ) { IconaSuFondo(icona(fonte.categoria)) }
         }
     }
+}
+
+/** "PDF, pagina 1", o la parte che si sa. */
+@Composable
+private fun dettaglio(fonte: Fonte): String? {
+    val formato = fonte.estensione?.uppercase(Locale.ROOT)
+    val pagina = fonte.pagina ?: return formato
+    return if (formato == null) stringResource(R.string.chat_pagina, pagina) else stringResource(R.string.chat_formato_pagina, formato, pagina)
+}
+
+/** Come nell'archivio: per l'audio non c'è ancora un'icona sua. */
+private fun icona(categoria: Categoria?): IconaVoce = when (categoria) {
+    Categoria.nota -> IconaVoce.NOTE
+    Categoria.immagine -> IconaVoce.IMMAGINE
+    Categoria.documento, Categoria.audio, null -> IconaVoce.DOCUMENTO
 }
 
 /** Con qualcosa di scritto il microfono lascia il posto a Invia. */

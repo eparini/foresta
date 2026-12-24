@@ -80,7 +80,7 @@ class PercorsoChatTest {
     @Test
     fun domandaRispostaFonteECronologia() { // F-CHA-01, F-CHA-02, F-CHA-03
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, 2, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, true))) }
         backend.chat.cancello = CountDownLatch(1)
         apri()
         tocca(hasText("Chiedi a Foresta"))
@@ -97,7 +97,7 @@ class PercorsoChatTest {
         aspetta(hasText("La festa è il 12 giugno."))
         aspetta(hasText("12 giugno"))
 
-        tocca(hasText("Pagina 2", substring = true))
+        tocca(hasText("PDF, pagina 2", substring = true))
         aspetta(hasText("Cosa ho letto") or hasText("Correggi"))
         tocca(hasContentDescription("Indietro"))
         aspetta(hasText("La festa è il 12 giugno."))

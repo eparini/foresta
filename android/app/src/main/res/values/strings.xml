@@ -482,6 +482,8 @@
     <string name="chat_scrivo">Scrivo la risposta…</string>
     <string name="chat_riprendo">Aspetto la risposta…</string>
     <string name="chat_pagina">Pagina %1$d</string>
+    <string name="chat_formato_pagina">%1$s, pagina %2$d</string>
+    <string name="chat_altra_in_corso">In questa conversazione sto già rispondendo a un’altra domanda. Riprova tra poco</string>
     <string name="chat_fonte_sparita">Contenuto non disponibile</string>
     <string name="chat_fonte_sparita_testo">È nel cestino o è stato eliminato</string>
     <string name="chat_non_riuscita">Non riesco a rispondere</string>
@@ -493,6 +495,10 @@
     <string name="chat_non_disponibile">Adesso non posso rispondere. Riprova tra poco</string>
     <string name="chat_domanda_non_valida">Non posso leggere questa domanda. Prova a scriverla in un altro modo</string>
     <string name="chat_sparita">Questa conversazione è stata eliminata. Riprova e ne apro un’altra</string>
+    <string name="cronologia_sospese">Domande in sospeso</string>
+    <string name="cronologia_sospesa_testo">Non ha ancora una risposta</string>
+    <string name="cronologia_sospesa_elimina">Eliminare la domanda?</string>
+    <string name="cronologia_sospesa_elimina_testo">La domanda sparisce da questo telefono. Se Foresta l’aveva già ricevuta, resta nella sua conversazione.</string>
     <string name="cronologia_titolo">Conversazioni</string>
     <string name="cronologia_personale">Le vedi solo tu.</string>
     <string name="cronologia_nuova">Nuova conversazione</string>
