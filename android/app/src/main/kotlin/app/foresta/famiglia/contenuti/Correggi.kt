@@ -25,10 +25,10 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.dati.Lettura
-import app.foresta.design.componenti.CampoTesto
 import app.foresta.design.componenti.Filtri
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
+import app.foresta.famiglia.comuni.CampoBloccabile
 import app.foresta.famiglia.comuni.CampoData
 import app.foresta.famiglia.comuni.CampoLungo
 import app.foresta.famiglia.comuni.DatiMancanti
@@ -340,13 +340,21 @@ fun Correggi(modello: CorreggiModello, lettura: Lettura, indietro: () -> Unit) {
             Avviso(azione.avviso)
             PulsanteLargo(stringResource(R.string.salva), modello::salva, abilitato = !azione.inCorso)
         },
-    ) { CorreggiCampi(modello, base, modulo, stato.errori, famiglia) }
+    ) { CorreggiCampi(modello, base, modulo, stato.errori, famiglia, bloccati = azione.inCorso) }
 }
 
 private enum class Campo { TITOLO, TESTO, TIPO, PERSONE, AREE, FORNITORE, IMPORTO, SCADENZA, PERIODO, DATA_DOCUMENTO, RIASSUNTO }
 
+/** @param bloccati mentre si salva non si cambia: ciò che si vede è ciò che arriva. */
 @Composable
-internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: ModuloCorreggi, errori: ErroriCorreggi, famiglia: Famiglia) {
+internal fun CorreggiCampi(
+    modello: CorreggiModello,
+    base: Contenuto,
+    modulo: ModuloCorreggi,
+    errori: ErroriCorreggi,
+    famiglia: Famiglia,
+    bloccati: Boolean = false,
+) {
     val inDubbio = campoDi(base.domandaVerifica)
     val chiesto = when (inDubbio) {
         CampoInDubbio.PERSONE -> Campo.PERSONE
@@ -361,35 +369,38 @@ internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: Mo
     // Prima il campo della domanda: è il motivo per cui si è qui.
     (listOfNotNull(chiesto) + (Campo.entries - setOfNotNull(chiesto))).forEach { campo ->
         when (campo) {
-            Campo.TITOLO -> CampoTesto(
+            Campo.TITOLO -> CampoBloccabile(
                 stringResource(R.string.titolo),
                 modello.titolo,
+                bloccati,
                 errore = errori.titolo?.let { stringResource(it) },
                 unaRiga = false,
                 tastiera = Frasi,
             )
             Campo.TESTO -> if (nota) {
-                CampoLungo(stringResource(R.string.testo), modello.testo, errore = errori.testo?.let { stringResource(it) })
+                CampoLungo(stringResource(R.string.testo), modello.testo, errore = errori.testo?.let { stringResource(it) }, bloccato = bloccati)
             }
-            Campo.TIPO -> if (!nota) SceltaTipo(modulo.tipo) { tipo -> modello.cambia { copy(tipo = tipo) } }
+            Campo.TIPO -> if (!nota) SceltaTipo(modulo.tipo) { tipo -> if (!bloccati) modello.cambia { copy(tipo = tipo) } }
             Campo.PERSONE -> {
                 Etichetta(stringResource(R.string.persone))
-                SceltaPersone(famiglia, modulo.persone, { modello.cambia { copy(persone = it) } })
+                SceltaPersone(famiglia, modulo.persone, { modello.cambia { copy(persone = it) } }, abilitata = !bloccati)
                 Nota(stringResource(R.string.persone_vuoto))
             }
             Campo.AREE -> {
                 Etichetta(stringResource(R.string.aree))
-                SceltaAree(famiglia, modulo.aree, { modello.cambia { copy(aree = it) } }, prima = base.areeIds)
+                SceltaAree(famiglia, modulo.aree, { modello.cambia { copy(aree = it) } }, prima = base.areeIds, abilitata = !bloccati)
             }
-            Campo.FORNITORE -> CampoTesto(
+            Campo.FORNITORE -> CampoBloccabile(
                 stringResource(R.string.fornitore),
                 modello.fornitore,
+                bloccati,
                 errore = errori.fornitore?.let { stringResource(it) },
                 tastiera = Frasi,
             )
-            Campo.IMPORTO -> CampoTesto(
+            Campo.IMPORTO -> CampoBloccabile(
                 stringResource(R.string.importo),
                 modello.importo,
+                bloccati,
                 errore = errori.importo?.let { stringResource(it) },
                 tastiera = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 esempio = stringResource(R.string.importo_esempio),
@@ -398,26 +409,29 @@ internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: Mo
                 stringResource(R.string.scadenza),
                 modulo.scadenza,
                 { modello.cambia { copy(scadenza = it).deciso(CampoInDubbio.SCADENZA, inDubbio) } },
+                bloccato = bloccati,
             )
             Campo.PERIODO -> {
-                CampoData(stringResource(R.string.inizio_periodo), modulo.periodoDa, { modello.cambia { copy(periodoDa = it) } })
-                CampoData(stringResource(R.string.fine_periodo), modulo.periodoA, { modello.cambia { copy(periodoA = it) } })
+                CampoData(stringResource(R.string.inizio_periodo), modulo.periodoDa, { modello.cambia { copy(periodoDa = it) } }, bloccato = bloccati)
+                CampoData(stringResource(R.string.fine_periodo), modulo.periodoA, { modello.cambia { copy(periodoA = it) } }, bloccato = bloccati)
                 Avviso(errori.periodo)
             }
             Campo.DATA_DOCUMENTO -> CampoData(
                 stringResource(R.string.data_documento),
                 modulo.dataDocumento,
                 { modello.cambia { copy(dataDocumento = it).deciso(CampoInDubbio.DATA_DOCUMENTO, inDubbio) } },
+                bloccato = bloccati,
             )
             Campo.RIASSUNTO -> CampoLungo(
                 stringResource(R.string.riassunto),
                 modello.riassunto,
                 errore = errori.riassunto?.let { stringResource(it) },
                 righe = 96.dp,
+                bloccato = bloccati,
             )
         }
         if (inDubbio != null && campo == chiesto) {
-            Conferma(modulo.copy(importo = modello.importo.text.toString()), moduloDi(base), inDubbio) { confermato ->
+            Conferma(modulo.copy(importo = modello.importo.text.toString()), moduloDi(base), inDubbio, abilitata = !bloccati) { confermato ->
                 modello.cambia { copy(confermato = confermato) }
             }
         }
@@ -426,7 +440,7 @@ internal fun CorreggiCampi(modello: CorreggiModello, base: Contenuto, modulo: Mo
 
 /** Per dire che il valore in dubbio è giusto com'è, anche se è vuoto. Se è già stato cambiato non serve. */
 @Composable
-private fun Conferma(modulo: ModuloCorreggi, prima: ModuloCorreggi, campo: CampoInDubbio, conferma: (String?) -> Unit) {
+private fun Conferma(modulo: ModuloCorreggi, prima: ModuloCorreggi, campo: CampoInDubbio, abilitata: Boolean, conferma: (String?) -> Unit) {
     val valore = modulo.valore(campo)
     if (valore != prima.valore(campo)) return
     val vuoto = valore == "${campo.nome}=" || valore == "${campo.nome}=null"
@@ -438,7 +452,8 @@ private fun Conferma(modulo: ModuloCorreggi, prima: ModuloCorreggi, campo: Campo
         campo == CampoInDubbio.SCADENZA -> R.string.nessuna_scadenza
         else -> R.string.nessuna_data
     }
-    PilloleMultiple(listOf(Pillola(stringResource(testo), modulo.confermato == valore) { conferma(valore.takeIf { _ -> it }) }))
+    val pillola = Pillola(stringResource(testo), modulo.confermato == valore) { conferma(valore.takeIf { _ -> it }) }
+    PilloleMultiple(listOf(pillola), abilitate = abilitata)
 }
 
 private val Frasi = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

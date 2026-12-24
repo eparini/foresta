@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -39,11 +41,14 @@ import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.BackendFinto.Companion.ulid
 import java.io.File
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -233,6 +238,67 @@ class PercorsoArchivioTest {
         assertEquals("Codice del cancello: inventato", backend.contenuti.tutti.last().testo)
         assertEquals(Origine.incolla, backend.contenuti.tutti.last().origine)
         compose.waitUntil(10_000) { bozze.scritte.isEmpty() }
+    }
+
+    @Test
+    fun laNotaDiChiEsceNonPassaAChiEntra() { // F-ACQ-05, F-NUC-08
+        archivio()
+        val dipendenze = apri()
+        premi("Aggiungi")
+        tocca("Scrivi una nota")
+        scrivi("Testo", "Segreto di Ema")
+        compose.waitUntil(10_000) { bozze.scritte.isNotEmpty() }
+        val lente = CountDownLatch(1)
+        bozze.lente = lente
+        val iniziate = bozze.iniziate.get()
+        tocca("Salva la nota")
+        compose.waitUntil(10_000) { bozze.iniziate.get() > iniziate }
+
+        dipendenze.operazioni.ambito.launch { dipendenze.foresta.esci() }
+        aspetta("Accedi con Google")
+        backend.io = backend.io.copy(utenteId = ulid('W'), email = "sara@example.com")
+        conferma("Chiudi") // "Modifica interrotta": a chi esce si dice subito.
+        tocca("Accedi con Google")
+        aspetta("Ciao, Ema")
+        lente.countDown()
+        // Le bozze si leggono e si scrivono in ordine: qui si scrive solo dopo che quella di prima è passata.
+        premi("Aggiungi")
+        tocca("Scrivi una nota")
+        aspetta("Salva la nota")
+        compose.onNodeWithText("Segreto di Ema").assertDoesNotExist()
+        scrivi("Testo", "Nota di Sara")
+        tocca("Salva la nota")
+        sparisce("Salva la nota")
+        assertEquals(listOf("Nota di Sara"), backend.contenuti.tutti.mapNotNull { it.testo }.filter { "Segreto" in it || "Sara" in it })
+        assertEquals(listOf("nota-" + ulid('U')), bozze.scritte.keys.toList())
+        assertTrue(bozze.scritte.values.single().contains("Segreto di Ema"))
+    }
+
+    @Test
+    fun unImportoInDubbioSiConfermaDaCorreggi() { // F-CAT-03, F-CAT-05
+        archivio()
+        val id = backend.contenuti.aggiungi(
+            "Ricevuta della palestra",
+            persone = setOf(marco.id),
+            domande = listOf(DomandaFinta("importoCentesimi", "Sono 45 euro?")),
+        ) { copy(datiEstratti = datiEstratti.copy(importoCentesimi = 4_500, valuta = "EUR")) }.id
+        apri()
+        tocca("Ricevuta della palestra")
+        aspetta("Cosa ho letto")
+        tocca("Correggi")
+        tocca("Va bene così")
+        aspetta(hasText("Va bene così") and isOn())
+        fotografa("A-CorreggiConferma")
+        val lente = CountDownLatch(1)
+        backend.modifiche = lente
+        tocca("Salva")
+        // Mentre parte non si cambia nulla: ciò che si vede è ciò che arriva.
+        compose.waitUntil(10_000) { backend.inAttesa > 0 && quanti(hasSetTextAction()) == 0 }
+        compose.onNodeWithText("Va bene così").assertIsNotEnabled()
+        fotografa("A-CorreggiBloccata")
+        lente.countDown()
+        sparisce("Va bene così")
+        assertEquals(listOf("importoCentesimi"), backend.contenuti.di(id).campiCorretti)
     }
 
     @Test

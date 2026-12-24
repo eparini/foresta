@@ -37,6 +37,7 @@ import app.foresta.contratto.models.Famiglia
 import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Stili
+import app.foresta.design.componenti.CampoTesto
 import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
@@ -48,10 +49,10 @@ import java.util.Locale
 /** Una data facoltativa, scelta dal calendario di Android. Ha l'aspetto di un `CampoTesto`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CampoData(etichetta: String, giorno: LocalDate?, scegli: (LocalDate?) -> Unit, modifier: Modifier = Modifier) {
+fun CampoData(etichetta: String, giorno: LocalDate?, scegli: (LocalDate?) -> Unit, modifier: Modifier = Modifier, bloccato: Boolean = false) {
     var aperto by rememberSaveable { mutableStateOf(false) }
     Column(
-        modifier.clip(Forme.campo).clickable(role = Role.Button) { aperto = true },
+        modifier.clip(Forme.campo).clickable(enabled = !bloccato, role = Role.Button) { aperto = true },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Etichetta(etichetta)
@@ -67,7 +68,7 @@ fun CampoData(etichetta: String, giorno: LocalDate?, scegli: (LocalDate?) -> Uni
             if (giorno == null) {
                 Text(stringResource(R.string.nessuna_data), color = Colori.muschio)
             } else {
-                Text(data(giorno))
+                Text(data(giorno), color = if (bloccato) Colori.muschio else Colori.bosco)
             }
         }
     }
@@ -102,6 +103,7 @@ fun CampoData(etichetta: String, giorno: LocalDate?, scegli: (LocalDate?) -> Uni
 /**
  * Come `CampoTesto`, per un testo di molte righe: si può toccare ovunque per scrivere.
  *
+ * @param righe l'altezza minima. Nulla per l'aspetto di un `CampoTesto`.
  * @param bloccato si legge ma non si cambia, come mentre lo si sta inviando.
  */
 @Composable
@@ -110,7 +112,7 @@ fun CampoLungo(
     stato: TextFieldState,
     modifier: Modifier = Modifier,
     errore: String? = null,
-    righe: Dp = 220.dp,
+    righe: Dp? = 220.dp,
     bloccato: Boolean = false,
 ) =
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -125,7 +127,9 @@ fun CampoLungo(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Etichetta(etichetta)
                     Box(
-                        Modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.carta).heightIn(min = righe).padding(16.dp),
+                        Modifier.fillMaxWidth().clip(if (righe == null) Forme.campo else Forme.scheda).background(Colori.carta)
+                            .heightIn(min = righe ?: 52.dp).padding(horizontal = 16.dp, vertical = if (righe == null) 12.dp else 16.dp),
+                        contentAlignment = if (righe == null) Alignment.CenterStart else Alignment.TopStart,
                     ) { interno() }
                 }
             },
@@ -134,6 +138,22 @@ fun CampoLungo(
             Text(errore, Modifier.padding(horizontal = 4.dp), style = Stili.dettaglio, color = Colori.bacca)
         }
     }
+
+/** Un `CampoTesto` che si può bloccare: quello del design non lo prevede. */
+@Composable
+fun CampoBloccabile(
+    etichetta: String,
+    stato: TextFieldState,
+    bloccato: Boolean,
+    errore: String? = null,
+    unaRiga: Boolean = true,
+    tastiera: KeyboardOptions = KeyboardOptions.Default,
+    esempio: String? = null,
+) = if (bloccato) {
+    CampoLungo(etichetta, stato, errore = errore, righe = null, bloccato = true)
+} else {
+    CampoTesto(etichetta, stato, errore = errore, unaRiga = unaRiga, tastiera = tastiera, esempio = esempio)
+}
 
 /** Persone e aree tra cui scegliere, anche più di una. Vuoto vuol dire tutti, o nessuno in particolare. */
 @Composable

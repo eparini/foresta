@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -308,6 +309,21 @@ class SchermateContenutiTest(private val scala: Float) {
         }
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         listOf("Giulia", "Casa").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    @Test
+    fun `F-CAT-05 mentre la correzione parte non si cambia nulla`() {
+        val foresta = finto.foresta(DepositoFinto(null))
+        val dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication())
+        val modello = CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, incerto.id)
+        val base = finto.contenuti.aggiungi("Ricevuta", domande = listOf(DomandaFinta("importoCentesimi", "È giusto?")))
+        val modulo = moduloDi(base)
+        verifica { Column { CorreggiCampi(modello, base, modulo, ErroriCorreggi(), dati.famiglia!!, bloccati = true) } }
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onAllNodes(isToggleable() and isEnabled()).assertCountEquals(0)
+        listOf("Scadenza", "Inizio del periodo", "Fine del periodo", "Data del documento").forEach {
+            compose.onNode(hasText(it) and hasClickAction()).assertIsNotEnabled()
+        }
     }
 
     @Test
