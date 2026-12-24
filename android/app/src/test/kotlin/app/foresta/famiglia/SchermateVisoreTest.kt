@@ -75,7 +75,7 @@ class SchermateVisoreTest(private val scala: Float) {
         elenco.performScrollToIndex(1)
         compose.onNodeWithContentDescription("Pagina 2 di 3. Su questo telefono non riesco", substring = true).assertExists()
         elenco.performScrollToIndex(2)
-        compose.onNodeWithContentDescription("Pagina 3 di 3. Non riesco a mostrare questa pagina").assertExists()
+        compose.onNodeWithContentDescription("Pagina 3 di 3. Non riesco a mostrare questa pagina", substring = true).assertExists()
         compose.fotografa("VisorePaginaGuasta-$scala")
     }
 
@@ -135,6 +135,24 @@ class SchermateVisoreTest(private val scala: Float) {
         compose.onNode(hasText("Apri con un’altra app") and hasClickAction()).assertExists()
         compose.onNode(hasContentDescription("Ingrandisci")).assertDoesNotExist()
         compose.fotografa("VisoreProtetto-$scala")
+    }
+
+    @Test
+    fun `troppo grande si spiega, e si apre altrove`() {
+        compose.verifica(scala, schermata(StatoVisore("Foto del cortile", guasto = Guasto.TROPPO_GRANDE)))
+        compose.onNodeWithText("L’immagine è troppo grande").assertIsDisplayed()
+        compose.onNodeWithText("Apri con un’altra app").performClick()
+        assertEquals(listOf("altrove"), tocchi)
+    }
+
+    @Test
+    fun `interrotto non e rovinato, e si riprova`() {
+        compose.verifica(scala, schermata(StatoVisore("Bolletta della luce", guasto = Guasto.INTERROTTO)))
+        compose.onNodeWithText("Non sono riuscito ad aprirlo").assertIsDisplayed()
+        compose.fotografa("VisoreInterrotto-$scala")
+        compose.onNodeWithText("Riprova").performClick()
+        compose.onNodeWithText("Apri con un’altra app").performClick()
+        assertEquals(listOf("riprova", "altrove"), tocchi)
     }
 
     @Test

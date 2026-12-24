@@ -15,13 +15,21 @@ import app.foresta.famiglia.R
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class Guasto { PROTETTO, ROVINATO }
+enum class Guasto {
+    PROTETTO,
+    ROVINATO,
+    TROPPO_GRANDE,
+
+    /** Chi lo leggeva è caduto o ci ha messo troppo: non vuol dire che il file sia rovinato. */
+    INTERROTTO,
+}
 
 /**
  * @property quante nullo finché il documento non è aperto.
@@ -65,8 +73,15 @@ class VisoreModello(
     private class Aperto(val file: File, val nome: String, val mime: String, val pagine: Pagine?)
     private var aperto: Aperto? = null
 
+    private val riapri = Channel<Unit>(Channel.CONFLATED)
+
     init {
         apri()
+    }
+
+    /** Dopo [Guasto.INTERROTTO]: il file c'è già. */
+    fun riprova() {
+        if (_stato.value.guasto == Guasto.INTERROTTO) riapri.trySend(Unit) else apri()
     }
 
     fun apri() {
@@ -91,20 +106,24 @@ class VisoreModello(
         val documento = contenuto.documento ?: throw ErroreForesta.Imprevisto(IllegalStateException("Contenuto senza file"))
         _stato.update { it.copy(titolo = contenuto.titolo) }
         file.scarica(foresta, mio, id, copia)
-        var guasto: Guasto? = null
-        val pagine = try {
-            if (FormatoFile.mostrabile(documento.mime)) lettore.apri(copia, documento.mime) else throw NonMostrabile(protetto = false)
-        } catch (e: NonMostrabile) {
-            guasto = if (e.protetto) Guasto.PROTETTO else Guasto.ROVINATO
-            null
+        while (true) {
+            var guasto: Guasto? = null
+            val pagine = try {
+                if (FormatoFile.mostrabile(documento.mime)) lettore.apri(copia, documento.mime) else throw NonMostrabile(Guasto.ROVINATO)
+            } catch (e: NonMostrabile) {
+                guasto = e.guasto
+                null
+            }
+            aperto = Aperto(copia, documento.nomeOriginale, documento.mime, pagine)
+            foresta.richiedi(mio)
+            _stato.update {
+                val prima = ((pagina ?: 1) - 1).takeIf { indice -> pagine != null && indice in 0 until pagine.quante }
+                it.copy(quante = pagine?.quante, prima = prima ?: 0, guasto = guasto)
+            }
+            if (guasto != Guasto.INTERROTTO) awaitCancellation()
+            riapri.receive()
+            _stato.update { it.copy(guasto = null) }
         }
-        aperto = Aperto(copia, documento.nomeOriginale, documento.mime, pagine)
-        foresta.richiedi(mio)
-        _stato.update {
-            val prima = ((pagina ?: 1) - 1).takeIf { indice -> pagine != null && indice in 0 until pagine.quante }
-            it.copy(quante = pagine?.quante, prima = prima ?: 0, guasto = guasto)
-        }
-        awaitCancellation()
     }
 
     /** Nullo se non si riesce a mostrarla. */

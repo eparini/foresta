@@ -129,7 +129,7 @@ class VisoreTest {
         backend.io = backend.io.copy(utenteId = BackendFinto.ulid('W'), email = "sara@example.com")
         runBlocking { foresta.accedi("token-inventato") }
         gira()
-        pagine.aspetta.completeExceptionally(NonMostrabile(protetto = false))
+        pagine.aspetta.completeExceptionally(NonMostrabile(Guasto.ROVINATO))
         finche("finito") { modello.stato.value.errore != null }
         assertTrue(modello.stato.value.errore is ErroreForesta.SessioneFinita)
         assertFalse(modello.stato.value.scaricato)
@@ -145,9 +145,9 @@ class VisoreTest {
     @Test
     fun `protetto e rovinato si dicono, e si puo ancora aprire altrove`() {
         val id = entra()
-        pagine.guasto = NonMostrabile(protetto = true)
+        pagine.guasto = NonMostrabile(Guasto.PROTETTO)
         assertEquals(Guasto.PROTETTO, aperto(id).stato.value.guasto)
-        pagine.guasto = NonMostrabile(protetto = false)
+        pagine.guasto = NonMostrabile(Guasto.ROVINATO)
         val modello = aperto(id)
         assertEquals(Guasto.ROVINATO, modello.stato.value.guasto)
         backend.offline = true // Il file c'è già: non si scarica di nuovo.
@@ -162,6 +162,26 @@ class VisoreTest {
         assertTrue("l'altra app la sta leggendo", copia.exists())
         modello.passato(false)
         assertEquals(R.string.nessuna_app, modello.azione.value.avviso)
+    }
+
+    @Test
+    fun `se il lettore si interrompe si riprova senza scaricare di nuovo`() {
+        val id = entra()
+        pagine.guasto = NonMostrabile(Guasto.INTERROTTO)
+        val modello = aperto(id, pagina = 3)
+        assertEquals(Guasto.INTERROTTO, modello.stato.value.guasto)
+        backend.offline = true
+        pagine.aspetta = CompletableDeferred()
+        modello.riprova()
+        finche("riprovato") { modello.stato.value.guasto == null }
+        pagine.aspetta.complete(Unit)
+        finche("ancora interrotto") { modello.stato.value.guasto == Guasto.INTERROTTO }
+        pagine.guasto = null
+        modello.riprova()
+        finche("aperto") { modello.stato.value.quante == 5 }
+        assertNull(modello.stato.value.guasto)
+        assertEquals(2, modello.stato.value.prima)
+        assertEquals(1, backend.fileChiesti)
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -46,15 +47,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.design.Colori
 import app.foresta.design.Icone
 import app.foresta.design.Stili
+import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.PulsanteIcona
 import app.foresta.design.componenti.Riga
+import app.foresta.design.componenti.RigaErrore
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.Cornice
 import app.foresta.famiglia.comuni.DatiMancanti
-import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.contenuti.FilePronto
@@ -67,7 +69,7 @@ fun Visore(modello: VisoreModello, indietro: () -> Unit, passa: (FilePronto) -> 
     val stato by modello.stato.collectAsStateWithLifecycle()
     LaunchedEffect(stato.pronto) { stato.pronto?.let { modello.passato(passa(it)) } }
     if (stato.sparito) NonCePiu(indietro)
-    else VisoreContenuto(stato, azione, indietro, modello::apri, modello::apriAltrove, modello::pagina)
+    else VisoreContenuto(stato, azione, indietro, modello::riprova, modello::apriAltrove, modello::pagina)
 }
 
 /** PDF e immagini dentro Foresta. Con "Apri con un'altra app" si va dove si può copiare, stampare o firmare. */
@@ -83,29 +85,36 @@ fun VisoreContenuto(
     // Nasce con il documento: è allora che si sa da che pagina partire.
     val elenco = if (stato.quante == null) null else rememberLazyListState(stato.prima)
     val zoom = remember(elenco) { elenco?.let(::Zoom) }
+    val altrove: @Composable (Modifier) -> Unit = {
+        if (stato.scaricato) {
+            Pulsante(
+                stringResource(if (azione.inCorso) R.string.attendi else R.string.visore_altrove),
+                apriAltrove,
+                it.heightIn(min = 52.dp),
+                StilePulsante.CHIARO,
+                abilitato = !azione.inCorso,
+            )
+        }
+    }
     Cornice(
         stato.titolo ?: stringResource(R.string.app_name),
         indietro,
         piede = {
             Avviso(azione.avviso)
-            if (stato.quante != null && elenco != null && zoom != null) Comandi(stato.quante, elenco, zoom)
-            if (stato.scaricato) {
-                PulsanteLargo(
-                    stringResource(if (azione.inCorso) R.string.attendi else R.string.visore_altrove),
-                    apriAltrove,
-                    stile = StilePulsante.CHIARO,
-                    abilitato = !azione.inCorso,
-                )
-            }
+            val comandi = stato.quante != null && elenco != null && zoom != null
+            if (comandi) Comandi(stato.quante, elenco, zoom)
+            altrove(Modifier.fillMaxWidth())
         },
     ) {
         when {
             stato.guasto != null -> Scheda {
-                val protetto = stato.guasto == Guasto.PROTETTO
-                Riga(
-                    stringResource(if (protetto) R.string.visore_protetto else R.string.visore_rovinato),
-                    dettaglio = stringResource(if (protetto) R.string.visore_protetto_testo else R.string.visore_rovinato_testo),
-                )
+                when (stato.guasto) {
+                    Guasto.PROTETTO -> Riga(stringResource(R.string.visore_protetto), dettaglio = stringResource(R.string.visore_protetto_testo))
+                    Guasto.ROVINATO -> Riga(stringResource(R.string.visore_rovinato), dettaglio = stringResource(R.string.visore_rovinato_testo))
+                    Guasto.TROPPO_GRANDE -> Riga(stringResource(R.string.visore_grande), dettaglio = stringResource(R.string.visore_grande_testo))
+                    Guasto.INTERROTTO ->
+                        RigaErrore(stringResource(R.string.visore_interrotto), stringResource(R.string.visore_interrotto_testo), riprova)
+                }
             }
             stato.quante != null && elenco != null && zoom != null -> Pagine(stato.quante, elenco, zoom, carica)
             else -> Column(Modifier.weight(1f).padding(16.dp)) { DatiMancanti(stato.errore, stato.errore == null, riprova) }

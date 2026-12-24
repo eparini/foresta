@@ -4,8 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -39,7 +37,7 @@ interface Pagine {
     fun chiudi()
 }
 
-class NonMostrabile(val protetto: Boolean) : Exception()
+class NonMostrabile(val guasto: Guasto) : Exception()
 
 fun interface ApriPagine {
     /** @throws NonMostrabile */
@@ -48,8 +46,7 @@ fun interface ApriPagine {
 
 class ApriSulTelefono(private val contesto: Context) : ApriPagine {
     override suspend fun apri(file: File, mime: String): Pagine {
-        if (FormatoFile.immagine(mime)) return Immagine(file).apply { controlla() }
-        val pdf = PdfIsolato(contesto, file)
+        val isolato = Isolato(contesto, file, foto = FormatoFile.immagine(mime), heic = FormatoFile.heic(mime))
         try {
             coroutineScope {
                 var aperto = false
@@ -58,53 +55,28 @@ class ApriSulTelefono(private val contesto: Context) : ApriPagine {
                     try {
                         awaitCancellation()
                     } finally {
-                        if (!aperto) pdf.chiudi()
+                        if (!aperto) isolato.chiudi()
                     }
                 }
-                pdf.apri()
+                isolato.apri()
                 aperto = true
                 guardia.cancel()
             }
         } catch (e: Throwable) {
-            pdf.chiudi()
+            isolato.chiudi()
             throw e
         }
-        return pdf
+        return isolato
     }
 }
 
-/** Una pagina sola. La legge `ImageDecoder`, che raddrizza le foto e le riduce mentre le legge. */
-private class Immagine(private val file: File) : Pagine {
-    override val quante = 1
-
-    suspend fun controlla() = withContext(Dispatchers.IO) {
-        val misure = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, misure)
-        if (misure.outWidth <= 0 || misure.outHeight <= 0) throw NonMostrabile(protetto = false)
-    }
-
-    override suspend fun pagina(indice: Int, larghezza: Int): PaginaVista? = withContext(Dispatchers.IO) {
-        try {
-            val immagine = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { lettore, info, _ ->
-                val misura = misura(info.size.width, info.size.height, minOf(larghezza, info.size.width))
-                lettore.setTargetSize(misura.width, misura.height)
-                lettore.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-            PaginaVista(immagine.asImageBitmap(), testo = "")
-        } catch (_: IOException) {
-            null
-        } catch (_: RuntimeException) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
-        }
-    }
-
-    override fun chiudi() = Unit
-}
-
-/** Il PDF letto da [PdfServizio]. Una richiesta alla volta: chi scorre veloce non ne accumula. */
-private class PdfIsolato(private val contesto: Context, private val file: File) : Pagine {
+/** Il documento letto da [LettoreServizio]. Una richiesta alla volta: chi scorre veloce non ne accumula. */
+private class Isolato(
+    private val contesto: Context,
+    private val file: File,
+    private val foto: Boolean,
+    private val heic: Boolean,
+) : Pagine {
     private val coda = Mutex()
     private var legame: Legame? = null
     private var chiuso = false
@@ -117,7 +89,7 @@ private class PdfIsolato(private val contesto: Context, private val file: File) 
             try {
                 collega()
             } catch (_: RemoteException) {
-                throw NonMostrabile(protetto = false)
+                throw NonMostrabile(Guasto.INTERROTTO)
             }
         }
     }
@@ -126,7 +98,7 @@ private class PdfIsolato(private val contesto: Context, private val file: File) 
         try {
             // Android può aver chiuso il lettore mentre l'app era in secondo piano: se ne apre un altro.
             val lettore = legame?.takeIf { it.vivo } ?: collega()
-            lettore.chiedi { pdf -> pdf.pagina(indice, larghezza)?.let { PaginaVista(it.asImageBitmap(), pdf.testo(indice)) } }
+            lettore.chiedi { it.vista(indice, larghezza) }
         } catch (_: RemoteException) {
             null // Questa pagina lo ha fatto cadere, o ci metteva troppo. Le altre si provano ancora.
         } catch (_: NonMostrabile) {
@@ -134,24 +106,40 @@ private class PdfIsolato(private val contesto: Context, private val file: File) 
         }
     }
 
+    /** Un'immagine più grande del chiesto, da un processo compromesso, farebbe cadere chi la disegna. */
+    private fun ILettore.vista(indice: Int, larghezza: Int): PaginaVista? {
+        val immagine = pagina(indice, larghezza)?.takeIf { it.width.toLong() * it.height <= PIXEL_MASSIMI } ?: return null
+        return PaginaVista(immagine.asImageBitmap(), testo(indice))
+    }
+
     private suspend fun collega(): Legame {
         legame?.sciogli()
         if (chiuso) throw RemoteException()
-        val nuovo = Legame(contesto)
+        val nuovo = Legame(contesto, heic)
         legame = nuovo
-        val esito = nuovo.chiedi { pdf ->
-            try {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use(pdf::apri)
-            } catch (_: IOException) {
-                PdfServizio.ROVINATO
+        var aperto = false
+        try {
+            val esito = nuovo.chiedi { lettore ->
+                try {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { lettore.apri(it, foto) }
+                } catch (_: IOException) {
+                    LettoreServizio.ROVINATO
+                }
             }
+            if (esito <= 0) throw NonMostrabile(guasto(esito))
+            quante = esito
+            aperto = true
+            return nuovo
+        } finally {
+            // Anche se chi chiedeva se n'è andato a metà: un lettore vivo ma vuoto non mostrerebbe più niente.
+            if (!aperto) nuovo.sciogli()
         }
-        if (esito <= 0) {
-            nuovo.sciogli()
-            throw NonMostrabile(protetto = esito == PdfServizio.PROTETTO)
-        }
-        quante = esito
-        return nuovo
+    }
+
+    private fun guasto(esito: Int) = when (esito) {
+        LettoreServizio.PROTETTO -> Guasto.PROTETTO
+        LettoreServizio.TROPPO_GRANDE -> Guasto.TROPPO_GRANDE
+        else -> Guasto.ROVINATO
     }
 
     override fun chiudi() {
@@ -160,9 +148,9 @@ private class PdfIsolato(private val contesto: Context, private val file: File) 
     }
 }
 
-/** Un processo di [PdfServizio] tutto suo, che finisce con [sciogli]. */
-private class Legame(private val contesto: Context) : ServiceConnection {
-    private val pronto = CompletableDeferred<IPdf>()
+/** Un processo di [LettoreServizio] tutto suo, che finisce con [sciogli]. */
+private class Legame(private val contesto: Context, heic: Boolean) : ServiceConnection {
+    private val pronto = CompletableDeferred<ILettore>()
     private val sveglia = Handler(Looper.getMainLooper())
 
     private var sciolto = false
@@ -172,31 +160,42 @@ private class Legame(private val contesto: Context) : ServiceConnection {
     val vivo get() = !sciolto && servizio?.isBinderAlive != false
 
     init {
-        val riuscito = contesto.bindIsolatedService(
-            Intent(contesto, PdfServizio::class.java),
-            Context.BIND_AUTO_CREATE,
-            UUID.randomUUID().toString().replace("-", ""),
-            contesto.mainExecutor,
-            this,
-        )
+        val riuscito = if (heic) {
+            contesto.bindService(Intent(contesto, LettoreHeic::class.java), this, Context.BIND_AUTO_CREATE)
+        } else {
+            contesto.bindIsolatedService(
+                Intent(contesto, LettoreServizio::class.java),
+                Context.BIND_AUTO_CREATE,
+                UUID.randomUUID().toString().replace("-", ""),
+                contesto.mainExecutor,
+                this,
+            )
+        }
         if (!riuscito) sciogli()
     }
 
     override fun onServiceConnected(nome: ComponentName?, servizio: IBinder?) {
         this.servizio = servizio
-        pronto.complete(IPdf.Stub.asInterface(servizio))
+        pronto.complete(ILettore.Stub.asInterface(servizio))
     }
 
     /** Il processo è caduto. Senza sciogliere, Android lo riaprirebbe vuoto. */
     override fun onServiceDisconnected(nome: ComponentName?) = sciogli()
 
-    /** @throws RemoteException se il processo cade o non risponde in tempo. */
-    suspend fun <T> chiedi(domanda: (IPdf) -> T): T {
+    /** @throws RemoteException se il processo cade, non risponde in tempo o risponde male. */
+    suspend fun <T> chiedi(domanda: (ILettore) -> T): T {
         val scadenza = Runnable(::sciogli)
         sveglia.postDelayed(scadenza, ATTESA)
         try {
             val servizio = pronto.await()
-            return withContext(Dispatchers.IO) { domanda(servizio) }
+            return withContext(Dispatchers.IO) {
+                try {
+                    domanda(servizio)
+                } catch (_: RuntimeException) {
+                    // Un errore passato dal processo, o un'immagine che non si può ricevere. Qui dentro non si sospende: non è un annullamento.
+                    throw RemoteException()
+                }
+            }
         } finally {
             sveglia.removeCallbacks(scadenza)
         }
