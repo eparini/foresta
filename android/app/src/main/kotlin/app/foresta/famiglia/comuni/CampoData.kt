@@ -99,14 +99,26 @@ fun CampoData(etichetta: String, giorno: LocalDate?, scegli: (LocalDate?) -> Uni
     ) { DatePicker(stato) }
 }
 
-/** Come `CampoTesto`, per un testo di molte righe: si può toccare ovunque per scrivere. */
+/**
+ * Come `CampoTesto`, per un testo di molte righe: si può toccare ovunque per scrivere.
+ *
+ * @param bloccato si legge ma non si cambia, come mentre lo si sta inviando.
+ */
 @Composable
-fun CampoLungo(etichetta: String, stato: TextFieldState, modifier: Modifier = Modifier, errore: String? = null, righe: Dp = 220.dp) =
+fun CampoLungo(
+    etichetta: String,
+    stato: TextFieldState,
+    modifier: Modifier = Modifier,
+    errore: String? = null,
+    righe: Dp = 220.dp,
+    bloccato: Boolean = false,
+) =
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicTextField(
             stato,
             Modifier.fillMaxWidth().semantics { if (errore != null) error(errore) },
-            textStyle = Stili.testo.copy(color = Colori.bosco),
+            readOnly = bloccato,
+            textStyle = Stili.testo.copy(color = if (bloccato) Colori.muschio else Colori.bosco),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             cursorBrush = SolidColor(Colori.bosco),
             decorator = { interno ->
@@ -125,13 +137,21 @@ fun CampoLungo(etichetta: String, stato: TextFieldState, modifier: Modifier = Mo
 
 /** Persone e aree tra cui scegliere, anche più di una. Vuoto vuol dire tutti, o nessuno in particolare. */
 @Composable
-fun SceltaPersone(famiglia: Famiglia, scelte: Set<String>, cambia: (Set<String>) -> Unit) = PilloleMultiple(
+fun SceltaPersone(famiglia: Famiglia, scelte: Set<String>, cambia: (Set<String>) -> Unit, abilitata: Boolean = true) = PilloleMultiple(
     famiglia.membri.map { Pillola(it.nome, it.id in scelte) { si -> cambia(if (si) scelte + it.id else scelte - it.id) } },
+    abilitate = abilitata,
 )
 
 /** Le aree archiviate si vedono solo se sono già [scelte]: il server non ne accetta di nuove. */
 @Composable
-fun SceltaAree(famiglia: Famiglia, scelte: Set<String>, cambia: (Set<String>) -> Unit, prima: Set<String> = emptySet()) = PilloleMultiple(
+fun SceltaAree(
+    famiglia: Famiglia,
+    scelte: Set<String>,
+    cambia: (Set<String>) -> Unit,
+    prima: Set<String> = emptySet(),
+    abilitata: Boolean = true,
+) = PilloleMultiple(
     famiglia.aree.filter { !it.archiviata || it.id in prima }
         .map { Pillola(it.nome, it.id in scelte) { si -> cambia(if (si) scelte + it.id else scelte - it.id) } },
+    abilitate = abilitata,
 )

@@ -22,6 +22,7 @@ import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.NuovaNota
 import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.Origine
+import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.dati.Lettura
@@ -40,8 +41,9 @@ import app.foresta.famiglia.comuni.SceltaPersone
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.statoDi
+import java.time.Clock
+import java.time.Duration
 import java.time.OffsetDateTime
-import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -63,9 +65,20 @@ data class TestoNota(
     val incollata: Boolean = false,
 )
 
-/** Ciò che è già partito: per ripeterlo con la stessa chiave deve essere identico, data compresa. */
+/**
+ * Un invio non concluso.
+ *
+ * @property inviata ciò che è partito: per ripeterlo con la stessa chiave deve essere identico, data compresa.
+ * @property incertaDal quando è partito il primo tentativo di cui non si conosce l'esito. Nullo se di sicuro non è arrivato nulla.
+ */
 @Serializable
-private data class Spedizione(val nota: TestoNota, val chiave: String, @Contextual val quando: OffsetDateTime)
+private data class Spedizione(
+    val nota: TestoNota,
+    val inviata: TestoNota,
+    val chiave: String,
+    @Contextual val quando: OffsetDateTime,
+    @Contextual val incertaDal: OffsetDateTime? = null,
+)
 
 @Serializable
 private data class BozzaNota(val nota: TestoNota, val spedita: Spedizione? = null)
@@ -85,13 +98,21 @@ data class StatoNota(
  * Il testo sta anche in una bozza cifrata, finché non è arrivato. Non passa mai dallo stato salvato
  * di Android, che non lo è.
  */
-class NotaModello(private val foresta: Foresta, operazioni: Operazioni, private val bozze: Bozze) : ModelloAzioni(operazioni) {
+class NotaModello(
+    private val foresta: Foresta,
+    operazioni: Operazioni,
+    private val bozze: Bozze,
+    private val orologio: Clock = Clock.systemUTC(),
+) : ModelloAzioni(operazioni) {
     val testo = TextFieldState()
     private val _stato = MutableStateFlow(StatoNota())
     val stato: StateFlow<StatoNota> = _stato.asStateFlow()
     private val nome = "nota-" + foresta.lettura.value.dati?.io?.utenteId.orEmpty()
     private var incollata = false
     private var spedita: Spedizione? = null
+
+    /** Vero se si è già detto che la nota può esserci già: chi salva ancora lo vuole. */
+    private var avvisato = false
 
     init {
         viewModelScope.launch {
@@ -115,13 +136,13 @@ class NotaModello(private val foresta: Foresta, operazioni: Operazioni, private 
         _stato.update { it.copy(persone = nota.persone, aree = nota.aree) }
     }
 
-    private fun attuale(): TestoNota {
-        val famiglia = foresta.lettura.value.dati?.famiglia
-        // Chi è stato rimosso intanto non si vede più tra le scelte, e il server lo rifiuterebbe.
-        val persone = famiglia?.membri.orEmpty().map { it.id }.toSet()
-        val aree = famiglia?.aree.orEmpty().filter { !it.archiviata }.map { it.id }.toSet()
-        return TestoNota(testo.text.toString(), _stato.value.persone intersect persone, _stato.value.aree intersect aree, incollata)
-    }
+    private fun attuale() = TestoNota(testo.text.toString(), _stato.value.persone, _stato.value.aree, incollata)
+
+    /** Chi è stato rimosso intanto non si vede più tra le scelte, e il server lo rifiuterebbe. */
+    private fun TestoNota.ammessa(famiglia: Famiglia) = copy(
+        persone = persone intersect famiglia.membri.map { it.id }.toSet(),
+        aree = aree intersect famiglia.aree.filter { !it.archiviata }.map { it.id }.toSet(),
+    )
 
     fun scegliPersone(persone: Set<String>) = _stato.update { it.copy(persone = persone) }
 
@@ -149,19 +170,31 @@ class NotaModello(private val foresta: Foresta, operazioni: Operazioni, private 
     fun salva() {
         val nota = attuale()
         erroreNota(nota.testo)?.let { return avvisa(it) }
+        val famiglia = foresta.lettura.value.dati?.famiglia ?: return
+        val adesso = OffsetDateTime.now(orologio)
+        val prima = spedita?.takeIf { it.nota == nota }
+        // Il server non riconosce più la chiave: ripetere potrebbe creare una seconda nota.
+        val scaduta = prima?.incertaDal?.isBefore(adesso - DURATA_CHIAVE) == true
+        if (scaduta && !avvisato) {
+            avvisato = true
+            return avvisa(R.string.nota_forse_arrivata)
+        }
+        val base = when {
+            prima == null || scaduta -> Spedizione(nota, nota.ammessa(famiglia), UUID.randomUUID().toString(), prima?.quando ?: adesso)
+            prima.incertaDal == null -> prima.copy(inviata = nota.ammessa(famiglia))
+            else -> prima
+        }
+        avvisato = false
         esegui {
-            val invio = spedita?.takeIf { it.nota == nota }
-                ?: Spedizione(nota, UUID.randomUUID().toString(), OffsetDateTime.now(ZoneOffset.UTC))
-            spedita = invio
+            spedita = base.copy(incertaDal = base.incertaDal ?: adesso)
             scriviBozza().join() // Prima di partire: se Android chiude l'app, la chiave è già al sicuro.
-            foresta.contenuti.creaNota(
-                invio.chiave,
-                NuovoContenuto(
-                    origine = if (nota.incollata) Origine.incolla else Origine.scritta,
-                    dataRiferimento = invio.quando,
-                    nota = NuovaNota(nota.testo, nota.persone, nota.aree),
-                ),
-            )
+            try {
+                foresta.contenuti.creaNota(base.chiave, base.corpo())
+            } catch (e: ErroreForesta) {
+                spedita = dopo(e, base)
+                scriviBozza()
+                throw e
+            }
             spedita = null
             // Se intanto si è scritto altro, resta come nuova bozza.
             if (attuale() == nota) {
@@ -170,6 +203,25 @@ class NotaModello(private val foresta: Foresta, operazioni: Operazioni, private 
             }
             scriviBozza()
         }
+    }
+
+    private fun Spedizione.corpo() = NuovoContenuto(
+        origine = if (inviata.incollata) Origine.incolla else Origine.scritta,
+        dataRiferimento = quando,
+        nota = NuovaNota(inviata.testo, inviata.persone, inviata.aree),
+    )
+
+    /** Cosa resta di un invio fallito. Con [base] incerta un nuovo errore non chiarisce il primo tentativo. */
+    private fun dopo(errore: ErroreForesta, base: Spedizione): Spedizione? = when {
+        // Quella chiave non serve più: la nota con queste etichette non c'è, o è già stata cancellata.
+        errore is ErroreForesta.Rifiutato && errore.stato in setOf(400, 409) -> null
+        errore is ErroreForesta.Rifiutato || errore is ErroreForesta.ReteAssente -> base
+        else -> spedita
+    }
+
+    private companion object {
+        /** Il server conserva la chiave 24 ore. Un'ora di margine, perché gli orologi non coincidono. */
+        val DURATA_CHIAVE: Duration = Duration.ofHours(23)
     }
 }
 
@@ -239,11 +291,13 @@ fun ScriviNotaContenuto(
     },
 ) {
     if (!stato.pronta) return@Pagina
-    CampoLungo(stringResource(R.string.testo), testo)
-    Pulsante(stringResource(R.string.incolla_appunti), incolla, stile = StilePulsante.CHIARO)
+    // Mentre parte non si cambia: ciò che si vede è ciò che arriva.
+    val libera = !azione.inCorso
+    CampoLungo(stringResource(R.string.testo), testo, bloccato = !libera)
+    Pulsante(stringResource(R.string.incolla_appunti), incolla, stile = StilePulsante.CHIARO, abilitato = libera)
     TitoloSezione(stringResource(R.string.riguarda_qualcuno))
-    SceltaPersone(famiglia, stato.persone, scegliPersone)
+    SceltaPersone(famiglia, stato.persone, scegliPersone, abilitata = libera)
     TitoloSezione(stringResource(R.string.riguarda_area))
-    SceltaAree(famiglia, stato.aree, scegliAree)
+    SceltaAree(famiglia, stato.aree, scegliAree, abilitata = libera)
     Nota(stringResource(R.string.nota_aiuto))
 }
