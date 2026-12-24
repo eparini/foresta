@@ -12,14 +12,17 @@ import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.Ruolo
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
+import app.foresta.design.Icone
 import app.foresta.design.componenti.Avatar
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.famiglia.R
 import app.foresta.famiglia.accesso.AccessoGoogle
+import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.comuni.AvatarInAttesa
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.RigaApribile
@@ -27,11 +30,8 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 
-class ImpostazioniModello(private val foresta: Foresta, private val google: AccessoGoogle) : ModelloAzioni() {
-    fun esci() = esegui {
-        foresta.esci()
-        google.dimentica()
-    }
+class ImpostazioniModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
+    fun esci() = esegui { esciDaForesta(foresta, google) }
 }
 
 @Composable
@@ -80,7 +80,7 @@ fun ImpostazioniContenuto(
                 ) { AvatarInAttesa(invito.nome) }
             }
         }
-        if (dati.amministratore) PulsanteLargo(stringResource(R.string.aggiungi_membro), aggiungi)
+        if (dati.amministratore) PulsanteLargo(stringResource(R.string.aggiungi_membro), aggiungi, icona = Icone.aggiungi)
         TitoloSezione(stringResource(R.string.impostazioni_app))
         SchedaElenco {
             if (dati.amministratore) {
@@ -100,6 +100,7 @@ fun ImpostazioniContenuto(
             stringResource(R.string.esci_titolo),
             stringResource(R.string.esci_testo),
             stringResource(R.string.esci),
+            true, // Uscire è l'unica azione di questa schermata.
             esci,
         ) { esce = false }
     }

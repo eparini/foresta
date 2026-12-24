@@ -23,7 +23,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.InvitoRicevuto
 import app.foresta.dati.Foresta
 import app.foresta.design.Colori
@@ -36,31 +35,30 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.PaginaAlba
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TitoloGrande
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.testoDi
 
 /** F-NUC-02, F-NUC-11. Dopo ogni risposta il profilo si rilegge e la radice cambia schermata. */
-class InvitoModello(private val foresta: Foresta, private val google: AccessoGoogle) : ModelloAzioni() {
-    fun accetta(id: String) = esegui { foresta.accettaInvito(id) }
-    fun rifiuta(id: String) = esegui { foresta.rifiutaInvito(id) }
+class InvitoModello(private val foresta: Foresta, operazioni: Operazioni, private val google: AccessoGoogle) : ModelloAzioni(operazioni) {
+    fun accetta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.accettaInvito(id) }
+    fun rifiuta(id: String) = esegui(rimedio = ::segnalaRifiuto) { foresta.rifiutaInvito(id) }
     fun controlla() = esegui {
         foresta.aggiorna()
         foresta.lettura.value.errore?.let { avvisa(testoDi(it)) }
     }
-    fun cambiaAccount() = esegui {
-        foresta.esci()
-        google.dimentica()
-    }
+    fun cambiaAccount() = esegui { esciDaForesta(foresta, google) }
 }
 
 @Composable
 fun Invito(modello: InvitoModello, invito: InvitoRicevuto, email: String) {
-    val stato by modello.azione.collectAsStateWithLifecycle()
-    InvitoContenuto(invito, email, stato, { modello.accetta(invito.id) }, { modello.rifiuta(invito.id) })
+    val stato by statoDi(modello)
+    InvitoContenuto(invito, email, stato, { modello.accetta(invito.id) }, { modello.rifiuta(invito.id) }, modello::cambiaAccount)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,6 +69,7 @@ fun InvitoContenuto(
     stato: StatoAzione,
     accetta: () -> Unit,
     rifiuta: () -> Unit,
+    cambiaAccount: () -> Unit,
 ) {
     var chiede by rememberSaveable { mutableStateOf(false) }
     PaginaAlba(
@@ -78,6 +77,7 @@ fun InvitoContenuto(
             Avviso(stato.avviso)
             PulsanteLargo(stringResource(R.string.invito_entra), accetta, abilitato = !stato.inCorso)
             AzioneTesto(stringResource(R.string.invito_rifiuta), { chiede = true }, abilitata = !stato.inCorso)
+            AzioneTesto(stringResource(R.string.cambia_account), cambiaAccount, abilitata = !stato.inCorso)
         },
     ) {
         FlowRow(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
@@ -117,6 +117,7 @@ fun InvitoContenuto(
             stringResource(R.string.invito_rifiuta_titolo),
             stringResource(R.string.invito_rifiuta_testo),
             stringResource(R.string.invito_rifiuta_conferma),
+            !stato.inCorso,
             rifiuta,
         ) { chiede = false }
     }
@@ -131,7 +132,7 @@ private fun conInizio(evidenza: String, resto: String) = buildAnnotatedString {
 /** F-NUC-03: né inviti né permesso di creare una famiglia. */
 @Composable
 fun Attesa(modello: InvitoModello, email: String) {
-    val stato by modello.azione.collectAsStateWithLifecycle()
+    val stato by statoDi(modello)
     AttesaContenuto(email, stato, modello::controlla, modello::cambiaAccount)
 }
 

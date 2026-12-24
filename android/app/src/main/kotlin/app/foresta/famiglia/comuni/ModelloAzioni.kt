@@ -2,8 +2,12 @@ package app.foresta.famiglia.comuni
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
@@ -20,29 +24,68 @@ import kotlinx.coroutines.launch
 /** @property avviso testo da mostrare accanto al comando. */
 data class StatoAzione(val inCorso: Boolean = false, @param:StringRes val avviso: Int? = null)
 
-/** Una azione alla volta: i tocchi ripetuti non mandano due richieste. */
-abstract class ModelloAzioni : ViewModel() {
+/** Una azione alla volta: finché [azione] è in corso le schermate spengono i comandi. */
+abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
     private val _azione = MutableStateFlow(StatoAzione())
     val azione: StateFlow<StatoAzione> = _azione.asStateFlow()
+
+    /** Falso da quando la schermata non è più davanti: un avviso messo lì non lo vedrebbe nessuno. */
+    private var davanti = true
+
+    fun davanti(davanti: Boolean) {
+        this.davanti = davanti
+    }
 
     protected fun avvisa(@StringRes testo: Int?) {
         _azione.value = _azione.value.copy(avviso = testo)
     }
 
-    /** @param rimedio per gli errori che la schermata sa trattare; restituisce vero se l'ha fatto. */
-    protected fun esegui(rimedio: (ErroreForesta) -> Boolean = { false }, blocco: suspend () -> Unit) {
+    /** Avvisa sopra qualunque schermata, anche se questa si chiude. */
+    protected fun segnala(@StringRes testo: Int, @StringRes titolo: Int? = null) =
+        operazioni.segnala(AvvisoGenerale(testo, titolo))
+
+    /**
+     * Rimedio per le azioni da cui dipende la schermata di partenza: su un rifiuto `Foresta` rilegge
+     * il profilo, e la radice può cambiare passo prima che l'avviso si veda.
+     */
+    protected fun segnalaRifiuto(errore: ErroreForesta): Boolean {
+        if (errore !is ErroreForesta.Rifiutato || errore.stato !in 403..412) return false
+        testoDi(errore)?.let { segnala(it) }
+        return true
+    }
+
+    /**
+     * @param continua l'azione arriva in fondo anche se la schermata si chiude, e allora un errore si
+     * vede altrove. Falso se senza la schermata non ha senso.
+     * @param rimedio per gli errori che la schermata sa trattare; restituisce vero se l'ha fatto.
+     */
+    protected fun esegui(
+        continua: Boolean = true,
+        rimedio: (ErroreForesta) -> Boolean = { false },
+        blocco: suspend () -> Unit,
+    ) {
         if (_azione.value.inCorso) return
         _azione.value = StatoAzione(inCorso = true)
-        viewModelScope.launch {
+        (if (continua) operazioni.ambito else viewModelScope).launch {
             try {
                 blocco()
             } catch (e: ErroreForesta) {
-                if (!rimedio(e)) avvisa(testoDi(e))
+                if (!rimedio(e)) testoDi(e)?.let { if (davanti || !continua) avvisa(it) else segnala(it, R.string.modifica_fallita) }
             } finally {
                 _azione.value = _azione.value.copy(inCorso = false)
             }
         }
     }
+}
+
+/** Lo stato di [ModelloAzioni.azione], tenendo il modello informato se la schermata è davanti. */
+@Composable
+fun statoDi(modello: ModelloAzioni): State<StatoAzione> {
+    LifecycleResumeEffect(modello) {
+        modello.davanti(true)
+        onPauseOrDispose { modello.davanti(false) }
+    }
+    return modello.azione.collectAsStateWithLifecycle()
 }
 
 /** I testi li sceglie l'app, da `codice`: quelli dell'API sono per chi sviluppa. */

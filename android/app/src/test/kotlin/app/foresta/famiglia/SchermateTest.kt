@@ -3,10 +3,15 @@ package app.foresta.famiglia
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -17,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Invito
@@ -67,7 +74,7 @@ import org.robolectric.annotation.Config
 
 /** Schermo stretto e molto alto: l'area toccabile si misura solo sui comandi visibili. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(qualifiers = "w360dp-h3000dp-mdpi")
+@Config(qualifiers = "w${SchermateTest.LARGHEZZA}dp-h3000dp-mdpi")
 class SchermateTest(private val scala: Float) {
     @get:Rule
     val compose = createComposeRule()
@@ -152,7 +159,7 @@ class SchermateTest(private val scala: Float) {
             listOf(InvitoRicevutoMembriInner("Ema", Colore.bosco), InvitoRicevutoMembriInner("Sara", Colore.sole)),
             fraSeiGiorni,
         )
-        verifica { InvitoContenuto(invito, "paola@example.com", fermo, {}, {}) }
+        verifica { InvitoContenuto(invito, "paola@example.com", fermo, {}, {}, {}) }
         compose.onNodeWithText("Solo le tue conversazioni con Foresta restano private.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Casa nostra: Ema, Sara").assertIsDisplayed()
     }
@@ -261,6 +268,39 @@ class SchermateTest(private val scala: Float) {
     }
 
     @Test
+    fun `avvio fallito lascia cambiare account`() {
+        var cambiato = false
+        verifica { Avvio(Lettura(errore = ErroreForesta.ReteAssente(IOException())), {}, { cambiato = true }) }
+        compose.onNodeWithText("Usa un altro account").performClick()
+        assertTrue(cambiato)
+    }
+
+    @Test
+    fun `in orizzontale i comandi stanno lontani dalla fotocamera`() {
+        val lato = 100
+        val bordi = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(lato, 0, lato, 0)).build()
+        var schermata by mutableStateOf(0)
+        mostra {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(bordi)) {
+                when (schermata) {
+                    0 -> ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {})
+                    1 -> Home(Lettura(dati), {}, {})
+                    else -> AttesaContenuto("paola@example.com", fermo, {}, {})
+                }
+            }
+        }
+        repeat(3) {
+            schermata = it
+            compose.waitForIdle()
+            compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { nodo ->
+                assertTrue("schermata $it: ${nodo.boundsInRoot}", nodo.boundsInRoot.left >= lato)
+                assertTrue("schermata $it: ${nodo.boundsInRoot}", nodo.boundsInRoot.right <= LARGHEZZA - lato)
+            }
+        }
+    }
+
+    @Test
     fun `lettura fallita con causa e Riprova`() {
         var riprovato = false
         verifica { DatiMancanti(Lettura(errore = ErroreForesta.ReteAssente(IOException())), { riprovato = true }) }
@@ -287,6 +327,8 @@ class SchermateTest(private val scala: Float) {
     }
 
     companion object {
+        const val LARGHEZZA = 360
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "scala {0}")
         fun scale() = listOf(1f, 2f)

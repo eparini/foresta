@@ -5,9 +5,10 @@ import app.foresta.dati.DepositoCifrato
 import app.foresta.dati.Foresta
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
+import app.foresta.famiglia.comuni.Operazioni
 
 /** Ciò che dura quanto l'app. */
-class Dipendenze(val foresta: Foresta, val google: AccessoGoogle)
+class Dipendenze(val foresta: Foresta, val google: AccessoGoogle, val operazioni: Operazioni = Operazioni())
 
 class ForestaApp : Application() {
     val dipendenze by lazy {

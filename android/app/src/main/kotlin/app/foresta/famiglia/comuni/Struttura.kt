@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -36,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,7 +56,6 @@ import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Icone
 import app.foresta.design.Stili
-import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.FasciaSuperiore
 import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.RigaErrore
@@ -80,18 +79,24 @@ fun Pagina(
         modifier
             .fillMaxSize()
             .background(Colori.radura)
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
-        FasciaSuperiore(titolo, indietro = indietro)
-        if (lettura != null) DatiNonAggiornati(lettura)
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = contenuto,
-        )
-        if (piede != null) Piede(contenuto = piede)
+        Box(Modifier.background(Colori.alba).lontanoDaiBordi()) { FasciaSuperiore(titolo, indietro = indietro) }
+        Column(Modifier.weight(1f).lontanoDaiBordi()) {
+            if (lettura != null) DatiNonAggiornati(lettura)
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = contenuto,
+            )
+            if (piede != null) Piede(contenuto = piede)
+        }
     }
 }
+
+/** In orizzontale la fotocamera e la barra di navigazione stanno di lato. Il fondo arriva comunque al bordo. */
+@Composable
+fun Modifier.lontanoDaiBordi() = windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
 
 @Composable
 fun Piede(modifier: Modifier = Modifier, contenuto: @Composable ColumnScope.() -> Unit) = Column(
@@ -134,7 +139,8 @@ fun PulsanteLargo(
     modifier: Modifier = Modifier,
     stile: StilePulsante = StilePulsante.AZIONE,
     abilitato: Boolean = true,
-) = Pulsante(testo, premi, modifier.fillMaxWidth().heightIn(min = 52.dp), stile, abilitato)
+    icona: ImageVector? = null,
+) = Pulsante(testo, premi, modifier.fillMaxWidth().heightIn(min = 52.dp), stile, abilitato, icona)
 
 /** Alternativa senza fondo sotto il pulsante principale. */
 @Composable
@@ -260,16 +266,21 @@ fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier) =
         }
     }
 
+/**
+ * @param confermabile falso mentre un'altra azione è in corso: `ModelloAzioni` ne accetta una alla
+ * volta e la conferma andrebbe persa senza che nessuno se ne accorga.
+ */
 @Composable
 fun DialogoConferma(
     titolo: String,
     testo: String,
     conferma: String,
+    confermabile: Boolean,
     confermato: () -> Unit,
     chiudi: () -> Unit,
 ) = AlertDialog(
     onDismissRequest = chiudi,
-    confirmButton = { AzioneDistruttiva(conferma, { chiudi(); confermato() }) },
+    confirmButton = { ConfermaDistruttiva(conferma, confermabile) { chiudi(); confermato() } },
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
     text = { Text(testo, Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco) },
@@ -277,13 +288,46 @@ fun DialogoConferma(
     containerColor = Colori.carta,
 )
 
+/** Un avviso di [Operazioni]: la schermata a cui si riferisce può non esserci più. */
+@Composable
+fun FinestraAvviso(avviso: AvvisoGenerale, chiudi: () -> Unit) = AlertDialog(
+    onDismissRequest = chiudi,
+    confirmButton = { Pulsante(stringResource(R.string.chiudi), chiudi) },
+    title = avviso.titolo?.let {
+        { Text(stringResource(it), Modifier.semantics { heading() }, style = Stili.titoloDecisione) }
+    },
+    text = {
+        Text(
+            stringResource(avviso.testo),
+            Modifier.verticalScroll(rememberScrollState()),
+            style = Stili.testo,
+            color = Colori.bosco,
+        )
+    },
+    shape = Forme.scheda,
+    containerColor = Colori.carta,
+)
+
+/** Come `AzioneDistruttiva` del design, che non si può disattivare. */
+@Composable
+private fun ConfermaDistruttiva(testo: String, abilitata: Boolean, premi: () -> Unit) = Box(
+    Modifier
+        .clip(CircleShape)
+        .clickable(enabled = abilitata, role = Role.Button, onClick = premi)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 18.dp, vertical = 8.dp),
+    contentAlignment = Alignment.Center,
+) {
+    Text(testo, style = Stili.voce, color = if (abilitata) Colori.bacca else Colori.muschio, textAlign = TextAlign.Center)
+}
+
 /** Icona, titolo e testo a tutta altezza su fondo alba: accesso, invito, attesa. */
 @Composable
 fun PaginaAlba(piede: @Composable ColumnScope.() -> Unit, contenuto: @Composable ColumnScope.() -> Unit) = Column(
     Modifier
         .fillMaxSize()
         .background(Colori.alba)
-        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars)),
+        .windowInsetsPadding(WindowInsets.safeDrawing),
 ) {
     // Al centro finché c'è spazio; con il testo ingrandito scorre.
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {

@@ -28,17 +28,22 @@ import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.StatoSessione
 import app.foresta.famiglia.accesso.Accesso
+import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.AccessoModello
 import app.foresta.famiglia.accesso.Attesa
 import app.foresta.famiglia.accesso.CreaFamiglia
 import app.foresta.famiglia.accesso.CreaFamigliaModello
 import app.foresta.famiglia.accesso.Invito
 import app.foresta.famiglia.accesso.InvitoModello
+import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.aree.Area
 import app.foresta.famiglia.aree.AreaModello
 import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeModello
+import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DatiMancanti
+import app.foresta.famiglia.comuni.FinestraAvviso
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.membri.InvitoMandato
 import app.foresta.famiglia.membri.InvitoMandatoModello
@@ -82,7 +87,11 @@ fun statoRadice(sessione: StatoSessione, lettura: Lettura): StatoRadice {
     }
 }
 
-class RadiceModello(private val foresta: Foresta) : ViewModel() {
+class RadiceModello(
+    private val foresta: Foresta,
+    private val operazioni: Operazioni,
+    private val google: AccessoGoogle,
+) : ViewModel() {
     val stato: StateFlow<StatoRadice> = combine(foresta.statoSessione, foresta.lettura, ::statoRadice)
         .stateIn(viewModelScope, SharingStarted.Eagerly, statoRadice(foresta.statoSessione.value, foresta.lettura.value))
 
@@ -100,6 +109,10 @@ class RadiceModello(private val foresta: Foresta) : ViewModel() {
         viewModelScope.launch { foresta.aggiorna() }
     }
 
+    fun cambiaAccount() {
+        operazioni.ambito.launch { esciDaForesta(foresta, google) }
+    }
+
     fun aggiornaSeVecchi() {
         viewModelScope.launch { foresta.aggiorna(seVecchi = true) }
     }
@@ -109,29 +122,44 @@ class RadiceModello(private val foresta: Foresta) : ViewModel() {
 fun Radice(dipendenze: Dipendenze) {
     val foresta = dipendenze.foresta
     val google = dipendenze.google
-    val radice = viewModel { RadiceModello(foresta) }
+    val operazioni = dipendenze.operazioni
+    val radice = viewModel { RadiceModello(foresta, operazioni, google) }
     val stato by radice.stato.collectAsStateWithLifecycle()
     // Ogni passo ha i suoi modelli: si cancellano quando il passo finisce, insieme ai dati che contengono.
     when (val s = stato) {
-        is StatoRadice.Avvio -> Pagina(stringResource(R.string.app_name), indietro = null) {
-            DatiMancanti(s.lettura, radice::riprova)
-        }
+        is StatoRadice.Avvio -> Avvio(s.lettura, radice::riprova, radice::cambiaAccount)
         is StatoRadice.Fuori -> Passo("fuori") {
-            Accesso(viewModel { AccessoModello(foresta, google) { radice.nomeDaGoogle = it } }, s.scaduta)
+            Accesso(viewModel { AccessoModello(foresta, operazioni, google) { radice.nomeDaGoogle = it } }, s.scaduta)
         }
         is StatoRadice.Invitato -> Passo(s.invito.id) {
-            Invito(viewModel { InvitoModello(foresta, google) }, s.invito, s.email)
+            Invito(viewModel { InvitoModello(foresta, operazioni, google) }, s.invito, s.email)
         }
         is StatoRadice.PuoCreare -> Passo(s.utenteId) {
             CreaFamiglia(
-                viewModel { CreaFamigliaModello(foresta, google, createSavedStateHandle(), radice.nomeDaGoogle) },
+                viewModel { CreaFamigliaModello(foresta, operazioni, google, createSavedStateHandle(), radice.nomeDaGoogle) },
             )
         }
         is StatoRadice.SenzaInvito -> Passo("attesa") {
-            Attesa(viewModel { InvitoModello(foresta, google) }, s.email)
+            Attesa(viewModel { InvitoModello(foresta, operazioni, google) }, s.email)
         }
         is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice::aggiornaSeVecchi) }
     }
+    val avvisi by operazioni.avvisi.collectAsStateWithLifecycle()
+    avvisi.firstOrNull()?.let { FinestraAvviso(it, operazioni::letto) }
+}
+
+@Composable
+fun Avvio(lettura: Lettura, riprova: () -> Unit, cambiaAccount: () -> Unit) = Pagina(
+    stringResource(R.string.app_name),
+    indietro = null,
+    piede = {
+        // Un account sbagliato o disattivato non deve chiudere fuori dall'app.
+        if (lettura.errore != null && !lettura.inCorso) {
+            AzioneTesto(stringResource(R.string.cambia_account), cambiaAccount)
+        }
+    },
+) {
+    DatiMancanti(lettura, riprova)
 }
 
 @Composable
@@ -191,7 +219,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         }
         composable<RottaImpostazioni> {
             Impostazioni(
-                viewModel { ImpostazioniModello(foresta, dipendenze.google) },
+                viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google) },
                 lettura,
                 indietro = indietro,
                 apriMembro = { apri(RottaMembro(it)) },
@@ -203,7 +231,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         composable<RottaNuovoMembro> { voce ->
             val membroId = voce.toRoute<RottaNuovoMembro>().membroId
             NuovoMembro(
-                viewModel { NuovoMembroModello(foresta, createSavedStateHandle(), membroId) },
+                viewModel { NuovoMembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), membroId) },
                 lettura,
                 indietro,
                 invitato = {
@@ -214,7 +242,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         composable<RottaMembro> { voce ->
             val id = voce.toRoute<RottaMembro>().id
             Membro(
-                viewModel { MembroModello(foresta, createSavedStateHandle(), id) },
+                viewModel { MembroModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) },
                 lettura,
                 id,
                 indietro,
@@ -224,14 +252,14 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         }
         composable<RottaInvito> { voce ->
             val id = voce.toRoute<RottaInvito>().id
-            InvitoMandato(viewModel { InvitoMandatoModello(foresta, id) }, lettura, id, indietro) { testo ->
+            InvitoMandato(viewModel { InvitoMandatoModello(foresta, dipendenze.operazioni, id) }, lettura, id, indietro) { testo ->
                 val invio = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, testo)
                 contesto.startActivity(Intent.createChooser(invio, null))
             }
         }
         composable<RottaAree> {
             Aree(
-                viewModel { AreeModello(foresta) },
+                viewModel { AreeModello(foresta, dipendenze.operazioni) },
                 lettura,
                 indietro,
                 apri = { apri(RottaArea(it)) },
@@ -240,7 +268,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         }
         composable<RottaArea> { voce ->
             val id = voce.toRoute<RottaArea>().id
-            Area(viewModel { AreaModello(foresta, createSavedStateHandle(), id) }, lettura, indietro)
+            Area(viewModel { AreaModello(foresta, dipendenze.operazioni, createSavedStateHandle(), id) }, lettura, indietro)
         }
     }
 }

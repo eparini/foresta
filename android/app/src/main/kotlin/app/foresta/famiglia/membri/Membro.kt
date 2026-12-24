@@ -49,11 +49,13 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.Etichetta
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TestiRiga
 import app.foresta.famiglia.comuni.campo
 import app.foresta.famiglia.comuni.contratto
@@ -80,9 +82,10 @@ data class ModuloScheda(
  */
 class MembroModello(
     private val foresta: Foresta,
+    operazioni: Operazioni,
     private val salvato: SavedStateHandle,
     private val id: String,
-) : ModelloAzioni() {
+) : ModelloAzioni(operazioni) {
     private var base: Membro? =
         salvato.get<String>("base")?.let { FormatoJson.decodeFromString(Membro.serializer(), it) } ?: attuale()
         set(valore) {
@@ -160,9 +163,14 @@ class MembroModello(
         base = nuova
     }
 
-    fun rimuovi() = esegui {
-        foresta.rimuoviMembro(id)
-        _concluso.value = true
+    fun rimuovi() {
+        val seStesso = id == foresta.lettura.value.dati?.io?.membroId
+        esegui {
+            foresta.rimuoviMembro(id)
+            // La sessione è già chiusa: senza dirlo sembrerebbe un errore.
+            if (seStesso) segnala(R.string.uscito_testo, R.string.uscito_titolo)
+            _concluso.value = true
+        }
     }
 }
 
@@ -175,7 +183,7 @@ fun Membro(
     collega: () -> Unit,
     apriInvito: (String) -> Unit,
 ) {
-    val azione by modello.azione.collectAsStateWithLifecycle()
+    val azione by statoDi(modello)
     val modulo by modello.modulo.collectAsStateWithLifecycle()
     val concluso by modello.concluso.collectAsStateWithLifecycle()
     LaunchedEffect(concluso) { if (concluso) indietro() }
@@ -281,6 +289,7 @@ fun MembroContenuto(
                 else -> pluralStringResource(R.plurals.rimuovi_senza_account_numero, contenuti, contenuti)
             },
             stringResource(R.string.rimuovi),
+            !azione.inCorso,
             rimuovi,
         ) { chiede = false }
     }

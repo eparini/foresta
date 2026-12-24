@@ -17,7 +17,9 @@ import app.foresta.famiglia.aree.AreaModello
 import app.foresta.famiglia.aree.AreeModello
 import app.foresta.famiglia.aree.attive
 import app.foresta.famiglia.aree.spostata
+import app.foresta.famiglia.comuni.AvvisoGenerale
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.membri.EsitoMembro
 import app.foresta.famiglia.membri.InvitoMandatoModello
 import app.foresta.famiglia.membri.MembroModello
@@ -42,6 +44,7 @@ import org.robolectric.Shadows.shadowOf
 class ModelliTest {
     private val backend = BackendFinto()
     private val google = GoogleFinto()
+    private val operazioni = Operazioni()
     private lateinit var foresta: Foresta
     private val contesto get() = RuntimeEnvironment.getApplication()
 
@@ -74,7 +77,7 @@ class ModelliTest {
     fun `F-NUC-01 ogni esito di Google ha il suo avviso`() {
         foresta = backend.foresta(DepositoFinto())
         runBlocking { foresta.avvia() }
-        val modello = AccessoModello(foresta, google) {}
+        val modello = AccessoModello(foresta, operazioni, google) {}
         mapOf(
             EsitoGoogle.Annullato to R.string.accesso_annullato,
             EsitoGoogle.NessunAccount to R.string.accesso_nessun_account,
@@ -104,7 +107,7 @@ class ModelliTest {
     fun `F-NUC-02 la risposta persa di una creazione si ripete con la stessa chiave`() {
         entra()
         val salvato = SavedStateHandle()
-        val modello = CreaFamigliaModello(foresta, google, salvato, "Ema")
+        val modello = CreaFamigliaModello(foresta, operazioni, google, salvato, "Ema")
         modello.crea()
         assertEquals(R.string.errore_nome_vuoto, modello.modulo.value.erroreNome)
         modello.nome.setTextAndPlaceCursorAtEnd(" Casa nostra ")
@@ -116,7 +119,7 @@ class ModelliTest {
         assertEquals(R.string.errore_rete, modello.azione.value.avviso)
         // Anche dopo che Android ha chiuso e riaperto l'app.
         val ripreso = SavedStateHandle.createHandle(salvato.savedStateProvider().saveState(), null)
-        val riaperto = CreaFamigliaModello(foresta, google, ripreso, null)
+        val riaperto = CreaFamigliaModello(foresta, operazioni, google, ripreso, null)
         assertEquals(" Casa nostra ", riaperto.nome.text.toString())
         riaperto.crea()
         riaperto.fino()
@@ -134,7 +137,7 @@ class ModelliTest {
     fun `una creazione con dati diversi usa un'altra chiave`() {
         backend.conFamiglia()
         entra()
-        val modello = NuovoMembroModello(foresta, SavedStateHandle(), null)
+        val modello = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), null)
         modello.scegliUso(false)
         modello.nome.setTextAndPlaceCursorAtEnd("Giulia")
         modello.soprannomi.setTextAndPlaceCursorAtEnd("Giuli, la piccola, , giuli")
@@ -154,7 +157,7 @@ class ModelliTest {
     fun `F-IMP-03 l'invito chiede nome ed email validi`() {
         backend.conFamiglia()
         entra()
-        val modello = NuovoMembroModello(foresta, SavedStateHandle(), null)
+        val modello = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), null)
         modello.email.setTextAndPlaceCursorAtEnd("paola@")
         modello.conferma()
         assertEquals(R.string.errore_nome_vuoto, modello.modulo.value.erroreNome)
@@ -168,7 +171,7 @@ class ModelliTest {
         assertEquals(EsitoMembro.Invitato(invito.id), modello.esito.value)
         assertEquals("paola@example.com", invito.email)
 
-        val doppio = NuovoMembroModello(foresta, SavedStateHandle(), null)
+        val doppio = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), null)
         doppio.nome.setTextAndPlaceCursorAtEnd("Paola")
         doppio.email.setTextAndPlaceCursorAtEnd("paola@example.com")
         doppio.conferma()
@@ -180,7 +183,7 @@ class ModelliTest {
     fun `F-NUC-07 collegare un account manda solo email e membro`() {
         backend.conFamiglia(membro('G', "Giulia", Colore.petalo))
         entra()
-        val modello = NuovoMembroModello(foresta, SavedStateHandle(), ulid('G'))
+        val modello = NuovoMembroModello(foresta, operazioni, SavedStateHandle(), ulid('G'))
         modello.email.setTextAndPlaceCursorAtEnd("giulia@example.com")
         modello.conferma()
         modello.fino()
@@ -195,7 +198,7 @@ class ModelliTest {
     fun `F-IMP-04 un 412 rilegge, avvisa e tiene ciò che si è scritto`() {
         backend.conFamiglia(membro('G', "Giulia", Colore.petalo))
         entra()
-        val modello = MembroModello(foresta, SavedStateHandle(), ulid('G'))
+        val modello = MembroModello(foresta, operazioni, SavedStateHandle(), ulid('G'))
         modello.nome.setTextAndPlaceCursorAtEnd("Giulietta")
         backend.cambiaAltrove(ulid('G')) { copy(colore = Colore.cielo, soprannomi = listOf("Giuli")) }
         modello.salva()
@@ -218,7 +221,7 @@ class ModelliTest {
         backend.conFamiglia(membro('S', "Sara", Colore.sole, Ruolo.membro))
         entra()
         assertTrue(foresta.lettura.value.dati!!.unicoAmministratore(ulid('E')))
-        val modello = MembroModello(foresta, SavedStateHandle(), ulid('S'))
+        val modello = MembroModello(foresta, operazioni, SavedStateHandle(), ulid('S'))
         modello.scegliRuolo(Ruolo.amministratore)
         modello.salva()
         modello.fino()
@@ -230,7 +233,7 @@ class ModelliTest {
     fun `salvare senza cambiamenti non chiama il server`() {
         backend.conFamiglia(membro('G', "Giulia", Colore.petalo, soprannomi = listOf("Giuli", "la piccola")))
         entra()
-        val modello = MembroModello(foresta, SavedStateHandle(), ulid('G'))
+        val modello = MembroModello(foresta, operazioni, SavedStateHandle(), ulid('G'))
         modello.salva()
         assertTrue(modello.concluso.value)
         assertTrue(backend.richieste.isEmpty())
@@ -240,7 +243,7 @@ class ModelliTest {
     fun `F-IMP-06 revocare un invito già revocato va bene`() {
         backend.conFamiglia()
         entra()
-        val modello = InvitoMandatoModello(foresta, ulid('X'))
+        val modello = InvitoMandatoModello(foresta, operazioni, ulid('X'))
         modello.revoca()
         modello.fino()
         assertTrue(modello.revocato.value)
@@ -252,10 +255,10 @@ class ModelliTest {
         backend.conInvito()
         entra()
         backend.io = backend.io.copy(invitiRicevuti = emptyList())
-        val modello = InvitoModello(foresta, google)
+        val modello = InvitoModello(foresta, operazioni, google)
         modello.accetta(ulid('P'))
         modello.fino()
-        assertEquals(R.string.errore_invito_non_valido, modello.azione.value.avviso)
+        assertEquals(listOf(AvvisoGenerale(R.string.errore_invito_non_valido)), operazioni.avvisi.value)
         assertTrue(foresta.lettura.value.dati!!.io.invitiRicevuti.isEmpty())
     }
 
@@ -268,7 +271,7 @@ class ModelliTest {
         assertEquals(listOf("Bollette", "Altro"), aree.spostata("area-bollette", 5).takeLast(2).map { it.nome })
         assertEquals(aree, aree.spostata("area-altro", -1))
 
-        val modello = AreeModello(foresta)
+        val modello = AreeModello(foresta, operazioni)
         modello.ordina(aree.spostata("area-salute", -2).map { it.id })
         modello.fino()
         assertEquals("Salute", foresta.lettura.value.dati!!.famiglia!!.aree.attive().first().nome)
@@ -284,7 +287,7 @@ class ModelliTest {
     fun `F-NUC-10 spostare un'area non fa perdere il nome che si sta scrivendo`() {
         backend.conFamiglia()
         entra()
-        val modello = AreaModello(foresta, SavedStateHandle(), "area-auto")
+        val modello = AreaModello(foresta, operazioni, SavedStateHandle(), "area-auto")
         modello.nome.setTextAndPlaceCursorAtEnd("Macchina")
         modello.sposta(1)
         modello.fino()
@@ -298,11 +301,11 @@ class ModelliTest {
     fun `F-NUC-10 archiviare, riattivare e nomi già usati`() {
         backend.conFamiglia()
         entra()
-        AreaModello(foresta, SavedStateHandle(), "area-auto").apply { archivia(true) }.fino()
+        AreaModello(foresta, operazioni, SavedStateHandle(), "area-auto").apply { archivia(true) }.fino()
         assertTrue(backend.famiglia!!.aree.single { it.id == "area-auto" }.archiviata)
-        AreaModello(foresta, SavedStateHandle(), "area-auto").apply { archivia(false) }.fino()
+        AreaModello(foresta, operazioni, SavedStateHandle(), "area-auto").apply { archivia(false) }.fino()
         assertFalse(backend.famiglia!!.aree.single { it.id == "area-auto" }.archiviata)
-        val nuova = AreaModello(foresta, SavedStateHandle(), null)
+        val nuova = AreaModello(foresta, operazioni, SavedStateHandle(), null)
         nuova.nome.setTextAndPlaceCursorAtEnd("casa")
         nuova.salva()
         nuova.fino()
@@ -315,8 +318,37 @@ class ModelliTest {
         backend.conFamiglia()
         entra()
         backend.offline = true
-        ImpostazioniModello(foresta, google).apply { esci() }.fino()
+        ImpostazioniModello(foresta, operazioni, google).apply { esci() }.fino()
         assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
         assertTrue(google.dimenticato)
+    }
+
+    @Test
+    fun `F-NUC-10 il limite delle aree si spiega prima di chiedere al server`() {
+        backend.conFamiglia()
+        backend.famiglia = backend.famiglia!!.let { f ->
+            f.copy(aree = (1..43).map { f.aree[0].copy(id = "area-$it", nome = "Area $it", archiviata = it > 20) } + f.aree)
+        }
+        entra()
+        val nuova = AreaModello(foresta, operazioni, SavedStateHandle(), null)
+        nuova.nome.setTextAndPlaceCursorAtEnd("Animali")
+        nuova.salva()
+        assertEquals(R.string.errore_troppe_aree, nuova.errore.value)
+        assertTrue(backend.richieste.isEmpty())
+    }
+
+    @Test
+    fun `l'email di un invito non finisce nello stato salvato`() {
+        backend.conFamiglia()
+        entra()
+        val salvato = SavedStateHandle()
+        val modello = NuovoMembroModello(foresta, operazioni, salvato, null)
+        modello.nome.setTextAndPlaceCursorAtEnd("Paola")
+        modello.email.setTextAndPlaceCursorAtEnd("paola@example.com")
+        modello.conferma()
+        modello.fino()
+        val stato = salvato.savedStateProvider().saveState().toString()
+        assertTrue(stato, "Paola" in stato)
+        assertFalse(stato, "example.com" in stato)
     }
 }

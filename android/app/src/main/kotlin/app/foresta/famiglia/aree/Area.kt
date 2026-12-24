@@ -37,22 +37,28 @@ import app.foresta.famiglia.comuni.ChiaveCreazione
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.Etichetta
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.campo
 import app.foresta.famiglia.comuni.erroreNome
 import app.foresta.famiglia.membri.NonCePiu
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** Archiviate comprese, come nel contratto. */
+const val AREE_MASSIME = 50
+
 /** F-NUC-10. Senza [id] crea un'area; altrimenti la rinomina, la sposta, la archivia o la riattiva. */
 class AreaModello(
     private val foresta: Foresta,
+    operazioni: Operazioni,
     private val salvato: SavedStateHandle,
     val id: String?,
-) : ModelloAzioni() {
+) : ModelloAzioni(operazioni) {
     private var base: Area? =
         salvato.get<String>("base")?.let { FormatoJson.decodeFromString(Area.serializer(), it) } ?: attuale()
         set(valore) {
@@ -76,7 +82,7 @@ class AreaModello(
 
     fun salva() {
         val scritto = nome.text.trim().toString()
-        _erroreNome.value = erroreNome(scritto)
+        _erroreNome.value = erroreNome(scritto) ?: R.string.errore_troppe_aree.takeIf { id == null && aree().size >= AREE_MASSIME }
         if (_erroreNome.value != null) return
         if (id == null) {
             val corpo = NuovaArea(scritto)
@@ -123,7 +129,7 @@ class AreaModello(
 
 @Composable
 fun Area(modello: AreaModello, lettura: Lettura, indietro: () -> Unit) {
-    val azione by modello.azione.collectAsStateWithLifecycle()
+    val azione by statoDi(modello)
     val errore by modello.errore.collectAsStateWithLifecycle()
     val concluso by modello.concluso.collectAsStateWithLifecycle()
     LaunchedEffect(concluso) { if (concluso) indietro() }
@@ -175,7 +181,7 @@ fun AreaContenuto(
         CampoTesto(
             stringResource(R.string.nome),
             nome,
-            aiuto = stringResource(R.string.area_nome_aiuto).takeIf { area == null },
+            esempio = stringResource(R.string.area_nome_esempio).takeIf { area == null },
             errore = errore?.let { stringResource(it) },
             tastiera = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
@@ -200,6 +206,7 @@ fun AreaContenuto(
             stringResource(R.string.area_archivia_titolo, area.nome),
             stringResource(R.string.area_archivia_testo),
             stringResource(R.string.area_archivia),
+            !azione.inCorso,
             { archivia(true) },
         ) { chiede = false }
     }

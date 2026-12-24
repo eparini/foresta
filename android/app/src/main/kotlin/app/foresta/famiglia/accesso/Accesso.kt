@@ -42,22 +42,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.dati.Foresta
 import app.foresta.design.Colori
 import app.foresta.design.Stili
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.PaginaAlba
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 
 class AccessoModello(
     private val foresta: Foresta,
+    operazioni: Operazioni,
     private val google: AccessoGoogle,
     private val ricordaNome: (String?) -> Unit,
-) : ModelloAzioni() {
-    fun accedi(attivita: Context) = esegui {
+) : ModelloAzioni(operazioni) {
+    fun accedi(attivita: Context) = esegui(continua = false) {
         when (val esito = google.chiedi(attivita)) {
             is EsitoGoogle.Riuscito -> {
                 ricordaNome(esito.nome)
@@ -74,7 +76,7 @@ class AccessoModello(
 
 @Composable
 fun Accesso(modello: AccessoModello, scaduta: Boolean) {
-    val stato by modello.azione.collectAsStateWithLifecycle()
+    val stato by statoDi(modello)
     val attivita = LocalActivity.current
     AccessoContenuto(stato, scaduta) { if (attivita != null) modello.accedi(attivita) }
 }

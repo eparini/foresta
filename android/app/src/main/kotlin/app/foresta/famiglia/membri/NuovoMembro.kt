@@ -30,10 +30,12 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.ChiaveCreazione
 import app.foresta.famiglia.comuni.Etichetta
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.campo
 import app.foresta.famiglia.comuni.contratto
 import app.foresta.famiglia.comuni.erroreNome
@@ -60,11 +62,14 @@ sealed interface EsitoMembro {
 /** F-IMP-03, F-NUC-05, F-NUC-06. Con [membroId] collega un account a chi c'è già: F-NUC-07. */
 class NuovoMembroModello(
     private val foresta: Foresta,
+    operazioni: Operazioni,
     private val salvato: SavedStateHandle,
     val membroId: String?,
-) : ModelloAzioni() {
+) : ModelloAzioni(operazioni) {
     val nome = salvato.campo("nome")
-    val email = salvato.campo("email")
+
+    /** Non si salva: lo stato della schermata finisce in chiaro sul disco. */
+    val email = TextFieldState()
     val soprannomi = salvato.campo("soprannomi")
     private val chiave = ChiaveCreazione(salvato)
 
@@ -131,7 +136,7 @@ fun NuovoMembro(
     indietro: () -> Unit,
     invitato: (String) -> Unit,
 ) {
-    val azione by modello.azione.collectAsStateWithLifecycle()
+    val azione by statoDi(modello)
     val modulo by modello.modulo.collectAsStateWithLifecycle()
     val esito by modello.esito.collectAsStateWithLifecycle()
     LaunchedEffect(esito) {
@@ -201,7 +206,7 @@ fun NuovoMembroContenuto(
     CampoTesto(
         stringResource(R.string.nome),
         nome,
-        aiuto = stringResource(R.string.nome_aiuto),
+        esempio = stringResource(R.string.nome_esempio),
         errore = modulo.erroreNome?.let { stringResource(it) },
         tastiera = TastieraNomi,
     )
@@ -239,6 +244,7 @@ private fun CampoEmail(email: TextFieldState, @StringRes errore: Int?) = CampoTe
     aiuto = stringResource(R.string.email_aiuto),
     errore = errore?.let { stringResource(it) },
     tastiera = KeyboardOptions(keyboardType = KeyboardType.Email),
+    esempio = stringResource(R.string.email_esempio),
 )
 
 @Composable
@@ -248,4 +254,5 @@ internal fun CampoSoprannomi(soprannomi: TextFieldState, @StringRes errore: Int?
     aiuto = stringResource(R.string.soprannomi_aiuto),
     errore = errore?.let { stringResource(it) },
     tastiera = TastieraNomi,
+    esempio = stringResource(R.string.soprannomi_esempio),
 )

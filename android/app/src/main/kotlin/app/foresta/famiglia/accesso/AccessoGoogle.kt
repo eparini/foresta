@@ -14,6 +14,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import app.foresta.dati.Foresta
 import app.foresta.famiglia.BuildConfig
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -36,6 +37,12 @@ interface AccessoGoogle {
 
     /** Dopo l'uscita, il prossimo accesso ripropone tutti gli account. */
     suspend fun dimentica()
+}
+
+/** F-IMP-08. Da lanciare in un ambito che dura più della schermata, che si chiude appena finisce la sessione. */
+suspend fun esciDaForesta(foresta: Foresta, google: AccessoGoogle) {
+    foresta.esci()
+    google.dimentica()
 }
 
 class CredentialManagerGoogle(private val applicazione: Context) : AccessoGoogle {

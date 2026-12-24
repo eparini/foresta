@@ -4,6 +4,7 @@
 
     <!-- Comuni -->
     <string name="annulla">Annulla</string>
+    <string name="chiudi">Chiudi</string>
     <string name="salva">Salva</string>
     <string name="nome">Nome</string>
     <string name="colore">Colore</string>
@@ -27,6 +28,8 @@
     <string name="errore_creazione">Con questo account non puoi creare una famiglia</string>
     <string name="errore_invito_non_valido">L’invito è scaduto o è stato revocato. Chiedine un altro</string>
     <string name="errore_gia_presente">Questa email è già in famiglia o ha già un invito in attesa</string>
+    <string name="modifica_fallita">La modifica non è riuscita</string>
+    <string name="errore_troppe_aree">Al massimo 50 aree, archiviate comprese. Puoi rinominare una di quelle che non usi</string>
     <string name="errore_nome_area">C’è già un’area con questo nome, magari archiviata</string>
     <string name="errore_area_protetta">Altro non si può archiviare</string>
     <string name="errore_ordine_aree">Le aree sono cambiate nel frattempo. Le ho rilette: riprova</string>
@@ -50,9 +53,9 @@
 
     <!-- Senza invito -->
     <string name="attesa_titolo">Non c’è un invito per te</string>
-    <string name="attesa_testo">Chiedi a chi gestisce la famiglia di invitare questa email. Se l’invito è arrivato a un’altra, cambia account.</string>
+    <string name="attesa_testo">Chiedi a chi gestisce la famiglia di invitare questa email. Se l’invito è arrivato a un’altra, usa quell’account.</string>
     <string name="attesa_controlla">Controlla di nuovo</string>
-    <string name="cambia_account">Cambia account</string>
+    <string name="cambia_account">Usa un altro account</string>
 
     <!-- Invito ricevuto -->
     <string name="invito_titolo">%1$s ti invita nella sua famiglia</string>
@@ -72,7 +75,7 @@
     <!-- Crea la famiglia -->
     <string name="crea_titolo">Crea la famiglia</string>
     <string name="crea_nome">Come si chiama?</string>
-    <string name="crea_nome_aiuto">Per esempio: Casa nostra</string>
+    <string name="crea_nome_esempio">Per esempio: Casa nostra</string>
     <string name="crea_membri">Chi ne fa parte</string>
     <string name="crea_tu">Tu, amministratore</string>
     <string name="crea_tu_senza_nome">Il tuo nome</string>
@@ -117,10 +120,12 @@
     <string name="usera_app_testo">Lo inviti con il suo account Google</string>
     <string name="non_usera_app">Non userà l’app</string>
     <string name="non_usera_app_testo">Per esempio un figlio: serve a raggruppare documenti ed eventi</string>
-    <string name="nome_aiuto">Come lo chiamate in casa</string>
+    <string name="nome_esempio">Come lo chiamate in casa</string>
     <string name="email_google">Email Google</string>
+    <string name="email_esempio" translatable="false">nome@gmail.com</string>
     <string name="email_aiuto">Prepariamo un invito da mandare come preferisci. Vale 7 giorni.</string>
     <string name="soprannomi">Soprannomi</string>
+    <string name="soprannomi_esempio">Giuli, la piccola</string>
     <string name="soprannomi_aiuto">Mi aiutano a capire di chi parla un messaggio. Separali con una virgola.</string>
     <string name="prepara_invito">Prepara l’invito</string>
     <string name="aggiungi_alla_famiglia">Aggiungi alla famiglia</string>
@@ -163,13 +168,16 @@
         <item quantity="other">%1$d contenuti e i suoi eventi perderanno l’etichetta, ma non si cancellano.</item>
     </plurals>
 
+    <string name="uscito_titolo">Sei uscito dalla famiglia</string>
+    <string name="uscito_testo">Ciò che hai aggiunto resta agli altri. Per rientrare serve un nuovo invito.</string>
+
     <!-- Aree -->
     <string name="aree_istruzioni">Tocca per modificare, trascina per riordinare.</string>
     <string name="aree_altro">Raccoglie il resto, non si elimina</string>
     <string name="aree_archiviate">Archiviate</string>
     <string name="aree_aggiungi">Aggiungi un’area</string>
     <string name="area_nuova">Nuova area</string>
-    <string name="area_nome_aiuto">Per esempio: Animali</string>
+    <string name="area_nome_esempio">Per esempio: Animali</string>
     <string name="area_posizione">Posizione</string>
     <string name="area_posizione_testo">%1$d di %2$d</string>
     <string name="sposta_su">Sposta su</string>

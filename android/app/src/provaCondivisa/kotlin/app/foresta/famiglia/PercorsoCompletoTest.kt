@@ -8,12 +8,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,9 +36,12 @@ import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,9 +85,14 @@ class PercorsoCompletoTest {
     }
 
     /** Il pulsante della finestra di conferma, che può ripetere il testo di quello che l'ha aperta. */
-    private fun conferma(testo: String) = compose.onNode(
-        hasText(testo) and hasAnyAncestor(isDialog()),
-    ).performClick()
+    private fun pulsanteConferma(testo: String) = hasText(testo) and hasAnyAncestor(isDialog())
+
+    /** Come una persona: finché un'altra azione non finisce, il pulsante è spento. */
+    private fun conferma(testo: String) {
+        val pulsante = pulsanteConferma(testo) and isEnabled()
+        compose.waitUntil(10_000) { compose.onAllNodes(pulsante).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(pulsante).performClick()
+    }
 
     private fun scrivi(etichetta: String, testo: String) {
         val campo = compose.onNode(hasText(etichetta) and hasSetTextAction())
@@ -160,7 +170,7 @@ class PercorsoCompletoTest {
         conferma("Rifiuta l’invito")
         aspetta("Non c’è un invito per te")
         fotografa("Attesa")
-        tocca("Cambia account")
+        tocca("Usa un altro account")
         aspetta("Accedi con Google")
         assertEquals(StatoSessione.Assente(false), dipendenze.foresta.statoSessione.value)
     }
@@ -231,6 +241,123 @@ class PercorsoCompletoTest {
         conferma("Archivia l’area")
         aspetta("Archiviate")
         assertTrue(backend.famiglia!!.aree.single { it.nome == "Casa" }.archiviata)
+    }
+
+    @Test
+    fun unaConfermaDuranteUnAltraAzioneNonSiPerde() { // F-NUC-10
+        apriAree()
+        // Il server ha spostato l'area e si vede, ma la rilettura del nucleo non finisce.
+        backend.letture = CountDownLatch(1)
+        tocca("Sposta giù")
+        aspetta("2 di 6")
+        scorriETocca("Archivia l’area")
+        compose.onNode(pulsanteConferma("Archivia l’area")).assertIsNotEnabled()
+        backend.letture.countDown()
+        conferma("Archivia l’area")
+        aspetta("Archiviate")
+        assertTrue(backend.famiglia!!.aree.single { it.nome == "Casa" }.archiviata)
+    }
+
+    private fun apriAree() {
+        conTutti()
+        apri()
+        aspetta("Ciao, Ema")
+        compose.onNodeWithContentDescription("Impostazioni").performClick()
+        scorriETocca("Aree")
+        tocca("Casa")
+        aspetta("Sposta giù")
+    }
+
+    @Test
+    fun unaModificaArrivaInFondoAncheSeSiTornaIndietro() { // F-NUC-10
+        apriAree()
+        backend.modifiche = CountDownLatch(1)
+        tocca("Sposta giù")
+        compose.onNodeWithContentDescription("Indietro").performClick()
+        aspetta("Aggiungi un’area")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Sposta giù").fetchSemanticsNodes().isEmpty() }
+        backend.modifiche.countDown()
+        // Non basta che il server l'abbia eseguita: anche l'app deve averne avuto l'esito.
+        fun altezza(area: String) = compose.onNodeWithText(area).fetchSemanticsNode().positionInRoot.y
+        compose.waitUntil(10_000) { altezza("Auto") < altezza("Casa") }
+        assertEquals(listOf("Auto", "Casa"), backend.famiglia!!.aree.take(2).map { it.nome })
+    }
+
+    @Test
+    fun unErroreSiVedeAncheSeSiETornatiIndietro() { // F-NUC-10
+        apriAree()
+        backend.modifiche = CountDownLatch(1)
+        tocca("Sposta giù")
+        compose.onNodeWithContentDescription("Indietro").performClick()
+        aspetta("Aggiungi un’area")
+        backend.offline = true
+        backend.modifiche.countDown()
+        aspetta("La modifica non è riuscita")
+        fotografaFinestra("ModificaFallita")
+        tocca("Chiudi")
+        compose.onNodeWithText("La modifica non è riuscita").assertDoesNotExist()
+    }
+
+    @Test
+    fun unInvitoRevocatoIntantoSiSpiega() { // F-NUC-11
+        backend.conInvito()
+        apri()
+        aspetta("Entra nella famiglia")
+        backend.io = backend.io.copy(invitiRicevuti = emptyList())
+        backend.letture = CountDownLatch(1)
+        tocca("Entra nella famiglia")
+        backend.letture.countDown()
+        // La radice passa all'attesa, e l'avviso resta.
+        aspetta("Non c’è un invito per te")
+        aspetta("L’invito è scaduto o è stato revocato. Chiedine un altro")
+        fotografaFinestra("InvitoRevocato")
+        tocca("Chiudi")
+        compose.onNodeWithText("Non c’è un invito per te").assertIsDisplayed()
+    }
+
+    @Test
+    fun uscireDimenticaLAccountDopoCheLaSchermataSiEChiusa() { // F-IMP-08
+        conTutti()
+        google.risposta = CompletableDeferred()
+        apri()
+        aspetta("Ciao, Ema")
+        compose.onNodeWithContentDescription("Impostazioni").performClick()
+        scorriETocca("Esci")
+        conferma("Esci")
+        aspetta("Accedi con Google")
+        compose.waitForIdle()
+        assertFalse(google.dimenticato)
+        google.risposta.complete(Unit)
+        compose.waitUntil(10_000) { google.dimenticato }
+        compose.waitUntil(10_000) { !backend.sessioneAperta }
+    }
+
+    @Test
+    fun conUnInvitoSiPuoUsareUnAltroAccount() { // F-NUC-11
+        backend.conInvito()
+        google.risposta = CompletableDeferred()
+        apri()
+        tocca("Usa un altro account")
+        aspetta("Accedi con Google")
+        google.risposta.complete(Unit)
+        compose.waitUntil(10_000) { google.dimenticato }
+    }
+
+    @Test
+    fun chiRimuoveSeStessoSaDiEssereUscito() { // F-IMP-05, F-NUC-08
+        backend.conFamiglia(membro('S', "Sara", Colore.sole, Ruolo.amministratore))
+        apri()
+        aspetta("Ciao, Ema")
+        compose.onNodeWithContentDescription("Impostazioni").performClick()
+        tocca("Ema")
+        scorriETocca("Rimuovi dalla famiglia")
+        conferma("Rimuovi dalla famiglia")
+        aspetta("Sei uscito dalla famiglia")
+        fotografaFinestra("Uscito")
+        tocca("Chiudi")
+        compose.onNodeWithText("Accedi con Google").assertIsDisplayed()
+        compose.onNodeWithText("La sessione è finita. Accedi di nuovo").assertDoesNotExist()
+        assertEquals(listOf("Sara"), backend.famiglia!!.membri.map { it.nome })
     }
 
     @Test

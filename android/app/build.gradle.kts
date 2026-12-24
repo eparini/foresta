@@ -38,7 +38,7 @@ android {
     lint { warningsAsErrors = true; disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion") }
 }
 
-// Indirizzo dell'API, con la barra finale. Il traffico in chiaro è ammesso solo in debug e solo
+// Indirizzo dell'API, con o senza barra finale. Il traffico in chiaro è ammesso solo in debug e solo
 // verso il computer che ospita l'emulatore (src/debug/res/xml/rete.xml).
 androidComponents.onVariants { variante ->
     val proprieta = providers.gradleProperty("foresta.indirizzoApi")
@@ -50,7 +50,7 @@ androidComponents.onVariants { variante ->
             it
         }
     }
-    variante.buildConfigFields?.put("INDIRIZZO_API", indirizzo.map { BuildConfigField("String", "\"$it\"", null) })
+    variante.buildConfigFields?.put("INDIRIZZO_API", indirizzo.map { BuildConfigField("String", "\"${it.trimEnd('/')}/\"", null) })
 }
 
 dependencies {

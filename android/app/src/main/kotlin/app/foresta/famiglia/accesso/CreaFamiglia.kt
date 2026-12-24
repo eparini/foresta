@@ -38,6 +38,7 @@ import app.foresta.famiglia.comuni.ChiaveCreazione
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.Etichetta
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.Pillola
@@ -45,6 +46,7 @@ import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.campo
 import app.foresta.famiglia.comuni.contratto
@@ -63,10 +65,11 @@ data class ModuloFamiglia(
 /** F-NUC-02, F-NUC-04, F-NUC-10. */
 class CreaFamigliaModello(
     private val foresta: Foresta,
+    operazioni: Operazioni,
     private val google: AccessoGoogle,
     private val salvato: SavedStateHandle,
     nomeProposto: String?,
-) : ModelloAzioni() {
+) : ModelloAzioni(operazioni) {
     val nome = salvato.campo("nome")
     val nomeMembro = salvato.campo("nomeMembro", nomeProposto.orEmpty())
     private val chiave = ChiaveCreazione(salvato)
@@ -106,21 +109,18 @@ class CreaFamigliaModello(
             // Sempre nello stesso ordine: a parità di scelte la richiesta ripetuta è identica.
             areeIniziali = AreeIniziali.entries.filter { it in _modulo.value.aree }.toSet(),
         )
-        esegui {
+        esegui(rimedio = ::segnalaRifiuto) {
             foresta.creaFamiglia(chiave.per(corpo), corpo)
             chiave.usata()
         }
     }
 
-    fun cambiaAccount() = esegui {
-        foresta.esci()
-        google.dimentica()
-    }
+    fun cambiaAccount() = esegui { esciDaForesta(foresta, google) }
 }
 
 @Composable
 fun CreaFamiglia(modello: CreaFamigliaModello) {
-    val stato by modello.azione.collectAsStateWithLifecycle()
+    val stato by statoDi(modello)
     val modulo by modello.modulo.collectAsStateWithLifecycle()
     CreaFamigliaContenuto(
         modello.nome,
@@ -159,7 +159,7 @@ fun CreaFamigliaContenuto(
         CampoTesto(
             stringResource(R.string.crea_nome),
             nome,
-            aiuto = stringResource(R.string.crea_nome_aiuto),
+            esempio = stringResource(R.string.crea_nome_esempio),
             errore = modulo.erroreNome?.let { stringResource(it) },
         )
         TitoloSezione(stringResource(R.string.crea_membri))
@@ -186,6 +186,7 @@ fun CreaFamigliaContenuto(
             stringResource(R.string.esci_titolo),
             stringResource(R.string.esci_testo),
             stringResource(R.string.esci),
+            !stato.inCorso,
             cambiaAccount,
         ) { esce = false }
     }

@@ -19,6 +19,7 @@ import app.foresta.contratto.models.NuovaFamiglia
 import app.foresta.contratto.models.NuovoInvito
 import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.OrdineAree
+import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Sessione
 import app.foresta.dati.DepositoToken
@@ -33,7 +34,9 @@ import java.net.SocketAddress
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import javax.net.SocketFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import mockwebserver3.Dispatcher
@@ -63,27 +66,51 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var perdiProssimaRisposta = false
 
+    /** Finché non arriva a zero le letture aspettano, come con una rete lenta. */
+    @Volatile
+    var letture = CountDownLatch(0)
+
+    /** Lo stesso per le modifiche: il server le riceve, ma non le ha ancora eseguite. */
+    @Volatile
+    var modifiche = CountDownLatch(0)
+
+    /** La sessione vera: ogni refresh token vale una volta, l'ultimo ruotato si può ripresentare. */
+    private class SessioneFinta(var refresh: String, var precedente: String? = null, var accesso: String? = null)
+
+    private var sessione: SessioneFinta? = SessioneFinta("refresh")
+    private var token = 0
+    val sessioneAperta @Synchronized get() = sessione != null
+
     private val creazioni = mutableMapOf<String, Pair<String, MockResponse>>()
     private var contatore = 0
     private var versione = 0
 
     init {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = synchronized(this@BackendFinto) {
-                if (offline) return caduta
-                richieste += request
-                val risposta = rispondi(request)
-                if (perdiProssimaRisposta && request.method != "GET" && "auth/" !in request.url.encodedPath) {
-                    perdiProssimaRisposta = false
-                    return caduta
-                }
-                return risposta
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "GET") letture.await() else if ("auth/" !in request.url.encodedPath) modifiche.await()
+                return synchronized(this@BackendFinto) { esito(request) }
             }
         }
         server.start(InetAddress.getByName("127.0.0.1"), 0)
     }
 
-    override fun close() = server.close()
+    private fun esito(request: RecordedRequest): MockResponse {
+        if (offline) return caduta
+        richieste += request
+        val risposta = rispondi(request)
+        if (perdiProssimaRisposta && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+            perdiProssimaRisposta = false
+            return caduta
+        }
+        return risposta
+    }
+
+    override fun close() {
+        letture.countDown()
+        modifiche.countDown()
+        server.close()
+    }
 
     /**
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
@@ -141,13 +168,25 @@ class BackendFinto : AutoCloseable {
         when (chiamata) {
             "POST auth/google" -> {
                 leggi(CorpoGoogle.serializer(), r)
-                return sessione()
+                sessione = SessioneFinta("")
+                return ruota()
             }
-            "POST auth/rinnova" -> return sessione()
+            "POST auth/rinnova" -> {
+                val presentato = leggi(RefreshToken.serializer(), r).refreshToken
+                val attuale = sessione ?: return problema(401, "sessione_non_valida")
+                if (presentato == attuale.precedente) return json(attuale)
+                if (presentato == attuale.refresh) return ruota()
+                sessione = null // Un riuso revoca tutto.
+                return problema(401, "sessione_non_valida")
+            }
         }
-        if (r.headers["Authorization"] != "Bearer accesso") return problema(401, "sessione_non_valida")
-        if (chiamata == "POST auth/esci") return VUOTA
+        if (r.headers["Authorization"] != sessione?.accesso?.let { "Bearer $it" }) return problema(401, "sessione_non_valida")
+        if (chiamata == "POST auth/esci") {
+            sessione = null
+            return VUOTA
+        }
         if (chiamata == "GET io") return json(Io.serializer(), io)
+        if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
         r.headers["Idempotency-Key"]?.let { chiave ->
             val corpo = r.body?.utf8().orEmpty()
             creazioni[chiave]?.let { (prima, risposta) ->
@@ -163,6 +202,11 @@ class BackendFinto : AutoCloseable {
             "GET archivio/conteggi" -> conteggi?.let { json(Conteggi.serializer(), it) } ?: problema(404, "non_trovato")
             "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
             "DELETE famiglia/membri" -> {
+                if (nucleo.senzaAmministratori { filter { it.id != id } }) return problema(409, "ultimo_amministratore")
+                if (id == io.membroId) {
+                    sessione = null
+                    io = io.copy(membroId = null, ruolo = null)
+                }
                 aggiorna { copy(membri = membri.filter { it.id != id }, inviti = inviti.filter { it.membroId != id }) }
                 VUOTA
             }
@@ -224,7 +268,9 @@ class BackendFinto : AutoCloseable {
         }
         "POST famiglia/aree" -> {
             val corpo = leggi(NuovaArea.serializer(), r)
-            if (famiglia!!.aree.any { it.nome.equals(corpo.nome, ignoreCase = true) }) {
+            if (famiglia!!.aree.size >= 50) {
+                problema(400, "dati_non_validi")
+            } else if (famiglia!!.aree.any { it.nome.equals(corpo.nome, ignoreCase = true) }) {
                 problema(409, "nome_gia_usato")
             } else {
                 val area = Area(nuovoId(), corpo.nome, IconaArea.altro, false, false, etag())
@@ -252,6 +298,7 @@ class BackendFinto : AutoCloseable {
         val membro = nucleo.membri.find { it.id == id } ?: return problema(404, "non_trovato")
         val corpo = leggi(ModificaMembro.serializer(), r)
         if (r.headers["If-Match"] != membro.etag) return problema(412, "versione_superata")
+        if (corpo.ruolo != null && !membro.haAccount) return problema(409, "stato_non_compatibile")
         val nuovo = membro.copy(
             nome = corpo.nome ?: membro.nome,
             soprannomi = corpo.soprannomi ?: membro.soprannomi,
@@ -259,7 +306,9 @@ class BackendFinto : AutoCloseable {
             ruolo = corpo.ruolo ?: membro.ruolo,
             etag = etag(),
         )
+        if (nucleo.senzaAmministratori { map { if (it.id == id) nuovo else it } }) return problema(409, "ultimo_amministratore")
         aggiorna { copy(membri = membri.map { if (it.id == id) nuovo else it }) }
+        if (id == io.membroId) io = io.copy(ruolo = nuovo.ruolo)
         return json(Membro.serializer(), nuovo)
     }
 
@@ -267,6 +316,8 @@ class BackendFinto : AutoCloseable {
         val area = nucleo.aree.find { it.id == id } ?: return problema(404, "non_trovato")
         val corpo = leggi(ModificaArea.serializer(), r)
         if (r.headers["If-Match"] != area.etag) return problema(412, "versione_superata")
+        if (corpo.archiviata == true && area.protetta) return problema(409, "area_protetta")
+        if (nucleo.aree.any { it.id != id && it.nome.equals(corpo.nome, ignoreCase = true) }) return problema(409, "nome_gia_usato")
         val nuova = area.copy(
             nome = corpo.nome ?: area.nome,
             archiviata = corpo.archiviata ?: area.archiviata,
@@ -276,6 +327,9 @@ class BackendFinto : AutoCloseable {
         return json(Area.serializer(), nuova)
     }
 
+    private fun Famiglia.senzaAmministratori(dopo: List<Membro>.() -> List<Membro>) =
+        membri.dopo().none { it.ruolo == Ruolo.amministratore }
+
     private fun aggiorna(cambia: Famiglia.() -> Famiglia) {
         famiglia = famiglia!!.cambia()
     }
@@ -283,9 +337,17 @@ class BackendFinto : AutoCloseable {
     private fun etag() = "\"v${++versione}\""
     private fun nuovoId() = "01JFRX" + (++contatore).toString().padStart(20, '0')
 
-    private fun sessione(): MockResponse {
+    private fun ruota(): MockResponse {
+        val attuale = sessione!!
+        attuale.precedente = attuale.refresh
+        attuale.refresh = "refresh-${++token}"
+        attuale.accesso = "accesso-$token"
+        return json(attuale)
+    }
+
+    private fun json(s: SessioneFinta): MockResponse {
         val adesso = OffsetDateTime.now(ZoneOffset.UTC)
-        return json(Sessione.serializer(), Sessione("accesso", adesso.plusMinutes(30), "refresh", adesso.plusDays(60)))
+        return json(Sessione.serializer(), Sessione(s.accesso!!, adesso.plusMinutes(30), s.refresh, adesso.plusDays(60)))
     }
 
     companion object {
@@ -341,9 +403,12 @@ class DepositoFinto(private var token: String? = null) : DepositoToken {
 
 /** Al posto della finestra di Google: esiste solo nelle prove. */
 class GoogleFinto(var esito: EsitoGoogle = EsitoGoogle.Riuscito("token-inventato", "Ema")) : AccessoGoogle {
+    /** Finché non è completo `dimentica` aspetta, come Credential Manager. */
+    var risposta = CompletableDeferred(Unit)
     var dimenticato = false
     override suspend fun chiedi(attivita: Context) = esito
     override suspend fun dimentica() {
+        risposta.await()
         dimenticato = true
     }
 }

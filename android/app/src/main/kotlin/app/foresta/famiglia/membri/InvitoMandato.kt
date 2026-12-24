@@ -27,10 +27,12 @@ import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.comuni.ultimoValore
@@ -38,7 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** F-IMP-06: un invito in attesa si ricondivide o si revoca. */
-class InvitoMandatoModello(private val foresta: Foresta, private val id: String) : ModelloAzioni() {
+class InvitoMandatoModello(private val foresta: Foresta, operazioni: Operazioni, private val id: String) : ModelloAzioni(operazioni) {
     private val _revocato = MutableStateFlow(false)
     val revocato: StateFlow<Boolean> = _revocato
 
@@ -59,7 +61,7 @@ fun InvitoMandato(
     indietro: () -> Unit,
     condividi: (String) -> Unit,
 ) {
-    val azione by modello.azione.collectAsStateWithLifecycle()
+    val azione by statoDi(modello)
     val revocato by modello.revocato.collectAsStateWithLifecycle()
     LaunchedEffect(revocato) { if (revocato) indietro() }
     val invito = lettura.dati?.famiglia?.inviti?.find { it.id == id }
@@ -105,6 +107,7 @@ fun InvitoMandatoContenuto(
             stringResource(R.string.invito_revoca_titolo),
             stringResource(R.string.invito_revoca_testo, invito.nome),
             stringResource(R.string.invito_revoca),
+            !azione.inCorso,
             revoca,
         ) { chiede = false }
     }

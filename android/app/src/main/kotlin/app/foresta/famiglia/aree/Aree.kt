@@ -49,11 +49,13 @@ import app.foresta.design.componenti.SchedaElenco
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.ModelloAzioni
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TestiRiga
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.voce
@@ -74,7 +76,7 @@ fun List<Area>.spostata(id: String, passi: Int): List<Area> {
 }
 
 /** F-NUC-10. */
-class AreeModello(private val foresta: Foresta) : ModelloAzioni() {
+class AreeModello(private val foresta: Foresta, operazioni: Operazioni) : ModelloAzioni(operazioni) {
     /** L'ordine scelto, finché il server non risponde. */
     private val _provvisorio = MutableStateFlow<List<String>?>(null)
     val provvisorio: StateFlow<List<String>?> = _provvisorio
@@ -100,7 +102,7 @@ fun Aree(
     apri: (String) -> Unit,
     aggiungi: () -> Unit,
 ) {
-    val azione by modello.azione.collectAsStateWithLifecycle()
+    val azione by statoDi(modello)
     val provvisorio by modello.provvisorio.collectAsStateWithLifecycle()
     AreeContenuto(lettura, provvisorio, azione, indietro, apri, aggiungi, modello::ordina)
 }
