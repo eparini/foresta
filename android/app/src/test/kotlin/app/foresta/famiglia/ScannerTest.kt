@@ -558,6 +558,8 @@ class ScannerTest {
             modello.scansionato(ScannerFinto.riuscito(scanner.pdf()))
             finche("fine") { modello.stato.value.copio == 0 }
             assertEquals(0, coda().size + copie().size + ferme().size)
+            assertEquals("resta per chi l'ha fatta", listOf(SCANSIONE), tenute())
+            tenuta.deleteRecursively()
         }
     }
 

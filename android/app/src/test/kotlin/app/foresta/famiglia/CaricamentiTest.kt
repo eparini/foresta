@@ -296,6 +296,15 @@ class CaricamentiTest {
     }
 
     @Test
+    fun `F-ACQ-15 l'app chiusa mentre elimina un file gia arrivato non lo dice perso`() = prova {
+        aggiungi(file())
+        voce(solo().id).delete()
+        avvia()
+        assertEquals(Mancanti(), coda.mancanti.value)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
     fun `F-ACQ-15 confermato con il Keystore guasto e poi perso si dice lo stesso`() = prova {
         val lotto = prepara(file())
         cifra.guasta = true

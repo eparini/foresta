@@ -131,7 +131,7 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
             nonLette += id
             return null // Un guasto passeggero del disco o del Keystore non deve costare il file.
         }
-        if (segno(id).exists()) {
+        if (file.exists() && segno(id).exists()) { // Senza voce è un file già arrivato o tolto, di cui restava un pezzo.
             try {
                 avvisoPersi.createNewFile()
             } catch (_: IOException) {
