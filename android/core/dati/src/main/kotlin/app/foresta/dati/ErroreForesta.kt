@@ -12,6 +12,9 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
 
     class ReteAssente(causa: IOException) : ErroreForesta(causa)
 
+    /** Creazione di cui non si conosce l'esito, nemmeno dopo il secondo tentativo: può esserci oppure no. */
+    class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
+
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()
 
@@ -20,10 +23,21 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
 
     /** Risposta che non rispetta il contratto. */
     class Imprevisto(causa: Throwable) : ErroreForesta(causa)
+
+    /** Di sicuro questa richiesta non ha cambiato nulla sul server. */
+    internal val senzaEffetto: Boolean
+        get() = when (this) {
+            is ReteAssente -> cause is NonPartitaIO
+            is Rifiutato -> stato < 500 && stato != 408
+            is SessioneFinita -> true
+            is EsitoIncerto, is Imprevisto -> false
+        }
 }
 
 // OkHttp lascia passare dagli intercettori solo le IOException.
 internal class SessioneFinitaIO : IOException()
+
+internal class NonPartitaIO(causa: IOException) : IOException(causa)
 
 internal class RinnovoNonRiuscitoIO(val stato: Int) : IOException()
 

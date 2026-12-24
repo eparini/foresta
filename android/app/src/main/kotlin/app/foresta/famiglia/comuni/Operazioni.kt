@@ -1,6 +1,8 @@
 package app.foresta.famiglia.comuni
 
 import androidx.annotation.StringRes
+import app.foresta.dati.StatoSessione
+import app.foresta.famiglia.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -8,21 +10,54 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class AvvisoGenerale(@param:StringRes val testo: Int, @param:StringRes val titolo: Int? = null)
 
 /**
  * Ciò che dura più di una schermata: le modifiche avviate, che arrivano in fondo anche se si torna
- * indietro, e gli avvisi che la schermata di partenza non può più mostrare.
+ * indietro, e gli avvisi che la schermata di partenza non può più mostrare. Si usa dal thread
+ * principale.
  */
-class Operazioni {
+class Operazioni(sessione: StateFlow<StatoSessione>) {
     val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _avvisi = MutableStateFlow<List<AvvisoGenerale>>(emptyList())
 
     /** Il primo è quello da mostrare. */
     val avvisi: StateFlow<List<AvvisoGenerale>> = _avvisi.asStateFlow()
 
+    /** @property chiudeSessione la fine della sessione può essere proprio il suo esito. */
+    class Modifica(val chiudeSessione: Boolean)
+
+    /** Quelle in corso di cui si può ancora dire l'esito a chi le ha chieste. */
+    private val modifiche = mutableSetOf<Modifica>()
+
+    init {
+        ambito.launch {
+            sessione.collect {
+                when (it) {
+                    // Si dice subito, a chi c'è: quando la modifica finirà potrebbe essere entrato qualcun altro.
+                    is StatoSessione.Assente -> if (modifiche.removeAll { m -> !m.chiudeSessione }) segnala(INTERROTTA)
+                    StatoSessione.Aperta -> {
+                        modifiche.clear()
+                        _avvisi.value = emptyList()
+                    }
+                    StatoSessione.DaLeggere -> Unit
+                }
+            }
+        }
+    }
+
+    fun inizia(chiudeSessione: Boolean) = Modifica(chiudeSessione).also { modifiche += it }
+
+    /** @return falso se chi l'ha chiesta lo sa già, o se intanto è entrato qualcun altro. */
+    fun concludi(modifica: Modifica): Boolean = modifiche.remove(modifica)
+
     fun segnala(avviso: AvvisoGenerale) = _avvisi.update { if (avviso in it) it else it + avviso }
 
-    fun letto() = _avvisi.update { it.drop(1) }
+    fun letto(avviso: AvvisoGenerale) = _avvisi.update { it - avviso }
+
+    companion object {
+        val INTERROTTA = AvvisoGenerale(R.string.modifica_interrotta_testo, R.string.modifica_interrotta)
+    }
 }

@@ -76,6 +76,8 @@ internal class GestoreSessione(
         tolte
     }
 
+    fun correnti(): Credenziali? = synchronized(serratura) { corrente }
+
     /**
      * Chiude sul server una sessione già tolta da qui. Bloccante: se un rinnovo è in corso lo
      * aspetta, perché il token da revocare è quello che ne esce.
@@ -91,7 +93,7 @@ internal class GestoreSessione(
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val mie = synchronized(serratura) { corrente } ?: throw SessioneFinitaIO()
+        val mie = correnti() ?: throw SessioneFinitaIO()
         // Dopo un riavvio c'è solo il refresh token: si rinnova prima di una richiesta destinata al 401.
         val token = mie.accesso ?: rinnova(mie, rifiutato = null)
         return chain.proceed(chain.request().con(token).newBuilder().tag(Credenziali::class.java, mie).build())
@@ -141,7 +143,7 @@ internal class GestoreSessione(
     }
 
     private fun richiediCorrenti(mie: Credenziali) {
-        if (synchronized(serratura) { corrente } !== mie) throw SessioneFinitaIO()
+        if (correnti() !== mie) throw SessioneFinitaIO()
     }
 
     /** Se il deposito è guasto la sessione vale fino alla chiusura dell'app; il token vecchio non serve più. */

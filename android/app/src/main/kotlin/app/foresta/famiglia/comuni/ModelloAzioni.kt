@@ -57,23 +57,45 @@ abstract class ModelloAzioni(private val operazioni: Operazioni) : ViewModel() {
     /**
      * @param continua l'azione arriva in fondo anche se la schermata si chiude, e allora un errore si
      * vede altrove. Falso se senza la schermata non ha senso.
+     * @param chiudeSessione la fine della sessione può essere l'esito voluto: l'interruzione si dice solo se l'azione fallisce.
      * @param rimedio per gli errori che la schermata sa trattare; restituisce vero se l'ha fatto.
      */
     protected fun esegui(
         continua: Boolean = true,
+        chiudeSessione: Boolean = false,
         rimedio: (ErroreForesta) -> Boolean = { false },
         blocco: suspend () -> Unit,
     ) {
         if (_azione.value.inCorso) return
         _azione.value = StatoAzione(inCorso = true)
+        val modifica = if (continua) operazioni.inizia(chiudeSessione) else null
         (if (continua) operazioni.ambito else viewModelScope).launch {
+            var errore: ErroreForesta? = null
             try {
                 blocco()
             } catch (e: ErroreForesta) {
-                if (!rimedio(e)) testoDi(e)?.let { if (davanti || !continua) avvisa(it) else segnala(it, R.string.modifica_fallita) }
+                errore = e
             } finally {
+                val daDire = modifica == null || operazioni.concludi(modifica)
+                errore?.let { if (daDire) spiega(it, continua, rimedio, interrotta = modifica != null) }
                 _azione.value = _azione.value.copy(inCorso = false)
             }
+        }
+    }
+
+    private fun spiega(
+        errore: ErroreForesta,
+        continua: Boolean,
+        rimedio: (ErroreForesta) -> Boolean,
+        interrotta: Boolean,
+    ) {
+        if (errore is ErroreForesta.SessioneFinita && interrotta) return operazioni.segnala(Operazioni.INTERROTTA)
+        if (rimedio(errore)) return
+        val testo = testoDi(errore) ?: return
+        when {
+            davanti || !continua -> avvisa(testo)
+            errore is ErroreForesta.EsitoIncerto -> segnala(testo) // Non si sa se è riuscita.
+            else -> segnala(testo, R.string.modifica_fallita)
         }
     }
 }
@@ -94,6 +116,7 @@ fun testoDi(errore: ErroreForesta): Int? = when (errore) {
     is ErroreForesta.ReteAssente -> R.string.errore_rete
     is ErroreForesta.SessioneFinita -> null // Si torna all'accesso, che lo spiega.
     is ErroreForesta.Imprevisto -> R.string.errore_server
+    is ErroreForesta.EsitoIncerto -> R.string.errore_esito_incerto
     is ErroreForesta.Rifiutato -> when (errore.codice) {
         CodiceErrore.dati_non_validi -> R.string.errore_dati
         CodiceErrore.token_google_non_valido -> R.string.accesso_errore

@@ -62,9 +62,12 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var offline = false
 
-    /** La richiesta è eseguita, ma la risposta si perde: una volta sola. */
+    /**
+     * Quante delle prossime modifiche sono eseguite, ma con la risposta persa. OkHttp ripete da solo
+     * una volta se la connessione era già aperta: perché l'app se ne accorga ne servono due.
+     */
     @Volatile
-    var perdiProssimaRisposta = false
+    var rispostePerse = 0
 
     /** Finché non arriva a zero le letture aspettano, come con una rete lenta. */
     @Volatile
@@ -73,6 +76,11 @@ class BackendFinto : AutoCloseable {
     /** Lo stesso per le modifiche: il server le riceve, ma non le ha ancora eseguite. */
     @Volatile
     var modifiche = CountDownLatch(0)
+
+    /** Le modifiche ricevute, anche se non ancora eseguite. */
+    @Volatile
+    var inAttesa = 0
+        private set
 
     /** La sessione vera: ogni refresh token vale una volta, l'ultimo ruotato si può ripresentare. */
     private class SessioneFinta(var refresh: String, var precedente: String? = null, var accesso: String? = null)
@@ -88,7 +96,12 @@ class BackendFinto : AutoCloseable {
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.method == "GET") letture.await() else if ("auth/" !in request.url.encodedPath) modifiche.await()
+                if (request.method == "GET") {
+                    letture.await()
+                } else if ("auth/" !in request.url.encodedPath) {
+                    inAttesa++
+                    modifiche.await()
+                }
                 return synchronized(this@BackendFinto) { esito(request) }
             }
         }
@@ -99,8 +112,8 @@ class BackendFinto : AutoCloseable {
         if (offline) return caduta
         richieste += request
         val risposta = rispondi(request)
-        if (perdiProssimaRisposta && request.method != "GET" && "auth/" !in request.url.encodedPath) {
-            perdiProssimaRisposta = false
+        if (rispostePerse > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+            rispostePerse--
             return caduta
         }
         return risposta
@@ -119,7 +132,7 @@ class BackendFinto : AutoCloseable {
     fun foresta(deposito: DepositoToken) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
-        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).retryOnConnectionFailure(false).build(),
+        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port)).build(),
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -160,6 +173,18 @@ class BackendFinto : AutoCloseable {
     @Synchronized
     fun cambiaAltrove(id: String, cambia: Membro.() -> Membro) = aggiorna {
         copy(membri = membri.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
+    }
+
+    /** Un altro amministratore cambia un'area. */
+    @Synchronized
+    fun cambiaAreaAltrove(id: String, cambia: Area.() -> Area) = aggiorna {
+        copy(aree = aree.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
+    }
+
+    /** Come quando un altro amministratore rimuove chi sta usando l'app. */
+    @Synchronized
+    fun revocaSessione() {
+        sessione = null
     }
 
     private fun rispondi(r: RecordedRequest): MockResponse {

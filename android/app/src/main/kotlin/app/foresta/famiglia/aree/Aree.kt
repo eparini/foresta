@@ -75,18 +75,30 @@ fun List<Area>.spostata(id: String, passi: Int): List<Area> {
     return mobili + filter { it.protetta }
 }
 
+/** Le attive con [id] subito dopo [precedente], o in cima. Nullo se una delle due non è più attiva. */
+fun List<Area>.messaDopo(id: String, precedente: String?): List<Area>? {
+    val area = find { it.id == id } ?: return null
+    val altre = filter { it.id != id }
+    val posto = if (precedente == null) 0 else altre.indexOfFirst { it.id == precedente } + 1
+    if (precedente != null && posto == 0) return null
+    return altre.take(posto) + area + altre.drop(posto)
+}
+
 /** F-NUC-10. */
 class AreeModello(private val foresta: Foresta, operazioni: Operazioni) : ModelloAzioni(operazioni) {
     /** L'ordine scelto, finché il server non risponde. */
     private val _provvisorio = MutableStateFlow<List<String>?>(null)
     val provvisorio: StateFlow<List<String>?> = _provvisorio
 
-    fun ordina(ids: List<String>) {
+    /** @param mossa l'area spostata, che in [ids] è già al posto nuovo. */
+    fun ordina(mossa: String, ids: List<String>) {
         if (azione.value.inCorso) return
         _provvisorio.value = ids
         esegui {
             try {
-                foresta.ordinaAree(ids)
+                val precedente = ids.getOrNull(ids.indexOf(mossa) - 1)
+                // Se l'elenco non è più quello che si vedeva, il server rifiuta `ids` e lo spiega.
+                foresta.ordinaAree { aree -> aree.attive().messaDopo(mossa, precedente)?.map { it.id } ?: ids }
             } finally {
                 _provvisorio.value = null
             }
@@ -115,7 +127,7 @@ fun AreeContenuto(
     indietro: () -> Unit,
     apri: (String) -> Unit,
     aggiungi: () -> Unit,
-    ordina: (List<String>) -> Unit,
+    ordina: (mossa: String, ids: List<String>) -> Unit,
 ) {
     val dati = lettura.dati ?: return
     val aree = dati.famiglia?.aree ?: return
@@ -162,15 +174,16 @@ private fun ElencoOrdinabile(
     attive: List<Area>,
     ordinabile: Boolean,
     apri: (String) -> Unit,
-    ordina: (List<String>) -> Unit,
+    ordina: (mossa: String, ids: List<String>) -> Unit,
     dettaglio: @Composable (Area) -> String?,
 ) {
     val trascinamento = remember { Trascinamento(attive) }
     LaunchedEffect(attive) { if (trascinamento.id == null) trascinamento.ordine = attive }
     val concludi by rememberUpdatedState {
-        val nuovo = trascinamento.ordine
+        val nuovo = trascinamento.ordine.map { it.id }
+        val mossa = trascinamento.id
         trascinamento.lascia()
-        if (nuovo.map { it.id } != attive.map { it.id }) ordina(nuovo.map { it.id })
+        if (mossa != null && nuovo != attive.map { it.id }) ordina(mossa, nuovo)
     }
     val annulla by rememberUpdatedState {
         trascinamento.lascia()
@@ -190,7 +203,7 @@ private fun ElencoOrdinabile(
                     RigaArea(
                         area,
                         if (area.protetta) stringResource(R.string.aree_altro) else dettaglio(area),
-                        sposta = { passi: Int -> ordina(trascinamento.ordine.spostata(area.id, passi).map { it.id }) },
+                        sposta = { passi: Int -> ordina(area.id, trascinamento.ordine.spostata(area.id, passi).map { it.id }) },
                         puoSalire = ordinabile && !area.protetta && indice > 0,
                         puoScendere = ordinabile && !area.protetta && indice < mobili - 1,
                         apri = { apri(area.id) },
