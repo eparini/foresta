@@ -105,3 +105,4 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **PDF nell'app:** `androidx.pdf` è in beta; si usa `PdfRenderer` in un processo isolato. Il testo delle pagine si legge solo da Android 15.
 - **HEIC nell'app:** un processo isolato non può leggerle; le legge un processo separato non isolato, fino a 110 megapixel.
 - **Testo della domanda:** l'app riconosce la propria domanda normalizzando il testo come il server. `TestoServer.kt` e `Riscontri.Pulisci` con `Convalida.Testo` si cambiano insieme.
+- **Notifiche Firebase (25 dicembre 2026):** i token di FCM sono deprecati. L'app registra il Firebase Installation ID e il server invia con `message.fid` (Admin SDK .NET dalla 3.6.0).

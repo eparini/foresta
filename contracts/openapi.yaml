@@ -1447,7 +1447,7 @@ paths:
       operationId: registraDispositivo
       summary: Registra il telefono per le notifiche
       description: |
-        Ripetibile: si richiama quando Firebase cambia il token. Un token appartiene a un solo account:
+        Ripetibile: si richiama quando Firebase cambia il `fid`. Un `fid` appartiene a un solo account:
         registrarlo lo toglie agli altri. Uscire dalla sessione lo elimina.
       requestBody:
         required: true
@@ -2540,9 +2540,9 @@ components:
 
     Dispositivo:
       type: object
-      required: [token]
+      required: [fid]
       properties:
-        token: { type: string, minLength: 1, maxLength: 4096, description: Di Firebase. Non va mai nei log }
+        fid: { type: string, minLength: 1, maxLength: 255, description: Firebase Installation ID. Sostituisce i token di FCM. Non va mai nei log }
     TipoNotifica:
       type: string
       enum: [nuovi_contenuti, promemoria]

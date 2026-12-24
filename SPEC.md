@@ -675,7 +675,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `GET/POST /conversazioni`, `GET/DELETE /conversazioni/{id}` | Cronologia personale |
 | `POST /conversazioni/{id}/messaggi` | Risposta in streaming (SSE) |
 | `POST /azioni/{id}/conferma`, `/annulla` | Azioni proposte dalla chat |
-| `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Token Firebase |
+| `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Telefono da avvisare (Firebase Installation ID) |
 | `GET /notifiche/{id}` | Dettagli di una notifica ricevuta |
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
@@ -701,7 +701,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
-- **Token Firebase** non validi vengono eliminati. Uscire dalla sessione elimina il dispositivo.
+- **Dispositivi** che Firebase dichiara non più registrati vengono eliminati. Uscire dalla sessione elimina il dispositivo.
 - **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
 - **Briefing:** le voci sono scelte dal codice. Il modello può scrivere solo la frase introduttiva; se fallisce, si usa un testo fisso.
 - Il briefing si ricalcola anche su richiesta quando i dati sono cambiati.
