@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -166,26 +165,7 @@ fun HomeContenuto(
                 }) { voce -> RigaContenuto(voce, famiglia, { vai.contenuto(voce.id) }) }
                 if (arrivi.cursore != null) blocco("tutto") { AzioneTesto(stringResource(R.string.vedi_archivio), vai.archivio) }
             }
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CampoHome(vai.chiedi, vai.parla) }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { CampoChat(stringResource(R.string.chat_titolo), vai.chiedi, vai.parla) }
         }
-    }
-}
-
-/** Apre la conversazione. `CampoChat` ha sempre il microfono: senza riconoscimento vocale si disegna qui. */
-@Composable
-private fun CampoHome(chiedi: () -> Unit, parla: (() -> Unit)?) {
-    val suggerimento = stringResource(R.string.chat_titolo)
-    if (parla != null) return CampoChat(suggerimento, chiedi, parla)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(Colori.carta)
-            .clickable(role = Role.Button, onClick = chiedi)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(suggerimento, color = Colori.muschio)
     }
 }
