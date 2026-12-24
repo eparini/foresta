@@ -74,19 +74,19 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 - **F-ACQ-01** Foresta compare nel menu "Condividi" di Android per file singoli e multipli, e per testo.
 - **F-ACQ-02** Formati: PDF, DOCX, XLSX, JPEG, PNG, WebP, HEIC, TXT, OPUS/OGG, M4A, MP3, AAC, WAV, AMR. Altri formati vengono archiviati senza ricerca nel testo e l'app lo dice chiaramente.
-- **F-ACQ-03** Limiti: 50 MB per documento o immagine, 100 MB o 60 minuti per audio, 30 file per condivisione [A].
+- **F-ACQ-03** Limiti: 50 MB per documento o immagine, 100 MB o 60 minuti per audio, 30 file per condivisione [A]: oltre, si prendono i primi 30 e l'app lo dice. Il testo che accompagna un file non si archivia, e il pannello lo dice [A].
 - **F-ACQ-04** "Incolla in Foresta": pulsante che legge gli appunti e crea una nota generica. Persona e area sono facoltative.
 - **F-ACQ-05** Nota scritta a mano, con la stessa struttura della nota incollata.
 - **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento.
 - **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF.
 - **F-ACQ-08** L'invio continua in background e riprende quando torna la rete. Nessun file va perso se l'app viene chiusa o resta offline a lungo: l'URL di caricamento si rinnova e, se il record non esiste più, l'app lo ricrea dalla copia locale.
 - **F-ACQ-09** I file dello stesso invio condividono un `lottoId`.
-- **F-ACQ-10** Un file già presente (stesso SHA-256) viene segnalato, con le scelte "Apri quello esistente" e "Aggiungi comunque". Dal pannello di condivisione l'apertura richiede lo sblocco. Un file nel cestino non conta.
+- **F-ACQ-10** Un file già presente (stesso SHA-256) viene segnalato, con le scelte "Apri quello esistente" e "Aggiungi comunque". Dal pannello di condivisione l'apertura richiede lo sblocco; se il telefono non ha un blocco schermo si apre direttamente [A]. Un file nel cestino non conta.
 - **F-ACQ-11** La condivisione apre un pannello sopra l'app di origine, senza lasciarla: anteprima dei file, poi avanzamento, poi conferma. Dopo la conferma si chiude da solo in 3 secondi, salvo che TalkBack sia attivo.
 - **F-ACQ-12** Il pannello mostra l'avanzamento di ogni file e si può chiudere in qualsiasi momento: il caricamento continua in background.
-- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici offre "Riprova".
+- **F-ACQ-13** Se il pannello è chiuso, una notifica silenziosa mostra l'avanzamento e sparisce alla fine. Senza rete dice "In attesa della rete"; se un file fallisce dopo i tentativi automatici (5, senza contare la rete assente [A]) offre "Riprova".
 - **F-ACQ-14** Finito il caricamento, il contenuto compare in "Appena aggiunti" con lo stato di lettura. Caricato e letto sono due momenti distinti: il pannello non aspetta il secondo.
-- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito.
+- **F-ACQ-15** Un file condiviso va copiato subito nello spazio privato dell'app, perché il permesso di lettura dato dall'app di origine può scadere. La copia si elimina a caricamento riuscito, oppure dopo 30 giorni se chi ha aggiunto il file non rientra [A]. I file in attesa appartengono a quella persona in quella famiglia: chi entra dopo non li vede e non li invia.
 
 **Accettazione:** dal menu Condividi alla conferma "Aggiunto" servono al massimo due tocchi. L'utente non aspetta mai la fine dell'elaborazione.
 
@@ -364,7 +364,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
     "presa": null,
     "presaFinoAl": null,
     "modello": "gpt-5-mini",
-    "versionePrompt": "estrazione-1",
+    "versionePrompt": "estrazione-2",
+    "incompleta": false,
     "passo": null,
     "rinviataAl": null,
     "errore": null
@@ -483,12 +484,12 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 2. L'API crea il record `in_caricamento` e restituisce un URL di scrittura firmato, valido 15 minuti per quel solo file.
 3. L'app carica su Blob e chiama `POST /contenuti/{id}/completa`.
 4. L'API verifica dimensione, tipo reale e hash, passa a `in_elaborazione` e accoda il lavoro.
-5. Il worker estrae il testo, salva `testo.json` e crea l'anteprima.
+5. Il worker crea l'anteprima, poi estrae il testo e salva `testo.json`. L'anteprima è un JPEG con lato massimo 1280 px [A], per JPEG, PNG, WebP e prima pagina dei PDF, raddrizzato e senza metadati. HEIC e gli altri formati non ce l'hanno. Se non riesce, il contenuto prosegue senza.
 6. Il modello cataloga ed estrae i dati in formato strutturato.
 7. Il worker crea frammenti e vettori, poi le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
 
-Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
+Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
 ### 8.2 Estrazione del testo
 
@@ -555,11 +556,13 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 Il codice legge importi e date una volta sola dal testo intero. La citazione del modello indica solo dove guardare: un ritaglio non può mai confermare un valore diverso da quello scritto.
 
 - Un importo o una data è incerto, salvo che sia scritto in una forma nota. Ciò che è incerto si propone in una domanda e non si conferma mai.
-- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), e se niente di vicino può farne parte o cambiarlo: cifre, separatori, trattini o segni meno, parentesi, moltiplicatori, numeri in lettere, "centesimi" nella stessa frase, "%" o unità, anche oltre spazi, a capo e pagine. Sulla stessa riga può essere seguito solo da parole note. Senza centesimi, non è certo se è seguito da virgola o punto e a capo. Se il documento dice "in migliaia" o "in milioni", anche come "(migliaia di euro)", nessun importo è certo. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa.
+- Un importo è certo se è scritto come `84`, `84,30`, `1284,30` o `1.284,30`, con €, EUR o euro subito prima o dopo (al più spazi o un a capo in mezzo), e se niente di vicino può farne parte o cambiarlo: cifre, separatori, trattini o segni meno, parentesi, moltiplicatori, numeri in lettere, "centesimi" nella stessa frase, "%" o unità, anche oltre spazi, a capo e pagine. Sulla stessa riga può essere seguito solo da parole note. Senza centesimi, non è certo se è seguito da virgola o punto e a capo. Se il documento dice "in migliaia" o "in milioni", anche come "(migliaia di euro)", nessun importo è certo. Senza euro accanto è certo solo se lo stesso valore compare altrove in forma certa. Se il documento parla di somme a credito, di una nota di credito o di un rimborso, si chiede; "carta di credito" e "credito residuo" non contano.
 - Una data è certa se è scritta con giorno, mese e anno, se niente di vicino può farne parte e se il giorno della settimana accanto, quando c'è, corrisponde. Con l'anno a due cifre vale solo con barre o punti, e mai se l'anno è 19 o 20, che può essere l'inizio di un anno spezzato.
+- Un importo o una data letti solo in una descrizione scritta dal modello, per esempio di una foto, si propongono ma non sono mai certi, e non confermano quelli letti nel testo.
 - Data del documento e periodo entrano solo se scritti per intero nel testo. Altrimenti restano vuoti, senza domanda: "Novembre 2026" non basta per il periodo.
 - Una data senza anno o relativa non è mai certa. In un file si chiede "Qual è la scadenza?", con al massimo tre proposte: per prima quella del modello, se cade tra un anno prima e tre anni dopo `dataRiferimento` o se è scritta nel testo; poi la prossima ricorrenza e le altre ricavate dal testo o dal giorno appena passato. La domanda resta aperta: la data giusta può non essere tra le proposte, e l'app deve permettere di scriverne un'altra.
 - Se un numero sembra spezzato, la domanda propone anche il numero intero. Limite noto: se l'impaginazione ha allontanato i pezzi e nulla lo segnala, il codice non se ne accorge.
+- Di eventi, persone, aree, dubbi e opzioni il codice tiene i primi 50 e segna l'estrazione come incompleta: il documento non va in errore per questo. Se il taglio tocca persone o aree, si chiede. Dalla fase 3 `incompleta` va nel contratto e l'app lo dice, perché gli eventi tolti non spariscano in silenzio.
 - Un dubbio su un campo non previsto non si ignora: si chiede conferma dell'area, salvo che una persona l'abbia già corretta.
 
 Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
@@ -575,6 +578,9 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Tutto il codice usa `IChatClient` e `IEmbeddingGenerator`. Nessun tipo specifico di un fornitore fuori da `Foresta.Infrastructure`.
 - Ruoli configurabili separatamente: `Chat`, `Estrazione`, `Visione`, `Embedding`.
 - Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
+- Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
+- Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
+- L'adattatore per la trascrizione è scritto ma si collega nella fase 4.
 - Secondo fornitore: Claude, da aggiungere solo implementando il client e la configurazione.
 - Prompt in file versionati, non nel codice.
 - Un insieme di prove (`eval/`) confronta fornitori e versioni dei prompt.
@@ -687,6 +693,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Identità gestita per Storage, Cosmos DB, Key Vault e servizi AI; chiavi locali disattivate dove possibile.
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
+- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A].
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.

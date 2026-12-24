@@ -39,6 +39,7 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.dati.Turno
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
@@ -207,6 +208,22 @@ class PercorsoArchivioTest {
         val corretta = backend.contenuti.tutti.single { it.titolo == "Bolletta della luce" }
         assertEquals(108_450L, corretta.datiEstratti.importoCentesimi)
         assertEquals("solo il campo cambiato vale come corretto", listOf("importoCentesimi"), corretta.campiCorretti)
+    }
+
+    @Test
+    fun daFuoriSiApreSoloCioCheHaChiestoChiEDentro() { // F-ACQ-10, F-SIC-01
+        archivio()
+        val dipendenze = apri()
+        val id = backend.contenuti.tutti.single { it.titolo == "Bolletta della luce" }.id
+        fun verso(mio: Turno) {
+            dipendenze.verso.value = Verso.Contenuto(mio, id)
+            compose.waitUntil(10_000) { dipendenze.verso.value == null }
+            compose.waitForIdle()
+        }
+        verso(backend.foresta(DepositoFinto(null)).turno) // Di chi c'era prima.
+        compose.onNodeWithText("Ciao, Ema").assertExists()
+        verso(dipendenze.foresta.turno)
+        aspetta("Cosa ho letto")
     }
 
     @Test

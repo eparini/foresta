@@ -30,9 +30,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- F-ACQ-01, F-ACQ-02. Accetta tutto: ciò che non sa leggere lo conserva, e lo dice. -->
+        <!-- F-ACQ-01, F-ACQ-02. Accetta tutto: ciò che non sa leggere lo conserva, e lo dice.
+             Girando il telefono non si ricrea: durante lo sblocco la risposta andrebbe persa. -->
         <activity
             android:name=".caricamento.CondividiActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@style/Tema.Foresta.Pannello">

@@ -10,6 +10,7 @@ import android.os.CancellationSignal
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,7 +56,7 @@ class CondividiActivity : ComponentActivity() {
                         modello.aggiungi()
                         if (chiediNotifiche()) permesso.launch(PERMESSO_NOTIFICHE)
                     },
-                    chiudi = ::finish,
+                    chiudi = { if (!stato.confermo) finish() },
                     apriForesta = ::apriForesta,
                     azioni = AzioniCarico(
                         apri = { file ->
@@ -69,6 +70,7 @@ class CondividiActivity : ComponentActivity() {
                         togli = modello::togli,
                     ),
                 )
+                BackHandler(stato.confermo) {}
                 // Tolti tutti, o finito tutto mentre l'app era chiusa: non c'è altro da mostrare.
                 val finito = stato.confermato && !stato.preparo && stato.file.isEmpty()
                 LaunchedEffect(finito) { if (finito) finish() }

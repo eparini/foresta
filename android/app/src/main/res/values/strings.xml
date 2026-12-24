@@ -373,6 +373,7 @@
     <string name="testo_condiviso">Testo condiviso</string>
     <string name="condividi_nulla">Non ho ricevuto niente da aggiungere</string>
     <string name="condividi_nulla_testo">Prova a condividere di nuovo dall’altra app.</string>
+    <string name="condividi_senza_testo">Aggiungo solo i file: il testo che li accompagna no.</string>
     <string name="condividi_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Condividili dopo.</string>
     <string name="rifiutato_grande">È troppo grande: al massimo %1$d MB</string>
     <string name="rifiutato_vuoto">Il file è vuoto</string>

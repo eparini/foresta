@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino e catalogazione con fornitori AI simulati. Android: accesso, famiglia, archivio, note e cestino. Mancano gli adattatori AI reali, le anteprime dei file e l'invio di file dall'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino, catalogazione e anteprime dei file. L'AI è simulata: gli adattatori Azure sono scritti e provati solo con un server finto, mai con servizi veri. Android: accesso, famiglia, archivio, note, cestino e invio di file, anche dal menu Condividi. Mancano lo scanner, le prove su un telefono vero e le risorse Azure, da autorizzare. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -97,4 +97,6 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Job di Container Apps:** cron solo in UTC. L'ora di Roma la decide il codice.
 - **`gpt-5-mini`:** ritiro previsto il 13 luglio 2027. Il nome del modello sta solo in configurazione.
 - **`oneOf` nel contratto:** il generatore Kotlin produce classi inutilizzabili. Usare un oggetto con campi alternativi, come `NuovoContenuto`.
+- **Anteprime:** PDFtoImage e SkiaSharp (MIT), con PDFium. In Linux serve un'immagine glibc: niente Alpine. HEIC non ha anteprima.
+- **Processo di lettura:** `DOTNET_GCHeapHardLimit` non limita la memoria nativa. Il processo si ferma da solo oltre 768 MB.
 - **Robolectric con JDK 17:** le prove di schermata girano con `sdk = 35`.

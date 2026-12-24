@@ -29,6 +29,7 @@ import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.UrlLettura
+import app.foresta.dati.Cifra
 import app.foresta.dati.DepositoToken
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
@@ -99,6 +100,15 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var archivio = CountDownLatch(0)
 
+    /** Dopo aver eseguito una richiesta, prima che la risposta parta. */
+    @Volatile
+    var primaDiRispondere: (RecordedRequest) -> Unit = {}
+
+    /** Quante modifiche sono state eseguite, o respinte. */
+    @Volatile
+    var eseguite = 0
+        private set
+
     /** I file chiesti, anche se non ancora dati. */
     @Volatile
     var fileChiesti = 0
@@ -139,7 +149,9 @@ class BackendFinto : AutoCloseable {
                     inAttesa++
                     modifiche.await()
                 }
-                return synchronized(this@BackendFinto) { esito(request) }
+                return synchronized(this@BackendFinto) {
+                    esito(request).also { if (request.method != "GET" && "auth/" !in request.url.encodedPath) eseguite++ }
+                }.also { primaDiRispondere(request) }
             }
         }
         server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -149,6 +161,7 @@ class BackendFinto : AutoCloseable {
         if (offline) return caduta
         richieste += request
         val risposta = rispondi(request)
+        if (request.url.encodedPath.endsWith("/completa") && caricamenti.muto(request.url.pathSegments.let { it[it.size - 2] })) return caduta
         if (rispostePerse > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
             rispostePerse--
             return caduta
@@ -501,6 +514,16 @@ private class Deviazione(private val porta: Int) : SocketFactory() {
     override fun createSocket(host: String?, port: Int, l: InetAddress?, lp: Int) = throw UnsupportedOperationException()
     override fun createSocket(host: InetAddress?, port: Int) = throw UnsupportedOperationException()
     override fun createSocket(a: InetAddress?, p: Int, l: InetAddress?, lp: Int) = throw UnsupportedOperationException()
+}
+
+/** Senza Keystore. Si legge solo con un altro giro, come quella vera. */
+class CifraFinta : Cifra {
+    /** Il Keystore ha un guasto passeggero. */
+    @Volatile
+    var guasta = false
+    private fun gira(dati: ByteArray) = if (guasta) throw IllegalStateException("inventato") else ByteArray(dati.size) { (dati[it].toInt() xor 0x5A).toByte() }
+    override fun cifra(testo: String) = gira(testo.encodeToByteArray())
+    override fun decifra(dati: ByteArray) = gira(dati).decodeToString()
 }
 
 class DepositoFinto(private var token: String? = null) : DepositoToken {

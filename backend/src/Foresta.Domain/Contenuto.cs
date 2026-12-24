@@ -327,6 +327,9 @@ public sealed record Elaborazione
     public DateTimeOffset? PresaFinoAl { get; init; }
     public string? Modello { get; init; }
     public string? VersionePrompt { get; init; }
+
+    /// <summary>Il modello ha trovato più voci di quante se ne tengano (SPEC 8.3).</summary>
+    public bool Incompleta { get; init; }
     public PassoElaborazione? Passo { get; init; }
 
     /// <summary>Presente se è stato superato il tetto di spesa AI (SPEC 11).</summary>

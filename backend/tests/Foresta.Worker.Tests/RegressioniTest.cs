@@ -7,7 +7,7 @@ namespace Foresta.Worker.Tests;
 /// <summary>SPEC 8.3 su testi inventati in cui numeri, date e valute si leggono male. Un valore falso confermato è un difetto grave, una domanda no.</summary>
 public class RegressioniTest
 {
-    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null, Categoria categoria = Categoria.Documento)
+    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null, Categoria categoria = Categoria.Documento, string? descritto = null)
     {
         var risposta = new JsonObject
         {
@@ -34,7 +34,7 @@ public class RegressioniTest
         };
         var richiesta = new RichiestaCatalogo(
             categoria, "f.pdf", new DateTimeOffset(2026, 12, 23, 21, 10, 0, TimeSpan.Zero), [], [new("area-casa", "Casa")], [new PaginaTesto(1, testo)], false);
-        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento)), "P");
+        return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento), descritto), "P");
     }
 
     private static string[] Proposte(Catalogazione esito, string campo) =>
@@ -162,6 +162,13 @@ public class RegressioniTest
         { "Quota 12 euro\ne cinquanta", 1200 },
         { "Quota 12 euro (cinquanta)", 1200 },
         { "€ 84,30\na credito", 8430 },
+        { "Totale a Suo credito € 84,30", 8430 },
+        { "Totale € 84,30\nImporto a\ntuo credito", 8430 },
+        { "Saldo a vostro credito\n84,30 euro", 8430 },
+        { "Importo a credito: 84,30 €", 8430 },
+        { "Importo che ti rimborseremo € 84,30", 8430 },
+        { "RIMBORSO\nTotale € 84,30", 8430 },
+        { "Nota di credito\nTotale € 84,30", 8430 },
         { "(migliaia di euro)\nTotale € 84,30", 8430 },
         { "Quota € 25\ne cinquanta", 2500 },
         { "€ 25\nottantamila", 2500 },
@@ -175,6 +182,107 @@ public class RegressioniTest
     public void Un_importo_ambiguo_non_si_conferma(string testo, long importo)
     {
         var esito = Valuta(testo, testo, importo, null);
+        Assert.Null(esito.DatiEstratti.ImportoCentesimi);
+        Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
+    }
+
+    [Theory] // F-PAG-01: parole simili che non parlano di soldi da ricevere
+    [InlineData("Carta di credito\nTotale € 84,30")]
+    [InlineData("Credito residuo 5,00 €\nTotale € 84,30")]
+    [InlineData("Totale € 84,30\nAddebito su carta di credito")]
+    public void Un_credito_che_non_c_entra_non_fa_domande(string testo)
+    {
+        var esito = Valuta(testo, "Totale € 84,30", 8430, null);
+        Assert.Empty(esito.Domande);
+        Assert.Equal(8430, esito.DatiEstratti.ImportoCentesimi);
+    }
+
+    [Theory] // SPEC 8.2, 8.3: ciò che un modello dice di vedere si propone, ma non è mai certo
+    [InlineData("", "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Saldo 84,30", "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Totale da pagare 84,30", "euro, Scadenza 15 gennaio 2027", false)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Un foglio con scritto 84,30 euro", true)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", "Una nota di credito", false)]
+    [InlineData("Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027\nImporto a", "Suo credito", false)]
+    public void Una_descrizione_non_rende_certo_nulla(string letto, string descritto, bool certo)
+    {
+        var esito = Valuta(letto, "Totale da pagare 84,30 euro, Scadenza 15 gennaio 2027", 8430, "2027-01-15", "2027-01-15", descritto: descritto);
+        Assert.Equal(certo ? 8430 : null, esito.DatiEstratti.ImportoCentesimi);
+        Assert.Equal(certo, !esito.Domande.Any(d => d.Campo == "importoCentesimi"));
+        if (!letto.StartsWith("Totale", StringComparison.Ordinal))
+        {
+            Assert.Null(esito.DatiEstratti.Scadenza);
+            Assert.Null(esito.DataDocumento);
+            Assert.Contains("8430", Proposte(esito, "importoCentesimi"));
+            Assert.Contains("2027-01-15", Proposte(esito, "scadenza"));
+        }
+    }
+
+    /// <summary>F-PAG-01: soldi da ricevere, anche accanto a una frase di rito.</summary>
+    public static TheoryData<string> CreditiVeri =>
+    [
+        "Totale € 84,30\nImporto a\ntuo credito",
+        "Totale bolletta € 84,30\nLa bolletta è a credito: non deve pagare nulla",
+        "Totale € 84,30\nNota di credito, eventuale rimborso su richiesta",
+        "Nota di credito a storno di eventuali importi a credito\nTotale € 84,30",
+        "Eventuale nota di credito\nTotale € 84,30",
+        "Totale € 84,30\nEventuali rimborsi seguono altre regole. Questo importo è a Suo credito",
+        "Totale € 84,30\nIn caso di rimborso ritardato chiami il numero verde: il rimborso è già disposto",
+        "Totale € 84,30\nNon è necessario chiedere il rimborso: lo riceverà a credito",
+        "Totale € 84,30\nNon deve chiedere il rimborso, sarà rimborsato in automatico",
+        "Totale € 84,30\nPer eventuali dubbi sul rimborso chiami il numero verde",
+        "Totale € 84,30\nIn caso di domande sul Suo rimborso scriva a prova@example.com",
+        "Totale € 84,30\nNon è un importo da pagare ma un rimborso",
+        "Totale € 84,30\nNon risultano fatture insolute\nSaldo a credito",
+        "Non risultano altri importi\nTotale a credito\nTotale € 84,30",
+        "Totale € 84,30\nIl rimborso non è ancora stato accreditato",
+        "Rimborso del deposito cauzionale\nTotale € 84,30",
+        "Totale € 84,30\nRestituzione deposito: importo a Suo credito",
+        "Totale € 84,30\nLe rimborseremo il deposito",
+        "Rimborso spese mediche\nTotale € 84,30",
+        "Rimborso spese\nNota spese di dicembre\nTotale € 84,30",
+        "Totale € 84,30\nIl deposito sarà rimborsato con questo importo",
+        "Totale € 84,30\nRate scadute: non risultano\nRimborso",
+        "Totale € 84,30\nRimborso delle spese sanitarie sostenute",
+        "Totale € 84,30\nPuò chiedere il rimborso di € 84,30 allo sportello",
+        "Eventuale rimborso: € 84,30\nTotale € 84,30",
+        "Totale € 84,30\nLa Sua richiesta di rimborso è stata accolta",
+        "Totale € 84,30\nPer il rimborso non deve fare nulla",
+        "Totale € 84,30\nSomma rimborsata sul conto",
+        "Conguaglio a vostro credito\nTotale € 84,30",
+        "Totale € 84,30\nSaldo a credito del cliente",
+        "Accredito per rimborsi\nTotale € 84,30",
+        "Totale € 84,30\nL'importo a credito non è stato ancora rimborsato",
+        "Totale € 84,30\nSe non si presenta in banca il rimborso arriverà per posta",
+        "Rimborso spese bancarie\nImporto accreditato € 84,30",
+        "Oggetto: rimborso spese di istruttoria non dovute\nImporto € 84,30",
+        "Rimborso spese di spedizione per reso\nTotale € 84,30",
+        "Bolletta di chiusura\nIl deposito cauzionale verrà rimborsato entro 30 giorni\nImporto € 84,30",
+        "Il rimborso del deposito cauzionale avverrà il 10/01/2027\nImporto € 84,30",
+        "Può richiedere il rimborso presso ogni ufficio postale\nImporto € 84,30",
+        "Per chiedere il rimborso presenti questo avviso allo sportello\nImporto € 84,30",
+        "Totale € 84,30\nMorosità: nessuna eventuale\nRimborso",
+        "Accredito per resi e rimborsi\nImporto € 84,30",
+        "Per informazioni sui rimborsi già disposti chiami il numero verde\nImporto € 84,30",
+        "In caso di recesso il rimborso avviene entro 14 giorni\nImporto accreditato € 84,30",
+        "Importo € 84,30\nSe non risulta alcun rimborso entro il 10/01/2027 ci scriva",
+        "Importo € 84,30\nQualora entro trenta giorni non risultino accrediti e non risulta alcun rimborso ci chiami",
+        "Importo € 84,30\nNon è previsto alcun rimborso oltre a questo",
+        "Importo € 84,30\nNon sono previsti rimborsi ulteriori",
+        "Nessun rimborso è stato ancora incassato\nImporto € 84,30",
+        "Non sono previsti rimborsi in contanti: riceverà un bonifico\nImporto € 84,30",
+        "Non si effettuano rimborsi allo sportello, la somma arriva sul conto\nImporto € 84,30",
+        "Eventuali rimborsi\nConguaglio 2026\nImporto € 84,30",
+        "Eventuali importi a credito: vedi totale\nImporto € 84,30",
+        "Eventuali somme a credito sono incluse in questo accredito\nImporto € 84,30",
+        "Non risultano somme a credito\nda versare\nImporto € 84,30",
+    ];
+
+    [Theory]
+    [MemberData(nameof(CreditiVeri))]
+    public void Un_credito_vero_si_chiede_anche_accanto_a_una_frase_di_rito(string testo)
+    {
+        var esito = Valuta(testo, "€ 84,30", 8430, null);
         Assert.Null(esito.DatiEstratti.ImportoCentesimi);
         Assert.Contains(esito.Domande, d => d.Campo == "importoCentesimi");
     }

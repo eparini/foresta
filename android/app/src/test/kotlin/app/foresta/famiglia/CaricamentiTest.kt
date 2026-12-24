@@ -15,6 +15,7 @@ import app.foresta.dati.FormatoFile
 import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoCaricamento
 import app.foresta.dati.StatoSessione
+import app.foresta.dati.chiediAltraApp
 import app.foresta.dati.nuovoUlid
 import java.io.File
 import java.io.IOException
@@ -24,7 +25,10 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,9 +70,14 @@ class CaricamentiTest {
     @After
     fun chiudi() = finto.close()
 
+    private var connesso = true
+    private val cifra = CifraFinta()
+    private fun nuova(pazienza: Duration = Duration.ofMinutes(2)) =
+        Caricamenti(cartella, foresta, orologio, { connesso && !finto.offline }, cifra, pazienza) { pianificati++ }
+
     private suspend fun avvia() {
         foresta = finto.foresta(deposito)
-        coda = Caricamenti(cartella, foresta, orologio) { pianificati++ }
+        coda = nuova()
         foresta.avvia()
         coda.riprendi()
     }
@@ -136,6 +146,258 @@ class CaricamentiTest {
         assertEquals(0, tutti().size)
     }
 
+    private suspend fun prepara(vararg file: Sorgente) =
+        nuovoUlid(orologio).also { lotto -> file.forEach { coda.copia(foresta.turno, lotto, Origine.condivisione, it) } }
+
+    private fun voce(id: String) = File(cartella, "$id/voce")
+
+    @Test
+    fun `F-ACQ-15 se la conferma non si scrive non e confermato nessun file, e si puo riprovare`() = prova {
+        val lotto = prepara(file("uno"), file("due"))
+        val intralcio = File(cartella, "$lotto.confermato.nuova").apply { mkdirs() }
+        val errore = runCatching { coda.conferma(foresta.turno, lotto) }.exceptionOrNull()
+        assertTrue("$errore", errore is ErroreForesta.CopiaNonScritta)
+        assertEquals(List(2) { StatoCaricamento.PREPARATO }, stati())
+        assertEquals(0, pianificati)
+        intralcio.delete()
+        coda.conferma(foresta.turno, lotto)
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-15 confermare copie che non ci sono piu non passa per riuscito`() = prova {
+        val errore = runCatching { coda.conferma(foresta.turno, nuovoUlid(orologio)) }.exceptionOrNull()
+        assertTrue("$errore", errore is ErroreForesta.CopiaNonScritta)
+    }
+
+    @Test
+    fun `F-ACQ-08 F-ACQ-15 dopo la conferma una voce che non si scrive non perde il file`() = prova {
+        val lotto = prepara(file("uno"), file("due"))
+        val intralci = tutti().map { File(cartella, "${it.id}/voce.nuova").apply { mkdirs() } }
+        coda.conferma(foresta.turno, lotto)
+        adesso += Duration.ofHours(2)
+        avvia()
+        assertEquals(List(2) { StatoCaricamento.IN_ATTESA }, stati())
+        intralci.forEach { it.delete() }
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    /** Ricompone il disco com'era a ogni passo: nessuna conferma, poi quella, poi una voce alla volta. */
+    @Test
+    fun `F-ACQ-08 F-ACQ-15 l'app uccisa in qualunque punto della conferma non perde file`() = prova {
+        for (scritte in -1..3) {
+            val arrivati = finto.caricamenti.accettati.size
+            val lotto = prepara(file("a$scritte"), file("b$scritte"), file("c$scritte"))
+            val ids = tutti().filter { it.lottoId == lotto }.map { it.id }
+            val prima = ids.map { voce(it).readBytes() }
+            coda.conferma(foresta.turno, lotto)
+            ids.drop(maxOf(0, scritte)).forEachIndexed { i, id -> voce(id).writeBytes(prima[i + maxOf(0, scritte)]) }
+            if (scritte < 0) File(cartella, "$lotto.confermato").let { it.renameTo(File("${it.path}.nuova")) }
+            avvia()
+            val attesi = List(3) { if (scritte < 0) StatoCaricamento.PREPARATO else StatoCaricamento.IN_ATTESA }
+            assertEquals("$scritte", attesi, tutti().filter { it.lottoId == lotto }.map { it.stato })
+            if (scritte < 0) {
+                coda.conferma(foresta.turno, lotto) // Il pannello, che si ritrova, la chiede di nuovo.
+            } else {
+                adesso += Duration.ofHours(2)
+                avvia()
+            }
+            assertFalse(coda.carica())
+            assertEquals("$scritte", arrivati + 3, finto.caricamenti.accettati.size)
+            assertEquals("$scritte", emptyList<File>(), suDisco())
+        }
+    }
+
+    @Test
+    fun `F-ACQ-08 un invio confermato continua anche se gli altri suoi file sono gia arrivati`() = prova {
+        val lotto = prepara(file("uno", "uno"), file("due", "due"))
+        val due = tutti().last().id
+        val prima = voce(due).readBytes()
+        coda.conferma(foresta.turno, lotto)
+        finto.caricamenti.interrotti = setOf("due")
+        assertTrue(coda.carica())
+        voce(due).writeBytes(prima) // Come se nessuna scrittura dopo la conferma fosse riuscita.
+        finto.caricamenti.interrotti = emptySet()
+        adesso += Duration.ofHours(2)
+        avvia()
+        assertFalse(coda.carica())
+        assertEquals(2, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-08 un guasto passeggero del Keystore non costa ne il file ne la conferma`() = prova {
+        val lotto = prepara(file("uno", "Uno.pdf"))
+        val id = solo().id
+        val prima = voce(id).readBytes()
+        coda.conferma(foresta.turno, lotto)
+        voce(id).writeBytes(prima)
+        cifra.guasta = true
+        assertEquals(EsitoCopia.SenzaSpazio, coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, file()))
+        avvia()
+        assertEquals(0, tutti().size)
+        cifra.guasta = false
+        avvia()
+        assertEquals(StatoCaricamento.IN_ATTESA, solo().stato)
+        voce(id).writeBytes(byteArrayOf(1, 2, 3))
+        avvia()
+        assertEquals("una voce illeggibile per sempre non resta", emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `SPEC 11 nomi e testi non sono in chiaro sul disco`() = prova {
+        aggiungi(file(nome = "Nome inventato.pdf", testo = "%PDF"))
+        val lotto = nuovoUlid(orologio)
+        coda.copiaTesto(foresta.turno, lotto, "Riunione inventata")
+        coda.conferma(foresta.turno, lotto)
+        suDisco().forEach { f -> assertFalse(f.name, f.readBytes().decodeToString().contains("inventat")) }
+    }
+
+    @Test
+    fun `F-ACQ-08 un file a cui il server non risponde mai non ferma gli altri`() = prova {
+        aggiungi(file("uno", "uno"))
+        adesso += Duration.ofSeconds(1) // Così viene di sicuro dopo.
+        aggiungi(file("due", "due"))
+        finto.caricamenti.muti = setOf("uno")
+        assertTrue(coda.carica())
+        assertEquals(listOf(StatoCaricamento.IN_ATTESA, StatoCaricamento.CARICATO), stati())
+        assertEquals(Fermo.SERVIZIO, coda.coda.value.fermo)
+        repeat(Caricamenti.TENTATIVI - 2) { assertTrue(coda.carica()) }
+        assertFalse(coda.carica())
+        assertEquals(listOf(StatoCaricamento.FALLITO, StatoCaricamento.CARICATO), stati())
+    }
+
+    @Test
+    fun `F-ACQ-08 senza rete non si contano tentativi`() = prova {
+        aggiungi(file("uno", "uno"), file("due", "due"))
+        finto.caricamenti.muti = setOf("uno", "due")
+        connesso = false
+        repeat(Caricamenti.TENTATIVI + 1) { assertTrue(coda.carica()) }
+        assertEquals(List(2) { StatoCaricamento.IN_ATTESA }, stati())
+        assertEquals(Fermo.RETE, coda.coda.value.fermo)
+    }
+
+    @Test
+    fun `F-ACQ-01 una nota arrivata con la risposta persa non si crea due volte, nemmeno a chiave scaduta`() = prova {
+        for (cestinata in listOf(false, true)) {
+            val quante = finto.contenuti.tutti.size
+            val lotto = nuovoUlid(orologio)
+            coda.copiaTesto(foresta.turno, lotto, "Riunione $cestinata")
+            coda.conferma(foresta.turno, lotto)
+            finto.rispostePerse = 100
+            assertTrue(coda.carica())
+            finto.rispostePerse = 0
+            finto.dimenticaChiavi() // Sono passate più di 24 ore.
+            if (cestinata) finto.contenuti.elimina(finto.contenuti.tutti.single { it.lottoId == lotto }.id)
+            avvia()
+            assertFalse(coda.carica())
+            assertEquals(quante + 1, finto.contenuti.tutti.size)
+            assertEquals(emptyList<File>(), suDisco())
+        }
+    }
+
+    /** Il server ha già tolto il contenuto, ma chi lo elimina non lo sa ancora: intanto il caricamento trova un 404. */
+    @Test
+    fun `F-ELI-02 chi elimina mentre il file parte non lo vede ricreato`() = prova {
+        aggiungi(file())
+        val scritto = CountDownLatch(1)
+        val tolto = CountDownLatch(1)
+        val finito = CountDownLatch(1)
+        finto.primaDiRispondere = {
+            if (it.method == "PUT") {
+                scritto.countDown()
+                tolto.await()
+            }
+            if (it.method == "DELETE") {
+                tolto.countDown()
+                finito.await()
+            }
+        }
+        val lavoro = ambito.async { coda.carica() }
+        withContext(Dispatchers.IO) { scritto.await() }
+        val elimina = ambito.async { foresta.contenuti.elimina(foresta.turno, finto.contenuti.tutti.single().id) }
+        try {
+            lavoro.await()
+        } finally {
+            finito.countDown() // Se no il server finto non si chiuderebbe.
+        }
+        elimina.await()
+        assertEquals(1, creazioni().size)
+        assertFalse(coda.carica())
+        assertEquals(0, finto.contenuti.tutti.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    /** Secondi, solo per non restare appesi se qualcosa non va: nessuna prova li misura. */
+    private val limite = 20L
+
+    /** Un'app che non risponde finché non la si lascia andare. */
+    private inner class Bloccata(val apre: Boolean) : InputStream() {
+        val via = CountDownLatch(1)
+        val chiusa = CountDownLatch(1)
+        val chiesta = CompletableDeferred<Unit>()
+        fun apri(): InputStream {
+            chiesta.complete(Unit)
+            if (!apre) via.await()
+            return this
+        }
+        override fun read() = -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            chiusa.await(limite, TimeUnit.SECONDS) // Come una pipe: chi chiude sveglia chi legge.
+            throw IOException()
+        }
+        override fun close() = chiusa.countDown()
+        fun siChiude() = assertTrue("non si chiude", chiusa.await(limite, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `F-ACQ-15 un'app che non risponde non si aspetta per sempre`() = prova {
+        val impaziente = nuova(Duration.ofMillis(20))
+        for (apre in listOf(true, false)) {
+            val app = Bloccata(apre)
+            assertEquals(EsitoCopia.NonLeggibile, impaziente.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("x", null, app::apri)))
+            app.via.countDown()
+            app.siChiude() // Anche se arriva tardi, ciò che ha dato.
+        }
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `F-ACQ-15 chi annulla non aspetta l'app di origine`() = prova {
+        for (apre in listOf(true, false)) {
+            val app = Bloccata(apre)
+            val copia = ambito.launch { coda.copia(foresta.turno, nuovoUlid(orologio), Origine.condivisione, Sorgente("x", null, app::apri)) }
+            app.chiesta.await()
+            copia.cancelAndJoin()
+            app.via.countDown()
+            app.siChiude()
+        }
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    @Test
+    fun `le app bloccate non prendono piu di quattro thread`() = prova {
+        val via = CountDownLatch(1)
+        val dentro = AtomicInteger()
+        val attese = List(20) {
+            ambito.launch {
+                chiediAltraApp(Duration.ofMinutes(2)) {
+                    dentro.incrementAndGet()
+                    via.await()
+                }
+            }
+        }
+        while (dentro.get() < 4) delay(5)
+        attese.forEach { it.cancelAndJoin() }
+        via.countDown()
+        chiediAltraApp(Duration.ofMinutes(2)) {} // Arriva dopo tutte quelle in fila.
+        assertEquals(4, dentro.get())
+    }
+
     /** Ferma il lavoro dopo ogni richiesta possibile, riavvia e finisce. */
     @Test
     fun `F-ACQ-08 l'app uccisa in qualunque punto riprende senza doppioni`() = prova {
@@ -160,7 +422,7 @@ class CaricamentiTest {
             finto.modifiche = CountDownLatch(0)
             prima.countDown()
             lavoro.join()
-            delay(100)
+            while (finto.eseguite < finto.inAttesa) delay(5) // Il server finisce ciò che ha ricevuto.
             finto.offline = false
             avvia()
             assertFalse("$passo $persa", coda.carica())
@@ -173,7 +435,7 @@ class CaricamentiTest {
     @Test
     fun `F-ACQ-15 la coda appena aperta non si dice vuota prima di aver letto il disco`() = prova {
         aggiungi(file())
-        val altra = Caricamenti(cartella, foresta, orologio) {}
+        val altra = nuova()
         assertEquals(1, altra.file.first().size)
     }
 
@@ -357,7 +619,7 @@ class CaricamentiTest {
             runBlocking {
                 withTimeout(30_000) {
                     val foresta = finto.foresta(deposito)
-                    val coda = Caricamenti(dove, foresta, orologio) {}
+                    val coda = Caricamenti(dove, foresta, orologio, { true }, CifraFinta()) {}
                     foresta.avvia()
                     foresta.aggiorna()
                     val a = finto.io
@@ -433,7 +695,7 @@ class CaricamentiTest {
         coda.riprendi()
         adesso += Duration.ofDays(29)
         avvia()
-        assertEquals(2, suDisco().size)
+        assertEquals("copia, voce e conferma", 3, suDisco().size)
         adesso += Duration.ofDays(2)
         avvia()
         assertEquals(emptyList<File>(), suDisco())

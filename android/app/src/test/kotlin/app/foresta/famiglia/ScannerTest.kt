@@ -21,6 +21,8 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.foresta.contratto.models.Origine
 import app.foresta.dati.Caricamenti
+import app.foresta.dati.CausaCaricamento
+import app.foresta.dati.Cifra
 import app.foresta.dati.EsitoCopia
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Sorgente
@@ -338,15 +340,35 @@ class ScannerTest {
         }
     }
 
-    private fun codaCon(orologio: Clock = Clock.systemUTC()) = Caricamenti(cartella, app.dipendenze.foresta, orologio) {}
+    /** Qualunque cosa impedisca di scrivere la voce: qui il Keystore. */
+    @Test
+    fun `se la voce non si scrive la scansione aspetta, e non tace`() {
+        val modello = AggiungiModello(app.dipendenze, SavedStateHandle())
+        app.cifra.guasta = true
+        modello.aperto().scansionato(ScannerFinto.riuscito(scanner.pdf()))
+        finche("ferma") { modello.stato.value.let { it.ferme.size == 1 && it.copio == 0 } }
+        assertEquals(listOf("123.pdf"), scansioni())
+        assertEquals(0, coda().size + copie().size)
+        app.cifra.guasta = false
+        modello.riprovaScansione(modello.stato.value.ferme.single())
+        finche("in coda") { modello.stato.value.let { it.file.size == 1 && it.copio == 0 } }
+        assertEquals(0, scansioni().size + modello.stato.value.ferme.size)
+        runBlocking { app.dipendenze.caricamenti.carica() }
+        assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
+    }
+
+    private fun codaCon(orologio: Clock = Clock.systemUTC(), cifra: Cifra = app.cifra) =
+        Caricamenti(cartella, app.dipendenze.foresta, orologio, { true }, cifra) {}
     private fun Caricamenti.prende(sorgente: Sorgente) =
-        runBlocking { copia(app.dipendenze.foresta.turno, nuovoUlid(), Origine.scanner, sorgente) }
+        runBlocking { aggiungi(app.dipendenze.foresta.turno, nuovoUlid(), Origine.scanner, sorgente) }
 
     @Test
     fun `il PDF si sposta, e si copia solo se non si puo`() {
         val pdf = scanner.pdf()
-        val spostato = codaCon().prende(Sorgente("a.pdf", null, pdf) { throw AssertionError("copiato") })
+        var letture = 0
+        val spostato = codaCon().prende(Sorgente("a.pdf", null, pdf) { pdf.inputStream().also { letture++ } })
         assertTrue(spostato is EsitoCopia.Riuscita)
+        assertEquals("solo per l'impronta", 1, letture)
         assertFalse(pdf.exists())
         assertEquals("%PDF-1.7 tre pagine", copie().single { it.name == "dati" }.readText())
         cartella.deleteRecursively()
@@ -356,22 +378,56 @@ class ScannerTest {
         assertEquals("%PDF-b", copie().single { it.name == "dati" }.readText())
     }
 
-    /** Spostare riesce anche con il telefono pieno; scrivere la voce no. */
+    /** Leggere e spostare riesce anche con il telefono pieno; scrivere la voce no. */
     @Test
-    fun `se lo spazio finisce dopo averlo spostato, il PDF torna al suo posto`() {
+    fun `se lo spazio finisce prima di averlo in coda, il PDF resta al suo posto`() {
         val pdf = scanner.pdf()
         val pieno = object : Clock() {
             override fun getZone() = ZoneOffset.UTC
             override fun withZone(zona: ZoneId) = this
             override fun instant(): Instant {
-                // La seconda volta che si chiede l'ora la copia c'è, e la voce non ancora.
-                cartella.listFiles().orEmpty().filter { File(it, "dati").exists() }.forEach { File(it, "voce.nuova").mkdir() }
+                // La seconda volta che si chiede l'ora la cartella c'è, e la voce non ancora.
+                cartella.listFiles().orEmpty().forEach { File(it, "voce.nuova").mkdir() }
                 return app.orologio.instant()
             }
         }
         assertEquals(EsitoCopia.SenzaSpazio, codaCon(pieno).prende(Sorgente("a.pdf", null, pdf) { pdf.inputStream() }))
         assertEquals("%PDF-1.7 tre pagine", pdf.readText())
         assertEquals(emptyList<File>(), copie())
+    }
+
+    @Test
+    fun `l'app uccisa mentre accoda la scansione non la perde in silenzio`() {
+        val pdf = scanner.pdf()
+        val scritte = mutableListOf<String>()
+        val osserva = object : Cifra by app.cifra {
+            override fun cifra(testo: String): ByteArray {
+                // Uccisa fin qui: il PDF è ancora dov'era.
+                assertTrue(pdf.exists())
+                scritte += testo
+                return app.cifra.cifra(testo)
+            }
+        }
+        assertTrue(codaCon(cifra = osserva).prende(Sorgente("Scansione.pdf", null, pdf) { pdf.inputStream() }) is EsitoCopia.Riuscita)
+        assertEquals(1, scritte.size) // Un passo solo: nessuna conferma da perdere.
+        val dati = copie().single { it.name == "dati" }
+
+        // Uccisa tra la voce e lo spostamento: si vede, e si può togliere.
+        dati.renameTo(pdf)
+        codaCon().let { dopo ->
+            runBlocking { dopo.carica() }
+            val rimasta = runBlocking { dopo.file.first() }.single()
+            assertEquals(StatoCaricamento.FALLITO to CausaCaricamento.COPIA_ROVINATA, rimasta.stato to rimasta.causa)
+        }
+
+        // Uccisa dopo lo spostamento: parte da sola.
+        cartella.deleteRecursively()
+        codaCon().prende(Sorgente("Scansione.pdf", null, pdf) { pdf.inputStream() })
+        codaCon().let { dopo ->
+            assertEquals(StatoCaricamento.IN_ATTESA, runBlocking { dopo.file.first() }.single().stato)
+            runBlocking { dopo.carica() }
+        }
+        assertEquals("%PDF-1.7 tre pagine", String(finto.caricamenti.archivio.values.single().byte))
     }
 
     @Test

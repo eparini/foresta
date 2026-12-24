@@ -17,6 +17,7 @@ import app.foresta.famiglia.Dipendenze
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -42,17 +43,19 @@ class LavoroCaricamenti(contesto: Context, parametri: WorkerParameters, private 
     /**
      * Quando nessuna schermata mostra più l'avanzamento, lo mostra una notifica che tiene viva l'app
      * (F-ACQ-13). Appena chiuso il pannello Android lo permette ancora. Se no il lavoro continua lo stesso,
-     * con il tempo che gli resta, e poi riprende.
+     * con il tempo che gli resta, e si riprova quando l'app torna davanti.
      */
     private suspend fun restaVivo() {
-        dipendenze.notifiche.nascosto.first { it }
-        try {
-            setForeground(
-                ForegroundInfo(Notifiche.AVANZAMENTO, dipendenze.notifiche.avanzamento(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
-            )
-        } catch (_: IllegalStateException) {
-            // Avviato da Android con l'app chiusa: vedi sopra.
-        }
+        combine(dipendenze.notifiche.nascosto, dipendenze.notifiche.aperture, ::Pair).first { (nascosto, _) -> nascosto && inPrimoPiano() }
+    }
+
+    private suspend fun inPrimoPiano(): Boolean = try {
+        setForeground(
+            ForegroundInfo(Notifiche.AVANZAMENTO, dipendenze.notifiche.avanzamento(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
+        )
+        true
+    } catch (_: IllegalStateException) {
+        false // Avviato da Android con l'app chiusa: vedi sopra.
     }
 }
 

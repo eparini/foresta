@@ -11,12 +11,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.foresta.contratto.models.Origine
 import app.foresta.dati.Caricamenti
+import app.foresta.dati.ErroreForesta
 import app.foresta.dati.EsitoCopia
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Turno
 import app.foresta.famiglia.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Un file che non si è potuto prendere: si dice quale e perché. */
 data class Rifiutato(val nome: String, @param:StringRes val motivo: Int, val mega: Long? = null)
@@ -26,9 +25,38 @@ fun motivoDi(rifiutato: Rifiutato) =
     if (rifiutato.mega == null) stringResource(rifiutato.motivo) else stringResource(rifiutato.motivo, rifiutato.mega)
 
 /** Nullo se la copia è riuscita. */
-suspend fun Caricamenti.copiaDa(contesto: Context, mio: Turno, lottoId: String, origine: Origine, indirizzo: Uri, mime: String?): Rifiutato? {
-    val sorgente = withContext(Dispatchers.IO) { contesto.sorgente(indirizzo, mime) }
-    return copia(mio, lottoId, origine, sorgente).rifiutato(sorgente.nome)
+suspend fun Caricamenti.copiaDa(contesto: Context, mio: Turno, lottoId: String, origine: Origine, indirizzo: Uri, mime: String?): Rifiutato? =
+    prendi(contesto, mio, lottoId, origine, indirizzo, mime) {}
+
+/** Per chi scegliendo il file ha già detto di aggiungerlo: copia e conferma. Nullo se è riuscito tutto. */
+suspend fun Caricamenti.aggiungiDa(contesto: Context, mio: Turno, lottoId: String, origine: Origine, indirizzo: Uri): Rifiutato? =
+    prendi(contesto, mio, lottoId, origine, indirizzo, null) {
+        try {
+            conferma(mio, lottoId)
+        } catch (e: ErroreForesta.CopiaNonScritta) {
+            rinuncia(lottoId) // Si dice che non è andata: non deve restare a metà.
+            throw e
+        }
+    }
+
+private suspend fun Caricamenti.prendi(
+    contesto: Context,
+    mio: Turno,
+    lottoId: String,
+    origine: Origine,
+    indirizzo: Uri,
+    mime: String?,
+    poi: suspend () -> Unit,
+): Rifiutato? {
+    val sorgente = contesto.sorgente(indirizzo, mime)
+    val esito = copia(mio, lottoId, origine, sorgente)
+    if (esito !is EsitoCopia.Riuscita) return esito.rifiutato(sorgente.nome)
+    return try {
+        poi()
+        null
+    } catch (_: ErroreForesta.CopiaNonScritta) {
+        EsitoCopia.SenzaSpazio.rifiutato(sorgente.nome)
+    }
 }
 
 /** Nullo se la copia è riuscita. */

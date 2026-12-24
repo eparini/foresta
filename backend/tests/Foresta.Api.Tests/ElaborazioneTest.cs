@@ -119,7 +119,7 @@ public class ElaborazioneTest
         Assert.Contains((await scena.Anna.Ok(HttpMethod.Get, "/v1/contenuti?areaId=area-bollette"))["voci"]!.AsArray(), v => (string)v!["id"]! == id);
 
         var salvato = await scena.Leggi(id);
-        Assert.Equal((1, "simulato", "estrazione-1", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
+        Assert.Equal((1, "simulato", "estrazione-2", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
         await using var testo = await scena.Ambiente.Archivio.Leggi(PercorsiFile.Testo(salvato), Annulla);
         var json = await JsonNode.ParseAsync(testo!, cancellationToken: Annulla);
         Assert.Equal((salvato.File!.Versione, "file"), ((string)json!["versioneFile"]!, (string)json["pagine"]![0]!["origine"]!));
@@ -424,6 +424,105 @@ public class ElaborazioneTest
         Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
     }
 
+    [Fact] // SPEC 8.1, 11
+    public async Task Un_servizio_che_chiede_di_aspettare_viene_ascoltato()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Ricetta inventata"), "r.jpg", "image/jpeg");
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Motivo = "http_429", Attesa = TimeSpan.FromMinutes(5) };
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TimeSpan.FromMinutes(5), "ServizioNonDisponibile http_429"), (esito.Fra, esito.Causa));
+        Assert.Equal(0, await Spesi(scena));
+
+        // Meno della nostra attesa non accorcia, e un valore assurdo non blocca per giorni. Se può essere costata, resta contata.
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromSeconds(1), ForsePagato = true };
+        esito = await scena.Elabora(id);
+        Assert.Equal((TimeSpan.FromMinutes(2), 0, scena.Ambiente.Ocr.Stima(1)), (esito.Fra, esito.Costo, esito.CostoPossibile));
+        Assert.Equal(scena.Ambiente.Ocr.Stima(1), await Spesi(scena));
+        var altro = await scena.Aggiungi(Documenti.Foto("Altra ricetta inventata"), "s.jpg", "image/jpeg");
+        scena.Ambiente.Ocr.Guasto = new ServizioNonDisponibile { Attesa = TimeSpan.FromDays(9) };
+        Assert.Equal(TimeSpan.FromHours(1), (await scena.Elabora(altro)).Fra);
+    }
+
+    [Fact] // SPEC 8.1, 11: riprovare costerebbe senza cambiare l'esito
+    public async Task Una_richiesta_rifiutata_si_paga_una_volta_e_non_si_riprova()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new RichiestaRifiutata(700);
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Fallito, nameof(RichiestaRifiutata), 700), (esito.Tipo, esito.Causa, esito.Costo));
+        Assert.Equal((700, 1), (await Spesi(scena), scena.Ambiente.Modello.Chiamate));
+        Assert.Equal(ErroreElaborazione.Sconosciuto, (await scena.Leggi(id)).Elaborazione.Errore);
+        Assert.Equal(TipoEsito.Superato, (await scena.Elabora(id)).Tipo);
+
+        // Il file resta consultabile, e chi vuole può riprovare a mano.
+        var vista = await scena.Vedi(id);
+        Assert.Equal(("errore", "scansione.pdf"), ((string)vista["stato"]!, (string)vista["file"]!["nomeOriginale"]!));
+        scena.Ambiente.Modello.Durante = null;
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+    }
+
+    [Fact] // SPEC 11
+    public async Task Una_spesa_solo_stimata_si_distingue_nei_log()
+    {
+        await using var scena = await Prepara();
+        var log = new Registro();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new RichiestaRifiutata(700) { Motivo = "risposta_anomala", Stimato = true };
+        var prima = await Spesi(scena);
+        await scena.Consuma(id, log);
+        Assert.Equal(prima + 700, await Spesi(scena));
+        Assert.Contains(log.Righe, r => r.Contains($"{id}: Fallito", StringComparison.Ordinal)
+            && r.Contains("RichiestaRifiutata risposta_anomala", StringComparison.Ordinal) && r.Contains(" 0 milionesimi di euro, 700 possibili", StringComparison.Ordinal));
+    }
+
+    [Theory] // SPEC 8.2, 11: l'OCR non deve far perdere ciò che si è già letto
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Se_l_ocr_rifiuta_il_file_restano_le_pagine_gia_lette(bool pagato)
+    {
+        await using var scena = await Prepara();
+        scena.Ambiente.Ocr.Guasto = new FileNonLeggibile(ErroreElaborazione.FileIlleggibile) { ForsePagato = pagato };
+        var misto = await scena.Aggiungi(Documenti.PdfMisto("Bolletta inventata", "Totale da pagare 84,30 euro"), "misto.pdf", "application/pdf");
+        var esito = await scena.Elabora(misto);
+        Assert.Equal((TipoEsito.Concluso, pagato ? scena.Ambiente.Ocr.Stima(1) : 0), (esito.Tipo, esito.CostoPossibile));
+        Assert.Equal(esito.Costo + esito.CostoPossibile, await Spesi(scena));
+        Assert.True((bool)JsonNode.Parse(scena.Ambiente.Modello.UltimiDati!)!["troncato"]!);
+        Assert.Equal(8430, (await scena.Leggi(misto)).DatiEstratti.ImportoCentesimi);
+
+        // Senza niente di letto il file è illeggibile, come prima.
+        var vuoto = await scena.Aggiungi(Documenti.Pdf([], []), "vuoto.pdf", "application/pdf");
+        Assert.Equal((TipoEsito.NonLeggibile, "FileIlleggibile"), ((await scena.Elabora(vuoto)).Tipo, (await scena.Leggi(vuoto)).Elaborazione.Errore.ToString()));
+    }
+
+    [Theory] // SPEC 8.2, 8.3: le parole di un modello di visione non confermano nulla
+    [InlineData("")]
+    [InlineData("Saldo 84,30")]
+    public async Task Un_importo_visto_solo_dal_modello_di_visione_si_chiede(string letto)
+    {
+        await using var scena = await Prepara();
+        scena.Ambiente.Descrizione.Testo = "Bolletta inventata\nTotale da pagare 84,30 euro\nScadenza 15 gennaio 2027";
+        var id = await scena.Aggiungi(Documenti.Foto(letto), "b.jpg", "image/jpeg");
+        Assert.Equal(StatoContenuto.DaVerificare, (await scena.Elabora(id)).Stato);
+        var contenuto = await scena.Leggi(id);
+        Assert.Equal((null, null, 1), (contenuto.DatiEstratti.ImportoCentesimi, contenuto.DatiEstratti.Scadenza, scena.Ambiente.Descrizione.Chiamate));
+        var vista = await scena.Vedi(id);
+        Assert.Equal("importoCentesimi", (string)vista["domandaVerifica"]!["campo"]!);
+        Assert.Contains("84,30", vista["domandaVerifica"]!.ToJsonString());
+    }
+
+    [Fact] // SPEC 8.2: il piano gratuito dell'OCR legge due pagine e tace sulle altre
+    public async Task Le_pagine_che_l_ocr_non_restituisce_lasciano_il_testo_incompleto()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Pdf([], [], []), "scansione.pdf", "application/pdf");
+        scena.Ambiente.Ocr.Cambia = letto => letto with { Pagine = [new PaginaTesto(1, "Circolare inventata della scuola", OrigineTesto.Ocr)] };
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Contains("\"troncato\":true", scena.Ambiente.Modello.UltimiDati);
+    }
+
     [Fact] // SPEC 8.1
     public async Task Il_messaggio_segue_l_esito()
     {
@@ -472,20 +571,48 @@ public class ElaborazioneTest
         Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
     }
 
+    [Theory] // SPEC 8.1, 8.3, 11: è già pagata, quindi non si ripete da sola
+    [InlineData("fuori schema")]
+    [InlineData("troppo lunga")]
+    public async Task Una_risposta_da_buttare_si_paga_una_volta_e_non_entra_nei_dati(string caso)
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Bolletta inventata di prova della luce", "Totale 84,30 euro"), "scansione.jpg", "image/jpeg");
+        scena.Ambiente.Modello.Cambia = risposta => caso == "fuori schema" ? risposta.Replace("\"bolletta\"", "\"multa\"") : risposta + new string(' ', 100_000);
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Fallito, nameof(RispostaNonValida)), (esito.Tipo, esito.Causa));
+        Assert.True(esito.Costo > scena.Ambiente.Ocr.Stima(1), "Le risposte da buttare si pagano lo stesso");
+        Assert.Equal(esito.Costo, await Spesi(scena));
+        Assert.Equal(TipoEsito.Superato, (await scena.Elabora(id)).Tipo);
+        Assert.Equal(1, scena.Ambiente.Modello.Chiamate);
+
+        var contenuto = await scena.Leggi(id);
+        Assert.Equal((StatoContenuto.Errore, "scansione.jpg", null, new DatiEstratti()), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento, contenuto.DatiEstratti));
+        Assert.Equal("scansione.jpg", (string)(await scena.Vedi(id))["file"]!["nomeOriginale"]!);
+
+        // "Riprova" chiede di nuovo al modello, ma il testo dell'OCR c'è già.
+        scena.Ambiente.Modello.Cambia = null;
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/riprova");
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.Equal((1, 2), (scena.Ambiente.Ocr.Chiamate, scena.Ambiente.Modello.Chiamate));
+    }
+
     [Fact] // SPEC 8.3
-    public async Task Una_risposta_fuori_schema_si_riprova_e_non_entra_nei_dati()
+    public async Task Con_troppi_eventi_il_documento_e_pronto_e_l_estrazione_incompleta()
     {
         await using var scena = await Prepara();
         var id = await scena.Bolletta();
-        scena.Ambiente.Modello.Cambia = risposta => risposta.Replace("\"bolletta\"", "\"multa\"");
-        for (var i = 0; i < 3; i++)
-        {
-            Assert.Equal(nameof(RispostaNonValida), (await scena.Elabora(id)).Causa);
-        }
-
+        var eventi = string.Join(',', Enumerable.Repeat("""{"titolo":"Prova","inizio":"2027-01-15","interaGiornata":true,"citazione":"x"}""", 51));
+        scena.Ambiente.Modello.Cambia = risposta => risposta.Replace("\"eventi\":[]", $"\"eventi\":[{eventi}]");
+        Assert.Equal(StatoContenuto.Pronto, (await scena.Elabora(id)).Stato);
         var contenuto = await scena.Leggi(id);
-        Assert.Equal((StatoContenuto.Errore, "scansione.pdf", null, new DatiEstratti()), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento, contenuto.DatiEstratti));
-        Assert.True(await Spesi(scena) > 0, "Le risposte da buttare si pagano lo stesso");
+        Assert.Equal((true, 8430), (contenuto.Elaborazione.Incompleta, contenuto.DatiEstratti.ImportoCentesimi));
+
+        // Vale per quell'estrazione, non per la successiva.
+        scena.Ambiente.Modello.Cambia = null;
+        await scena.Ambiente.Cambia(scena.FamigliaId, id, c => c with { Stato = StatoContenuto.InElaborazione });
+        await scena.Elabora(id);
+        Assert.False((await scena.Leggi(id)).Elaborazione.Incompleta);
     }
 
     /// <summary>Testi legittimi che facevano cadere l'analisi dopo che il modello era già stato pagato.</summary>
@@ -700,6 +827,66 @@ public class ElaborazioneTest
         Assert.Null(scena.Ambiente.Modello.UltimeOpzioni!.Tools);
     }
 
+    [Fact] // F-SEZ-04. I file di un contenuto eliminato li cancella il job: PuliziaTest.
+    public async Task L_anteprima_si_vede_finche_c_e_il_contenuto()
+    {
+        await using var scena = await Prepara();
+        var foto = Documenti.ConExif(Documenti.Quadranti(1600, 800), 6);
+        string[] nuovi =
+        [
+            await scena.Bolletta(),
+            await scena.Aggiungi([.. foto, .. Documenti.Foto("Scontrino inventato", "Totale 12,00 euro")], "foto.jpg", "image/jpeg"),
+        ];
+        foreach (var id in nuovi)
+        {
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima");
+            Assert.Equal((TipoEsito.Concluso, null), ((await scena.Elabora(id)) is var esito ? (esito.Tipo, esito.SenzaAnteprima) : default));
+            Assert.True((bool)(await scena.Vedi(id))["haAnteprima"]!);
+            var jpeg = await scena.Ambiente.Scarica(await scena.Anna.Ok(HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima"));
+            Assert.Equal([0xFF, 0xD8, 0xFF], jpeg[..3]);
+            Assert.Equal(-1, jpeg.AsSpan().IndexOf(Encoding.ASCII.GetBytes(Documenti.PostoSegreto)));
+
+            var cartella = PercorsiFile.Cartella(scena.FamigliaId, id);
+            Assert.Contains($"{cartella}anteprima.jpg", await scena.Ambiente.Archivio.Elenca(cartella, Annulla));
+            await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+            await scena.Anna.Ok(HttpMethod.Delete, "/v1/cestino");
+            await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"/v1/contenuti/{id}/file?variante=anteprima");
+        }
+    }
+
+    [Fact] // SPEC 8.1: manca solo un'immagine, la catalogazione vale lo stesso e si paga una volta
+    public async Task Senza_anteprima_la_catalogazione_non_cambia()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Aggiungi(Documenti.Foto("Scontrino inventato della spesa di casa", "Totale 12,00 euro"), "rotta.jpg", "image/jpeg");
+        var esito = await scena.Elabora(id);
+        Assert.Equal((TipoEsito.Concluso, nameof(FileNonLeggibile), 1), (esito.Tipo, esito.SenzaAnteprima, scena.Ambiente.Modello.Chiamate));
+        Assert.False((await scena.Leggi(id)).HaAnteprima);
+
+        // HEIC: non ci si prova nemmeno.
+        byte[] heic = [0, 0, 0, 24, .. "ftypheic"u8, .. Documenti.Foto("Altro scontrino inventato della spesa di casa", "Totale 13,00 euro")[4..]];
+        id = await scena.Aggiungi(heic, "foto.heic", "image/heic");
+        Assert.Equal((TipoEsito.Concluso, null), ((await scena.Elabora(id)) is var altro ? (altro.Tipo, altro.SenzaAnteprima) : default));
+        Assert.False((await scena.Leggi(id)).HaAnteprima);
+    }
+
+    [Fact] // SPEC 8.1: ogni passo è idempotente
+    public async Task Un_nuovo_tentativo_non_rifa_l_anteprima()
+    {
+        await using var scena = await Prepara();
+        var id = await scena.Bolletta();
+        scena.Ambiente.Modello.Durante = () => throw new ServizioNonDisponibile();
+        Assert.Equal(TipoEsito.DaRiprovare, (await scena.Elabora(id)).Tipo);
+
+        // C'è già anche se la catalogazione non è riuscita. Tolto il file, si vede che non viene rifatto.
+        var contenuto = await scena.Leggi(id);
+        Assert.True(contenuto.HaAnteprima);
+        await scena.Ambiente.Archivio.Elimina(PercorsiFile.Anteprima(contenuto), Annulla);
+        scena.Ambiente.Modello.Durante = null;
+        Assert.Equal(TipoEsito.Concluso, (await scena.Elabora(id)).Tipo);
+        Assert.DoesNotContain(PercorsiFile.Anteprima(contenuto), await scena.Ambiente.Archivio.Elenca(PercorsiFile.Cartella(scena.FamigliaId, id), Annulla));
+    }
+
     [Fact] // SPEC 11
     public async Task Nei_log_non_c_e_nulla_del_documento()
     {
@@ -732,7 +919,7 @@ public class ElaborazioneTest
             vietato => Assert.DoesNotContain(vietato, righe, StringComparison.OrdinalIgnoreCase));
 
         // In centesimi potrebbe coincidere con una durata o un costo, che si possono scrivere.
-        Assert.DoesNotContain("8430", string.Join('\n', log.Righe.Select(r => Regex.Replace(r, @" in \d+ ms, \d+ milionesimi di euro|[0-9A-HJKMNP-TV-Z]{26}|\d+\.\d+ms", ""))));
+        Assert.DoesNotContain("8430", string.Join('\n', log.Righe.Select(r => Regex.Replace(r, @" in \d+ ms, \d+ milionesimi di euro, \d+ possibili|[0-9A-HJKMNP-TV-Z]{26}|\d+\.\d+ms", ""))));
     }
 
     /// <summary>Tutto ciò che API e worker scrivono nei log, eccezioni con il loro stack comprese.</summary>

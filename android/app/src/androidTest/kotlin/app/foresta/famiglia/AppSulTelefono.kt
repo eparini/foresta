@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.runner.AndroidJUnitRunner
 import androidx.work.Configuration
+import app.foresta.dati.cifraCaricamenti
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import java.io.File
 
@@ -13,7 +14,7 @@ class Corridore : AndroidJUnitRunner() {
         super.newApplication(caricatore, AppSulTelefono::class.java.name, contesto)
 }
 
-/** L'app, con WorkManager vero, e finti il server e lo scanner. */
+/** L'app, con WorkManager, servizio e Keystore veri, e finti il server e lo scanner. */
 class AppSulTelefono : Application(), Configuration.Provider, ConDipendenze {
     lateinit var finto: BackendFinto
         private set
@@ -22,12 +23,18 @@ class AppSulTelefono : Application(), Configuration.Provider, ConDipendenze {
     override lateinit var dipendenze: Dipendenze
         private set
 
+    /** Quella che l'app crede di vedere: spegnere quella vera taglierebbe fuori anche il server finto. */
+    @Volatile
+    var rete = true
+
     /** Con una persona già dentro e la coda vuota. */
     fun daCapo() {
         File(noBackupFilesDir, "caricamenti").deleteRecursively()
+        rete = true
         finto = BackendFinto().conFamiglia()
         scanner = ScannerFinto(this)
-        dipendenze = Dipendenze(finto.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), this, scanner = scanner)
+        val foresta = finto.foresta(DepositoFinto("refresh"))
+        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifraCaricamenti(), scanner = scanner)
     }
 
     override val workManagerConfiguration: Configuration

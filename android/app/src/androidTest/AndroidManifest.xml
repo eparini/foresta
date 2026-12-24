@@ -5,5 +5,10 @@
         <activity
             android:name="com.example.altra.ScannerAltrove"
             android:exported="true" />
+        <!-- L'app di origine, in un altro processo: è chiunque, quindi non chiede permessi. -->
+        <provider
+            android:name="com.example.altra.AltraApp"
+            android:authorities="com.example.altra"
+            android:exported="true" />
     </application>
 </manifest>

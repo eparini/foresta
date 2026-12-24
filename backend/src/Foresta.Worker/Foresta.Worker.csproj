@@ -5,6 +5,10 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <!-- Testo dei PDF digitali: Apache 2.0, solo codice .NET. -->
     <PackageReference Include="PdfPig" />
+    <!-- Anteprime: MIT, con PDFium (BSD e Apache 2.0) e Skia (BSD). In Linux basta glibc: non serve fontconfig, ma non vanno su Alpine. -->
+    <PackageReference Include="PDFtoImage" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <InternalsVisibleTo Include="Foresta.Worker.Tests" />
   </ItemGroup>
 </Project>

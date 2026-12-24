@@ -47,6 +47,7 @@ import app.foresta.design.componenti.RigheInCaricamento
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 
@@ -94,8 +95,10 @@ fun PannelloCondividi(
 private fun Anteprima(stato: StatoCondividi, azioni: AzioniCarico, aggiungi: () -> Unit, annulla: Azione) =
     Foglio(stringResource(R.string.condividi_titolo)) {
         Elenco(stato, azioni)
+        if (stato.testoScartato) Testo(stringResource(R.string.condividi_senza_testo))
         if (stato.oltre > 0) Testo(stringResource(R.string.condividi_troppi, FormatoFile.FILE_MASSIMI))
         Testo(stringResource(R.string.condividi_riconosco))
+        Avviso(stato.errore)
         val quanti = stato.file.size
         val testo = if (stato.soloNote) stringResource(R.string.aggiungi_nota) else pluralStringResource(R.plurals.aggiungi_file, quanti, quanti)
         Comandi(Azione(testo, aggiungi), annulla)

@@ -11,9 +11,11 @@ namespace Foresta.Worker.Lettura;
 /// possono esaurire lo stack o la memoria, e in .NET questo termina il processo senza rimedio: qui
 /// termina solo il figlio e il file risulta illeggibile. Il figlio non eredita la configurazione del worker.
 /// </summary>
-public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
+public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnteprime, IConversioneImmagini
 {
-    internal const string Comando = "leggi-testo";
+    internal const string LeggiTesto = "leggi-testo";
+    internal const string CreaAnteprima = "crea-anteprima";
+    internal const string ConvertiImmagine = "converti-immagine";
 
     /// <summary>
     /// Primo byte scritto dal figlio, prima di aprire il file. Se non arriva il problema è di questo
@@ -32,18 +34,39 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
     /// <summary>Quanto il figlio aspetta il padre oltre il limite: di norma è il padre a fermarlo.</summary>
     private static readonly TimeSpan Margine = TimeSpan.FromSeconds(10);
 
+    /// <summary>Un'anteprima vera sta sotto il megabyte.</summary>
+    private const int MassimaAnteprima = 8 * 1024 * 1024;
+
+    private const int MassimaConversione = 32 * 1024 * 1024;
+
     private static readonly TimeSpan MassimaPartenza = TimeSpan.FromSeconds(30);
 
     private static readonly JsonSerializerOptions Formato = JsonSerializerOptions.Web;
 
     public async Task<TestoLocale> Leggi(string mime, Stream file, CancellationToken annulla)
     {
-        using var figlio = Process.Start(Avvio(mime, Environment.ProcessId, limiti.Tempo + Margine)) ?? throw new InvalidOperationException("Processo non avviato");
-        return await Leggi(figlio, file, annulla);
+        var letto = await Esegui(LeggiTesto, mime, file, ((long)limiti.Caratteri * BytePerCarattere) + (1024 * 1024), annulla);
+        return JsonSerializer.Deserialize<TestoLocale>(letto, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+    }
+
+    public Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla) => Jpeg(CreaAnteprima, mime, file, MassimaAnteprima, annulla);
+
+    public Task<byte[]> InJpeg(string mime, Stream file, CancellationToken annulla) => Jpeg(ConvertiImmagine, mime, file, MassimaConversione, annulla);
+
+    private async Task<byte[]> Jpeg(string comando, string mime, Stream file, int massimo, CancellationToken annulla)
+    {
+        var jpeg = await Esegui(comando, mime, file, massimo, annulla);
+        return jpeg is [0xFF, 0xD8, 0xFF, ..] ? jpeg : throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+    }
+
+    private async Task<byte[]> Esegui(string comando, string mime, Stream file, long massimo, CancellationToken annulla)
+    {
+        using var figlio = Process.Start(Avvio(mime, Environment.ProcessId, limiti.Tempo + Margine, comando)) ?? throw new InvalidOperationException("Processo non avviato");
+        return await Esegui(figlio, file, massimo, annulla);
     }
 
     /// <summary>Comunque vada, al ritorno il figlio è stato fermato.</summary>
-    internal async Task<TestoLocale> Leggi(Process figlio, Stream file, CancellationToken annulla)
+    internal async Task<byte[]> Esegui(Process figlio, Stream file, long massimo, CancellationToken annulla)
     {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
         try
@@ -53,14 +76,14 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
 
             // Lo standard error di un processo caduto può citare il documento: si svuota e non si registra.
             var errori = figlio.StandardError.BaseStream.CopyToAsync(Stream.Null, tempo.Token);
-            var uscita = Limitata(figlio.StandardOutput.BaseStream, ((long)limiti.Caratteri * BytePerCarattere) + (1024 * 1024), tempo.Token);
+            var uscita = Limitata(figlio.StandardOutput.BaseStream, massimo, tempo.Token);
             await Invia(file, figlio.StandardInput.BaseStream, tempo.Token);
             var risultato = await uscita;
             await errori;
             await figlio.WaitForExitAsync(tempo.Token);
             return figlio.ExitCode switch
             {
-                0 => JsonSerializer.Deserialize<TestoLocale>(risultato, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile),
+                0 => risultato,
                 UscitaProtetto => throw new FileNonLeggibile(ErroreElaborazione.FileProtetto),
                 _ => throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile),
             };
@@ -78,17 +101,27 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
         }
     }
 
-    /// <summary>Lato figlio: file da standard input, testo in JSON su standard output.</summary>
-    internal static async Task<int> Figlio(string mime, int padre, TimeSpan massimo)
+    /// <summary>Lato figlio: file da standard input, testo in JSON, o immagine in JPEG, su standard output.</summary>
+    internal static async Task<int> Figlio(string comando, string mime, int padre, TimeSpan massimo, long byteMassimi)
     {
-        new Thread(() => Sorveglia(padre, massimo)) { IsBackground = true }.Start();
+        var limiti = new LimitiLettura();
         await using var uscita = Console.OpenStandardOutput();
         uscita.WriteByte(Partito);
         await uscita.FlushAsync();
+        new Thread(() => Sorveglia(padre, massimo, byteMassimi)) { IsBackground = true }.Start();
         try
         {
             await using var ingresso = Console.OpenStandardInput();
-            var letto = await new LetturaLocale(new LimitiLettura()).Leggi(mime, ingresso, CancellationToken.None);
+            if (comando is CreaAnteprima or ConvertiImmagine)
+            {
+                limiti = comando == CreaAnteprima ? limiti : limiti with { LatoAnteprima = limiti.LatoConversione, QualitaAnteprima = limiti.QualitaConversione };
+                using var dati = new MemoryStream();
+                await ingresso.CopyToAsync(dati);
+                await uscita.WriteAsync(CreatoreAnteprima.Crea(mime, dati.ToArray(), limiti));
+                return 0;
+            }
+
+            var letto = await new LetturaLocale(limiti).Leggi(mime, ingresso, CancellationToken.None);
             await JsonSerializer.SerializeAsync(uscita, letto, Formato);
             return 0;
         }
@@ -96,18 +129,27 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
         {
             return e.Errore == ErroreElaborazione.FileProtetto ? UscitaProtetto : UscitaIlleggibile;
         }
+        catch (Exception) when (comando is CreaAnteprima or ConvertiImmagine)
+        {
+            return UscitaIlleggibile;
+        }
     }
 
     /// <summary>
     /// Se il worker muore nessuno ferma più il figlio: si ferma da solo quando non c'è più il padre, e
-    /// comunque dopo `massimo`. Un'uscita normale aspetterebbe un lettore che può essere bloccato.
+    /// comunque dopo `massimo` o se occupa troppa memoria, perché quella delle librerie native .NET non la
+    /// limita. Un'uscita normale aspetterebbe un lettore che può essere bloccato.
     /// </summary>
-    private static void Sorveglia(int padre, TimeSpan massimo)
+    private static void Sorveglia(int padre, TimeSpan massimo, long byteMassimi)
     {
         try
         {
             using var processo = Process.GetProcessById(padre);
-            processo.WaitForExit(massimo);
+            var inizio = Stopwatch.GetTimestamp();
+            while (Stopwatch.GetElapsedTime(inizio) < massimo && Environment.WorkingSet < byteMassimi && !processo.WaitForExit(50))
+            {
+                // Tutto nella condizione.
+            }
         }
         catch (ArgumentException)
         {
@@ -143,7 +185,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
         throw new InvalidOperationException("Il processo di lettura non parte");
     }
 
-    internal ProcessStartInfo Avvio(string mime, int padre, TimeSpan massimo)
+    internal ProcessStartInfo Avvio(string mime, int padre, TimeSpan massimo, string comando = LeggiTesto)
     {
         // Il programma può essere avviato con il suo eseguibile o con `dotnet Foresta.Worker.dll`.
         var libreria = typeof(LetturaIsolata).Assembly.Location;
@@ -162,10 +204,11 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale
             avvio.ArgumentList.Add(libreria);
         }
 
-        avvio.ArgumentList.Add(Comando);
+        avvio.ArgumentList.Add(comando);
         avvio.ArgumentList.Add(mime);
         avvio.ArgumentList.Add(padre.ToString(CultureInfo.InvariantCulture));
         avvio.ArgumentList.Add(((int)massimo.TotalMilliseconds).ToString(CultureInfo.InvariantCulture));
+        avvio.ArgumentList.Add(limiti.ByteProcesso.ToString(CultureInfo.InvariantCulture));
         foreach (var nome in avvio.Environment.Keys.Except(VariabiliUtili, StringComparer.OrdinalIgnoreCase).ToList())
         {
             avvio.Environment.Remove(nome);

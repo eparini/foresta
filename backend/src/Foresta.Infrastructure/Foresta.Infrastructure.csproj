@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Foresta.Infrastructure.Tests" />
     <ProjectReference Include="../Foresta.Application/Foresta.Application.csproj" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Storage.Blobs" />
@@ -9,6 +10,7 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="Newtonsoft.Json" />
     <EmbeddedResource Include="Ai/Prompt/*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

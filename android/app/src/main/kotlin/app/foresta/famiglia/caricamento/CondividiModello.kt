@@ -38,6 +38,8 @@ data class Impedimento(@param:StringRes val titolo: Int, @param:StringRes val te
  *
  * @property file quelli copiati, com'è adesso ognuno.
  * @property oltre quanti superavano il massimo.
+ * @property confermo tra il tocco e la scrittura della conferma: chiudere adesso nasconderebbe un errore.
+ * @property errore la conferma non è riuscita: non è stato aggiunto nulla, e si può riprovare.
  */
 data class StatoCondividi(
     val preparo: Boolean = true,
@@ -45,6 +47,9 @@ data class StatoCondividi(
     val file: List<FileInCarico> = emptyList(),
     val rifiutati: List<Rifiutato> = emptyList(),
     val oltre: Int = 0,
+    val testoScartato: Boolean = false,
+    val confermo: Boolean = false,
+    @param:StringRes val errore: Int? = null,
     val confermato: Boolean = false,
     val fermo: Fermo? = null,
 ) {
@@ -67,9 +72,6 @@ class CondividiModello(
 
     /** Se Android chiude l'app con il pannello aperto, le copie si ritrovano da qui. */
     private val lottoId = salvato.get<String>(LOTTO) ?: nuovoUlid().also { salvato[LOTTO] = it }
-
-    /** Dal tocco: chiudere il pannello non è più una rinuncia. */
-    private var confermando = false
 
     /** Quello di chi c'era quando si è aperto il pannello. */
     private var mio: Turno? = null
@@ -106,7 +108,7 @@ class CondividiModello(
             if (salvato.get<Boolean>(COPIATO) == true) return
             coda.rinuncia(lottoId)
         }
-        _stato.update { it.copy(oltre = ricevuto.oltre) }
+        _stato.update { it.copy(oltre = ricevuto.oltre, testoScartato = ricevuto.testoScartato) }
         ricevuto.file.forEach { indirizzo ->
             coda.copiaDa(dipendenze.contesto, turno, lottoId, Origine.condivisione, indirizzo, mime)?.let { no ->
                 _stato.update { it.copy(rifiutati = it.rifiutati + no) }
@@ -132,17 +134,23 @@ class CondividiModello(
 
     private fun segnaConfermato() {
         salvato[CONFERMATO] = true
-        _stato.update { it.copy(confermato = true) }
+        _stato.update { it.copy(confermato = true, confermo = false) }
     }
 
     /** Continua anche se il pannello si chiude subito dopo il tocco. */
     fun aggiungi() {
         val turno = mio ?: return
-        if (confermando || copia.isActive) return
-        confermando = true
+        if (_stato.value.confermo || _stato.value.confermato || copia.isActive) return
+        _stato.update { it.copy(confermo = true, errore = null) }
         nellaCoda {
-            conferma(turno, lottoId)
-            segnaConfermato() // Solo adesso è al sicuro anche se l'app si chiude.
+            try {
+                conferma(turno, lottoId)
+                segnaConfermato() // Solo adesso è al sicuro anche se l'app si chiude.
+            } catch (e: ErroreForesta.CopiaNonScritta) {
+                _stato.update { it.copy(errore = testoDi(e)) }
+            } finally {
+                _stato.update { it.copy(confermo = false) }
+            }
         }
     }
 
@@ -169,7 +177,7 @@ class CondividiModello(
 
     /** Il pannello si chiude per davvero. Senza un sì, le copie non restano. */
     fun chiuso() {
-        if (confermando || _stato.value.confermato) return
+        if (_stato.value.confermo || _stato.value.confermato) return
         dipendenze.operazioni.ambito.launch {
             copia.cancelAndJoin()
             coda.rinuncia(lottoId)

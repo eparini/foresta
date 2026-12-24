@@ -187,6 +187,18 @@ public class ValutazioneTest
         Assert.Equal($"{proposte} ", string.Join(' ', Unica(esito, "scadenza").Opzioni.Select(o => string.Concat(o.Valori))));
     }
 
+    [Fact] // SPEC 8.3: un'opzione che nel testo non c'è potrebbe averla dettata un documento ostile
+    public void Le_opzioni_inventate_di_un_dubbio_sulla_scadenza_non_si_propongono()
+    {
+        var esito = Valuta(r =>
+        {
+            r["pagamento"]!["scadenza"] = "2027-01-20";
+            r["dubbi"] = new JsonArray(Dubbio("scadenza", "2027-05-05", "2026-12-10"));
+        });
+        Assert.Null(esito.DatiEstratti.Scadenza);
+        Assert.Equal(["2027-01-20", "2026-12-10", "2027-01-15"], Unica(esito, "scadenza").Opzioni.SelectMany(o => o.Valori));
+    }
+
     [Theory] // Ogni citazione è un ritaglio vero del testo
     [InlineData("Totale 1.284,30 euro", "284,30 euro", 28430)]
     [InlineData("Totale 184,30 euro", "84,30 euro", 8430)]
@@ -311,12 +323,50 @@ public class ValutazioneTest
         Rifiutata(r => r["pagamento"]!["importoCentesimi"] = 84.30);
         Rifiutata(r => r["pagamento"]!["importoCentesimi"] = "8430");
         Rifiutata(r => r["pagamento"]!.AsObject().Remove("citazione"));
-        Rifiutata(r => r["areeIds"] = new JsonArray([.. Enumerable.Range(0, 51).Select(i => (JsonNode)$"{i}")]));
+        Rifiutata(r => r["incompleta"] = true);
+        Rifiutata(r => r["eventi"] = new JsonArray([.. Enumerable.Range(0, 60).Select(i => i < 55 ? Evento(i) : null)]));
         var valida = Risposta().ToJsonString();
         foreach (var testo in new[] { "", "null", "[]", $"```json\n{valida}\n```", $"{valida} altro", valida[..^1], valida.Replace("\"riassunto\"", "\"titolo\""), valida + new string(' ', 100_000) })
         {
             Assert.Throws<RispostaNonValida>(() => RispostaCatalogo.Leggi(testo));
         }
+    }
+
+    private static JsonNode Evento(int i) => new JsonObject { ["titolo"] = $"Evento {i}", ["inizio"] = "2027-01-15", ["interaGiornata"] = true, ["citazione"] = "x" };
+
+    [Theory] // SPEC 8.3
+    [InlineData(50, false)]
+    [InlineData(51, true)]
+    public void Oltre_cinquanta_eventi_si_tengono_i_primi(int quanti, bool incompleta)
+    {
+        var risposta = Risposta();
+        risposta["eventi"] = new JsonArray([.. Enumerable.Range(0, quanti).Select(Evento)]);
+        Assert.Equal(Enumerable.Range(0, 50).Select(i => $"Evento {i}"), RispostaCatalogo.Leggi(risposta.ToJsonString()).Eventi.Select(e => e.Titolo));
+        var esito = Valuta(r => r["eventi"] = risposta["eventi"]!.DeepClone());
+        Assert.Equal((incompleta, 8430, 0), (esito.Incompleta, esito.DatiEstratti.ImportoCentesimi, esito.Domande.Count));
+    }
+
+    [Fact] // SPEC 8.3: tagliare un elenco non deve far sparire un dubbio
+    public void Un_elenco_tagliato_non_rende_certo_nulla()
+    {
+        var troppi = Enumerable.Range(0, 50).Select(i => $"altro{i}").Append("inesistente").ToArray();
+        var persone = Valuta(r => r["personeIds"] = new JsonArray([.. troppi.Select(p => (JsonNode)p)]), richiesta: Richiesta(altri: 50));
+        Assert.Equal((true, 0), (persone.Incompleta, persone.PersoneIds.Count));
+        Assert.Contains(persone.Domande, d => d.Campo == "personeIds");
+        var conAree = Richiesta() with { Aree = [new("area-bollette", "Bollette"), .. troppi[..50].Select(a => new AreaNota(a, a))] };
+        var aree = Valuta(r => r["areeIds"] = new JsonArray([.. troppi.Select(p => (JsonNode)p)]), richiesta: conAree);
+        Assert.True(aree.Incompleta);
+        Assert.Contains(aree.Domande, d => d.Campo == "areeIds");
+
+        var dubbi = Valuta(r => r["dubbi"] = new JsonArray([.. Enumerable.Range(0, 50).Select(_ => Dubbio("personeIds", Giulia)), Dubbio("importoCentesimi", "8430")]));
+        Assert.True(dubbi.Incompleta);
+        Assert.Null(dubbi.DatiEstratti.ImportoCentesimi);
+        Assert.Contains(dubbi.Domande, d => d.Campo == "importoCentesimi");
+        Assert.True(Valuta(r => r["dubbi"] = new JsonArray(Dubbio("importoCentesimi", [.. Enumerable.Range(0, 51).Select(i => $"{i}")]))).Incompleta);
+
+        // Un modello che si ripete non ha perso niente.
+        var ripetuta = Valuta(r => r["personeIds"] = new JsonArray([.. Enumerable.Repeat(Giulia, 60).Select(p => (JsonNode)p)]));
+        Assert.Equal((false, Giulia), (ripetuta.Incompleta, Assert.Single(ripetuta.PersoneIds)));
     }
 
     [Fact]

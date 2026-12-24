@@ -8,12 +8,25 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** SPEC 11: la chiave non esce da Android Keystore. Le chiamate sono bloccanti. */
-internal class Cifrario(private val alias: String) {
-    /** Se il telefono è guasto fallisce. */
-    fun cifra(testo: String): ByteArray = try {
+/** Le chiamate sono bloccanti e, se il telefono è guasto, falliscono. */
+interface Cifra {
+    fun cifra(testo: String): ByteArray
+    fun decifra(dati: ByteArray): String
+}
+
+/** Per le voci di [Caricamenti]: cambiare chiave farebbe perdere quelle già scritte. */
+fun cifraCaricamenti(): Cifra = Cifrario("foresta.caricamenti", sostituibile = false)
+
+/**
+ * SPEC 11: la chiave non esce da Android Keystore.
+ *
+ * @param sostituibile falso se con la chiave si perderebbero altri dati già cifrati.
+ */
+internal class Cifrario(private val alias: String, private val sostituibile: Boolean = true) : Cifra {
+    override fun cifra(testo: String): ByteArray = try {
         prova(testo)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        if (!sostituibile) throw e
         // Una chiave guasta non deve impedire anche le scritture future: se ne crea un'altra.
         eliminaChiave()
         prova(testo)
@@ -26,7 +39,7 @@ internal class Cifrario(private val alias: String) {
     }
 
     /** Un guasto passeggero del Keystore non fa perdere nulla: si riprova. Fallisce al secondo. */
-    fun decifra(dati: ByteArray): String = try {
+    override fun decifra(dati: ByteArray): String = try {
         leggi(dati)
     } catch (_: Exception) { // Il tipo cambia da un telefono all'altro: ProviderException, KeyStoreException…
         Thread.sleep(PAUSA)

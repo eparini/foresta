@@ -23,7 +23,9 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ActivityScenario
+import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.work.Configuration
+import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -37,6 +39,7 @@ import app.foresta.dati.FileInCarico
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.StatoCaricamento
 import app.foresta.dati.StatoCoda
+import app.foresta.dati.nuovoUlid
 import app.foresta.famiglia.caricamento.AvvisoCoda
 import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.caricamento.CondividiModello
@@ -45,6 +48,7 @@ import app.foresta.famiglia.caricamento.LAVORO_CARICAMENTI
 import app.foresta.famiglia.caricamento.LavoroCaricamenti
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.RiprovaCaricamenti
+import app.foresta.famiglia.caricamento.aggiungiDa
 import app.foresta.famiglia.caricamento.avvisoDi
 import app.foresta.famiglia.caricamento.ricevuto
 import app.foresta.famiglia.caricamento.sorgente
@@ -52,9 +56,14 @@ import app.foresta.famiglia.nucleo.AggiungiModello
 import java.io.File
 import java.io.IOException
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -63,6 +72,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -83,12 +93,17 @@ class AppDiProva : Application(), ConDipendenze {
         super.onCreate()
         dipendenze = nuove()
     }
+    val cifra = CifraFinta()
     lateinit var scanner: ScannerFinto
     var orologio: Clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
     private fun nuove(): Dipendenze {
         scanner = ScannerFinto(this) { orologio }
-        return Dipendenze(finto.foresta(deposito), GoogleFinto(), BozzeFinte(), this, scanner = scanner, orologioLocale = { orologio })
+        val foresta = finto.foresta(deposito)
+        return Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio })
     }
+    /** Quella che vede il telefono. */
+    @Volatile
+    var rete = false
 
     fun ferma() {
         val lavoro = dipendenze.operazioni.ambito.coroutineContext.job.apply { cancel() }
@@ -110,6 +125,7 @@ class AltraApp : ContentProvider() {
     override fun onCreate() = true
     override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = when (uri.lastPathSegment) {
         "ostile" -> throw IllegalStateException("inventato")
+        "muta" -> null.also { muta.await() }
         else -> MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(nomi[uri.lastPathSegment] ?: uri.lastPathSegment)) }
     }
     override fun getType(uri: Uri) = tipi[uri.lastPathSegment]
@@ -127,6 +143,8 @@ class AltraApp : ContentProvider() {
         val file = mutableMapOf<String, String>()
         val nomi = mutableMapOf<String, String>()
         val tipi = mutableMapOf<String, String>()
+        @Volatile
+        var muta = CountDownLatch(0)
         fun indirizzo(id: String): Uri = Uri.parse("content://$DOVE/$id")
     }
 }
@@ -214,10 +232,35 @@ class CondividiTest {
 
     /** Torna la rete: WorkManager di prova non la guarda da solo. */
     private fun reteCeLavora() {
+        app.rete = true
         val lavori = WorkManager.getInstance(app)
         fun pronto() = lavori.getWorkInfosForUniqueWork(LAVORO_CARICAMENTI).get().singleOrNull { it.state == WorkInfo.State.ENQUEUED }
         finche("lavoro in attesa") { pronto() != null }
         WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(pronto()!!.id)
+    }
+
+    /** Il lavoro di WorkManager, con noi al posto di Android quando chiede il primo piano. */
+    private fun lavora(primoPiano: (ForegroundInfo) -> Unit) = app.dipendenze.operazioni.ambito.async(Dispatchers.Default) {
+        TestListenableWorkerBuilder<LavoroCaricamenti>(app).setWorkerFactory(FabbricaLavori { app.dipendenze })
+            .setForegroundUpdater { _, _, info ->
+                CallbackToFutureAdapter.getFuture { esito ->
+                    try {
+                        primoPiano(info)
+                        esito.set(null)
+                    } catch (e: IllegalStateException) {
+                        esito.setException(e)
+                    }
+                    "primo piano"
+                }
+            }.build().doWork()
+    }
+
+    private fun identificativi() = app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.id }
+    private fun aggiungiEChiudi(vararg id: String) {
+        condividi(invio(*id))
+        tocca("Aggiungi ${id.size} file")
+        aspetta("Puoi chiudere")
+        chiudiPannello()
     }
 
     private fun coda() = runBlocking { app.dipendenze.caricamenti.file.first() }
@@ -400,6 +443,21 @@ class CondividiTest {
         assertEquals(MainActivity::class.java.name, shadowOf(app).nextStartedActivity.component!!.className)
     }
 
+    /** Se si ricreasse, la risposta di uno sblocco in corso arriverebbe a un pannello che non c'è più. */
+    @Test
+    fun `F-ACQ-10 girare il telefono non ricrea il pannello`() {
+        val giro = Robolectric.buildActivity(CondividiActivity::class.java, invio("Ricetta.jpg")).setup()
+        val prima = giro.get()
+        giro.configurationChange(android.content.res.Configuration(app.resources.configuration).apply {
+            orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = 914
+            screenHeightDp = 411
+            smallestScreenWidthDp = 410
+        })
+        assertSame(prima, giro.get())
+        giro.pause().stop().destroy()
+    }
+
     @Test
     fun `F-ACQ-01 un testo condiviso diventa una nota`() {
         condividi(Intent(app, CondividiActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Riunione giovedì"))
@@ -506,11 +564,11 @@ class CondividiTest {
     fun `il nome non esce dalla cartella e il guasto dell'altra app non passa`() {
         AltraApp.nomi["a"] = "../../shared_prefs/sessione.xml"
         AltraApp.nomi["b"] = "x".repeat(100_000) + ".pdf"
-        val a = app.sorgente(AltraApp.indirizzo("a"), null).nome
+        val a = runBlocking { app.sorgente(AltraApp.indirizzo("a"), null) }.nome
         assertFalse(a, '/' in a || a.startsWith("."))
-        val b = app.sorgente(AltraApp.indirizzo("b"), null).nome
+        val b = runBlocking { app.sorgente(AltraApp.indirizzo("b"), null) }.nome
         assertTrue(b, b.length <= 255 && b.endsWith(".pdf"))
-        val ostile = app.sorgente(AltraApp.indirizzo("ostile"), "image/png")
+        val ostile = runBlocking { app.sorgente(AltraApp.indirizzo("ostile"), "image/png") }
         assertEquals("image/png", ostile.mime)
         assertTrue(runCatching { ostile.apri() }.exceptionOrNull() is IOException)
     }
@@ -549,6 +607,147 @@ class CondividiTest {
         finto.offline = false
         assertEquals(ListenableWorker.Result.success(), esegui())
         assertEquals(1, finto.caricamenti.accettati.size)
+    }
+
+    @Test
+    fun `F-ACQ-15 se la conferma non si scrive il pannello lo dice e resta`() {
+        condividi(invio("Ricetta.jpg"))
+        aspetta("Aggiungi 1 file")
+        val intralcio = File(app.noBackupFilesDir, "caricamenti/${coda().single().lottoId}.confermato.nuova").apply { mkdirs() }
+        tocca("Aggiungi 1 file")
+        aspetta("Non riesco a salvare il file sul telefono")
+        compose.fotografa("B-CondividiNonScritto")
+        assertFalse(chiuso())
+        assertEquals(StatoCaricamento.PREPARATO, coda().single().stato)
+        intralcio.delete()
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        assertEquals(StatoCaricamento.IN_ATTESA, coda().single().stato)
+    }
+
+    @Test
+    fun `F-ACQ-02 F-ACQ-15 un file scelto che non si riesce a confermare si dice, e non resta a meta`() {
+        val lotto = nuovoUlid()
+        File(app.noBackupFilesDir, "caricamenti/$lotto.confermato.nuova").mkdirs()
+        val coda = app.dipendenze.caricamenti
+        val no = runBlocking { coda.aggiungiDa(app, app.dipendenze.foresta.turno, lotto, Origine.file, AltraApp.indirizzo("Ricetta.jpg")) }
+        assertEquals("Ricetta.jpg" to R.string.rifiutato_spazio, no?.nome to no?.motivo)
+        assertEquals(0, coda().size)
+        assertEquals(emptyList<File>(), copie())
+    }
+
+    @Test
+    fun `F-ACQ-01 il testo che accompagna un file non si prende, e si dice`() {
+        condividi(invio("Ricetta.jpg").putExtra(Intent.EXTRA_TEXT, "Testo inventato"))
+        aspetta("Aggiungo solo i file")
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        assertFalse(coda().any { it.nota })
+        pannello!!.close()
+        condividi(invio("Circolare gita.pdf"))
+        aspetta("Aggiungi 1 file")
+        assertEquals(0, quanti(hasText("Aggiungo solo i file", substring = true)))
+    }
+
+    @Test
+    fun `F-ACQ-15 un'app che non dice il nome non si aspetta per sempre`() {
+        AltraApp.muta = CountDownLatch(1)
+        try {
+            val senzaNome = runBlocking { app.sorgente(AltraApp.indirizzo("muta"), "image/png", Duration.ofMillis(20)) }
+            assertEquals("image/png", senzaNome.mime)
+            condividi(invio("muta"))
+            tocca("Annulla")
+            finche("chiusura") { chiuso() }
+            assertEquals(0, coda().size)
+        } finally {
+            AltraApp.muta.countDown()
+        }
+    }
+
+    @Test
+    fun `F-ACQ-08 F-ACQ-13 il primo piano si chiede quando il pannello si chiude, e di nuovo quando l'app torna davanti`() {
+        finto.modifiche = CountDownLatch(1)
+        condividi(invio("Ricetta.jpg"))
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        val chieste = AtomicInteger()
+        val avute = AtomicInteger()
+        val lavoro = lavora {
+            assertEquals(Notifiche.AVANZAMENTO, it.notificationId)
+            if (chieste.incrementAndGet() == 1) throw IllegalStateException("Android non vuole")
+            avute.incrementAndGet()
+        }
+        finche("invio") { finto.inAttesa == 1 }
+        assertEquals("con il pannello davanti non serve", 0, chieste.get())
+        chiudiPannello()
+        finche("chiesto") { chieste.get() == 1 }
+        app.dipendenze.notifiche.appDavanti()
+        finche("ottenuto") { avute.get() == 1 }
+        finto.modifiche.countDown()
+        finche("finito") { lavoro.isCompleted }
+        assertEquals(1, finto.caricamenti.accettati.size)
+    }
+
+    @Test
+    fun `F-ACQ-11 con il pannello in sottofondo non si chiude da solo`() {
+        condividi(invio("Ricetta.jpg"))
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        reteCeLavora()
+        aspetta("Aggiunto 1 file")
+        pannello!!.moveToState(Lifecycle.State.STARTED)
+        compose.mainClock.advanceTimeBy(10_000)
+        shadowOf(app.mainLooper).idleFor(10, TimeUnit.SECONDS)
+        assertFalse(chiuso())
+        pannello!!.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(3_100)
+        shadowOf(app.mainLooper).idleFor(3_100, TimeUnit.MILLISECONDS)
+        finche("chiusura") { chiuso() }
+    }
+
+    @Test
+    fun `F-ACQ-13 senza il permesso delle notifiche si carica lo stesso, e si chiede una volta sola`() {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        fun chiesti(): List<String> {
+            var chiesti = emptyList<String>()
+            pannello!!.onActivity { chiesti = shadowOf(it).lastRequestedPermission?.requestedPermissions.orEmpty().toList() }
+            return chiesti
+        }
+        condividi(invio("Ricetta.jpg"))
+        aspetta("Aggiungi 1 file")
+        assertEquals(emptyList<String>(), chiesti())
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), chiesti())
+        chiudiPannello()
+        condividi(invio("Circolare gita.pdf"))
+        tocca("Aggiungi 1 file")
+        aspetta("Puoi chiudere")
+        assertEquals(emptyList<String>(), chiesti())
+        chiudiPannello()
+        reteCeLavora()
+        finche("arrivati") { finto.caricamenti.accettati.size == 2 && copie().isEmpty() }
+        assertEquals(emptyList<String>(), titoli())
+    }
+
+    /** Con il servizio vero lo prova `PrimoPianoTest`, sul telefono. */
+    @Test
+    fun `F-ACQ-13 l'avviso di quando e fermo e l'avanzamento non stanno insieme`() {
+        aggiungiEChiudi("Ricetta.jpg")
+        finche("fermo") { identificativi() == listOf(Notifiche.FERMO) }
+        finto.modifiche = CountDownLatch(1)
+        app.rete = true
+        val lavoro = lavora { }
+        finche("riparte") { identificativi() == listOf(Notifiche.AVANZAMENTO) }
+        finto.offline = true
+        app.rete = false
+        finto.modifiche.countDown()
+        finche("si ferma") { lavoro.isCompleted && identificativi() == listOf(Notifiche.FERMO) }
+        assertEquals(listOf("In attesa della rete"), titoli())
+        finto.offline = false
+        app.rete = true
+        val ultimo = lavora { }
+        finche("coda vuota") { ultimo.isCompleted && identificativi().isEmpty() }
     }
 
     @Test

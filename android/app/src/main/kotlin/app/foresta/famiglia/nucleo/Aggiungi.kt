@@ -77,8 +77,8 @@ import app.foresta.famiglia.caricamento.Rifiutato
 import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.caricamento.accettabili
+import app.foresta.famiglia.caricamento.aggiungiDa
 import app.foresta.famiglia.caricamento.chiediNotifiche
-import app.foresta.famiglia.caricamento.copiaDa
 import app.foresta.famiglia.caricamento.rifiutato
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
@@ -145,10 +145,9 @@ class AggiungiModello(
             var restano = file.size
             try {
                 file.forEach { indirizzo ->
-                    val no = copiaDa(dipendenze.contesto, mio, lottoId, Origine.file, indirizzo, null)
+                    val no = aggiungiDa(dipendenze.contesto, mio, lottoId, Origine.file, indirizzo)
                     restano--
                     _stato.update { it.copy(copio = it.copio - 1, rifiutati = it.rifiutati + listOfNotNull(no)) }
-                    if (no == null) conferma(mio, lottoId)
                 }
             } finally {
                 _stato.update { it.copy(copio = it.copio - restano) }
@@ -230,9 +229,8 @@ class AggiungiModello(
             var ferma: ScansioneFerma? = null
             try {
                 val suo = turnoDi(mio, utente) ?: return@launch
-                val lottoId = nuovoUlid()
-                val esito = coda.copia(suo, lottoId, Origine.scanner, Sorgente(nome, "application/pdf", pdf) { pdf.inputStream() })
-                if (esito is EsitoCopia.Riuscita) coda.conferma(suo, lottoId)
+                // Un passo solo: o è in coda, o il PDF è ancora qui, anche se Android chiude l'app a metà.
+                val esito = coda.aggiungi(suo, nuovoUlid(), Origine.scanner, Sorgente(nome, "application/pdf", pdf) { pdf.inputStream() })
                 if (esito == EsitoCopia.SenzaSpazio && utente != null) {
                     ferma = ScansioneFerma(pdf, nome, suo, utente)
                 } else {
