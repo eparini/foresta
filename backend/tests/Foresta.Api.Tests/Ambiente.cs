@@ -5,10 +5,14 @@ using System.Text.Json.Nodes;
 using Foresta.Api.Tests;
 using Foresta.Application;
 using Foresta.Infrastructure;
+using Foresta.Infrastructure.Ai;
 using Foresta.Infrastructure.Cosmos;
+using Foresta.Worker;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 [assembly: AssemblyFixture(typeof(Ambiente))]
@@ -30,7 +34,10 @@ public sealed class OrologioFinto : TimeProvider
 /// </summary>
 public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    /// <summary>Le prove del job, che lavora su tutti i nuclei, ne usano uno a parte.</summary>
+    /// <summary>
+    /// Nome di database, contenitore dei file e coda: mai quelli predefiniti, usati da chi sviluppa. Le
+    /// prove del job e del worker, che lavorano su tutti i nuclei, ne usano uno a parte.
+    /// </summary>
     public string Database { get; init; } = "foresta-prove";
     private static readonly bool Emulatori = Environment.GetEnvironmentVariable("FORESTA_EMULATORI") == "1";
 
@@ -46,6 +53,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cosmos:Endpoint", "http://localhost:18081");
         builder.UseSetting("File:Endpoint", "http://localhost:11000/devstoreaccount1");
         builder.UseSetting("Code:Endpoint", "http://localhost:11001/devstoreaccount1");
+        builder.UseSetting("Cosmos:Database", Database);
+        builder.UseSetting("File:Contenitore", Database);
+        builder.UseSetting("Code:Nome", Database);
         builder.ConfigureTestServices(servizi =>
         {
             servizi.AddSingleton<TimeProvider>(Orologio);
@@ -61,18 +71,21 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                     new DepositoCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database))));
                 servizi.AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
-                    new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>())));
-                servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(
-                    new CodaAzure(s.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>().GetQueueClient(CodaAzure.Nome))));
+                    new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
+                servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
             }
             else
             {
                 var deposito = new DepositoInMemoria();
                 servizi.AddSingleton<IDeposito>(new DepositoFragile(deposito));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
-                servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(null));
+                var coda = new CodaInMemoria(Orologio);
+                servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
+                servizi.AddSingleton<ICodaLavori>(coda);
                 servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
+
+            AggiungiWorker(servizi);
         });
     }
 
@@ -87,13 +100,34 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
                 servizi.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>(),
                 CancellationToken.None,
-                Database);
+                Database, Database, Database);
         }
+    }
+
+    /// <summary>Il worker vero con i fornitori simulati. Non parte da solo: lo muovono le prove.</summary>
+    private static void AggiungiWorker(IServiceCollection servizi)
+    {
+        var configurazione = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Ai:Fornitore"] = "simulato",
+            ["Cosmos:Endpoint"] = "http://localhost",
+            ["File:Endpoint"] = "http://localhost",
+            ["Code:Endpoint"] = "http://localhost",
+        }).Build();
+        servizi.AggiungiAi(configurazione, "Development").AggiungiElaborazione(configurazione);
+        servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
+        servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
+
+        T Simulato<T>() => (T)servizi.Last(s => s.ServiceType == typeof(T)).ImplementationInstance!;
     }
 
     internal DepositoFragile Deposito => (DepositoFragile)Services.GetRequiredService<IDeposito>();
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
+
+    internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
+
+    internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
 
     internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
 

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Cosmos;
+using Microsoft.Extensions.AI;
 
 namespace Foresta.Api.Tests;
 
@@ -121,7 +122,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
 
     public Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
         DiTutti<Contenuto>(
-            c => c is { EliminatoIl: null, Stato: StatoContenuto.InElaborazione, Elaborazione.Passo: PassoElaborazione.InCoda }
+            c => c is { EliminatoIl: null, Stato: StatoContenuto.InElaborazione }
                 && c.AggiornatoIl <= istante && !(c.Elaborazione.RinviataAl > adesso),
             c => c.FamigliaId);
 
@@ -313,5 +314,121 @@ internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
         }
 
         accodati.Enqueue(lavoro);
+    }
+}
+
+/// <summary>Come Azure Storage Queue: chi riceve ha il messaggio per un po', poi torna visibile.</summary>
+internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaLavori
+{
+    private readonly List<(MessaggioLavoro Messaggio, DateTimeOffset Visibile)> messaggi = [];
+
+    public ConcurrentQueue<MessaggioLavoro> Errori { get; } = [];
+
+    public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla)
+    {
+        lock (messaggi)
+        {
+            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, JsonSerializer.Serialize(lavoro), lavoro), orologio.GetUtcNow()));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<MessaggioLavoro?> Ricevi(TimeSpan nascosto, CancellationToken annulla)
+    {
+        lock (messaggi)
+        {
+            var indice = messaggi.FindIndex(m => m.Visibile <= orologio.GetUtcNow());
+            if (indice < 0)
+            {
+                return Task.FromResult<MessaggioLavoro?>(null);
+            }
+
+            var ricevuto = messaggi[indice].Messaggio;
+            ricevuto = ricevuto with { Ricevuta = Guid.NewGuid().ToString(), Consegne = ricevuto.Consegne + 1 };
+            messaggi.RemoveAt(indice);
+            messaggi.Add((ricevuto, orologio.GetUtcNow() + nascosto));
+            return Task.FromResult<MessaggioLavoro?>(ricevuto);
+        }
+    }
+
+    public Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla)
+    {
+        lock (messaggi)
+        {
+            messaggi.RemoveAll(m => m.Messaggio.Ricevuta == messaggio.Ricevuta);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
+    {
+        lock (messaggi)
+        {
+            if (messaggi.RemoveAll(m => m.Messaggio.Ricevuta == messaggio.Ricevuta) > 0)
+            {
+                messaggi.Add((messaggio, orologio.GetUtcNow() + fra));
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla)
+    {
+        Errori.Enqueue(messaggio);
+        return Elimina(messaggio, annulla);
+    }
+}
+
+/// <summary>Il modello simulato, con la possibilità di cambiarne la risposta e di fare qualcosa mentre "pensa".</summary>
+internal sealed class ModelloFragile(IChatClient vero) : IChatClient
+{
+    private int chiamate;
+
+    public int Chiamate => chiamate;
+
+    public ChatOptions? UltimeOpzioni { get; private set; }
+
+    public string? UltimiDati { get; private set; }
+
+    public Func<Task>? Durante { get; set; }
+
+    /// <summary>Riceve la risposta simulata e restituisce quella da usare.</summary>
+    public Func<string, string>? Cambia { get; set; }
+
+    public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref chiamate);
+        (UltimeOpzioni, UltimiDati) = (options, messages.Last().Text);
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        var risposta = await vero.GetResponseAsync(messages, options, cancellationToken);
+        return Cambia is null ? risposta : new ChatResponse(new ChatMessage(ChatRole.Assistant, Cambia(risposta.Text))) { Usage = risposta.Usage };
+    }
+
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+        // Lo libera chi lo ha creato.
+    }
+}
+
+internal sealed class OcrFragile(IRiconoscimentoTesto vero) : IRiconoscimentoTesto
+{
+    public int Chiamate { get; private set; }
+
+    public Exception? Guasto { get; set; }
+
+    public long Stima(int pagine) => vero.Stima(pagine);
+
+    public Task<TestoRiconosciuto> Riconosci(string mime, Stream file, IReadOnlyList<int>? pagine, CancellationToken annulla)
+    {
+        Chiamate++;
+        return Guasto is null ? vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
     }
 }

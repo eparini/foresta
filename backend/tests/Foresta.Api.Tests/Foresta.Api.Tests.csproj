@@ -5,8 +5,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Foresta.Api/Foresta.Api.csproj" />
+    <ProjectReference Include="../../src/Foresta.Worker/Foresta.Worker.csproj" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
+    <Compile Include="../Comuni/*.cs" LinkBase="Comuni" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 </Project>
