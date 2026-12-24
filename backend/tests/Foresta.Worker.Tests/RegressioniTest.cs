@@ -7,7 +7,7 @@ namespace Foresta.Worker.Tests;
 /// <summary>SPEC 8.3 su testi inventati in cui numeri, date e valute si leggono male. Un valore falso confermato è un difetto grave, una domanda no.</summary>
 public class RegressioniTest
 {
-    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null)
+    private static Catalogazione Valuta(string testo, string citazione, long importo, string? scadenza, string? documento = null, Categoria categoria = Categoria.Documento)
     {
         var risposta = new JsonObject
         {
@@ -33,7 +33,7 @@ public class RegressioniTest
             ["dubbi"] = new JsonArray(),
         };
         var richiesta = new RichiestaCatalogo(
-            Categoria.Documento, "f.pdf", new DateTimeOffset(2026, 12, 23, 21, 10, 0, TimeSpan.Zero), [], [new("area-casa", "Casa")], [new PaginaTesto(1, testo)], false);
+            categoria, "f.pdf", new DateTimeOffset(2026, 12, 23, 21, 10, 0, TimeSpan.Zero), [], [new("area-casa", "Casa")], [new PaginaTesto(1, testo)], false);
         return Valutazione.Valuta(RispostaCatalogo.Leggi(risposta.ToJsonString()), richiesta, new TestoCercabile(testo, Roma.Giorno(richiesta.DataRiferimento)), "P");
     }
 
@@ -161,6 +161,13 @@ public class RegressioniTest
         { "Quota 25 euro e il resto\ncinquanta centesimi", 2500 },
         { "Quota 12 euro\ne cinquanta", 1200 },
         { "Quota 12 euro (cinquanta)", 1200 },
+        { "€ 84,30\na credito", 8430 },
+        { "(migliaia di euro)\nTotale € 84,30", 8430 },
+        { "Quota € 25\ne cinquanta", 2500 },
+        { "€ 25\nottantamila", 2500 },
+        { "Totale € cento 84,30", 8430 },
+        { "Sconto del 10 € 84,30", 8430 },
+        { "84,30 € l'uno", 8430 },
     };
 
     [Theory]
@@ -211,6 +218,18 @@ public class RegressioniTest
         { "Fattura del 3/11/24 entro il 15 gennaio", "2027-01-15" },
         { "scadenza lunedì 15/01/2027", "2027-01-15" },
         { "scadenza 15 gennaio 2027 (gio)", "2027-01-15" },
+        { "Lunedì 14 dicembre\nentro giovedì", "2026-12-17" },
+        { "Milano, 10 dicembre\nentro domani", "2026-12-11" },
+        { "entro dopo domani", "2026-12-25" },
+        { "Periodo 11/24, entro il 15 gennaio", "2025-01-15" },
+        { "entro mercoledì 15 gennaio", "2025-01-15" },
+        { "entro giovedì ventuno gennaio", "2027-01-21" },
+        { "scadenza il quindici gennaio 2027", "2027-01-15" },
+        { "Scadenza martedì 15/01/2027", "2027-01-15" },
+        { "Scadenza 15/01/2027 (martedì)", "2027-01-15" },
+        { "Scadenza 32 15/01/2027", "2027-01-15" },
+        { "Scadenza 1 15/01/2027", "2027-01-15" },
+        { "Scadenza 15/01/27/B", "2027-01-15" },
     };
 
     [Theory]
@@ -219,25 +238,91 @@ public class RegressioniTest
     {
         var esito = Valuta($"Quota € 84,30\n{testo}", $"€ 84,30 … {testo}", 8430, scadenza);
         Assert.Null(esito.DatiEstratti.Scadenza);
-        Assert.Contains(esito.Domande, d => d.Campo == "scadenza");
+        var domanda = Assert.Single(esito.Domande, d => d.Campo == "scadenza");
+        Assert.Equal("Qual è la scadenza?", domanda.Domanda);
+        Assert.True(string.CompareOrdinal(scadenza, "2025-12-23") < 0 || Proposte(esito, "scadenza")[0] == scadenza);
     }
 
-    /// <summary>In un file la data senza anno o relativa si chiede sempre, anche quando il modello la conta bene e il testo la conferma.</summary>
-    [Fact]
-    public void Nessuna_data_senza_anno_o_relativa_si_conferma()
+    /// <summary>Note e scadenza letta dal modello, giusta o sbagliata: una data dedotta si scarta comunque.</summary>
+    public static TheoryData<string, string> Note => new()
+    {
+        { "Cena giovedì grasso", "2026-12-24" },
+        { "Pranzo venerdì santo", "2026-12-25" },
+        { "Recita domenica delle Palme", "2026-12-27" },
+        { "Festa martedì grasso", "2026-12-29" },
+        { "Quota entro giovedì ventuno", "2026-12-24" },
+        { "Quota entro giovedì ventuno gennaio", "2026-12-24" },
+        { "Primo giovedì di scuola", "2026-12-24" },
+        { "Riunione il secondo giovedì di gennaio", "2026-12-24" },
+        { "Quota entro giovedì", "2026-12-24" },
+        { "Quota entro domani", "2026-12-24" },
+        { "Entro dopo domani", "2026-12-24" },
+        { "Entro giovedì a otto", "2026-12-24" },
+        { "Entro giovedì prossimo", "2026-12-24" },
+        { "Ieri Ada: entro domani", "2026-12-24" },
+        { "Entro il 15 gennaio", "2027-01-15" },
+        { "Entro mercoledì 15 gennaio", "2027-01-15" },
+        { "Entro il 15 dicembre", "2027-12-15" },
+        { "Entro il 15 gennaio duemilaventiquattro", "2027-01-15" },
+        { "Entro il 15 gennaio del 24", "2027-01-15" },
+        { "Entro il 15 gennaio 24", "2027-01-15" },
+        { "[10/12/2026, 08:15] Ada: entro domani", "2026-12-11" },
+        { "[10/12/2026, 08:15] Ada: entro domani", "2026-12-24" },
+        { "10/12 08:15 Ada: entro domani", "2026-12-24" },
+        { "[08:15, 10/12/2026] Ada: entro domani", "2026-12-24" },
+        { "12/10/26, 8:15 AM - Ada: entro domani", "2026-10-13" },
+        { "Il 10 Ada scrive: entro domani", "2026-12-24" },
+        { "Giovedì sera cena, conferma entro domani", "2026-12-24" },
+        { "Lun 14: quota entro giovedì", "2026-12-24" },
+        { "lun. quota entro giovedì", "2026-12-24" },
+        { "Entro domani, anzi sabato", "2026-12-24" },
+        { "Da pagare entro fine gennaio, promemoria domani", "2026-12-24" },
+        { "Se oggi è martedì", "2026-12-29" },
+        { "Entro la mezzanotte di oggi", "2026-12-23" },
+        { "Sabato e domenica chiuso", "2026-12-26" },
+        { "Riunione avvenuta giovedì", "2026-12-24" },
+        { "Giovedì era chiuso: quota", "2026-12-24" },
+        { "Giovedì ho pagato", "2026-12-24" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Note))]
+    public void Una_data_dedotta_in_una_nota_si_scarta(string testo, string scadenza) =>
+        Assert.Null(Valuta($"{testo}, 25 euro", $"{testo}, 25 euro", 2500, scadenza, null, Categoria.Nota).DatiEstratti.Scadenza);
+
+    [Theory] // Limiti noti: il valore è scritto così, ma è il senso della frase a essere un altro
+    [InlineData("Hai speso 84,30 euro\nin meno", 8430, null)]
+    [InlineData("valori in €/1000\nTotale € 84,30", 8430, null)]
+    [InlineData("Totale € 84,30 per il 50%", 8430, null)]
+    [InlineData("€ 1.284\nal litro", 128400, null)]
+    [InlineData("Quota € 84,30\nnato il 15/01/2027", 8430, "2027-01-15")]
+    [InlineData("Quota € 84,30\nart. 15.01.27", 8430, "2027-01-15")]
+    public void Il_senso_della_frase_non_si_controlla(string testo, long importo, string? scadenza)
+    {
+        var esito = Valuta(testo, testo, importo, scadenza);
+        Assert.Empty(esito.Domande);
+        Assert.Equal((importo, scadenza), (esito.DatiEstratti.ImportoCentesimi, esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd")));
+    }
+
+    /// <summary>Una data senza anno o relativa non si conferma mai, anche quando il modello la conta bene. In un file si chiede, e la prima proposta è la sua.</summary>
+    [Theory]
+    [InlineData(Categoria.Documento)]
+    [InlineData(Categoria.Nota)]
+    public void Nessuna_data_senza_anno_o_relativa_si_conferma(Categoria categoria)
     {
         string[] date = ["il 15 gennaio", "il 15 gen", "il 15/01", "il 15/1", "il 1° marzo", "il 24 dicembre", "il 24/12", "oggi", "stasera", "domani", "dopodomani", "giovedì", "venerdì", "venerdì 15 gennaio"];
         string[] contorni = ["{0}", "Scadenza 2026/2027\n{0}", "Emessa il 10/12/2026\n{0}", "[23/12/2026, 08:15] Ada: {0}", "{0}\nDicembre 2026", "Anno 2027\n{0}", "Giovedì 24 dicembre 2026\n{0}"];
         var riferimento = new DateOnly(2026, 12, 23);
         foreach (var testo in from d in date from c in contorni select string.Format(null, c, $"€ 84,30 entro {d}"))
         {
-            for (var giorno = -380; giorno <= 440; giorno++)
+            for (var giorno = -365; giorno <= 440; giorno++)
             {
-                var data = riferimento.AddDays(giorno);
+                var data = $"{riferimento.AddDays(giorno):yyyy-MM-dd}";
 
                 // Le date scritte intere sono altre, e la citazione non le comprende.
-                var esito = Valuta(testo, testo[testo.IndexOf("€ 84,30", StringComparison.Ordinal)..].Split('\n')[0], 8430, data.ToString("yyyy-MM-dd"));
-                Assert.True(esito.DatiEstratti.Scadenza is null && esito.Domande.Any(d => d.Campo == "scadenza"), $"{data:O} in «{testo}»");
+                var esito = Valuta(testo, testo[testo.IndexOf("€ 84,30", StringComparison.Ordinal)..].Split('\n')[0], 8430, data, null, categoria);
+                Assert.True(esito.DatiEstratti.Scadenza is null, $"{data} in «{testo}»");
+                Assert.True(Proposte(esito, "scadenza")[0] == data, $"{data} non è la prima in «{testo}»");
             }
         }
     }

@@ -115,15 +115,16 @@ public class ValutazioneTest
     }
 
     [Theory]
-    [InlineData("2027-01-16", "La scadenza è il 15 gennaio 2027?")] // non è nel testo
-    [InlineData("2027-02-30", "La scadenza è il 15 gennaio 2027?")] // non esiste
-    [InlineData("15/01/2027", "La scadenza è il 15 gennaio 2027?")] // non è nel formato giusto
-    [InlineData("2026-12-10", "La scadenza è il 10 dicembre 2026 o il 15 gennaio 2027?")] // è nel testo, non nella citazione
-    public void Una_scadenza_che_non_torna_si_chiede(string scadenza, string domanda)
+    [InlineData("2027-01-16", "2027-01-16 2027-01-15")] // non è nel testo
+    [InlineData("2027-02-30", "2027-01-15")] // non esiste
+    [InlineData("15/01/2027", "2027-01-15")] // non è nel formato giusto
+    [InlineData("2026-12-10", "2026-12-10 2027-01-15")] // è nel testo, non nella citazione
+    public void Una_scadenza_che_non_torna_si_chiede(string scadenza, string proposte)
     {
         var esito = Valuta(r => r["pagamento"]!["scadenza"] = scadenza);
         Assert.Equal((8430, null), (esito.DatiEstratti.ImportoCentesimi, esito.DatiEstratti.Scadenza));
-        Assert.Equal(domanda, Unica(esito, "scadenza").Domanda);
+        Assert.Equal("Qual è la scadenza?", Unica(esito, "scadenza").Domanda);
+        Assert.Equal($"{proposte} ", string.Join(' ', Unica(esito, "scadenza").Opzioni.Select(o => string.Concat(o.Valori))));
     }
 
     [Fact]
@@ -135,7 +136,7 @@ public class ValutazioneTest
             r["pagamento"]!["citazione"] = "Totale da pagare 84,30 euro … Vecchia scadenza 01/03/2024";
         });
         Assert.Null(esito.DatiEstratti.Scadenza);
-        Assert.Equal("La scadenza è il 1 marzo 2024?", Unica(esito, "scadenza").Domanda);
+        Assert.Equal("Qual è la scadenza?", Unica(esito, "scadenza").Domanda);
     }
 
     [Fact]
@@ -158,7 +159,7 @@ public class ValutazioneTest
 
         // Senza anno non si sa quale sia.
         Assert.Null(Valuta(r => r["dataDocumento"] = "2027-01-15", "Totale da pagare 84,30 euro\nScadenza 15 gennaio").DataDocumento);
-        Assert.Equal("La data del documento è il 10 dicembre 2026?", Unica(Valuta(r => r["dubbi"] = new JsonArray(Dubbio("dataDocumento"))), "dataDocumento").Domanda);
+        Assert.Equal("Qual è la data del documento?", Unica(Valuta(r => r["dubbi"] = new JsonArray(Dubbio("dataDocumento"))), "dataDocumento").Domanda);
     }
 
     [Fact]
@@ -169,14 +170,15 @@ public class ValutazioneTest
         Assert.Equal(new DateOnly(2036, 6, 30), esito.DatiEstratti.Scadenza);
     }
 
-    [Theory] // SPEC 8.3: in un file si chiede sempre, e il valore del modello si propone se cade su quel giorno
+    [Theory] // SPEC 8.3: prima il valore del modello, se è vicino, poi la prossima
     [InlineData("Totale 84,30 euro entro domani", null, "2026-12-24", "2026-12-24")]
     [InlineData("Emessa il 10/12/2026\nTotale 84,30 euro entro domani", "2026-12-10", "2026-12-11", "2026-12-11 2026-12-24")]
+    [InlineData("Milano, 10 dicembre\nTotale 84,30 euro entro domani", null, "2026-12-11", "2026-12-11 2026-12-24")]
     [InlineData("Emessa il 10/12/2024\nTotale 84,30 euro entro il 15 gennaio", "2024-12-10", "2027-01-15", "2027-01-15 2025-01-15")]
-    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2023-01-15", "2023-01-15 2027-01-15")]
-    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2027-01-16", "2027-01-15")]
-    [InlineData("Totale 84,30 euro entro venerdì", null, "2027-01-08", "2027-01-08 2026-12-25")]
-    [InlineData("Totale 84,30 euro entro venerdì", null, "2027-01-07", "2026-12-25")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2025-12-23", "2025-12-23 2027-01-15")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2025-12-22", "2027-01-15")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2029-12-23", "2029-12-23 2027-01-15")]
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", null, "2029-12-24", "2027-01-15")]
     public void Una_data_senza_anno_o_relativa_si_chiede(string testo, string? documento, string scadenza, string proposte)
     {
         var esito = Valuta(r =>
@@ -225,7 +227,7 @@ public class ValutazioneTest
     {
         var esito = Valuta(r => r["dubbi"] = new JsonArray(
             Dubbio("importoCentesimi", "1200", "99999", "12 euro"), Dubbio("scadenza", "2024-03-01", "2030-01-01"), Dubbio("titolo", "x")));
-        Assert.Equal(["L'importo è 84,30 € o 12,00 €?", "La scadenza è il 15 gennaio 2027 o il 1 marzo 2024?"], esito.Domande.Select(d => d.Domanda));
+        Assert.Equal(["L'importo è 84,30 € o 12,00 €?", "Qual è la scadenza?"], esito.Domande.Select(d => d.Domanda));
         Assert.Equal((null, null), (esito.DatiEstratti.ImportoCentesimi, esito.DatiEstratti.Scadenza));
         Unica(Valuta(r => (r["pagamento"], r["dubbi"]) = (null, new JsonArray(Dubbio("scadenza")))), "scadenza");
     }
@@ -247,20 +249,20 @@ public class ValutazioneTest
         Assert.Null(esito.Riassunto);
     }
 
-    [Theory] // SPEC 8.3: "domani" si conta dalla data del messaggio, altrimenti da dataRiferimento
-    [InlineData("Portare 25 euro entro domani", "2026-12-24")]
-    [InlineData("[10/12/2026, 08:15] Ada: portare 25 euro entro domani", "2026-12-11")]
-    public void In_una_nota_le_date_relative_si_calcolano(string testo, string scadenza)
+    [Theory] // SPEC 8.3: le note non fanno domande, e vale solo una data intera
+    [InlineData("Portare 25 euro entro domani", "2026-12-24", null)]
+    [InlineData("[10/12/2026, 08:15] Ada: portare 25 euro entro domani", "2026-12-11", null)]
+    [InlineData("Portare 25 euro entro il 15/01/2027", "2027-01-15", "2027-01-15")]
+    public void In_una_nota_vale_solo_una_data_intera(string testo, string scadenza, string? accettata)
     {
         var esito = Valuta(r =>
         {
             r["dataDocumento"] = null;
             r["pagamento"]!["importoCentesimi"] = 2500;
             r["pagamento"]!["scadenza"] = scadenza;
-            r["pagamento"]!["citazione"] = "25 euro entro domani";
+            r["pagamento"]!["citazione"] = testo;
         }, testo, Richiesta(Categoria.Nota));
-        Assert.Empty(esito.Domande);
-        Assert.Equal(scadenza, esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd"));
+        Assert.Equal(accettata, esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd"));
     }
 
     [Fact] // F-CAT-05

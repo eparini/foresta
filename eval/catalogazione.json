@@ -304,7 +304,7 @@
         "dataDocumento": null,
         "fornitore": null,
         "importoCentesimi": 2500,
-        "scadenza": "2026-12-24",
+        "scadenza": null,
         "domande": []
       },
       "simulato": true
@@ -323,7 +323,7 @@
         "dataDocumento": null,
         "fornitore": null,
         "importoCentesimi": 1200,
-        "scadenza": "2026-12-17",
+        "scadenza": null,
         "domande": []
       }
     },

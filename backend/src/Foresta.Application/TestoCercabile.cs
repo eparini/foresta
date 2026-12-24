@@ -73,7 +73,7 @@ public sealed partial class TestoCercabile
 
         var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
         senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
-        date = ConProposte();
+        date = [.. date.Concat(dedotte.SelectMany(Proposte)).OrderBy(d => d.Inizio)];
     }
 
     public DateOnly Riferimento { get; }
@@ -433,7 +433,7 @@ public sealed partial class TestoCercabile
         return true;
     }
 
-    /// <summary>Con l'anno di due cifre è certa solo nella forma "15/01/27" e se dopo non ce ne sono altre.</summary>
+    /// <summary>Con l'anno di due cifre è certa solo nella forma "15/01/27" e se dopo non ce ne sono altre. "20" può essere l'inizio di "2027".</summary>
     private void Aggiungi(int inizio, int fine, DateOnly data, bool completa)
     {
         var pulita = PulitoPrima(inizio, AccantoAData, completo: true) && PulitoDopo(fine, AccantoAData, completa)
@@ -441,7 +441,7 @@ public sealed partial class TestoCercabile
             && GiornoAccanto(fine, 1) is var dopo && (dopo < 0 || dopo == (int)data.DayOfWeek);
 
         // "€ 4.8.01" è un importo rovinato.
-        var breve = DataBreve().IsMatch(testo[inizio..fine]) && !testo[inizio..fine].Contains('-')
+        var breve = DataBreve().IsMatch(testo[inizio..fine]) && !testo[inizio..fine].Contains('-') && testo[(fine - 2)..fine] is not ("19" or "20")
             && (EuroPrima(inizio) is var euro && (euro < 0 || NumeroPrimaDi(euro) >= 0)) && (EuroDopo(fine) is var euroDopo && (euroDopo < 0 || NumeroDopo(euroDopo) >= 0));
         date.Add(new DataTrovata(inizio, fine, data, pulita && (completa || breve), Intera: true));
         basi.Add(data);
@@ -489,63 +489,14 @@ public sealed partial class TestoCercabile
     }
 
     /// <summary>
-    /// Una data senza anno o relativa non è mai certa. Si propone contandola dalla data intera scritta prima,
-    /// dal riferimento e dalla prima e ultima data del testo, e con il giorno appena passato.
+    /// Una data senza anno o relativa non è mai certa. Si propone contandola dal riferimento e dalla prima
+    /// e ultima data del testo; il 15 dicembre, letto il 23, può essere anche quello appena passato.
     /// </summary>
-    private List<DataTrovata> ConProposte()
+    private IEnumerable<DataTrovata> Proposte((int Inizio, int Fine, bool Ricorre, Func<DateOnly, DateOnly?> Risolvi) dedotta)
     {
-        var (tutte, copiate) = (new List<DataTrovata>(date.Count), 0);
-        DateOnly[] estremi = basi.Count > 0 ? [basi.Min, basi.Max] : [];
-        foreach (var (inizio, fine, ricorre, risolvi) in dedotte)
-        {
-            for (; copiate < date.Count && date[copiate].Inizio < inizio; copiate++)
-            {
-                tutte.Add(date[copiate]);
-            }
-
-            var precedente = copiate > 0 ? risolvi(date[copiate - 1].Valore) : null;
-            DateOnly?[] proposte = [precedente, risolvi(Riferimento), ricorre ? AppenaPassata(risolvi, Riferimento) : null, .. estremi.Select(risolvi)];
-            tutte.AddRange(proposte.OfType<DateOnly>().Distinct().Select(d => new DataTrovata(inizio, fine, d, Certa: false, Intera: false)));
-        }
-
-        tutte.AddRange(date.Skip(copiate));
-        return tutte;
-    }
-
-    /// <summary>Il 15 dicembre, letto il 23: chi scrive può intendere quello appena passato.</summary>
-    private static DateOnly? AppenaPassata(Func<DateOnly, DateOnly?> risolvi, DateOnly da) =>
-        risolvi(da.AddDays(-GiorniAppenaPassati)) is { } data && data < da ? data : null;
-
-    /// <summary>Un "15 gennaio" di un altro anno, o un altro "giovedì": si può proporre, mai confermare.</summary>
-    public bool Plausibile(DateOnly data) => data <= Riferimento.AddYears(1) && dedotte.Any(d => d.Risolvi(d.Ricorre ? data : data.AddDays(-7)) == data);
-
-    /// <summary>
-    /// Le note non fanno domande: una data senza anno o relativa vale solo se è l'unica cosa del testo che
-    /// parla di giorni, oltre alla data in testa a un solo messaggio copiato, da cui allora si conta.
-    /// </summary>
-    public DateOnly? UnicaDedotta()
-    {
-        var intere = date.Where(d => d.Intera).ToList();
-        if (dedotte is not [var (inizio, fine, ricorre, risolvi)] || intere.Count > 1)
-        {
-            return null;
-        }
-
-        var (da, altro) = (Riferimento, testo[..inizio] + "|" + testo[fine..]);
-        if (intere is [var intestazione])
-        {
-            var riga = InizioRiga(intestazione.Inizio);
-            if (intestazione.Fine > inizio || intestazione.Valore > Riferimento
-                || !PrimaDellaData().IsMatch(testo[riga..intestazione.Inizio])
-                || !OraDopoLaData().IsMatch(testo[intestazione.Fine..Math.Min(testo.Length, intestazione.Fine + 18)]))
-            {
-                return null;
-            }
-
-            (da, altro) = (intestazione.Valore, altro.Remove(riga, intestazione.Fine - riga));
-        }
-
-        return ParlaDiGiorni().IsMatch(altro) || (ricorre && AppenaPassata(risolvi, da) is not null) ? null : risolvi(da);
+        var passata = dedotta.Ricorre ? dedotta.Risolvi(Riferimento.AddDays(-GiorniAppenaPassati)) : null;
+        DateOnly?[] proposte = [dedotta.Risolvi(Riferimento), passata, .. basi.Count > 0 ? new[] { dedotta.Risolvi(basi.Min), dedotta.Risolvi(basi.Max) } : []];
+        return proposte.OfType<DateOnly>().Distinct().Select(d => new DataTrovata(dedotta.Inizio, dedotta.Fine, d, Certa: false, Intera: false));
     }
 
     private void Anno(string scritto, int mese)
@@ -554,17 +505,6 @@ public sealed partial class TestoCercabile
         {
             basi.Add(inizio);
         }
-    }
-
-    private int InizioRiga(int i)
-    {
-        var riga = i;
-        while (riga > 0 && spazi[riga - 1] is not (Spazio.Riga or Spazio.Vuoto) && i - riga < 30)
-        {
-            riga--;
-        }
-
-        return riga;
     }
 
     /// <summary>Il primo giorno così da `da` in poi.</summary>
@@ -694,21 +634,6 @@ public sealed partial class TestoCercabile
     private static partial Regex CentesimiDopo();
 
     /// <summary>"Importi in migliaia di euro" vale per tutto il documento.</summary>
-    [GeneratedRegex(@"\bin (?:migliaia|mila|milioni|mln)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b", RegexOptions.CultureInvariant)]
     private static partial Regex InMigliaia();
-
-    /// <summary>Date, mesi, anni, giorni e parole che li precisano.</summary>
-    [GeneratedRegex(
-        @"\b[0-9]{1,4}[/.-][0-9]{1,2}\b|\b(?:19|20)[0-9]{2}\b|'[0-9]{2}\b|\b(?:il|al|dal|del|l') ?[0-9]{1,2}\b"
-        + @"|\b(?:gen|feb|mar|apr|mag|giu|lug|ago|sett?|ott|nov|dic|lun|mer|gio|ven|sab|dom)\b|\b(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b"
-        + @"|\b(?:lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|oggi|stasera|stamattina|domani|dopodomani|ieri|natale|pasqua|capodanno|ferragosto|epifania|befana|vigilia)\b"
-        + @"|\b(?:prossim|scors|passat|settiman|mes[ei]\b|ann[oi]\b|giorn[oi]\b|weekend|dopo\b|prima\b|fra\b|tra\b|fa\b|altr|ogni\b|non\b|otto\b|quindici\b|rinviat|spostat|anticipat)",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex ParlaDiGiorni();
-
-    [GeneratedRegex(@"^[\[(]?(?:(?:inviato|data|date|sent) ?: ?)?(?:[a-z]{6,9},? )?$", RegexOptions.CultureInvariant)]
-    private static partial Regex PrimaDellaData();
-
-    [GeneratedRegex(@"^,? ?(?:- ?|alle |ore |alle ore )?[0-9]{1,2}:[0-9]{2}", RegexOptions.CultureInvariant)]
-    private static partial Regex OraDopoLaData();
 }

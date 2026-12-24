@@ -77,7 +77,7 @@ public sealed class Valutazione
         this.richiesta = richiesta;
         this.prefisso = prefisso;
         this.testo = testo;
-        dateIntere = [.. testo.Date.Where(d => d is { Certa: true, Intera: true }).Select(d => d.Valore)];
+        dateIntere = [.. testo.Date.Where(d => d.Certa).Select(d => d.Valore)];
 
         // Una data nel futuro lontano è un errore di lettura.
         dataDocumento = NelTesto(risposta.DataDocumento) is { } data && data <= testo.Riferimento.AddYears(1) ? data : null;
@@ -160,7 +160,7 @@ public sealed class Valutazione
             return dataDocumento;
         }
 
-        ChiediData("dataDocumento", "La data del documento è", "Qual è la data del documento?", "Nessuna data", dataDocumento, null);
+        ChiediData("dataDocumento", "Qual è la data del documento?", "Nessuna data", dataDocumento, null);
         return null;
     }
 
@@ -178,7 +178,7 @@ public sealed class Valutazione
 
         var scadenza = Data(pagamento.Scadenza);
         var scadenzaCerta = !Dubbi("scadenza").Any() && (pagamento.Scadenza is null || (scadenza is { } giorno
-            && citato?.Date.Any(d => d.Valore == giorno && (d.Certa || (richiesta.Categoria == Categoria.Nota && !d.Intera && testo.UnicaDedotta() == giorno))) == true
+            && citato?.Date.Any(d => d.Valore == giorno && d.Certa) == true
             && !(dataDocumento is { } data && giorno < data.AddYears(-1))));
         if (!scadenzaCerta)
         {
@@ -233,22 +233,20 @@ public sealed class Valutazione
     }
 
     private void ChiediScadenza(DateOnly? proposta, Riscontro? citato) =>
-        ChiediData("scadenza", "La scadenza è", "Qual è la scadenza?", "Nessuna scadenza", proposta, citato);
+        ChiediData("scadenza", "Qual è la scadenza?", "Nessuna scadenza", proposta, citato);
 
-    private void ChiediData(string campo, string inizio, string aperta, string nessuna, DateOnly? proposta, Riscontro? citato)
+    /// <summary>La domanda è sempre aperta: la data giusta può non essere tra quelle proposte. La prima è quella del modello.</summary>
+    private void ChiediData(string campo, string domanda, string nessuna, DateOnly? proposta, Riscontro? citato)
     {
         var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
-        var candidate = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
-            .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || testo.Plausibile(d)).Concat(citato?.Date.Select(d => d.Valore) ?? [])
-            .Distinct().Take(MassimoOpzioni - 1).ToList();
+        var (dal, al) = (testo.Riferimento.AddYears(-1), testo.Riferimento.AddYears(3));
+        var proposte = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
+            .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || (d == proposta && d >= dal && d <= al))
+            .Concat(citato?.Date.Select(d => d.Valore) ?? []).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
-            candidate.Count == 0 ? aperta : $"{inizio} {Elenco(candidate.Select(d => ConArticolo(d.Day) + Scritta(d)))}?",
-            candidate.Count == 0 ? [] : [.. candidate.Select(d => (Scritta(d), new[] { d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })), (nessuna, [])]);
-
-        static string Scritta(DateOnly data) => data.ToString("d MMMM yyyy", Italiano);
-
-        static string ConArticolo(int giorno) => giorno is 8 or 11 ? "l'" : "il ";
+            domanda,
+            proposte.Count == 0 ? [] : [.. proposte.Select(d => (d.ToString("d MMMM yyyy", Italiano), new[] { d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })), (nessuna, [])]);
     }
 
     private void Chiedi(string campo, string domanda, IReadOnlyList<(string Etichetta, string[] Valori)> opzioni) =>

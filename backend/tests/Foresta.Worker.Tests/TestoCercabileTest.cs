@@ -67,6 +67,7 @@ public class TestoCercabileTest
     [InlineData("€ 25,\nentro")]
     [InlineData("€ 25.\nEntro")]
     [InlineData("€ 25 miliardi")]
+    [InlineData("(migliaia di euro)\nTotale € 84,30")]
     [InlineData("Quota 398\nPagina 2\n€")]
     [InlineData("Quota di 25 euro a testa")]
     [InlineData("84,30 € -")]
@@ -130,12 +131,14 @@ public class TestoCercabileTest
     [InlineData("entro giovedì 15 gennaio 2027")]
     [InlineData("15/01/2027 (lun)")]
     [InlineData("15-01-27")]
+    [InlineData("17/09/20\nPagina 2\n27")]
+    [InlineData("17/09/19")]
     [InlineData("15012027")]
     [InlineData("15 / 01 / 2027")]
     [InlineData("١٢/١٢/٢٠٢٦")]
     public void Date_incerte(string testo) => Assert.Equal("", Date(Leggi(testo).Date));
 
-    [Theory] // La prima è la più probabile
+    [Theory] // La prima è la prossima
     [InlineData("entro il 15 gennaio", "2027-01-15")]
     [InlineData("entro il 24/12", "2026-12-24")]
     [InlineData("entro il 15 dicembre", "2027-12-15 2026-12-15")]
@@ -143,42 +146,12 @@ public class TestoCercabileTest
     [InlineData("entro giovedì", "2026-12-31")]
     [InlineData("dopodomani", "2026-12-26")]
     [InlineData("entro oggi", "2026-12-24")]
-    [InlineData("Emessa il 10/12/2024, entro il 15 gennaio", "2025-01-15 2027-01-15")]
+    [InlineData("Emessa il 10/12/2024, entro il 15 gennaio", "2027-01-15 2025-01-15")]
     [InlineData("Entro il 15 gennaio. Bolletta dicembre '24", "2027-01-15 2025-01-15")]
     [InlineData("Anno 2024: entro il 15 gennaio", "2027-01-15 2024-01-15")]
-    [InlineData("Inviato il 10/12/2026: entro domani", "2026-12-11 2026-12-25")]
+    [InlineData("Inviato il 10/12/2026: entro domani", "2026-12-25 2026-12-11")]
     public void Date_da_proporre(string testo, string attese) =>
         Assert.Equal(attese, string.Join(' ', Leggi(testo).Date.Where(d => d is { Certa: false, Intera: false }).Select(d => Scritta(d.Valore))));
-
-    [Theory] // SPEC 8.3: le note non fanno domande
-    [InlineData("Portare 25 euro entro domani", "2026-12-25")]
-    [InlineData("Dentista giovedì alle 10:30", "2026-12-31")]
-    [InlineData("Dentista oggi", "2026-12-24")]
-    [InlineData("Dentista il 15 gennaio", "2027-01-15")]
-    [InlineData("[10/12/2026, 08:15] Ada: entro domani", "2026-12-11")]
-    [InlineData("10/12/26, 08:15 - Ada: entro domani", "2026-12-11")]
-    [InlineData("Inviato: giovedì 10 dicembre 2026 08:15\nEntro domani", "2026-12-11")]
-    [InlineData("[10/12/2026, 08:15] Ada: ciao\n[12/12/2026, 08:15] Ada: entro domani", null)]
-    [InlineData("[10/12/2027, 08:15] Ada: entro domani", null)]
-    [InlineData("Visita del 10/12/2026, 08:15. Entro domani", null)]
-    [InlineData("Entro domani [10/12/2026, 08:15]", null)]
-    [InlineData("10/12 08:15 Ada: entro domani", null)]
-    [InlineData("Ieri Ada: entro domani", null)]
-    [InlineData("Dentista il 15 dicembre", null)]
-    [InlineData("[10/12/2026, 08:15] Ada: entro il 5 dicembre", null)]
-    [InlineData("Dentista domani o giovedì", null)]
-    [InlineData("Dentista venerdì 15 gennaio", null)]
-    [InlineData("Dentista giovedì prossimo", null)]
-    [InlineData("Dentista giovedì a otto", null)]
-    [InlineData("Dentista dopo domani", null)]
-    [InlineData("Dentista domani l'altro", null)]
-    [InlineData("Dentista il 24 dicembre dell'anno prossimo", null)]
-    [InlineData("Dicembre: dentista domani", null)]
-    [InlineData("Orario 2024, dentista domani", null)]
-    [InlineData("Dentista domani o il 28", null)]
-    [InlineData("Dentista il 15/01/2027", null)]
-    public void In_una_nota_vale_solo_l_unica_data(string testo, string? attesa) =>
-        Assert.Equal(attesa, Leggi(testo).UnicaDedotta() is { } data ? Scritta(data) : null);
 
     [Theory]
     [InlineData("totale: 84,30 EURO", true)]
@@ -236,7 +209,8 @@ public class TestoCercabileTest
             var numero = (centesimi / 100m).ToString((caso.Next(2) == 0 ? "#,##0" : "0") + (tondo ? "" : ".00"), Italiano);
             var importo = caso.Next(4) switch { 0 => $"€ {numero}", 1 => $"{numero} €", 2 => $"Euro {numero}", _ => $"{numero} euro" };
             var data = new DateOnly(2000, 1, 1).AddDays(caso.Next(15_000));
-            var scritta = data.ToString(caso.Next(6) switch { 0 => "dd/MM/yyyy", 1 => "d.M.yyyy", 2 => "yyyy-MM-dd", 3 => "dd/MM/yy", 4 => "d MMMM yyyy", _ => "dd MMM yyyy" }, Italiano);
+            var forma = caso.Next(6);
+            var scritta = data.ToString((forma == 3 && data.Year is 2019 or 2020 ? 0 : forma) switch { 0 => "dd/MM/yyyy", 1 => "d.M.yyyy", 2 => "yyyy-MM-dd", 3 => "dd/MM/yy", 4 => "d MMMM yyyy", _ => "dd MMM yyyy" }, Italiano);
             var testo = $"Voce {importo}{(caso.Next(2) == 0 && !tondo ? "\n" : " entro il ")}{scritta} fine";
 
             var letto = Leggi(testo);

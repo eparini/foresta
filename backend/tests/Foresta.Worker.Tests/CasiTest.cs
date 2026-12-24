@@ -64,7 +64,9 @@ public class CasiTest
             ["fornitore"] = (string?)caso["atteso"]!["fornitore"] is null ? null : esito.DatiEstratti.Fornitore,
             ["importoCentesimi"] = esito.DatiEstratti.ImportoCentesimi,
             ["scadenza"] = esito.DatiEstratti.Scadenza?.ToString("yyyy-MM-dd"),
-            ["domande"] = new JsonArray([.. esito.Domande.Select(d => (JsonNode)d.Campo)]),
+
+            // Le domande su una nota si scartano quando si salva (F-CAT-03).
+            ["domande"] = new JsonArray([.. esito.Domande.Where(_ => richiesta.Categoria != Categoria.Nota).Select(d => (JsonNode)d.Campo)]),
         };
         Assert.Equal(caso["atteso"]!.ToJsonString(), ottenuto.ToJsonString());
     }
