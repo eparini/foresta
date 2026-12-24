@@ -20,7 +20,7 @@ public class SaluteTest(Ambiente fabbrica)
     [Fact]
     public void Una_configurazione_incompleta_ferma_l_avvio()
     {
-        foreach (var nome in new[] { "Cosmos:Endpoint", "File:Endpoint", "Google:ClientId", "Foresta:ChiaveSessioni" })
+        foreach (var nome in new[] { "Cosmos:Endpoint", "File:Endpoint", "Code:Endpoint", "Google:ClientId", "Foresta:ChiaveSessioni" })
         {
             using var incompleta = fabbrica.WithWebHostBuilder(b => b.UseSetting(nome, ""));
             Assert.Contains(nome, Assert.Throws<InvalidOperationException>(() => incompleta.CreateClient()).Message);

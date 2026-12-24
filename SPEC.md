@@ -287,11 +287,14 @@ Job orario (.NET): briefing, promemoria, pulizia
 Contenitore privato `contenuti`:
 
 ```
-{famigliaId}/{contenutoId}/originale.{estensione}
+{famigliaId}/{contenutoId}/caricamento
+{famigliaId}/{contenutoId}/originale-{versione}.{estensione}
 {famigliaId}/{contenutoId}/testo.json
 {famigliaId}/{contenutoId}/anteprima.jpg
 {famigliaId}/membri/{membroId}/{fotoVersione}.jpg
 ```
+
+L'app può scrivere solo `caricamento`. Dopo la verifica il server ne fa una copia con un nome nuovo, mai sovrascritta, e ne salva versione ed estensione nel contenuto, dove non seguono le correzioni di nome o tipo: un URL ancora valido non può cambiare un file già accettato.
 
 Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome originale del file è un metadato, mai parte del percorso. Contenitore separato `esportazioni`, con eliminazione automatica dopo 2 giorni.
 
@@ -304,7 +307,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
 | `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -347,6 +350,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "testo": null,
   "file": {
     "nomeOriginale": "bolletta.pdf",
+    "versione": "01JFRV…",
+    "estensione": "pdf",
     "mime": "application/pdf",
     "byte": 182340,
     "sha256": "…",
@@ -374,6 +379,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 - `stato`: `in_caricamento`, `in_elaborazione`, `da_verificare`, `pronto`, `errore`. Il cestino è dato da `eliminatoIl`, così il ripristino recupera lo stato precedente.
 - `visibilita` vale sempre `famiglia` nella versione 1. Esiste per evitare una migrazione futura.
 - `testo` contiene il testo delle note; per i file il testo sta in `testo.json`.
+- `file.versione` indica quale copia verificata è l'originale (7.1).
+- `caricamentoScadeIl`: fine dell'ultimo URL di scrittura. Fino ad allora un proprio caricamento in corso conta come doppione (F-ACQ-10).
 
 ### 7.4 Frammento
 
@@ -642,6 +649,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, elimina i file dei contenuti cancellati e i resti dei caricamenti |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.

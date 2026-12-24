@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Azure.Storage.Blobs;
+using Azure.Storage.Queues;
 using Foresta.Api;
 using Foresta.Application;
 using Foresta.Domain;
@@ -49,6 +50,9 @@ builder.Services.AddSingleton<ServizioAccesso>();
 builder.Services.AddSingleton<ServizioFamiglia>();
 builder.Services.AddSingleton<ServizioInviti>();
 builder.Services.AddSingleton<ServizioAree>();
+builder.Services.AddSingleton<Etichette>();
+builder.Services.AddSingleton<ServizioContenuti>();
+builder.Services.AddSingleton<ServizioCestino>();
 builder.Services.AggiungiSessioni();
 builder.Services.AggiungiLimiti(configurazione);
 
@@ -57,7 +61,10 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     await EmulatoriLocali.Prepara(
-        app.Services.GetRequiredService<CosmosClient>(), app.Services.GetRequiredService<BlobServiceClient>(), CancellationToken.None);
+        app.Services.GetRequiredService<CosmosClient>(),
+        app.Services.GetRequiredService<BlobServiceClient>(),
+        app.Services.GetRequiredService<QueueServiceClient>(),
+        CancellationToken.None);
 }
 
 app.UseForwardedHeaders();
@@ -73,6 +80,7 @@ v1.MapAccesso();
 v1.MapFamiglia();
 v1.MapInviti();
 v1.MapAree();
+v1.MapContenuti();
 app.Run();
 
 public partial class Program;

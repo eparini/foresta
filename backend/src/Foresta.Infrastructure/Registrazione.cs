@@ -1,6 +1,7 @@
 using Azure.Identity;
 using Azure.Storage;
 using Azure.Storage.Blobs;
+using Azure.Storage.Queues;
 using Foresta.Application;
 using Foresta.Infrastructure.Cosmos;
 using Microsoft.Azure.Cosmos;
@@ -16,16 +17,27 @@ public static class Registrazione
     /// <summary>Legge subito la configurazione: se manca qualcosa si ferma l'avvio, non la prima richiesta.</summary>
     public static IServiceCollection AggiungiInfrastruttura(this IServiceCollection servizi, IConfiguration configurazione)
     {
+        var clientId = Richiesto(configurazione, "Google:ClientId");
+        return servizi
+            .AggiungiDati(configurazione)
+            .AddSingleton<IVerificaGoogle>(_ => new VerificaGoogle(
+                new ConfigurationManager<OpenIdConnectConfiguration>(VerificaGoogle.Metadati, new OpenIdConnectConfigurationRetriever()), clientId));
+    }
+
+    /// <summary>Database, file e coda: ciò che serve anche a worker e job.</summary>
+    public static IServiceCollection AggiungiDati(this IServiceCollection servizi, IConfiguration configurazione)
+    {
         var cosmos = Indirizzo(configurazione, "Cosmos:Endpoint");
         var file = Indirizzo(configurazione, "File:Endpoint");
-        var clientId = Richiesto(configurazione, "Google:ClientId");
+        var code = Indirizzo(configurazione, "Code:Endpoint");
         return servizi
             .AddSingleton(_ => CreaCosmos(cosmos))
             .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(SchemaDatabase.Nome)))
+            .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(SchemaDatabase.Nome)))
             .AddSingleton(_ => CreaBlob(file))
-            .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>().GetBlobContainerClient(ArchivioBlob.Contenitore)))
-            .AddSingleton<IVerificaGoogle>(_ => new VerificaGoogle(
-                new ConfigurationManager<OpenIdConnectConfiguration>(VerificaGoogle.Metadati, new OpenIdConnectConfigurationRetriever()), clientId));
+            .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>()))
+            .AddSingleton(_ => CreaCode(code))
+            .AddSingleton<ICodaElaborazione>(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>().GetQueueClient(CodaAzure.Nome)));
     }
 
     /// <summary>Su questo computer usa l'emulatore, altrove l'identità gestita: nessuna chiave in configurazione.</summary>
@@ -40,6 +52,10 @@ public static class Registrazione
     public static BlobServiceClient CreaBlob(Uri indirizzo) => indirizzo.IsLoopback
         ? new BlobServiceClient(indirizzo, new StorageSharedKeyCredential(EmulatoriLocali.AccountStorage, EmulatoriLocali.ChiaveStorage))
         : new BlobServiceClient(indirizzo, new DefaultAzureCredential());
+
+    public static QueueServiceClient CreaCode(Uri indirizzo) => indirizzo.IsLoopback
+        ? new QueueServiceClient(indirizzo, new StorageSharedKeyCredential(EmulatoriLocali.AccountStorage, EmulatoriLocali.ChiaveStorage))
+        : new QueueServiceClient(indirizzo, new DefaultAzureCredential());
 
     private static Uri Indirizzo(IConfiguration configurazione, string nome) => new(Richiesto(configurazione, nome));
 

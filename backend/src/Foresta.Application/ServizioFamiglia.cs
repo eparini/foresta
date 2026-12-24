@@ -9,7 +9,8 @@ public sealed record Nucleo(
     IReadOnlyList<Documento<Area>> Aree);
 
 /// <summary>Creazione e lettura del nucleo, gestione dei membri.</summary>
-public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Impostazioni impostazioni, TimeProvider orologio)
+public sealed class ServizioFamiglia(
+    IDeposito deposito, IArchivioFile file, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
 {
     public const int MassimoByteFoto = 1024 * 1024;
 
@@ -34,7 +35,7 @@ public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Imp
         var utenteId = chi.Utente.Id;
         var adesso = orologio.GetUtcNow();
         var famigliaId = await deposito.Riserva(utenteId, richiesta, "creaFamiglia", adesso, annulla);
-        var membroId = Identificativo.DaChiave($"{famigliaId}:creatore");
+        var membroId = IdCreatore(famigliaId);
 
         return await Ripetizioni.SuConflitto(async () =>
         {
@@ -89,10 +90,14 @@ public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Imp
         var tutti = (await membri).Select(m => m.Valore).ToList();
         return new Nucleo(
             (await famiglia)?.Valore ?? throw new RegolaViolata("non_trovato"),
-            [.. (await membri).Where(m => m.Valore.RimossoIl is null).OrderBy(m => m.Valore.Id, StringComparer.Ordinal)],
+            [.. (await membri).Where(m => m.Valore.RimossoIl is null)
+                .OrderBy(m => m.Valore.Id != IdCreatore(famigliaId)).ThenBy(m => m.Valore.Id, StringComparer.Ordinal)],
             [.. (await inviti).Select(i => i.Valore).Where(i => i.Aperto(tutti, adesso)).OrderBy(i => i.Id, StringComparer.Ordinal)],
             [.. (await aree).OrderBy(a => a.Valore.Ordine)]);
     }
+
+    /// <summary>Non è ordinato nel tempo come gli altri: negli elenchi chi ha creato il nucleo va messo per primo.</summary>
+    private static string IdCreatore(string famigliaId) => Identificativo.DaChiave($"{famigliaId}:creatore");
 
     /// <summary>F-NUC-06.</summary>
     public async Task<Documento<Membro>> CreaMembro(
@@ -182,6 +187,12 @@ public sealed class ServizioFamiglia(IDeposito deposito, IArchivioFile file, Imp
             {
                 await deposito.Elimina<Invito>(invito.Valore.Email, invito.Valore.Id, annulla);
             }
+        }
+
+        // Riletto: tra la prima lettura e la rimozione può aver accettato un invito.
+        if (await deposito.Leggi<Membro>(famigliaId, membroId, annulla) is { Valore: { RimossoIl: not null, AvevaAccount: false } })
+        {
+            await etichette.TogliMembro(famigliaId, membroId, annulla);
         }
     }
 

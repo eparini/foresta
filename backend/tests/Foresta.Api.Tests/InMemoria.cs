@@ -7,7 +7,7 @@ using Foresta.Infrastructure.Cosmos;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -70,6 +70,75 @@ internal sealed class DepositoInMemoria : IDeposito
         return Task.CompletedTask;
     }
 
+    async Task<IReadOnlyList<Documento<Contenuto>>> IRicercaContenuti.Cerca(string famigliaId, FiltroContenuti f, CancellationToken annulla)
+    {
+        DateTimeOffset Istante(Contenuto c) => f.Cestino ? c.EliminatoIl!.Value : c.CreatoIl;
+        DateOnly Giorno(Contenuto c) => c.DataDocumento ?? DateOnly.FromDateTime(Roma.Locale(c.CreatoIl).DateTime);
+        var trovati = await Cerca<Contenuto>(k => k.Partizione == famigliaId, c =>
+            c.EliminatoIl is not null == f.Cestino
+            && Visibile(c, f.Lettore)
+            && f.Parole.All(p => new[] { c.Titolo, c.Riassunto, c.DatiEstratti.Fornitore, c.Testo }.Any(t => t?.Contains(p, StringComparison.OrdinalIgnoreCase) == true))
+            && (f.Categoria is null || c.Categoria == f.Categoria)
+            && (f.TipoDocumento is null || c.TipoDocumento == f.TipoDocumento)
+            && (f.MembroId is null || c.PersoneIds.Contains(f.MembroId))
+            && (f.AreaId is null || c.AreeIds.Contains(f.AreaId))
+            && (f.Stati.Count == 0 || f.Stati.Contains(c.Stato))
+            && (f.LottoId is null || c.LottoId == f.LottoId)
+            && (f.Dal is null || Giorno(c) >= f.Dal)
+            && (f.Al is null || Giorno(c) <= f.Al)
+            && (f.Dopo is null || Istante(c) < f.Dopo.Istante || (Istante(c) == f.Dopo.Istante && string.CompareOrdinal(c.Id, f.Dopo.Id) < 0)));
+        return [.. trovati.OrderByDescending(d => Istante(d.Valore)).ThenByDescending(d => d.Valore.Id, StringComparer.Ordinal).Take(f.Massimo)];
+    }
+
+    public async Task<Conteggi> Conta(string famigliaId, CancellationToken annulla)
+    {
+        var tutti = (await Elenca<Contenuto>(famigliaId, annulla)).Select(d => d.Valore).ToList();
+        var attivi = tutti.Where(c => c.EliminatoIl is null).ToList();
+        return new Conteggi(
+            attivi.SelectMany(c => c.AreeIds).CountBy(a => a).ToDictionary(),
+            attivi.SelectMany(c => c.PersoneIds).CountBy(p => p).ToDictionary(),
+            attivi.Count(c => c.Categoria == Categoria.Nota),
+            attivi.Count(c => c.Stato == StatoContenuto.DaVerificare),
+            tutti.Count - attivi.Count);
+    }
+
+    public async Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla) =>
+        (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Id != escluso && c.File?.Sha256 == sha256
+            && (c.Stato != StatoContenuto.InCaricamento || (c.CreatoDa == lettore && c.CaricamentoScadeIl > adesso))))
+            .Select(d => d.Valore.Id).Order(StringComparer.Ordinal).FirstOrDefault();
+
+    public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
+        Id(k => k.Partizione == famigliaId, c => c.PersoneIds.Contains(membroId));
+
+    public Task<IReadOnlyList<string>> NelCestino(string famigliaId, DateTimeOffset entro, CancellationToken annulla) =>
+        Id(k => k.Partizione == famigliaId, c => c.EliminatoIl <= entro);
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> EliminatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti<Contenuto>(c => c.EliminatoIl <= istante, c => c.FamigliaId);
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> InCaricamentoDaPrima(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti<Contenuto>(c => c.Stato == StatoContenuto.InCaricamento && c.CreatoIl <= istante, c => c.FamigliaId);
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
+        DiTutti<Contenuto>(
+            c => c is { EliminatoIl: null, Stato: StatoContenuto.InElaborazione, Elaborazione.Passo: PassoElaborazione.InCoda }
+                && c.AggiornatoIl <= istante && !(c.Elaborazione.RinviataAl > adesso),
+            c => c.FamigliaId);
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti<CancellazioneContenuto>(c => c.FileCancellatiIl is null && c.CancellatoIl <= istante, c => c.FamigliaId);
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    private static bool Visibile(Contenuto c, string lettore) => c.Stato != StatoContenuto.InCaricamento || c.CreatoDa == lettore;
+
+    private async Task<IReadOnlyList<string>> Id(Func<(string Contenitore, string Partizione, string Id), bool> dove, Func<Contenuto, bool> filtro) =>
+        [.. (await Cerca(dove, filtro)).Select(d => d.Valore.Id)];
+
+    private async Task<IReadOnlyList<RiferimentoContenuto>> DiTutti<T>(Func<T, bool> filtro, Func<T, string> famiglia) where T : class, IDocumento =>
+        [.. (await Cerca(_ => true, filtro)).Select(d => new RiferimentoContenuto(famiglia(d.Valore), d.Valore.Id))];
+
     private async Task<IReadOnlyList<Documento<T>>> Cerca<T>(Func<(string Contenitore, string Partizione, string Id), bool> dove, Func<T, bool> filtro)
         where T : class, IDocumento
     {
@@ -97,6 +166,24 @@ internal sealed class ArchivioInMemoria : IArchivioFile
     public Task<Stream?> Leggi(string percorso, CancellationToken annulla) =>
         Task.FromResult<Stream?>(File.TryGetValue(percorso, out var dati) ? new MemoryStream(dati) : null);
 
+    public Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla) =>
+        File.TryGetValue(percorso, out var dati)
+            ? esame(new FileAperto(new MemoryStream(dati), dati.Length, Versione(dati)))
+            : throw new FileCambiato(mancante: true);
+
+    public Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla) =>
+        !File.TryGetValue(origine, out var dati) ? throw new FileCambiato(mancante: true)
+        : Versione(dati) != versione || !File.TryAdd(destinazione, dati) ? throw new FileCambiato(mancante: false)
+        : Task.FromResult((long)dati.Length);
+
+    public Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        Task.FromResult(new Caricamento($"memoria:{percorso}", new Dictionary<string, string> { ["Content-Type"] = mime }, scadeIl));
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        Task.FromResult(new UrlLettura($"memoria:{percorso}", scadeIl));
+
+    private static string Versione(byte[] dati) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(dati));
+
     public Task Elimina(string percorso, CancellationToken annulla)
     {
         File.TryRemove(percorso, out _);
@@ -105,6 +192,53 @@ internal sealed class ArchivioInMemoria : IArchivioFile
 
     public Task EliminaCartella(string cartella, CancellationToken annulla) =>
         Task.WhenAll(File.Keys.Where(p => p.StartsWith(cartella, StringComparison.Ordinal)).Select(p => Elimina(p, annulla)));
+
+    public Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<string>>([.. File.Keys.Where(p => p.StartsWith(inizio, StringComparison.Ordinal))]);
+}
+
+/// <summary>Permette di fermare una lettura e di cambiare l'esito di una copia, per simularle lente o fallite.</summary>
+internal sealed class ArchivioFragile(IArchivioFile vero) : IArchivioFile
+{
+    private Func<Func<Task<long>>, Task<long>>? prossimaCopia;
+    private Func<Task>? prossimoEsame;
+
+    public IArchivioFile Vero => vero;
+
+    /// <summary>Vale per una sola copia. Riceve la copia vera, da eseguire quando e se serve.</summary>
+    public Func<Func<Task<long>>, Task<long>> ProssimaCopia { set => prossimaCopia = value; }
+
+    /// <summary>Vale per un solo esame, tra l'apertura del file e la sua lettura.</summary>
+    public Func<Task> ProssimoEsame { set => prossimoEsame = value; }
+
+    public Task<long> Copia(string origine, string versione, string destinazione, CancellationToken annulla)
+    {
+        Task<long> Vera() => vero.Copia(origine, versione, destinazione, annulla);
+        return Interlocked.Exchange(ref prossimaCopia, null) is { } finta ? finta(Vera) : Vera();
+    }
+
+    public Task Salva(string percorso, byte[] dati, string mime, CancellationToken annulla) => vero.Salva(percorso, dati, mime, annulla);
+
+    public Task<Stream?> Leggi(string percorso, CancellationToken annulla) => vero.Leggi(percorso, annulla);
+
+    public Task<T> Esamina<T>(string percorso, Func<FileAperto, Task<T>> esame, CancellationToken annulla) =>
+        vero.Esamina(percorso, async aperto =>
+        {
+            await (Interlocked.Exchange(ref prossimoEsame, null)?.Invoke() ?? Task.CompletedTask);
+            return await esame(aperto);
+        }, annulla);
+
+    public Task<Caricamento> FirmaScrittura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        vero.FirmaScrittura(percorso, mime, scadeIl, annulla);
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        vero.FirmaLettura(percorso, mime, scadeIl, annulla);
+
+    public Task Elimina(string percorso, CancellationToken annulla) => vero.Elimina(percorso, annulla);
+
+    public Task EliminaCartella(string cartella, CancellationToken annulla) => vero.EliminaCartella(cartella, annulla);
+
+    public Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla) => vero.Elenca(inizio, annulla);
 }
 
 /// <summary>Il token di prova è l'email: chi la scrive è quella persona.</summary>
@@ -117,7 +251,11 @@ internal sealed class GoogleFinto : IVerificaGoogle
 /// <summary>Lascia passare un numero fisso di scritture, poi si interrompe come farebbe un processo che muore.</summary>
 internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 {
-    public int ScrittureRimaste { get; set; } = int.MaxValue;
+    private int rimaste = int.MaxValue;
+
+    public int ScrittureRimaste { set => rimaste = value; }
+
+    private bool Interrotta => Interlocked.Decrement(ref rimaste) < 0;
 
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }
@@ -133,7 +271,7 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
-        if (ScrittureRimaste-- <= 0)
+        if (Interrotta)
         {
             throw new IOException("Interrotto");
         }
@@ -150,5 +288,30 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     }
 
     public Task Elimina<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento =>
-        ScrittureRimaste-- > 0 ? vero.Elimina<T>(partizione, id, annulla) : throw new IOException("Interrotto");
+        Interrotta ? throw new IOException("Interrotto") : vero.Elimina<T>(partizione, id, annulla);
+}
+
+/// <summary>Ricorda che cosa è stato accodato e può smettere di funzionare.</summary>
+internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
+{
+    private readonly ConcurrentQueue<LavoroContenuto> accodati = [];
+
+    public bool Guasta { get; set; }
+
+    public int Volte(string contenutoId) => accodati.Count(l => l.ContenutoId == contenutoId);
+
+    public async Task Accoda(LavoroContenuto lavoro, CancellationToken annulla)
+    {
+        if (Guasta)
+        {
+            throw new IOException("Coda non disponibile");
+        }
+
+        if (vera is not null)
+        {
+            await vera.Accoda(lavoro, annulla);
+        }
+
+        accodati.Enqueue(lavoro);
+    }
 }

@@ -19,12 +19,15 @@ public enum ErroreElaborazione
     FileIlleggibile, FileProtetto, FileNonCorrispondente, ServizioNonDisponibile, Sconosciuto,
 }
 
-public sealed record Contenuto
+public sealed record Contenuto : IDocumento
 {
     public static readonly TimeSpan PermanenzaCestino = TimeSpan.FromDays(30);
 
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
+
+    /// <summary>Lo distingue dagli altri documenti del contenitore `contenuti`.</summary>
+    public string Tipo { get; init; } = "contenuto";
     public int SchemaVersione { get; init; } = 1;
     public required Categoria Categoria { get; init; }
     public required Origine Origine { get; init; }
@@ -50,6 +53,9 @@ public sealed record Contenuto
     /// <summary>Solo per le note. Per i file il testo sta in `testo.json`.</summary>
     public string? Testo { get; init; }
     public FileContenuto? File { get; init; }
+
+    /// <summary>Solo `in_caricamento`: fin quando vale l'ultimo URL di scrittura rilasciato.</summary>
+    public DateTimeOffset? CaricamentoScadeIl { get; init; }
     public bool HaAnteprima { get; init; }
     public Elaborazione Elaborazione { get; init; } = new();
     public required string CreatoDa { get; init; }
@@ -145,6 +151,70 @@ public sealed record Contenuto
     };
 }
 
+/// <summary>
+/// Prende il posto di un contenuto cancellato in modo definitivo, con lo stesso identificativo. Il
+/// contenuto sparisce subito, i file li cancella il job. Resta più a lungo della chiave di
+/// idempotenza (24 ore): ripetere la richiesta di creazione non deve far rinascere il contenuto.
+/// </summary>
+public sealed record CancellazioneContenuto : IDocumento
+{
+    /// <summary>
+    /// Supera la durata di un URL di scrittura e di un'elaborazione in corso: nessuno può più
+    /// aggiungere file alla cartella dopo che è stata svuotata.
+    /// </summary>
+    public static readonly TimeSpan Attesa = TimeSpan.FromHours(1);
+
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "cancellazione";
+    public int SchemaVersione { get; init; } = 1;
+    public required DateTimeOffset CancellatoIl { get; init; }
+    public DateTimeOffset? FileCancellatiIl { get; init; }
+
+    /// <summary>TTL di Cosmos DB, in secondi: -1 significa mai, finché ci sono file da cancellare.</summary>
+    public int Ttl { get; init; } = -1;
+
+    public CancellazioneContenuto SenzaFile(DateTimeOffset adesso) => this with { FileCancellatiIl = adesso, Ttl = 48 * 60 * 60 };
+}
+
+/// <summary>
+/// Nasce insieme all'accettazione di un file: dice al job in quale cartella cercare ciò che resta
+/// del caricamento, senza elencare tutto l'archivio.
+/// </summary>
+public sealed record RiordinoFile : IDocumento
+{
+    /// <summary>Supera la durata di un URL di scrittura e di una `completa` ancora in corso.</summary>
+    public static readonly TimeSpan Attesa = TimeSpan.FromHours(1);
+
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "riordino";
+    public int SchemaVersione { get; init; } = 1;
+    public required DateTimeOffset CreatoIl { get; init; }
+
+    public static string IdDi(string contenutoId) => $"riordino-{contenutoId}";
+
+    public static RiordinoFile Di(Contenuto contenuto, DateTimeOffset adesso) =>
+        new() { Id = IdDi(contenuto.Id), FamigliaId = contenuto.FamigliaId, ContenutoId = contenuto.Id, CreatoIl = adesso };
+}
+
+/// <summary>
+/// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello
+/// stesso file entrano in conflitto e la seconda trova la prima (F-ACQ-10).
+/// </summary>
+public sealed record ImprontaFile : IDocumento
+{
+    /// <summary>Lo SHA-256.</summary>
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public string Tipo { get; init; } = "impronta";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>TTL di Cosmos DB, in secondi: serve solo mentre due richieste si sovrappongono.</summary>
+    public int Ttl { get; init; } = 60 * 60;
+}
+
 public sealed record DatiEstratti
 {
     public string? Fornitore { get; init; }
@@ -161,6 +231,12 @@ public sealed record FileContenuto
     public required string Mime { get; init; }
     public required long Byte { get; init; }
     public required string Sha256 { get; init; }
+
+    /// <summary>Quale copia verificata è l'originale. Nullo finché il file non è stato accettato.</summary>
+    public string? Versione { get; init; }
+
+    /// <summary>Estensione con cui è stata salvata la copia accettata: non segue le correzioni di nome o tipo.</summary>
+    public string? Estensione { get; init; }
     public int? Pagine { get; init; }
 }
 

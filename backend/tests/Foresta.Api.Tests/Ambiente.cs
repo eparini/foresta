@@ -30,7 +30,8 @@ public sealed class OrologioFinto : TimeProvider
 /// </summary>
 public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private const string Database = "foresta-prove";
+    /// <summary>Le prove del job, che lavora su tutti i nuclei, ne usano uno a parte.</summary>
+    public string Database { get; init; } = "foresta-prove";
     private static readonly bool Emulatori = Environment.GetEnvironmentVariable("FORESTA_EMULATORI") == "1";
 
     public OrologioFinto Orologio { get; } = new();
@@ -44,6 +45,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Foresta:AccessiAlMinuto", AccessiAlMinuto.ToString());
         builder.UseSetting("Cosmos:Endpoint", "http://localhost:18081");
         builder.UseSetting("File:Endpoint", "http://localhost:11000/devstoreaccount1");
+        builder.UseSetting("Code:Endpoint", "http://localhost:11001/devstoreaccount1");
         builder.ConfigureTestServices(servizi =>
         {
             servizi.AddSingleton<TimeProvider>(Orologio);
@@ -57,11 +59,19 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             {
                 servizi.AddSingleton<IDeposito>(s => new DepositoFragile(
                     new DepositoCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database))));
+                servizi.AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
+                servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
+                    new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>())));
+                servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(
+                    new CodaAzure(s.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>().GetQueueClient(CodaAzure.Nome))));
             }
             else
             {
-                servizi.AddSingleton<IDeposito>(new DepositoFragile(new DepositoInMemoria()));
-                servizi.AddSingleton<IArchivioFile, ArchivioInMemoria>();
+                var deposito = new DepositoInMemoria();
+                servizi.AddSingleton<IDeposito>(new DepositoFragile(deposito));
+                servizi.AddSingleton<IRicercaContenuti>(deposito);
+                servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(null));
+                servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
         });
     }
@@ -75,12 +85,59 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             await EmulatoriLocali.Prepara(
                 servizi.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>(),
                 servizi.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
+                servizi.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>(),
                 CancellationToken.None,
                 Database);
         }
     }
 
     internal DepositoFragile Deposito => (DepositoFragile)Services.GetRequiredService<IDeposito>();
+
+    internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
+
+    internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
+
+    /// <summary>Nullo sugli emulatori.</summary>
+    internal ArchivioInMemoria? Memoria => Archivio.Vero as ArchivioInMemoria;
+
+    /// <summary>Invia il file come farebbe l'app: all'URL firmato e con le sole intestazioni ricevute.</summary>
+    public async Task<bool> Carica(JsonNode caricamento, byte[] dati)
+    {
+        var url = (string)caricamento["url"]!;
+        if (Memoria is { } memoria)
+        {
+            memoria.File[url["memoria:".Length..]] = dati;
+            return true;
+        }
+
+        using var client = new HttpClient();
+        var richiesta = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent(dati) };
+        foreach (var (nome, valore) in caricamento["intestazioni"]!.AsObject())
+        {
+            Assert.True(richiesta.Headers.TryAddWithoutValidation(nome, (string)valore!) || richiesta.Content.Headers.TryAddWithoutValidation(nome, (string)valore!));
+        }
+
+        return (await client.SendAsync(richiesta)).IsSuccessStatusCode;
+    }
+
+    public async Task<byte[]> Scarica(JsonNode lettura)
+    {
+        var url = (string)lettura["url"]!;
+        if (Memoria is { } memoria)
+        {
+            return memoria.File[url["memoria:".Length..]];
+        }
+
+        using var client = new HttpClient();
+        return await client.GetByteArrayAsync(url);
+    }
+
+    /// <summary>Scrive come farebbe il worker, che in queste prove non c'è.</summary>
+    public async Task Cambia(string famigliaId, string contenutoId, Func<Domain.Contenuto, Domain.Contenuto> cambia)
+    {
+        var letto = (await Deposito.Leggi<Domain.Contenuto>(famigliaId, contenutoId, CancellationToken.None))!;
+        await Deposito.Scrivi(famigliaId, [new Scrittura.Sostituisci(cambia(letto.Valore), letto.Etag)], CancellationToken.None);
+    }
 
     /// <summary>Una persona inventata, diversa a ogni chiamata, che ha già effettuato l'accesso.</summary>
     public async Task<Persona> Entra(string nome = "crea")

@@ -56,10 +56,10 @@ public sealed class Convalida
         }
     }
 
-    private string Testo(string campo, string valore, int massimo)
+    public string Testo(string campo, string valore, int massimo, int minimo = 1)
     {
         var pulito = valore.Trim();
-        Richiedi(campo, pulito.Length >= 1 && pulito.Length <= massimo, $"Da 1 a {massimo} caratteri");
+        Richiedi(campo, pulito.Length >= minimo && pulito.Length <= massimo, $"Da {minimo} a {massimo} caratteri");
         return pulito;
     }
 }

@@ -1,5 +1,25 @@
+using Foresta.Application;
+using Foresta.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
-// Il job parte ogni ora, fa il lavoro dovuto e termina. Le attività arrivano dalla fase 1 (cestino).
+// Il job parte ogni ora, fa il lavoro dovuto e termina (SPEC 10). L'ora di Roma la decide il codice.
 var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AggiungiDati(builder.Configuration);
+builder.Services.AddSingleton<ServizioCestino>();
+builder.Services.AddSingleton<Pulizia>();
 using var host = builder.Build();
+
+var log = host.Services.GetRequiredService<ILogger<Pulizia>>();
+var esito = await host.Services.GetRequiredService<Pulizia>().Esegui(CancellationToken.None);
+log.LogInformation(
+    "Pulizia: {Scaduti} scaduti, {Incompleti} incompleti, {Riaccodati} riaccodati, {Cartelle} cartelle cancellate, {Riordinati} riordinati",
+    esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati);
+foreach (var (contenutoId, errore) in esito.Falliti)
+{
+    log.LogError("Pulizia non riuscita per {ContenutoId}: {Errore}", contenutoId, errore);
+}
+
+return esito.Falliti.Count == 0 ? 0 : 1;

@@ -9,5 +9,5 @@ services:
     ports: ["127.0.0.1:18081:8081"]
   file:
     image: mcr.microsoft.com/azure-storage/azurite:3.37.0
-    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
-    ports: ["127.0.0.1:11000:10000"]
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --skipApiVersionCheck
+    ports: ["127.0.0.1:11000:10000", "127.0.0.1:11001:10001"]

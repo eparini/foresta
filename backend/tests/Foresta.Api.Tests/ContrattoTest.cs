@@ -7,7 +7,7 @@ namespace Foresta.Api.Tests;
 public partial class ContrattoTest(Ambiente ambiente)
 {
     [Fact]
-    public void Ogni_percorso_esiste_nel_contratto_con_lo_stesso_nome()
+    public void I_percorsi_sono_tutti_e_soli_quelli_del_contratto()
     {
         var cartella = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(cartella!.FullName, "contracts", "openapi.yaml")))
@@ -36,8 +36,7 @@ public partial class ContrattoTest(Ambiente ambiente)
         var presenti = ambiente.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Select(e => $"{e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single()} /{e.RoutePattern.RawText!.Trim('/')} {e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName}")
             .ToList();
-        Assert.Equal(20, presenti.Count);
-        Assert.Empty(presenti.Except(contratto));
+        Assert.Equal(contratto.Order(), presenti.Order());
     }
 
     [GeneratedRegex("^  (/.*):$")]

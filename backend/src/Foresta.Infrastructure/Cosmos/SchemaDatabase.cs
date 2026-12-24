@@ -28,7 +28,7 @@ public static class SchemaDatabase
         new("richieste", "/utenteId") { DefaultTimeToLive = Giorno },
         new("inviti", "/email") { DefaultTimeToLive = SoloSeIndicatoNelDocumento },
         new("famiglie", "/famigliaId"),
-        new("contenuti", "/famigliaId"),
+        CreaContenuti(),
         CreaFrammenti(testoItaliano, indiceVettori),
         new("eventi", "/famigliaId"),
         new("pagamenti", "/famigliaId"),
@@ -45,6 +45,7 @@ public static class SchemaDatabase
         nameof(RichiestaEseguita) => "richieste",
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
+        nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) => "contenuti",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
 
@@ -56,9 +57,32 @@ public static class SchemaDatabase
             _ => throw new ArgumentOutOfRangeException(nameof(scritture)),
         }).GetType())).Distinct().Single();
 
-    /// <summary>Valore di `tipo` nel contenitore `famiglie`, nullo dove il tipo è uno solo.</summary>
-    public static string? TipoDi(Type tipo) =>
-        ContenitoreDi(tipo) == "famiglie" ? tipo.Name.ToLowerInvariant() : null;
+    /// <summary>Valore di `tipo` nei contenitori con più tipi di documento, nullo dove il tipo è uno solo.</summary>
+    public static string? TipoDi(Type tipo) => tipo.Name switch
+    {
+        nameof(CancellazioneContenuto) => "cancellazione",
+        nameof(ImprontaFile) => "impronta",
+        nameof(RiordinoFile) => "riordino",
+        nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),
+        _ => null,
+    };
+
+    /// <summary>Senza indici composti Cosmos DB rifiuta l'ordinamento per istante e identificativo.</summary>
+    private static ContainerProperties CreaContenuti()
+    {
+        var contenitore = new ContainerProperties("contenuti", "/famigliaId") { DefaultTimeToLive = SoloSeIndicatoNelDocumento };
+        contenitore.IndexingPolicy.IncludedPaths.Add(new IncludedPath { Path = "/*" });
+        foreach (var istante in new[] { "/creatoIl", "/eliminatoIl" })
+        {
+            contenitore.IndexingPolicy.CompositeIndexes.Add(
+            [
+                new CompositePath { Path = istante, Order = CompositePathSortOrder.Descending },
+                new CompositePath { Path = "/id", Order = CompositePathSortOrder.Descending },
+            ]);
+        }
+
+        return contenitore;
+    }
 
     private static ContainerProperties CreaFrammenti(bool testoItaliano, VectorIndexType indiceVettori)
     {

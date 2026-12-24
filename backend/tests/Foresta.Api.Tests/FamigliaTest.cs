@@ -214,10 +214,12 @@ public class FamigliaTest(Ambiente ambiente)
     public async Task Una_rimozione_interrotta_si_riprende()
     {
         await using var separato = new Ambiente();
-        var (anna, _) = await separato.EntraConFamiglia();
+        var (anna, famiglia) = await separato.EntraConFamiglia();
         var lia = await anna.Crea("/v1/famiglia/membri", new { nome = "Lia", colore = "sole" });
         var percorso = $"/v1/famiglia/membri/{lia["id"]}";
         await anna.Ok(HttpMethod.Put, $"{percorso}/foto", Foto(Jpeg));
+        var annulla = TestContext.Current.CancellationToken;
+        Assert.Single(await separato.Archivio.Elenca($"{famiglia["id"]}/membri/", annulla));
         var invito = new { email = "lia@example.com", membroId = (string)lia["id"]! };
         await anna.Crea("/v1/famiglia/inviti", invito);
 
@@ -229,10 +231,7 @@ public class FamigliaTest(Ambiente ambiente)
         await anna.Ok(HttpMethod.Delete, percorso);
         await anna.Crea("/v1/famiglia/inviti", new { invito.email, nome = "Lia", colore = "sole" });
 
-        if (separato.Services.GetService(typeof(Application.IArchivioFile)) is ArchivioInMemoria archivio)
-        {
-            Assert.Empty(archivio.File);
-        }
+        Assert.Empty(await separato.Archivio.Elenca($"{famiglia["id"]}/membri/", annulla));
     }
 
     [Theory]

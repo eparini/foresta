@@ -1,0 +1,70 @@
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Filtri già convalidati. Il nucleo non è un filtro: è la partizione.</summary>
+public sealed record FiltroContenuti
+{
+    /// <summary>Membro che chiama: è l'unico a vedere i propri contenuti `in_caricamento`.</summary>
+    public required string Lettore { get; init; }
+
+    /// <summary>Tutte presenti, ognuna in un campo qualsiasi tra quelli cercati.</summary>
+    public IReadOnlyList<string> Parole { get; init; } = [];
+    public Categoria? Categoria { get; init; }
+    public TipoDocumento? TipoDocumento { get; init; }
+    public string? MembroId { get; init; }
+    public string? AreaId { get; init; }
+    public IReadOnlyList<StatoContenuto> Stati { get; init; } = [];
+    public DateOnly? Dal { get; init; }
+
+    /// <summary>Compreso.</summary>
+    public DateOnly? Al { get; init; }
+    public string? LottoId { get; init; }
+    public bool Cestino { get; init; }
+
+    /// <summary>Ultima voce della pagina precedente.</summary>
+    public Posizione? Dopo { get; init; }
+    public required int Massimo { get; init; }
+}
+
+/// <param name="Istante">`creatoIl`, o `eliminatoIl` nel cestino.</param>
+public sealed record Posizione(DateTimeOffset Istante, string Id);
+
+public sealed record Conteggi(
+    IReadOnlyDictionary<string, int> PerArea, IReadOnlyDictionary<string, int> PerMembro, int Note, int DaVerificare, int Cestino);
+
+public sealed record RiferimentoContenuto(string FamigliaId, string Id);
+
+/// <summary>Query sul contenitore `contenuti`. Le ultime cinque riguardano tutti i nuclei: solo per il job.</summary>
+public interface IRicercaContenuti
+{
+    /// <summary>Dal più recente, a parità di istante per identificativo decrescente.</summary>
+    Task<IReadOnlyList<Documento<Contenuto>>> Cerca(string famigliaId, FiltroContenuti filtro, CancellationToken annulla);
+
+    Task<Conteggi> Conta(string famigliaId, CancellationToken annulla);
+
+    /// <summary>
+    /// Un file attivo con quello SHA-256, diverso da `escluso`. Tra quelli `in_caricamento` contano solo i file di
+    /// `lettore`: segnalarne altri offrirebbe di aprire un contenuto che non può vedere. E solo se il
+    /// loro URL vale ancora in `adesso`: un invio abbandonato non ne blocca uno nuovo.
+    /// </summary>
+    Task<string?> Doppione(string famigliaId, string lettore, string sha256, string escluso, DateTimeOffset adesso, CancellationToken annulla);
+
+    /// <summary>Contenuti con l'etichetta di quel membro, cestino compreso.</summary>
+    Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla);
+
+    Task<IReadOnlyList<string>> NelCestino(string famigliaId, DateTimeOffset entro, CancellationToken annulla);
+
+    Task<IReadOnlyList<RiferimentoContenuto>> EliminatiEntro(DateTimeOffset istante, CancellationToken annulla);
+
+    Task<IReadOnlyList<RiferimentoContenuto>> InCaricamentoDaPrima(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>In coda e non modificati dopo `istante`, tranne quelli rinviati oltre `adesso`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla);
+
+    /// <summary>Cancellati in modo definitivo, con i file ancora da cancellare.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un <see cref="RiordinoFile"/> nato entro `istante`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla);
+}
