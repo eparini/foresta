@@ -49,15 +49,9 @@ public sealed record RuoloModello(IChatClient Client, string Modello, PrezzoMode
                 },
                 annulla);
         }
-        catch (ClientResultException e) when (e.Status == 400 && DiFiltro(e))
+        catch (ClientResultException e) when (ErroriServizio.DelClient(e, Prezzo.Costo(tokenIngresso, 0)) is { } tradotto)
         {
-            // La domanda filtrata si paga lo stesso, ma la risposta di errore non dice quanto.
-            throw new RichiestaRifiutata(Prezzo.Costo(tokenIngresso, 0)) { Motivo = "filtro", Stimato = true };
-        }
-        catch (ClientResultException e) when (e.Status is >= 300)
-        {
-            throw ErroriServizio.DaStato(e.Status, ErroriServizio.Attesa(nome =>
-                e.GetRawResponse()?.Headers.TryGetValue(nome, out var valore) == true ? valore : null));
+            throw tradotto;
         }
         catch (Exception e) when (!annulla.IsCancellationRequested && ErroriServizio.DiRete(e) is { } tradotto)
         {
@@ -90,19 +84,6 @@ public sealed record RuoloModello(IChatClient Client, string Modello, PrezzoMode
         {
             using var letto = JsonDocument.Parse(testo);
             return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool DiFiltro(ClientResultException errore)
-    {
-        try
-        {
-            return errore.GetRawResponse()?.Content is { } corpo
-                && corpo.ToObjectFromJson<CorpoErrore>(JsonSerializerOptions.Web)?.Error?.Codici().Contains("content_filter") == true;
         }
         catch (JsonException)
         {

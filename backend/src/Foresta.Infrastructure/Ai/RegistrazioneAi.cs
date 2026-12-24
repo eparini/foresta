@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenAI;
 using OpenAI.Chat;
+using OpenAI.Embeddings;
 
 namespace Foresta.Infrastructure.Ai;
 
@@ -50,7 +51,8 @@ public static class RegistrazioneAi
         .AddSingleton<ICatalogatore>(s => new CatalogatoreChat(
             new RuoloModello(s.GetRequiredService<IChatClient>(), ModelloSimulato.Nome, new PrezzoModello(250_000, 2_000_000))))
         .AddSingleton<IRiconoscimentoTesto>(new OcrSimulato())
-        .AddSingleton<IDescrizioneImmagini>(new DescrizioneSimulata());
+        .AddSingleton<IDescrizioneImmagini>(new DescrizioneSimulata())
+        .AddSingleton<IVettori>(new VettoriModello(new VettoriSimulati(), VettoriSimulati.Nome, 20_000));
 
     /// <summary>
     /// Solo l'identità gestita, che fuori da Azure non esiste: a differenza di `DefaultAzureCredential`
@@ -69,7 +71,10 @@ public static class RegistrazioneAi
         var visione = Ruolo(ai.GetSection("Visione"), openAi, identita, http);
         var ocr = new ClientAzure(http, Indirizzo(ai, "Ocr:Endpoint"), identita);
         var prezzoMillePagine = Prezzo(ai, "Ocr:PrezzoMillePagine");
+        var embedding = ai.GetSection("Embedding");
+        var vettori = Richiesto(embedding, "Distribuzione");
         servizi
+            .AddSingleton<IVettori>(new VettoriModello(ClientVettori(openAi, vettori, identita, http), vettori, Prezzo(embedding, "PrezzoIngresso")))
             .AddSingleton<ICatalogatore>(new CatalogatoreChat(estrazione))
             .AddSingleton<IDescrizioneImmagini>(s => new DescrizioneChat(visione, s.GetRequiredService<IAnteprime>()))
             .AddSingleton<IRiconoscimentoTesto>(s => new OcrDocumentIntelligence(ocr, s.GetRequiredService<IConversioneImmagini>(), prezzoMillePagine));
@@ -111,14 +116,21 @@ public static class RegistrazioneAi
     /// </summary>
 #pragma warning disable OPENAI001 // Unico modo di usare un'identità senza chiave, indicato dalla documentazione di Azure.
     internal static IChatClient ClientOpenAi(Uri indirizzo, string distribuzione, TokenCredential identita, HttpClient http) =>
-        new ChatClient(distribuzione, new BearerTokenPolicy(identita, "https://ai.azure.com/.default"), new OpenAIClientOptions
-        {
-            Endpoint = new Uri(indirizzo, "openai/v1/"),
-            Transport = new HttpClientPipelineTransport(http),
-            RetryPolicy = new ClientRetryPolicy(0),
-            NetworkTimeout = Timeout.InfiniteTimeSpan,
-        }).AsIChatClient();
+        new ChatClient(distribuzione, Token(identita), Opzioni(indirizzo, http)).AsIChatClient();
+
+    internal static IEmbeddingGenerator<string, Embedding<float>> ClientVettori(Uri indirizzo, string distribuzione, TokenCredential identita, HttpClient http) =>
+        new EmbeddingClient(distribuzione, Token(identita), Opzioni(indirizzo, http)).AsIEmbeddingGenerator();
+
+    private static BearerTokenPolicy Token(TokenCredential identita) => new(identita, "https://ai.azure.com/.default");
 #pragma warning restore OPENAI001
+
+    private static OpenAIClientOptions Opzioni(Uri indirizzo, HttpClient http) => new()
+    {
+        Endpoint = new Uri(indirizzo, "openai/v1/"),
+        Transport = new HttpClientPipelineTransport(http),
+        RetryPolicy = new ClientRetryPolicy(0),
+        NetworkTimeout = Timeout.InfiniteTimeSpan,
+    };
 
     /// <summary>Al servizio arrivano i documenti e il token dell'identità: solo HTTPS e solo Azure.</summary>
     private static Uri Indirizzo(IConfigurationSection sezione, string nome) =>

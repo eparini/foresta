@@ -111,6 +111,8 @@ public class CasiTest
         ["Ai:Visione:PrezzoUscita"] = "2.0054",
         ["Ai:Visione:TokenUscita"] = "1000",
         ["Ai:Visione:Ragionamento"] = "nessuno",
+        ["Ai:Embedding:Distribuzione"] = "embedding",
+        ["Ai:Embedding:PrezzoIngresso"] = "0.0192",
         ["Ai:Ocr:Endpoint"] = "https://inventato.cognitiveservices.azure.com",
         ["Ai:Ocr:PrezzoMillePagine"] = "1.3673",
     };
@@ -127,6 +129,10 @@ public class CasiTest
         using var servizi = Avvia(Vera());
         Assert.IsType<OcrDocumentIntelligence>(servizi.GetRequiredService<IRiconoscimentoTesto>());
         Assert.IsType<CatalogatoreChat>(servizi.GetRequiredService<ICatalogatore>());
+
+        // 300.000 caratteri sono al massimo 100.001 token, a 0,0192 euro per milione.
+        var vettori = servizi.GetRequiredService<IVettori>();
+        Assert.Equal(("embedding", 1_921), (vettori.Modello, vettori.Stima([new string('a', 300_000)])));
 
         // Prezzi in euro per milione di token e per mille pagine.
         Assert.Equal(13_673, servizi.GetRequiredService<IRiconoscimentoTesto>().Stima(10));
@@ -146,7 +152,7 @@ public class CasiTest
     public void I_fornitori_veri_usano_solo_l_identita_gestita_e_un_client_prudente()
     {
         using var servizi = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
-        foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione) })
+        foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione), typeof(IVettori) })
         {
             var usati = Dentro(servizi.GetRequiredService(tipo));
             Assert.NotEmpty(usati.OfType<TokenCredential>());
@@ -210,6 +216,8 @@ public class CasiTest
     [InlineData("Production", "Ai:Estrazione:PrezzoIngresso", null)]
     [InlineData("Production", "Ai:Estrazione:PrezzoUscita", "0")]
     [InlineData("Production", "Ai:Visione:PrezzoUscita", "2,0054")]
+    [InlineData("Production", "Ai:Embedding:Distribuzione", null)]
+    [InlineData("Production", "Ai:Embedding:PrezzoIngresso", "0")]
     [InlineData("Production", "Ai:Visione:TokenUscita", "0")]
     [InlineData("Production", "Ai:Visione:Ragionamento", "tanto")]
     public void I_fornitori_veri_non_si_attivano_per_errore(string ambiente, string nome, string? valore) =>
