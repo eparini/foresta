@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti e cestino. Android: accesso e famiglia. Mancano la catalogazione (worker) e i contenuti nell'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
+Fase 0 conclusa, fase 1 in corso. Backend: accesso, famiglia, membri, inviti, aree, contenuti, cestino e catalogazione con fornitori AI simulati. Android: accesso e famiglia. Mancano gli adattatori AI reali, le anteprime dei file e i contenuti nell'app. Contratto della fase 1 e design approvati il 23 dicembre 2026. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -62,6 +62,7 @@ dotnet test --solution Foresta.slnx
 dotnet format Foresta.slnx --verify-no-changes
 docker compose up -d                          # Cosmos DB e Azurite locali, porte 18081 e 11000
 dotnet run --project src/Foresta.Api          # http://localhost:8080/v1/salute
+dotnet run --project src/Foresta.Worker       # catalogazione, con AI simulata in locale
 FORESTA_EMULATORI=1 dotnet test --project tests/Foresta.Api.Tests   # le stesse prove sugli emulatori
 ```
 

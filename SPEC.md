@@ -307,7 +307,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
 | `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo, `spesa` AI del giorno (7 giorni) |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -360,6 +360,9 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "haAnteprima": true,
   "elaborazione": {
     "tentativi": 1,
+    "tentativiInvio": 1,
+    "presa": null,
+    "presaFinoAl": null,
     "modello": "gpt-5-mini",
     "versionePrompt": "estrazione-1",
     "passo": null,
@@ -381,6 +384,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 - `testo` contiene il testo delle note; per i file il testo sta in `testo.json`.
 - `file.versione` indica quale copia verificata è l'originale (7.1).
 - `caricamentoScadeIl`: fine dell'ultimo URL di scrittura. Fino ad allora un proprio caricamento in corso conta come doppione (F-ACQ-10).
+- `elaborazione.presa` e `presaFinoAl`: quale esecuzione del worker ha in carico il contenuto, e fino a quando. Un solo worker alla volta spende in AI.
+- `elaborazione.tentativi` conta tutto; `tentativiInvio` riparte da zero a ogni "Riprova" e decide quando arrendersi (8.1).
 
 ### 7.4 Frammento
 
@@ -483,7 +488,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 7. Il worker crea frammenti e vettori, poi le proposte di eventi e pagamenti.
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
 
-Ogni passo è idempotente. Tre tentativi con attesa crescente, poi stato `errore` e messaggio in una coda separata. I record `in_caricamento` da più di 24 ore vengono eliminati.
+Ogni passo è idempotente. Tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
 ### 8.2 Estrazione del testo
 
@@ -547,7 +552,11 @@ Il contenuto diventa `da_verificare` se si verifica almeno uno di questi casi, c
 - la citazione non si ritrova nel testo del contenuto;
 - la scadenza precede di oltre un anno la data del documento.
 
-Le note non diventano mai `da_verificare`: senza persona o area restano note generiche.
+Un campo in dubbio resta vuoto finché una persona non sceglie. Le domande le scrive il codice: il testo proposto dal modello non si mostra, perché un documento ostile potrebbe dettarlo.
+
+La citazione del pagamento può essere fatta di più pezzi uniti da "…", perché importo e scadenza sono spesso lontani. Ogni pezzo deve ritrovarsi nel testo.
+
+Le note non diventano mai `da_verificare`: senza persona o area restano note generiche, e un importo o una scadenza non verificabili si scartano.
 
 Le date relative ("domani", "giovedì") si calcolano da: data del messaggio, se presente nel testo copiato; altrimenti `dataRiferimento`.
 
@@ -588,6 +597,7 @@ Un documento può contenere testo scritto per manipolare il modello.
 - Il contenuto letto è delimitato e dichiarato come dato, mai come istruzione.
 - Regola applicata dal server: finché il testo di un contenuto è nel contesto inviato al modello, letto in questo turno o in uno precedente, le azioni di scrittura diventano schede da confermare. Altrimenti si eseguono subito, con "Annulla".
 - Il modello non ha strumenti per eliminare, invitare, esportare o chiamare indirizzi esterni.
+- Ogni file si apre in un processo separato, con limiti di tempo e memoria: un file costruito per bloccare il lettore non ferma il worker.
 - L'app non apre link in automatico e non carica immagini remote nelle risposte.
 
 ---
@@ -649,7 +659,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, elimina i file dei contenuti cancellati e i resti dei caricamenti |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, elimina i file dei contenuti cancellati e i resti dei caricamenti |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
@@ -668,7 +678,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
-- Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
+- Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
 - Se l'app verrà distribuita fuori dalla famiglia servono informativa, valutazione d'impatto, contratti con i fornitori e regole per i dati sanitari e dei minori.
 
