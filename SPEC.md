@@ -132,7 +132,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 - **F-CAL-01** Calendario condiviso con vista mese e vista agenda, filtrabile per tipo (tutto, eventi, pagamenti), persona e area.
 - **F-CAL-02** Eventi creati a mano, dalla chat o confermando una proposta.
-- **F-CAL-03** Le date trovate dall'AI, in documenti o note, sono sempre proposte.
+- **F-CAL-03** Le date trovate dall'AI, in documenti o note, sono sempre proposte. Un evento già finito il giorno in cui il contenuto è stato aggiunto non si propone [A]: riempirebbe il briefing di decisioni inutili. Resta leggibile nel documento e si può creare a mano.
 - **F-CAL-04** Eventi con orario o per l'intera giornata; ripetizione settimanale, mensile o annuale [A].
 - **F-CAL-05** Promemoria degli eventi: 1 giorno prima e il giorno stesso.
 - **F-CAL-06** Promemoria dei pagamenti: 5 giorni prima, 1 giorno prima e il giorno stesso.
@@ -590,7 +590,7 @@ La citazione del pagamento può essere fatta di più pezzi uniti da "…", perch
 
 Le note non diventano mai `da_verificare`: senza persona o area restano note generiche, e un importo o una scadenza non verificabili si scartano.
 
-In una nota vale solo una data intera e certa. Una data senza anno o relativa si scarta sempre: la fase 3 la proporrà come evento da confermare.
+In una nota vale solo una data intera e certa. Una data senza anno o relativa si scarta sempre: diventa un evento da confermare, se il codice sa ricavarne il giorno.
 
 ### 8.4 Astrazione dei modelli
 
