@@ -95,7 +95,7 @@ public sealed class ServizioAree(IDeposito deposito, TimeProvider orologio)
         Ripetizioni.SuConflitto<IReadOnlyList<Documento<Area>>>(async () =>
         {
             var famigliaId = chi.FamigliaId;
-            var famiglia = (await deposito.Leggi<Famiglia>(famigliaId, famigliaId, annulla))!;
+            var famiglia = await deposito.Leggi<Famiglia>(famigliaId, famigliaId, annulla) ?? throw new RegolaViolata("non_trovato");
             var prima = (await deposito.Elenca<Area>(famigliaId, annulla)).OrderBy(a => a.Valore.Ordine).ToList();
             var perId = prima.ToDictionary(a => a.Valore.Id);
             if (versione is var (areaId, etag))

@@ -48,6 +48,12 @@ public sealed class ServizioFamiglia(
             var membro = (await deposito.Leggi<Membro>(famigliaId, membroId, annulla))?.Valore;
             if (membro is null)
             {
+                if (await deposito.Leggi<EliminazioneNucleo>(famigliaId, famigliaId, annulla) is not null)
+                {
+                    // Creato con questa stessa chiave e già eliminato (F-ESP-02).
+                    throw new RegolaViolata("non_trovato");
+                }
+
                 await deposito.Scrivi(famigliaId, [.. new IDocumento[]
                 {
                     new Famiglia { Id = famigliaId, FamigliaId = famigliaId, Nome = nome, CreatoIl = adesso },

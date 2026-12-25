@@ -34,6 +34,7 @@ public static class Registrazione
         // Nomi diversi da quelli predefiniti servono solo alle prove sugli emulatori.
         var database = configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome;
         var contenitore = configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore;
+        var esportazioni = configurazione["File:Esportazioni"] ?? ArchivioEsportazioni.Contenitore;
         var coda = configurazione["Code:Nome"] ?? CodaAzure.Nome;
 
         // Solo dove il contenitore è stato creato con l'indice full-text (SchemaDatabase): mai sull'emulatore.
@@ -46,14 +47,17 @@ public static class Registrazione
             .AddSingleton<IRicercaListe>(s => new ListeCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaConversazioni>(s => new ConversazioniCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IArchivioNuclei>(s => new NucleiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IArchivioFrammenti>(s => new FrammentiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database), testoItaliano))
             .AddSingleton(_ => CreaBlob(file))
             .AddSingleton<IArchivioFile>(s => new ArchivioBlob(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), contenitore))
+            .AddSingleton<IArchivioEsportazioni>(s => new ArchivioEsportazioni(s.GetRequiredService<BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), esportazioni))
             .AddSingleton<ArchivioTesti>()
             .AddSingleton(_ => CreaCode(code))
             .AddSingleton(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>(), coda))
             .AddSingleton<ICodaElaborazione>(s => s.GetRequiredService<CodaAzure>())
             .AddSingleton<ICodaNotifiche>(s => s.GetRequiredService<CodaAzure>())
+            .AddSingleton<ICodaNuclei>(s => s.GetRequiredService<CodaAzure>())
             .AddSingleton<ICodaLavori>(s => s.GetRequiredService<CodaAzure>());
     }
 

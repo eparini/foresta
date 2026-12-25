@@ -9,7 +9,7 @@ using Foresta.Infrastructure.Cosmos;
 namespace Foresta.Infrastructure;
 
 /// <summary>Azure Storage Queue. Messaggi in chiaro, senza Base64.</summary>
-public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
+public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaNotifiche, ICodaNuclei, ICodaLavori
 {
     public const string Nome = "elaborazione";
 
@@ -31,6 +31,12 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
     public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) =>
         coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), visibilityTimeout: fra, cancellationToken: annulla);
 
+    public Task Accoda(LavoroEsportazione lavoro, CancellationToken annulla) =>
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
+
+    public Task Accoda(LavoroEliminazione lavoro, CancellationToken annulla) =>
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
+
     public async Task<MessaggioLavoro?> Ricevi(TimeSpan nascosto, CancellationToken annulla)
     {
         QueueMessage? messaggio = await coda.ReceiveMessageAsync(nascosto, annulla);
@@ -39,7 +45,9 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
             : new MessaggioLavoro(
                 messaggio.MessageId, messaggio.PopReceipt, messaggio.DequeueCount, messaggio.Body.ToString(),
                 Leggi<LavoroContenuto>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.ContenutoId)),
-                Leggi<LavoroNotifica>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.NotificaId)));
+                Leggi<LavoroNotifica>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.NotificaId)),
+                Leggi<LavoroEsportazione>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.EsportazioneId)),
+                Leggi<LavoroEliminazione>(messaggio.Body, l => Identificativo.Valido(l.NucleoEliminatoId)));
     }
 
     public Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla) =>
