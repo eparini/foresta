@@ -56,7 +56,9 @@ public sealed class ChatAzureTest
         ModelloAzureTest.Rigido(formato["schema"]!);
         Assert.Equal(["testo", "evidenza", "fonti", "voci"], formato["schema"]!["properties"]!.AsObject().Select(p => p.Key));
         var strumenti = corpo["tools"]!.AsArray().Select(t => t!["function"]!).ToList();
-        Assert.Equal([StrumentiChat.Cerca, StrumentiChat.Leggi, StrumentiAgenda.Eventi, StrumentiAgenda.Pagamenti, StrumentiAgenda.Somma], strumenti.Select(s => (string)s["name"]!));
+        Assert.Equal(
+            [StrumentiChat.Cerca, StrumentiChat.Leggi, StrumentiAgenda.Eventi, StrumentiAgenda.Pagamenti, StrumentiAgenda.Somma, "leggi_liste", "crea_evento", "crea_pagamento", "crea_nota", "modifica_lista", "correggi_contenuto"],
+            strumenti.Select(s => (string)s["name"]!));
         Assert.All(strumenti, s => Assert.True((bool)s["strict"]!));
         Assert.All(strumenti, s => ModelloAzureTest.Rigido(s["parameters"]!));
         Assert.Equal(RispostaCatalogo.Tipi.Keys.Order(), strumenti[0]["parameters"]!["properties"]!["tipo"]!["enum"]!.AsArray().Where(t => t is not null).Select(t => (string)t!).Order());
