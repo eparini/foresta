@@ -219,6 +219,11 @@ public class ValutazioneTest
     [InlineData("Costa 84 e 30 euro", 8430, "8430")]
     [InlineData("Siamo in 4 e 30 euro a testa", 3000, "3000")]
     [InlineData("Arrivo alle 20 euro", 2000, "")]
+    [InlineData("Pagare 80 euro 20/01/2027", 8000, null)]
+    [InlineData("La fattura 12 e 80 euro di mora", 8000, "8000")]
+    [InlineData("Costa dalle 80 alle 100 euro", 10000, "10000")]
+    [InlineData("Parte dalle 80 euro", 8000, "8000")]
+    [InlineData("Totale euro 80 e 30", 8030, "8030")]
     public void Un_importo_detto_in_cifre_e_certo_solo_se_e_chiaro(string testo, long importo, string? opzioni)
     {
         var esito = Valuta(
@@ -227,6 +232,22 @@ public class ValutazioneTest
         Assert.Equal(opzioni is null ? importo : null, esito.DatiEstratti.ImportoCentesimi);
         Assert.Equal(
             opzioni, esito.Domande.SingleOrDefault(d => d.Campo == "importoCentesimi") is { } domanda ? string.Join(' ', domanda.Opzioni.SelectMany(o => o.Valori)) : null);
+    }
+
+    [Theory] // SPEC 8.3: di un intervallo si chiede
+    [InlineData(Categoria.Documento)]
+    [InlineData(Categoria.Nota)]
+    [InlineData(Categoria.Audio)]
+    public void Un_importo_preso_da_un_intervallo_si_chiede(Categoria categoria)
+    {
+        foreach (var (testo, certo) in new[] { ("La siepe costa da 20 € a 30 €.", false), ("Consumi da 20 a 30 kWh, totale 30,00 €", true) })
+        {
+            var esito = Valuta(
+                r => (r["pagamento"]!["importoCentesimi"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"], r["dataDocumento"]) = (3000, null, testo, null), testo,
+                Richiesta(categoria) with { Pagine = [new PaginaTesto(1, testo)] });
+            Assert.Equal(certo ? 3000 : null, esito.DatiEstratti.ImportoCentesimi);
+            Assert.Equal(!certo, esito.Domande.Any(d => d.Campo == "importoCentesimi" && d.Opzioni[0].Valori[0] == "3000"));
+        }
     }
 
     [Theory] // SPEC 8.3: di un audio valgono le date dette, non quella che il modello ha capito male

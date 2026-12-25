@@ -53,14 +53,16 @@ public sealed partial class DettoAVoce
     /// <summary>Come si possono scrivere i numeri fino a 999, senza spazi.</summary>
     private static readonly Dictionary<string, int> Scritti = new(Enumerable.Range(1, 999).SelectMany(Modi).Append(KeyValuePair.Create("zero", 0)), StringComparer.Ordinal);
 
+    /// <summary>Il primo numero può anche essere un'altra cosa: "la fattura dodici e ottanta euro di mora".</summary>
+    private static readonly HashSet<string> Deboli = [Verbo, "conto", "bolletta", "fattura", "rata"];
+
     /// <summary>
-    /// Se una di queste parole viene prima, "ottantaquattro e trenta euro" è un importo solo. Un plurale non basta: "sono
-    /// venti e trenta euro" possono essere due.
+    /// Se una di queste parole viene prima, "ottantaquattro e trenta euro" è un importo solo. Un plurale non basta, e
+    /// nemmeno chi paga: "sono venti e trenta euro" e "ho pagato venti e trenta euro" possono essere due.
     /// </summary>
     private static readonly HashSet<string> Segni =
     [
-        Verbo, "costa", "costava", "costato", "costo", "fa", "viene", "paga", "pago", "paghi", "paghiamo", "pagare", "pagato", "spesa",
-        "speso", "totale", "tutto", "importo", "prezzo", "conto", "bolletta", "fattura", "rata", "saldo",
+        .. Deboli, "costa", "costava", "costato", "costo", "fa", "viene", "spesa", "totale", "tutto", "importo", "prezzo", "saldo",
     ];
 
     /// <summary>
@@ -101,7 +103,12 @@ public sealed partial class DettoAVoce
     public DettoAVoce(string testo)
     {
         // A capo comincia un'altra battuta.
-        var parole = testo.Split('\n').SelectMany(r => Parole().Matches(Riscontri.Normalizza(E().Replace(Simbolo().Replace(r, "$1 €"), Verbo))).Select(p => p.Value == "€" ? "euro" : p.Value).Append(".")).ToArray();
+        var parole = testo.Split('\n').SelectMany(r => Parole().Matches(Riscontri.Normalizza(E().Replace(r, Verbo))).Select(p => p.Value == "€" ? "euro" : p.Value).Append(".")).ToArray();
+        for (var i = 0; i < parole.Length; i++)
+        {
+            i = EuroDopo(parole, i);
+        }
+
         for (var i = 0; i < parole.Length; i++)
         {
             if (parole[i] is "euro" or "centesimi" or "centesimo")
@@ -164,6 +171,25 @@ public sealed partial class DettoAVoce
         return modi.Select(m => KeyValuePair.Create(m, n));
     }
 
+    /// <summary>"Totale euro 80 e 30" si legge "totale 80 euro e 30", se "euro" non è del numero prima.</summary>
+    private static int EuroDopo(string[] parole, int qui)
+    {
+        if (parole[qui] != "euro" || !Numero(parole[qui + 1]) || (qui > 0 && Numero(parole[qui - 1])))
+        {
+            return qui;
+        }
+
+        var fine = qui + 1;
+        while (Numero(parole[fine]) || (parole[fine] == "virgola" && Numero(parole[fine + 1])))
+        {
+            parole[fine - 1] = parole[fine];
+            fine++;
+        }
+
+        parole[fine - 1] = "euro";
+        return fine - 1;
+    }
+
     /// <summary>Gli importi detti prima e dopo "euro" o "centesimi" in `parole[qui]`.</summary>
     private void Leggi(string[] parole, int qui)
     {
@@ -205,7 +231,9 @@ public sealed partial class DettoAVoce
             return;
         }
 
-        if (vicino.Centesimi is not null || Intero(parole[da..fine]) is not (>= 1 and <= 99 and var centesimi))
+        // "80 euro 20/01/2027", "80 euro venti gennaio", "80 euro e 20:30".
+        var data = Array.IndexOf(TestoCercabile.Mesi, dopo) >= 0 || (dopo is "/" or "-" or ":" && Cifre(fine + 1)) || (dopo == "." && Cifre(fine + 1) && parole[fine + 2] == "." && Cifre(fine + 3));
+        if (data || vicino.Centesimi is not null || Intero(parole[da..fine]) is not (>= 1 and <= 99 and var centesimi))
         {
             Aggiungi(vicino.Totale);
             return;
@@ -213,7 +241,7 @@ public sealed partial class DettoAVoce
 
         // Ciò che segue può essere un altro numero, come in "ottanta euro e trenta giorni" o "cento euro sei in ritardo".
         var segno = dopo[0] is '.' or ',' or ';' or ':' or '!' or '?';
-        var finita = segno && !(dopo[0] is '.' or ':' && char.IsDigit(parole.ElementAtOrDefault(fine + 1)?[0] ?? '.'));
+        var finita = segno && !(dopo == "." && Cifre(fine + 1));
         if (dopo is "centesimi" or "centesimo" || (finita && lettura == Lettura.Chiara) || (finita && altro is not null))
         {
             Unisci(centesimi);
@@ -226,10 +254,12 @@ public sealed partial class DettoAVoce
         {
             Aggiungi(centesimi * 100);
         }
-        else if (finita || (congiunto && (segno || Continuano.Contains(dopo))))
+        else if (finita || (congiunto && (segno || (Continuano.Contains(dopo) && parole[da..fine] is not ["sei" or "6"]))))
         {
             possibili.Add(vicino.Totale + centesimi);
         }
+
+        bool Cifre(int i) => i < parole.Length && char.IsDigit(parole[i][0]);
 
         void Unisci(int suoi)
         {
@@ -268,7 +298,21 @@ public sealed partial class DettoAVoce
         // Dove si può dividere in due numeri.
         var divisioni = Enumerable.Range(0, numero.Length).Where(i => numero[i] == "e")
             .Select(i => (Primo: Valore(numero[..i]), Secondo: Valore(numero[(i + 1)..]))).Where(d => d.Secondo is not null).ToList();
-        if (parole[..inizio] is [.., "alle" or "dalle" or "ore"] or [.., "siamo" or "eravamo" or "saremo" or "sono" or "erano", "in"])
+
+        // "Tra 20 euro e 30 euro", "dai venti ai trenta", "dalle 80 alle 100".
+        var precede = SenzaArticolo(parole[..inizio]);
+        if (precede is [.., "e" or "a" or "ai" or "agli" or "alle"])
+        {
+            var fine = precede.Length - (precede is [.., "euro", _] ? 2 : 1);
+            var primo = Prima(parole, fine);
+            if (SenzaArticolo(parole[..primo.Start.Value]) is [.., var apre] && !primo.Equals(fine..fine)
+                && precede[^1] switch { "e" => apre is "tra" or "fra", "alle" => apre == "dalle", _ => apre is "da" or "dai" or "dagli" })
+            {
+                return (Valore(parole[primo]), intero ?? divisioni.FirstOrDefault().Secondo, Lettura.Intervallo);
+            }
+        }
+
+        if (parole[..inizio] is [.., "alle" or "ore"] or [.., "siamo" or "eravamo" or "saremo" or "sono" or "erano", "in"])
         {
             // Un'ora, o quante persone.
             if (intero is not null)
@@ -279,19 +323,6 @@ public sealed partial class DettoAVoce
             return (null, divisioni.FirstOrDefault().Secondo, Lettura.Ambigua);
         }
 
-        // "Tra 20 euro e 30 euro", "dai venti ai trenta".
-        var precede = SenzaArticolo(parole[..inizio]);
-        if (precede is [.., "e" or "a" or "ai" or "agli"])
-        {
-            var fine = precede.Length - (precede is [.., "euro", _] ? 2 : 1);
-            var primo = Prima(parole, fine);
-            if (SenzaArticolo(parole[..primo.Start.Value]) is [.., var apre] && !primo.Equals(fine..fine)
-                && (precede[^1] == "e" ? apre is "tra" or "fra" : apre is "da" or "dai" or "dagli"))
-            {
-                return (Valore(parole[primo]), intero ?? divisioni.FirstOrDefault().Secondo, Lettura.Intervallo);
-            }
-        }
-
         if (precede is [.., "tra" or "fra"] || (precede is [.., "da"] && intero is null))
         {
             return !numero.Contains("e") ? (null, intero, Lettura.Intervallo)
@@ -300,12 +331,14 @@ public sealed partial class DettoAVoce
 
         if (intero is not null || divisioni.Count == 0)
         {
-            return (null, intero, Lettura.Chiara);
+            // "Parte dalle 80 euro": potrebbe costare di più.
+            return (null, intero, precede is [.., "dalle"] ? Lettura.Ambigua : Lettura.Chiara);
         }
 
         if (precede is [.., var segno] && Segni.Contains(segno) && divisioni[^1] is ({ Centesimi: null } euro, { Euro: >= 10 and <= 99, Centesimi: null } centesimi))
         {
-            esclusi.Add(centesimi.Totale);
+            (Deboli.Contains(segno) ? importi : esclusi).Add(centesimi.Totale);
+            incerti.Add(centesimi.Totale);
             return (null, new Cifra(euro.Euro, (int)centesimi.Euro), Lettura.Chiara);
         }
 
@@ -405,10 +438,6 @@ public sealed partial class DettoAVoce
 
     [GeneratedRegex(@"(?<!\p{L})(?:[èÈ]|[eE]\u0300)(?!\p{L})", RegexOptions.CultureInvariant)]
     private static partial Regex E();
-
-    /// <summary>"€ 30" si legge "30 euro", se il simbolo non è del numero prima.</summary>
-    [GeneratedRegex(@"(?<!\d\s?)€\s?(\d+(?:[.,]\d+)*)", RegexOptions.CultureInvariant)]
-    private static partial Regex Simbolo();
 
     [GeneratedRegex(@"^(?:zero|uno?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove|venti?|trenta?|quaranta?|cinquanta?|sessanta?|settanta?|ottanta?|novanta?|cento?|mille|mila)+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Numerale();
