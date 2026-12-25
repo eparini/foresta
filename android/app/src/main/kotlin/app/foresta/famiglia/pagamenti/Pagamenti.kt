@@ -311,7 +311,7 @@ fun situazione(pagamento: Pagamento): String {
             pagamento.pagatoIl?.let { stringResource(R.string.pagato_il, chi, data(it, oggi)) } ?: chi
         }
         StatoPagamento.proposto -> stringResource(R.string.da_confermare)
-        StatoPagamento.scartato -> stringResource(R.string.scartato)
+        StatoPagamento.scartato -> stringResource(if (pagamento.abbinatoA != null) R.string.abbinato else R.string.scartato)
     }
 }
 

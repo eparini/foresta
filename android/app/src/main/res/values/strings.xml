@@ -595,8 +595,10 @@
     <string name="gia_segnato_pagato_io">L’hai già segnato come pagato</string>
     <string name="gia_scartato">%1$s l’ha già scartato</string>
     <string name="gia_scartato_io">L’hai già scartato</string>
-    <string name="gia_scartato_pagamento">%1$s l’ha già scartato, o collegato a un altro pagamento</string>
-    <string name="gia_scartato_pagamento_io">L’hai già scartato, o collegato a un altro pagamento</string>
+    <string name="gia_abbinato">%1$s l’ha già collegato a un altro pagamento</string>
+    <string name="gia_abbinato_io">L’hai già collegato a un altro pagamento</string>
+    <string name="abbinato">Collegato a un altro pagamento</string>
+    <string name="abbinato_spiegazione">È la sua ricevuta. Tocca per aprirlo</string>
     <string name="proposta_cambiata">Nel frattempo è cambiata. L’ho riletta: controllala e decidi</string>
     <string name="proposta_non_compatibile">Non si può più fare: qualcosa è cambiato. L’ho riletta, scegli di nuovo</string>
     <string name="senza_scadenza">Senza scadenza</string>

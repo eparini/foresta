@@ -136,9 +136,20 @@ class SchermateProposteTest(private val scala: Float) {
             copy(decisione = voci.decisione(Autore(io!!, "Ema")))
         }
         mostra(emptyList(), StatoProposte(EsitoProposta.GiaDecisa(Proposta.DiPagamento(p))))
-        c("L’hai già scartato, o collegato a un altro pagamento")
+        c("L’hai già scartato")
+        nonC("collegato")
         premi("Chiudi")
         assertEquals(listOf("chiudi"), scelte)
+    }
+
+    @Test
+    fun `F-PAG-05 una ricevuta collegata da un altro non si dice scartata`() {
+        val p = voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", da = nota, stato = StatoPagamento.scartato) {
+            copy(decisione = voci.decisione(Autore("altro", "Sara")))
+        }.copy(abbinatoA = "ALTRO")
+        mostra(emptyList(), StatoProposte(EsitoProposta.GiaDecisa(Proposta.DiPagamento(p))))
+        c("Sara l’ha già collegato a un altro pagamento")
+        nonC("scartato")
     }
 
     companion object {

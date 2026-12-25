@@ -110,10 +110,10 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     // Calendario
 
     private fun evento(titolo: String, giorno: LocalDate, ora: String? = null, persone: Set<String> = emptySet(), fine: LocalDate? = null) =
-        VoceCalendario(TipoVoce.evento, titolo, titolo, giorno, ora, fine, null, false, null, null, false, persone, emptySet())
+        VoceCalendario(TipoVoce.evento, titolo, titolo, giorno, ora, fine, null, false, null, null, null, false, persone, emptySet())
 
-    private fun scadenza(titolo: String, giorno: LocalDate, centesimi: Long, ritardo: Boolean = false) = VoceCalendario(
-        TipoVoce.pagamento, titolo, titolo, giorno, null, null, null, false, centesimi, StatoPagamento.da_pagare, ritardo, emptySet(), setOf("area-casa"),
+    private fun scadenza(titolo: String, giorno: LocalDate, centesimi: Long, ritardo: Boolean = false, valuta: String = "EUR") = VoceCalendario(
+        TipoVoce.pagamento, titolo, titolo, giorno, null, null, null, false, centesimi, valuta, StatoPagamento.da_pagare, ritardo, emptySet(), setOf("area-casa"),
     )
 
     private val dicembre = listOf(
@@ -149,6 +149,23 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         compose.onNode(hasContentDescription("Recita di Natale", substring = true) and hasClickAction()).performClick()
         assertEquals(listOf("2027-01", "nuovo 2026-12-23", "Recita di Natale 2026-12-23"), fatto)
         compose.fotografa("calendario-$scala")
+    }
+
+    @Test
+    fun `F-CAL-02 un importo in altra valuta non si legge in euro`() {
+        calendario(mese, Letto(listOf(scadenza("Hotel", oggi, 12_000, valuta = "USD"))))
+        c("USD")
+        nonC("€")
+        nonC("euro")
+    }
+
+    @Test
+    fun `F-PAG-05 di una proposta collegata si apre l'altro pagamento, di una scartata no`() {
+        val p = voci.aggiungiPagamento("Luce", 8_430, da = nota, stato = StatoPagamento.scartato) { copy(abbinatoA = "ALTRO") }.copy(abbinatoA = "ALTRO")
+        pagamento(p)
+        nonC("Scartato")
+        premi("Collegato a un altro pagamento")
+        assertEquals(listOf("pagamento ALTRO"), fatto)
     }
 
     @Test
@@ -380,7 +397,7 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
             Letto(p), p, famiglia, azione,
             AzioniPagamento({ fatto += "pagato" }, { fatto += "da pagare" }, { fatto += "scollega" }, { fatto += "elimina" }, {}, {}),
             {},
-            VersoPagamento({ fatto += "modifica" }, { fatto += "ricevuta" }, { id, _ -> fatto += id }),
+            VersoPagamento({ fatto += "modifica" }, { fatto += "ricevuta" }, { id, _ -> fatto += id }, { fatto += "pagamento $it" }),
         )
     }
 

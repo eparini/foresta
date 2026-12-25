@@ -144,7 +144,12 @@ internal fun NavGraphBuilder.tempoEDenaro(
             viewModel { ProposteModello(foresta, operazioni) },
             lettura,
             indietro,
-            VersoPagamento(modifica = { apri(RottaModificaPagamento(id)) }, ricevuta = { apri(RottaRicevuta(id)) }, contenuto = contenuto),
+            VersoPagamento(
+                modifica = { apri(RottaModificaPagamento(id)) },
+                ricevuta = { apri(RottaRicevuta(id)) },
+                contenuto = contenuto,
+                pagamento = { apri(RottaPagamento(it)) },
+            ),
         )
     }
     composable<RottaModificaPagamento> { voce ->
