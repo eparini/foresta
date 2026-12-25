@@ -1,14 +1,22 @@
 package app.foresta.famiglia
 
+import android.app.Application
 import android.hardware.biometrics.BiometricPrompt
 import app.foresta.famiglia.blocco.Blocco
 import app.foresta.famiglia.blocco.EsitoSblocco
 import app.foresta.famiglia.blocco.esitoDi
+import java.time.Duration
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** F-SIC-01, F-SIC-02: quando serve sbloccare, e quando no. */
 class BloccoTest {
@@ -210,5 +218,35 @@ class BloccoTest {
         ora += 1_000
         assertFalse(blocco.davanti())
         assertFalse(chiuso)
+    }
+}
+
+/** F-SIC-02: l'orologio che usa l'app, e non quello delle altre prove. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+class OrologioDelBloccoTest {
+    private val backend = BackendFinto()
+
+    @After
+    fun chiudi() = backend.close()
+
+    /** Qui il tempo da quando il telefono è acceso avanza da solo, senza l'ora: come se qualcuno l'avesse riportata indietro. */
+    @Test
+    fun `F-SIC-02 i cinque minuti si contano da quando il telefono è acceso, non dall'ora`() {
+        val telefono = SbloccoFinto()
+        val app = RuntimeEnvironment.getApplication()
+        val blocco = backend.segui(
+            Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), app, pianifica = {}, postino = PostinoFinto(), pianificaListe = {}, sblocco = telefono),
+        ).blocco
+        blocco.davanti()
+        blocco.proponi()
+        telefono.rispondi()
+        blocco.dietro()
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(Blocco.ATTESA - 60_000))
+        assertFalse(blocco.davanti())
+        blocco.dietro()
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(Blocco.ATTESA))
+        assertTrue(blocco.davanti())
+        assertTrue(blocco.chiuso.value)
     }
 }
