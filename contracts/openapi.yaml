@@ -29,6 +29,8 @@ info:
       Se manca `428`, se è superato `412`.
     - `PATCH`: un campo assente resta com'è. Per svuotare un campo si usa `campiDaAzzerare`.
     - Errori in formato Problem Details (RFC 9457), con `codice` stabile per l'app.
+    - `503 scritture_in_corso`, possibile su ogni scrittura: troppe persone o dispositivi scrivono insieme.
+      Nulla è stato salvato e la richiesta va ripetuta uguale dopo `Retry-After`. Non vuol dire che la risorsa è cambiata o eliminata.
     - I campi e i valori di enumerazione sconosciuti vanno tollerati dal client.
 servers:
   - url: http://localhost:8080/v1
@@ -1046,6 +1048,7 @@ paths:
         Una modifica a una voce eliminata si ignora, salvo `eliminata: false`, che la ripristina con i
         suoi dati. Si ignora anche se la voce non esiste e manca `testo`. La risposta è la lista com'è
         dopo: è quella da mostrare. `409 limite_raggiunto` oltre 300 voci presenti [A].
+        `503 scritture_in_corso`: le modifiche restano valide e l'app le rimanda.
       requestBody:
         required: true
         content:
@@ -1061,6 +1064,7 @@ paths:
         '401': { $ref: '#/components/responses/NonAutenticato' }
         '404': { $ref: '#/components/responses/NonTrovato' }
         '409': { $ref: '#/components/responses/Conflitto' }
+        '503': { $ref: '#/components/responses/NonDisponibile' }
 
   /calendario:
     get:
@@ -1840,6 +1844,10 @@ components:
           schema: { $ref: '#/components/schemas/Problema' }
     NonDisponibile:
       description: Un servizio necessario non risponde. Riprovare più tardi
+      headers:
+        Retry-After:
+          description: Secondi da attendere, se noti
+          schema: { type: integer }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problema' }
@@ -1927,6 +1935,7 @@ components:
         - gia_deciso
         - azione_superata
         - limite_raggiunto
+        - scritture_in_corso
         - errore_interno
 
     AccessoGoogle:

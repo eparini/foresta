@@ -490,13 +490,13 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 - Un pagamento ha sempre un importo. Finché quello del documento è in dubbio non nasce nessuna proposta.
 - I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
 - Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
-- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare. Se il pagamento uguale è già stato segnato pagato a mano negli ultimi 60 giorni e non ha una ricevuta, viene proposto per primo [A]: collegarla non cambia chi e quando ha pagato.
+- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare. Vale anche per un pagamento uguale già segnato pagato a mano negli ultimi 60 giorni e senza ricevuta [A]: collegarla non cambia chi e quando ha pagato. Se i pagamenti possibili sono più di uno, si propone quello più vicino alla data della ricevuta: per quelli pagati a mano conta il giorno del pagamento, per quelli da pagare la scadenza. A parità di distanza viene prima quello pagato a mano; uno da pagare senza scadenza viene per ultimo.
 - Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
 - Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
 
 ### 7.7 Lista
 
-Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare. In caso di conflitto di ETag il server rilegge e riapplica le modifiche.
+Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda.
 
 ### 7.8 Azione della chat
 
