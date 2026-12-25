@@ -78,7 +78,7 @@ class GiornataFinta(private val backend: BackendFinto) {
             .sortedByDescending { it.creatoIl.toInstant() }
             .map { DecisioneDaPrendere(contenuto = it.sintesi()) } +
             eventi.filter { it.stato == StatoEvento.proposto }.map { DecisioneDaPrendere(evento = it) } +
-            pagamenti.filter { it.stato == StatoPagamento.proposto }.map { DecisioneDaPrendere(pagamento = it) }
+            pagamenti.filter { it.stato == StatoPagamento.proposto }.map { DecisioneDaPrendere(pagamento = backend.voci.pagamento(it.id)) }
         return Briefing(
             giorno ?: oggi,
             OffsetDateTime.now(ZoneOffset.UTC),

@@ -11,7 +11,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -25,6 +27,7 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoEvento
+import app.foresta.contratto.models.TipoDocumento
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.ErroreForesta
@@ -35,6 +38,7 @@ import app.foresta.famiglia.notifiche.Meta
 import java.io.File
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -115,11 +119,11 @@ class PercorsoHomeTest {
         aspetta("Sara ha aggiunto 2 contenuti")
         aspetta("Chiedi a Foresta")
         fotografa("H-Home")
-        tocca("Conferma")
+        tocca("Aggiungi al calendario")
         aspetta("aggiunto al calendario")
         assertEquals(StatoEvento.confermato, backend.voci.tuttiEventi.first().stato)
         tocca("Annulla")
-        aspetta("Conferma")
+        aspetta("Aggiungi al calendario")
         assertEquals(StatoEvento.proposto, backend.voci.tuttiEventi.first().stato)
         tocca("Cena dai nonni")
         sparisce("Chiedi a Foresta")
@@ -157,6 +161,65 @@ class PercorsoHomeTest {
         apri(scala = 2f)
         aspetta("Gita al museo")
         fotografa("H-Home-200")
+        suUnaRigaSua("Aggiungi al calendario", "Scarta")
+    }
+
+    @Test
+    fun conIlTestoRaddoppiatoLaRicevutaSiLeggeTutta() { // F-PAG-05
+        backend.voci.aggiungiPagamento("Bolletta della luce", 8_430, oggiInventato().plusDays(3), "Energia inventata")
+        backend.voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", ricevuta())
+        apri(scala = 2f)
+        aspetta("Sembra la ricevuta di «Bolletta della luce»")
+        fotografa("H-Ricevuta-200")
+        suUnaRigaSua("Collega", "Già pagato")
+    }
+
+    private fun ricevuta() = backend.contenuti.aggiungi("Ricevuta luce") { copy(tipoDocumento = TipoDocumento.ricevuta) }
+
+    /** La prima alternativa sta sotto il pulsante principale, non accanto. */
+    private fun suUnaRigaSua(testo: String, alternativa: String) {
+        fun riquadro(t: String) = compose.onNode(hasText(t) and hasClickAction()).getUnclippedBoundsInRoot()
+        val principale = riquadro(testo)
+        val sotto = riquadro(alternativa)
+        assertTrue("$principale $sotto", sotto.top >= principale.bottom && sotto.left == principale.left)
+    }
+
+    @Test
+    fun laRicevutaDiceQualePagamentoESeCambiaSiRiguarda() { // F-HOM-05, F-PAG-05
+        val oggi = oggiInventato()
+        val luce = backend.voci.aggiungiPagamento("Bolletta della luce", 8_430, oggi.plusDays(3), "Energia inventata")
+        val seconda = backend.voci.aggiungiPagamento("Luce di febbraio", 8_430, oggi.plusDays(10), "Energia inventata")
+        val ricevuta = ricevuta()
+        backend.voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", ricevuta)
+        val attese = mapOf(luce.id to CountDownLatch(1), seconda.id to CountDownLatch(1))
+        backend.primaDiRispondere = { r -> if (r.method == "GET") attese[r.url.pathSegments.last()]?.await() }
+        val collega = hasText("Collega") and hasClickAction()
+        fun spento() {
+            aspetta("Controllo quale")
+            assertEquals(1, quanti(collega and isNotEnabled()))
+            assertEquals(1, quanti(hasText("Già pagato") and hasClickAction() and isEnabled()))
+        }
+        try {
+            val dipendenze = apri()
+            spento()
+            attese.getValue(luce.id).countDown()
+            aspetta("Sembra la ricevuta di «Bolletta della luce»")
+            assertEquals(1, quanti(collega and isEnabled()))
+            fotografa("H-Ricevuta")
+
+            // Quello che si vedeva ora è pagato: la stessa ricevuta sembra di un altro.
+            runBlocking { dipendenze.foresta.run { voci.segnaPagato(turno, luce.id, luce.etag) } }
+            aspetta("Nel frattempo è cambiata")
+            spento()
+            attese.getValue(seconda.id).countDown()
+            aspetta("Sembra la ricevuta di «Luce di febbraio»")
+            tocca("Collega")
+            aspetta("ricevuta collegata")
+            assertEquals(ricevuta.id, backend.voci.pagamento(seconda.id).ricevuta?.contenutoId)
+            assertEquals(null, backend.voci.pagamento(luce.id).ricevuta)
+        } finally {
+            attese.values.forEach(CountDownLatch::countDown)
+        }
     }
 
     @Test
