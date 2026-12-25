@@ -22,8 +22,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.design.TemaForesta
@@ -162,6 +164,41 @@ class PercorsoTempoEDenaroTest {
         tocca("Dentista")
         aspetta(inGrande(oggi))
         assertEquals(0, quanti(inGrande(nuovo)))
+    }
+
+    @Test
+    fun nelDettaglioLaDecisioneDiUnAltroSiChiude() { // F-HOM-05
+        backend.conFamiglia(giulia)
+        val nota = backend.contenuti.aggiungi("Nota", Categoria.nota)
+        val evento = voci.aggiungiEvento("Dentista", oggi, da = nota, stato = StatoEvento.confermato)
+        val pagamento = voci.aggiungiPagamento("Bolletta", 8_430, oggi, da = nota, stato = StatoPagamento.da_pagare)
+        apri()
+        tocca("Calendario")
+        cerca(riga("Dentista"))
+        val diGiulia = voci.decisione(Autore(giulia.id, "Giulia"))
+        fun chiude(titolo: String, detto: String, decide: () -> Unit) {
+            tocca(titolo)
+            aspetta(hasText("Scarta"))
+            decide()
+            tocca("Scarta")
+            aspetta(hasText(detto))
+            assertEquals(0, quanti(hasText("Apri")))
+            tocca("Chiudi")
+            sparisce(hasText(detto))
+            tocca("Indietro")
+        }
+        // Un altro membro la rimette tra le proposte dopo che si è letto l'elenco, e poi decide per primo.
+        voci.cambiaEvento(evento.id) { copy(stato = StatoEvento.proposto) }
+        chiude("Dentista", "Giulia l’ha già aggiunto al calendario") {
+            voci.cambiaEvento(evento.id) { copy(stato = StatoEvento.confermato, decisione = diGiulia) }
+        }
+        tocca("Archivio")
+        tocca("Pagamenti e spese")
+        cerca(riga("Bolletta"))
+        voci.cambiaPagamento(pagamento.id) { copy(stato = StatoPagamento.proposto) }
+        chiude("Bolletta", "Giulia l’ha già messo tra i pagamenti da fare") {
+            voci.cambiaPagamento(pagamento.id) { copy(stato = StatoPagamento.da_pagare, decisione = diGiulia) }
+        }
     }
 
     @Test
