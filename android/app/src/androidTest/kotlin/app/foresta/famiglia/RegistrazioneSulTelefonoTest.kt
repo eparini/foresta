@@ -244,12 +244,20 @@ class RegistrazioneSulTelefonoTest {
             }
             if (modo == "icona") { // Il pannello di Condividi, sopra un'altra app, non dice che si registra.
                 schermo.comando("input keyevent KEYCODE_HOME")
+                fun nascosta() = note.nota.value?.interruzione == Interruzione.NASCOSTA
+                finche("in pausa in un'altra app") { nascosta() }
                 // In un compito suo, come quando lo apre un'altra app: non sopra la schermata di Foresta.
                 app.startActivity(Intent(condividi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
-                finche("in pausa sotto Condividi") { note.nota.value?.interruzione == Interruzione.NASCOSTA }
-                var pannello = false
-                strumenti.runOnMainSync { pannello = aperte().any { it is CondividiActivity } }
-                assertTrue(pannello)
+                aspetta(hasText("Aggiungi a Foresta"))
+                strumenti.runOnMainSync {
+                    assertEquals(Stage.RESUMED, ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(aperte().single { it is CondividiActivity }))
+                    note.riprendi()
+                }
+                finche("sotto Condividi torna in pausa") { nascosta() }
+                // Tolto il pannello, che tra le recenti non sta, la nota c'è ancora.
+                strumenti.runOnMainSync { aperte().single { it is CondividiActivity }.finishAndRemoveTask() }
+                Thread.sleep(2_000)
+                assertEquals(Fase.PAUSA, note.nota.value?.fase)
             }
         }
     }

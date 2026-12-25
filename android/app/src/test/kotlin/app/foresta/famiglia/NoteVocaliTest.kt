@@ -2,6 +2,8 @@ package app.foresta.famiglia
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ActivityManager.RecentTaskInfo
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
@@ -18,6 +20,7 @@ import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.foresta.contratto.models.Origine
+import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.chiediNotifiche
@@ -45,6 +48,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAppTask
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
@@ -264,12 +268,29 @@ class NoteVocaliTest {
     }
 
     @Test
-    fun `F-ACQ-06 tolta l'app dalle recenti il microfono si spegne e la nota aspetta`() {
+    fun `F-ACQ-06 tolta l'app dalle recenti il microfono si spegne e la nota aspetta`() = toltaDalleRecenti(soloPannello = false)
+
+    @Test
+    fun `F-ACQ-06 vale anche per l'app aperta dal pannello di Condividi`() = toltaDalleRecenti(soloPannello = true)
+
+    private fun toltaDalleRecenti(soloPannello: Boolean) {
         inizia()
         val servizio = Robolectric.buildService(ServizioRegistrazione::class.java).create().startCommand(0, 1)
         gira()
         assertFalse(shadowOf(servizio.get()).isStoppedBySelf)
-        servizio.get().onTaskRemoved(Intent())
+        val attivita = app.getSystemService(ActivityManager::class.java)
+        fun restano(vararg schermate: Class<out Activity>) = shadowOf(attivita).setAppTasks(
+            schermate.map { schermata ->
+                ShadowAppTask.newInstance().also { shadowOf(it).setTaskInfo(RecentTaskInfo().apply { baseIntent = Intent(app, schermata) }) }
+            },
+        )
+        // Android toglie il pannello di Condividi, che tra le recenti non sta: l'app è ancora lì.
+        restano(MainActivity::class.java)
+        servizio.get().onTaskRemoved(Intent(app, CondividiActivity::class.java))
+        gira()
+        assertEquals(Fase.ASCOLTA, nota.fase)
+        if (soloPannello) restano() // L'app era stata aperta da lì.
+        servizio.get().onTaskRemoved(Intent(app, if (soloPannello) CondividiActivity::class.java else MainActivity::class.java))
         gira()
         assertEquals("chiudi", microfono.ultimo.fatto.last())
         assertNull(note.nota.value)

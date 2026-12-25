@@ -1,5 +1,6 @@
 package app.foresta.famiglia.registrazione
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -17,6 +18,7 @@ import app.foresta.famiglia.ConDipendenze
 import app.foresta.famiglia.MainActivity
 import app.foresta.famiglia.R
 import app.foresta.famiglia.Verso
+import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,14 @@ class ServizioRegistrazione : Service() {
     }
 
     /** Chi toglie Foresta dalle app recenti non si aspetta che continui ad ascoltare. Finita la nota, finisce anche il servizio. */
-    override fun onTaskRemoved(intento: Intent?) = (application as ConDipendenze).dipendenze.noteVocali.lascia()
+    override fun onTaskRemoved(intento: Intent?) {
+        // Il pannello di Condividi non sta tra le recenti, e Android può toglierlo da solo: se la schermata
+        // da cui si registra c'è ancora, non l'ha tolta nessuno.
+        val pannello = intento?.component?.className == CondividiActivity::class.java.name
+        val rimaste = getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo?.baseIntent?.component?.className }
+        if (pannello && MainActivity::class.java.name in rimaste) return
+        (application as ConDipendenze).dipendenze.noteVocali.lascia()
+    }
 
     override fun onDestroy() {
         ambito.cancel()
