@@ -13,6 +13,12 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
 {
     public const string Nome = "elaborazione";
 
+    /// <summary>
+    /// [A] Un messaggio non può restare nascosto per più di 7 giorni né oltre la sua scadenza, che è di 7 giorni. Se
+    /// ricompare presto, chi lo riceve lo rimanda ancora.
+    /// </summary>
+    private static readonly TimeSpan NascostoMassimo = TimeSpan.FromDays(1);
+
     private readonly QueueClient coda = servizio.GetQueueClient(nome);
     private readonly QueueClient errori = servizio.GetQueueClient(Errori(nome));
 
@@ -40,7 +46,7 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
         SeAncoraNostro(() => coda.DeleteMessageAsync(messaggio.Id, messaggio.Ricevuta, annulla));
 
     public Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla) =>
-        SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: fra, cancellationToken: annulla));
+        SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: fra < NascostoMassimo ? fra : NascostoMassimo, cancellationToken: annulla));
 
     /// <summary>Le consegne le conta il servizio e non si azzerano: serve un messaggio nuovo.</summary>
     public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)

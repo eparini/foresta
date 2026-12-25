@@ -58,6 +58,9 @@ public sealed record Notifica : IDocumento
     public DateTimeOffset? PresaFinoAl { get; init; }
     public int Tentativi { get; init; }
 
+    /// <summary>Dopo un guasto, quando si può riprovare.</summary>
+    public DateTimeOffset? NonPrimaDi { get; init; }
+
     /// <summary>Se per allora non è conclusa, il messaggio in coda si è perso: la riaccoda il job.</summary>
     public required DateTimeOffset RiaccodaDal { get; init; }
 

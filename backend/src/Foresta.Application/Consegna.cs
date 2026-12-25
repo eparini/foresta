@@ -42,7 +42,7 @@ public sealed class Consegna(
     /// <summary>Chi registra un identificativo nuovo mentre si invia al vecchio si cerca ancora, ma non all'infinito.</summary>
     private const int Giri = 3;
 
-    /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica.</summary>
+    /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica, fino a un'ora.</summary>
     private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
 
@@ -120,15 +120,15 @@ public sealed class Consegna(
             causa = "tempo_scaduto";
         }
 
-        var minima = PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi);
-        attesa = TimeSpan.FromTicks(Math.Min(Math.Max(attesa.Ticks, minima.Ticks), MassimaAttesa.Ticks));
-        if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi)
+        var minima = TimeSpan.FromTicks(Math.Min((PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi)).Ticks, MassimaAttesa.Ticks));
+        attesa = attesa > minima ? attesa : minima;
+        if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi || attesa >= FineValidita(corrente.Valore) - Adesso)
         {
             await Salva(n => n with { ConclusaIl = Adesso, Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1 });
             return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
         }
 
-        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, RiaccodaDal = Adesso + attesa + MessaggioPerso });
+        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, NonPrimaDi = Adesso + attesa, RiaccodaDal = Adesso + attesa + MessaggioPerso });
         return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
 
         async Task<EsitoInvio?> Avvisa(Telefono telefono, CancellationToken ferma)
@@ -192,6 +192,12 @@ public sealed class Consegna(
                 return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.PresaFinoAl - adesso));
             }
 
+            // Un doppione del messaggio non accorcia l'attesa chiesta dal servizio.
+            if (notifica.NonPrimaDi > adesso)
+            {
+                return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.NonPrimaDi - adesso));
+            }
+
             if (notifica.InRaccolta)
             {
                 if (notifica.ApertaFinoAl > adesso)
@@ -252,9 +258,12 @@ public sealed class Consegna(
         return oggi == voce.Giorno.AddDays(-voce.Anticipo) && await ServizioNotifiche.Attuale(deposito, notifica.FamigliaId, voce, oggi, annulla) is not null;
     }
 
-    /// <summary>Un promemoria non serve più quando il suo giorno è finito.</summary>
+    /// <summary>Un promemoria non serve più quando il suo giorno è finito; di nuovi contenuti, quando la notifica si cancella.</summary>
+    private static DateTimeOffset FineValidita(Notifica notifica) =>
+        notifica.Voce is { } voce ? Roma.InizioDi(voce.Giorno.AddDays(1 - voce.Anticipo)) : notifica.CreataIl + Notifica.Permanenza;
+
     private MessaggioNotifica Messaggio(Notifica notifica, string membroId) =>
-        new(notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : Roma.InizioDi(Roma.Giorno(Adesso).AddDays(1)) - Adesso);
+        new(notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : FineValidita(notifica) - Adesso);
 
     private sealed record Telefono(string MembroId, string UtenteId, Dispositivo Dispositivo)
     {

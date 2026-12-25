@@ -425,7 +425,9 @@ public class NotificheTest
 
         Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(3), "fcm_429_QUOTA_EXCEEDED", 2), await Consegna(scena, id));
         Assert.Equal(["buono", "guasto", "nuovo", "rifiutato"], (await Fid(scena, bruno)).Order());
+        Avanza(scena, 3);
         Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(4), "fcm_429_QUOTA_EXCEEDED"), await Consegna(scena, id));
+        Avanza(scena, 4);
         Assert.Equal((TipoConsegna.Conclusa, 1), (await Consegna(scena, id)) is var e ? (e.Tipo, e.Inviati) : default);
         // Anche al nuovo identificativo di chi l'ha cambiato durante l'invio.
         Assert.Equal(["buono", "guasto", "nuovo"], Partiti(scena).Select(p => p.Fid).Order());
@@ -438,6 +440,7 @@ public class NotificheTest
         for (var i = 0; i < 4; i++)
         {
             Assert.Equal((TipoConsegna.DaRiprovare, Math.Min(60, Math.Pow(4, i))), (await Consegna(scena, seconda)) is var r ? (r.Tipo, r.Fra!.Value.TotalMinutes) : default);
+            Avanza(scena, 60);
         }
 
         Assert.Equal(TipoConsegna.Fallita, (await Consegna(scena, seconda)).Tipo);
@@ -650,6 +653,37 @@ public class NotificheTest
                 Interlocked.CompareExchange(ref massimo, valore, prima);
             }
         }
+    }
+
+    [Fact] // SPEC 10: Retry-After
+    public async Task L_attesa_chiesta_dal_servizio_si_rispetta_finche_la_notifica_vale()
+    {
+        await using var scena = await Prepara();
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var domani = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow()).AddDays(1);
+        await Vai(scena, domani, "08:00", scena.Anna, bruno);
+        await Telefono(bruno);
+        var voce = new VoceNotificata(TipoVoce.Evento, await Evento(scena.Anna, "Oggi", domani), domani, 0);
+        var (breve, lunga, contenuti) = (await DaInviare(scena, brunoId, voce), await DaInviare(scena, brunoId, voce), await DaInviare(scena, brunoId));
+
+        Chiede(3);
+        Assert.Equal((TipoConsegna.DaRiprovare, TimeSpan.FromHours(3)), Esito(await Consegna(scena, breve)));
+        Chiede(17);
+        Assert.Equal((TipoConsegna.Fallita, null), Esito(await Consegna(scena, lunga)));
+        Assert.Equal(TipoConsegna.Superata, (await Consegna(scena, lunga)).Tipo);
+        Chiede(10 * 24);
+        Assert.Equal((TipoConsegna.DaRiprovare, TimeSpan.FromDays(10)), Esito(await Consegna(scena, contenuti)));
+
+        // Un doppione del messaggio non la accorcia.
+        scena.Ambiente.Invio.Cambia = null;
+        Avanza(scena, 179);
+        Assert.Equal(TipoConsegna.InAttesa, (await Consegna(scena, breve)).Tipo);
+        Avanza(scena, 1);
+        Assert.Equal((TipoConsegna.Conclusa, null), Esito(await Consegna(scena, breve)));
+
+        void Chiede(double ore) => scena.Ambiente.Invio.Cambia = (_, _) => throw new ServizioNonDisponibile { Motivo = "fcm_503", Attesa = TimeSpan.FromHours(ore) };
+
+        static (TipoConsegna, TimeSpan?) Esito(EsitoConsegna e) => (e.Tipo, e.Fra);
     }
 
     [Fact] // SPEC 8.1, 10
