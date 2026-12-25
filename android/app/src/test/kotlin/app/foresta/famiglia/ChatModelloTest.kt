@@ -6,6 +6,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.result.ActivityResult
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
@@ -37,6 +38,7 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1104,6 +1106,36 @@ class ChatModelloTest {
         modello.rileggi()
         modello.fino()
         assertEquals(prima + 1, lette())
+    }
+
+    @Test
+    fun `F-CHA-05 un esito perso resta nella sua conversazione`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        val sua = modello.stato.value.conversazioneId!!
+        val altra = backend.chat.run { aggiungi("Altra", *(1..65).map { domanda("Domanda $it") }.toTypedArray()) }.conversazione
+        fun lavori() = modello.viewModelScope.coroutineContext.job.children.count()
+        val fermo = lavori()
+        backend.modifiche = CountDownLatch(1)
+        backend.rispostePerse = 10
+        modello.decidi(modello.azioni.single(), true)
+        modello.apri(altra.id)
+        modello.fino()
+        fun lette() = backend.richieste.count { it.method == "GET" && altra.id in it.url.encodedPath }
+        assertEquals(1, lette())
+
+        backend.modifiche.countDown()
+        finche("esito perso") { backend.rispostePerse < 10 && lavori() <= fermo }
+        assertEquals(1, eventi.size)
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+        modello.rileggi()
+        modello.fino()
+        assertEquals("una pagina per volta", 2, lette())
+        assertNotNull(modello.stato.value.cursore)
+
+        modello.apri(sua)
+        modello.fino()
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
     }
 
     @Test

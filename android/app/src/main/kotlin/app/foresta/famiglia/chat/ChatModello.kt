@@ -550,13 +550,15 @@ class ChatModello(
 
     /**
      * F-CHA-05, F-CHA-06. Un secondo tocco, mentre si aspetta il server, non conta. Se la risposta si perde si
-     * rilegge la conversazione, che dice com'è finita: lo stato delle azioni lo sa solo il server.
+     * rilegge la conversazione, che dice com'è finita: lo stato delle azioni lo sa solo il server. Se intanto
+     * se n'è aperta un'altra non c'è niente da dire: tornando a questa la si rilegge comunque.
      *
      * @param fai vero per eseguirla, o rifarla; falso per annullarla, o rinunciare.
      */
     fun decidi(azione: Azione, fai: Boolean) {
         val gia = if (fai) StatoAzione.eseguita else StatoAzione.annullata
         if (azione.id in _stato.value.inDecisione || azione.stato == gia) return
+        val conversazione = _stato.value.conversazioneId
         _stato.update { it.copy(inDecisione = it.inDecisione + azione.id, erroriAzione = it.erroriAzione - azione.id) }
         viewModelScope.launch {
             var errore: ErroreForesta? = null
@@ -568,6 +570,7 @@ class ChatModello(
             } catch (e: ErroreForesta) {
                 errore = e
             }
+            if (_stato.value.conversazioneId != conversazione) return@launch
             _stato.update {
                 it.copy(
                     inDecisione = it.inDecisione - azione.id,
