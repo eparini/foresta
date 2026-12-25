@@ -318,6 +318,35 @@ public class EliminazioneTest
         Assert.Empty(await Resti(scena, membri));
     }
 
+    [Theory] // Il messaggio che elimina aspetta proprio il posto del worker che l'esportazione occupa
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_esportazione_nel_worker_si_ferma_anche_se_l_eliminazione_e_ancora_in_coda(bool allaFine)
+    {
+        await using var scena = await Prepara();
+        await Nota(scena.Anna, "resta");
+        await Consuma(scena.Ambiente);
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        var id = Id(await scena.Anna.Crea("/v1/esportazioni", new { }));
+        async Task DuranteLaScrittura()
+        {
+            await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+            Assert.True(await ciclo.TrattaProssimo(Annulla));
+
+            // Altrimenti questa prova non direbbe nulla.
+            Assert.NotNull(await scena.Ambiente.Deposito.Leggi<Esportazione>(scena.FamigliaId, id, Annulla));
+        }
+
+        scena.Ambiente.Esportazioni.PrimaDiScrivere = allaFine ? null : DuranteLaScrittura;
+        scena.Ambiente.Esportazioni.DopoAverScritto = allaFine ? DuranteLaScrittura : null;
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        Assert.NotEqual(StatoEsportazione.Pronta, (await scena.Ambiente.Deposito.Leggi<Esportazione>(scena.FamigliaId, id, Annulla))!.Valore.Stato);
+        Assert.DoesNotContain(await Residui(scena.Ambiente, scena.FamigliaId), r => r.EndsWith(".zip", StringComparison.Ordinal));
+
+        await Servizio(scena).Completa(scena.FamigliaId, Annulla);
+        Assert.Empty(await Resti(scena, [scena.Chi.Membro!]));
+    }
+
     [Fact]
     public async Task Un_esportazione_in_corso_si_ferma_e_non_lascia_il_file()
     {

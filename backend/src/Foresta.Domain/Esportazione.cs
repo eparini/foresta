@@ -26,6 +26,9 @@ public sealed record Esportazione : IDocumento
     public long? DimensioneByte { get; init; }
     public int? FileMancanti { get; init; }
 
+    /// <summary>Solo in `errore`: il job ha cancellato anche i file di tentativi che non erano riusciti a dirsi conclusi.</summary>
+    public bool Pulita { get; init; }
+
     public int Tentativi { get; init; }
     public string? Presa { get; init; }
     public DateTimeOffset? PresaFinoAl { get; init; }

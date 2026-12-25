@@ -60,7 +60,8 @@ public sealed class NucleiCosmos(Database database) : IArchivioNuclei
         Contenitore<Esportazione>().Cerca(
             new QueryDefinition("""
                 SELECT * FROM c WHERE c.tipo = 'esportazione' AND (
-                    (c.stato = 'in_preparazione' AND c.aggiornataIl <= @istante) OR (c.stato = 'pronta' AND c.scadeIl <= @adesso))
+                    (c.stato = 'in_preparazione' AND c.aggiornataIl <= @istante) OR (c.stato = 'pronta' AND c.scadeIl <= @adesso)
+                    OR (c.stato = 'errore' AND c.pulita = false))
                 """).WithParameter("@istante", Istante(istante)).WithParameter("@adesso", Istante(adesso)),
             null, r => DepositoCosmos.Converti<Esportazione>(r).Valore, annulla);
 

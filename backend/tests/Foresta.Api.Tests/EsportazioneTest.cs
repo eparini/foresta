@@ -272,6 +272,48 @@ public class EsportazioneTest
         Assert.DoesNotContain(await Residui(scena.Ambiente, scena.FamigliaId), r => r.EndsWith(".zip", StringComparison.Ordinal));
     }
 
+    [Theory] // Il primo tentativo scrive il file senza riuscire a dirlo, gli altri falliscono prima
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_errore_non_resta_il_file_di_un_tentativo_di_prima(bool archivioGuasto)
+    {
+        await using var scena = await Prepara();
+        var id = Id(await scena.Anna.Crea(Esportazioni, new { }));
+        scena.Ambiente.Deposito.ScrittureRimaste = 1;
+        await Assert.ThrowsAsync<IOException>(() => Esegui(scena, id));
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        Assert.True(await RestaLoZip());
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(36));
+        scena.Ambiente.Esportazioni.PrimaDiScrivere = () => throw new IOException("segreto");
+        await Esegui(scena, id);
+        scena.Ambiente.Esportazioni.EliminazioneGuasta = archivioGuasto;
+        Assert.Equal(TipoEsitoEsportazione.Fallita, (await Esegui(scena, id)).Tipo);
+        scena.Ambiente.Esportazioni.EliminazioneGuasta = false;
+        Assert.Equal(archivioGuasto, await RestaLoZip());
+
+        // Il job ci passa comunque, una volta sola.
+        var nuclei = scena.Ambiente.Nuclei;
+        Assert.Contains(await nuclei.EsportazioniInSospeso(default, scena.Ambiente.Orologio.GetUtcNow(), Annulla), e => e.Id == id);
+        Assert.Empty((await Cura(scena)).Falliti);
+        Assert.False(await RestaLoZip());
+        Assert.DoesNotContain(await nuclei.EsportazioniInSospeso(default, scena.Ambiente.Orologio.GetUtcNow(), Annulla), e => e.Id == id);
+
+        async Task<bool> RestaLoZip() => (await Residui(scena.Ambiente, scena.FamigliaId)).Any(r => r.EndsWith(".zip", StringComparison.Ordinal));
+    }
+
+    [Fact] // SPEC 7.2: la stessa chiave, la stessa risorsa
+    public async Task Chi_ha_trovato_quella_in_corso_ripetendo_ritrova_quella()
+    {
+        await using var scena = await Prepara();
+        var inCorso = Id(await scena.Anna.Crea(Esportazioni, new { }));
+        var chiave = Persona.NuovaChiave();
+        Assert.Equal(inCorso, Id(await scena.Anna.Ok(HttpMethod.Post, Esportazioni, chiave: chiave)));
+        await Consuma(scena.Ambiente);
+        var ripetuta = await scena.Anna.Ok(HttpMethod.Post, Esportazioni, chiave: chiave);
+        Assert.Equal((inCorso, "pronta"), (Id(ripetuta), (string)ripetuta["stato"]!));
+        Assert.NotEqual(inCorso, Id(await scena.Anna.Crea(Esportazioni, new { })));
+    }
+
     [Fact]
     public async Task Dopo_due_giorni_scade_e_l_indirizzo_non_dura_piu_del_file()
     {

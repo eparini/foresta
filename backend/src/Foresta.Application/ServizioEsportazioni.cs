@@ -53,6 +53,11 @@ public sealed class ServizioEsportazioni(
             return nuova;
         });
 
+        if (esportazione.Id != id)
+        {
+            await Lega(chi.Utente.Id, richiesta.Chiave, esportazione.Id, annulla);
+        }
+
         // Anche quando la richiesta si ripete: la volta prima può essersi interrotta qui.
         if (esportazione.Id == id && esportazione.Stato == StatoEsportazione.InPreparazione)
         {
@@ -61,6 +66,17 @@ public sealed class ServizioEsportazioni(
 
         return await Mostra(esportazione, annulla);
     }
+
+    /// <summary>Ripetere la richiesta quando quella è finita deve dare ancora quella, non cominciarne un'altra.</summary>
+    private Task Lega(string utenteId, string chiave, string esportazioneId, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
+    {
+        if (await deposito.Leggi<RichiestaEseguita>(utenteId, chiave, annulla) is { } letta && letta.Valore.RisorsaId != esportazioneId)
+        {
+            await deposito.Scrivi(utenteId, [new Scrittura.Sostituisci(letta.Valore with { RisorsaId = esportazioneId }, letta.Etag)], annulla);
+        }
+
+        return true;
+    });
 
     public async Task<EsportazioneLetta> Leggi(Chiamante chi, string esportazioneId, CancellationToken annulla)
     {
@@ -86,7 +102,12 @@ public sealed class ServizioEsportazioni(
 
                 // Prima il file, con i resti di tentativi interrotti: finché c'è, il job ci ripassa.
                 await archivio.EliminaCartella(PercorsiFile.CartellaEsportazione(esportazione.FamigliaId, esportazione.Id), annulla);
-                if (await deposito.Leggi<Esportazione>(esportazione.FamigliaId, esportazione.Id, annulla) is { Valore.Stato: StatoEsportazione.Pronta } letta)
+                var letta = await deposito.Leggi<Esportazione>(esportazione.FamigliaId, esportazione.Id, annulla);
+                if (letta?.Valore.Stato == StatoEsportazione.Errore)
+                {
+                    await deposito.Scrivi(esportazione.FamigliaId, [new Scrittura.Sostituisci(letta.Valore with { Pulita = true }, letta.Etag)], annulla);
+                }
+                else if (letta?.Valore.Stato == StatoEsportazione.Pronta)
                 {
                     await deposito.Scrivi(esportazione.FamigliaId, [new Scrittura.Sostituisci(letta.Valore.Scadi(adesso), letta.Etag)], annulla);
                     scadute++;
