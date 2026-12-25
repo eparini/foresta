@@ -181,10 +181,16 @@ public sealed class ServiziAzureTest
     [Fact]
     public async Task Gli_errori_della_trascrizione_si_distinguono()
     {
-        using var servizio = new ServizioFinto(new(429, Intestazioni: ("Retry-After", "4")), new(415), new(200, "[]"));
+        using var servizio = new ServizioFinto(new(429, Intestazioni: ("Retry-After", "4")), new(400), new(415), new(422), new(200, "[]"));
         var speech = new TrascrizioneSpeech(servizio.Client, 1);
         Assert.Equal(TimeSpan.FromSeconds(4), (await Assert.ThrowsAsync<ServizioNonDisponibile>(Trascrivi)).Attesa);
-        await Assert.ThrowsAsync<FileNonLeggibile>(Trascrivi);
+
+        // Rifiutato dal servizio: è colpa del file, ma non si sa se si paga.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True((await Assert.ThrowsAsync<FileNonLeggibile>(Trascrivi)).ForsePagato);
+        }
+
         Assert.True((await Assert.ThrowsAsync<ServizioNonDisponibile>(Trascrivi)).ForsePagato);
 
         Task<Trascrizione> Trascrivi() => speech.Trascrivi("audio/mp4", File, Annulla);
