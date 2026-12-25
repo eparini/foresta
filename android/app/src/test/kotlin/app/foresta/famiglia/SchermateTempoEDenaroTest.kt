@@ -48,10 +48,12 @@ import app.foresta.famiglia.calendario.ModificaEventoModello
 import app.foresta.famiglia.calendario.ScelteCalendario
 import app.foresta.famiglia.calendario.VersoCalendario
 import app.foresta.famiglia.calendario.Vista
+import app.foresta.famiglia.comuni.Barra
 import app.foresta.famiglia.comuni.FiltroPersoneAree
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.Operazioni
+import app.foresta.famiglia.comuni.Scheda
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.contenuti.AzioniCollegati
 import app.foresta.famiglia.contenuti.DettaglioContenuto
@@ -147,6 +149,15 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         compose.onNode(hasContentDescription("Recita di Natale", substring = true) and hasClickAction()).performClick()
         assertEquals(listOf("2027-01", "nuovo 2026-12-23", "Recita di Natale 2026-12-23"), fatto)
         compose.fotografa("calendario-$scala")
+    }
+
+    @Test
+    fun `la barra ha tre schede e il pulsante per aggiungere`() {
+        verifica { Barra(Scheda.CALENDARIO, { fatto += it.name }, { fatto += "aggiungi" }) }
+        listOf("Home", "Calendario", "Archivio").forEach(::premi)
+        compose.onNodeWithContentDescription("Aggiungi").performClick()
+        assertEquals(listOf("HOME", "CALENDARIO", "ARCHIVIO", "aggiungi"), fatto)
+        compose.fotografa("barra-$scala")
     }
 
     @Test

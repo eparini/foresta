@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -42,10 +41,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.intl.LocaleList
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.foresta.design.Colori
@@ -78,21 +73,10 @@ fun FasciaSuperiore(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (indietro != null) PulsanteIcona(Icone.indietro, "Indietro", indietro)
-        Titolo(titolo, Modifier.weight(1f))
+        TestoStretto(titolo, Stili.titoloSchermata, Modifier.weight(1f), intestazione = true)
         azioni()
     }
 }
-
-/** Va a capo tra le parole. Se una non sta in una riga, con il testo ingrandito, si divide in sillabe e non dove capita. */
-@Composable
-private fun Titolo(testo: String, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
-    val misura = rememberTextMeasurer()
-    val laPiuLunga = remember(misura, testo) { misura.measure(testo, Stili.titoloSchermata).multiParagraph.minIntrinsicWidth }
-    val stile = if (laPiuLunga <= constraints.maxWidth) Stili.titoloSchermata else TitoloInSillabe
-    Text(testo, Modifier.semantics { heading() }, style = stile)
-}
-
-private val TitoloInSillabe = Stili.titoloSchermata.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph, localeList = LocaleList("it"))
 
 /** Fascia della home, l'unica con gli alberi. Cresce se il testo è ingrandito. */
 @Composable

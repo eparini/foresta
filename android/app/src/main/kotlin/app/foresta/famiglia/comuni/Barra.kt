@@ -15,8 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -24,11 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Icone
@@ -73,6 +76,7 @@ fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
 @Composable
 private fun RowScope.Voce(voce: Scheda, attuale: Scheda?, vai: (Scheda) -> Unit) {
     val tinta = if (voce == attuale) Colori.bosco else Colori.muschio
+    val minimo = with(LocalDensity.current) { Stili.navigazione.fontSize.value.dp.toSp() }
     Column(
         Modifier
             .weight(1f)
@@ -83,7 +87,14 @@ private fun RowScope.Voce(voce: Scheda, attuale: Scheda?, vai: (Scheda) -> Unit)
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(voce.icona, null, tint = tinta)
-        Text(stringResource(voce.nome), style = Stili.navigazione, color = tinta)
+        // DESIGN 8: con il testo ingrandito l'etichetta cresce finché c'è spazio, senza spezzarsi.
+        BasicText(
+            stringResource(voce.nome),
+            style = Stili.navigazione.copy(color = tinta),
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minimo, Stili.navigazione.fontSize, 0.25.sp),
+        )
     }
 }
 
