@@ -18,6 +18,7 @@ public interface ICodaLavori
 
     Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla);
 
+    /// <param name="fra">Al massimo <see cref="Rinvii.Massimo"/>.</param>
     Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla);
 
     /// <summary>
@@ -28,6 +29,18 @@ public interface ICodaLavori
 
     /// <summary>Lo sposta nella coda separata di SPEC 8.1.</summary>
     Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla);
+}
+
+/// <summary>
+/// Il worker resta acceso finché in coda c'è un messaggio, anche nascosto. Un rinvio lungo quindi non ci resta: si salva
+/// quando riprendere, il messaggio si elimina e a quell'ora lo riaccoda il job, che passa ogni ora.
+/// </summary>
+public static class Rinvii
+{
+    /// <summary>[A]</summary>
+    public static readonly TimeSpan Massimo = TimeSpan.FromMinutes(15);
+
+    public static bool InCoda(TimeSpan fra) => fra <= Massimo;
 }
 
 /// <summary>Il file non si può leggere e riprovare non serve.</summary>

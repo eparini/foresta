@@ -272,7 +272,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
         DiTutti<Contenuto>(
             c => c is { EliminatoIl: null, Stato: StatoContenuto.InElaborazione }
-                && c.AggiornatoIl <= istante && !(c.Elaborazione.RinviataAl > adesso),
+                && (c.AggiornatoIl <= istante || c.Elaborazione.RiprendeDal <= adesso) && !(c.Elaborazione.RinviataAl > adesso),
             c => c.FamigliaId);
 
     public Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
@@ -969,9 +969,24 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
 
     public ConcurrentQueue<MessaggioLavoro> Errori { get; } = [];
 
+    /// <summary>Anche quelli nascosti.</summary>
+    public int Messaggi
+    {
+        get
+        {
+            lock (messaggi)
+            {
+                return messaggi.Count;
+            }
+        }
+    }
+
+    /// <summary>Come <see cref="Foresta.Infrastructure.CodaAzure"/>.</summary>
+    private static TimeSpan Breve(TimeSpan fra) => Rinvii.InCoda(fra) ? fra : throw new ArgumentOutOfRangeException(nameof(fra));
+
     public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), lavoro, null, TimeSpan.Zero);
 
-    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, fra);
+    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, Breve(fra));
 
     public Task Accoda(LavoroEsportazione lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, null, TimeSpan.Zero, lavoro);
 
@@ -1021,7 +1036,7 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
         {
             if (messaggi.RemoveAll(m => m.Messaggio.Ricevuta == messaggio.Ricevuta) > 0)
             {
-                messaggi.Add((messaggio, orologio.GetUtcNow() + fra));
+                messaggi.Add((messaggio, orologio.GetUtcNow() + Breve(fra)));
             }
         }
 
