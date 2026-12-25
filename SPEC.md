@@ -188,8 +188,8 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat. Le risposte già scritte nella cronologia restano leggibili; la fonte risulta non disponibile e non si apre.
 - **F-ELI-05** Il cestino si può svuotare subito, con conferma.
 - **F-ELI-04** Se il contenuto ha eventi o pagamenti confermati, l'app chiede se eliminare anche quelli.
-- **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e un indice CSV [A].
-- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma [A].
+- **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e indici CSV di contenuti, eventi, pagamenti e liste [A]. Restano fuori cestino, proposte non confermate e conversazioni con la chat, che sono private [A]. Il file si scarica per 2 giorni.
+- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma: un avviso, poi il nome della famiglia da scrivere [A]. Tutti perdono subito l'accesso; non si annulla.
 
 ### 4.12 Impostazioni
 
@@ -696,6 +696,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Telefono da avvisare (Firebase Installation ID) |
 | `GET /notifiche/{id}` | Dettagli di una notifica ricevuta |
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
+| `POST /famiglia/elimina` | Eliminazione del nucleo |
 | `GET /salute` | Verifica di funzionamento |
 
 **Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione`, `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Foresta API
-  version: 1.3.0
+  version: 1.4.0
   description: |
     Contratto della fase 1 (Archivio). Approvato il 23 dicembre 2026.
 
@@ -16,6 +16,8 @@ info:
 
     Dalla versione 1.3.0 copre anche la fase 4 (Voce e liste): trascrizione degli audio, liste
     condivise e azioni dalla chat.
+
+    Dalla versione 1.4.0 copre anche la fase 5 (Rilascio): esportazione ed eliminazione del nucleo.
 
     **Convenzioni**
 
@@ -50,6 +52,7 @@ tags:
   - name: Pagamenti
   - name: Notifiche
   - name: Liste
+  - name: Esportazione
   - name: Servizio
 
 paths:
@@ -167,6 +170,75 @@ paths:
         '401': { $ref: '#/components/responses/NonAutenticato' }
         '403': { $ref: '#/components/responses/NonPermesso' }
         '409': { $ref: '#/components/responses/Conflitto' }
+
+  /famiglia/elimina:
+    post:
+      tags: [Famiglia]
+      operationId: eliminaFamiglia
+      summary: Elimina l'intero nucleo, in modo definitivo (F-ESP-02)
+      description: |
+        Solo l'amministratore. `nomeConferma` deve essere il nome attuale del nucleo, altrimenti
+        `400 dati_non_validi`. Dalla risposta `202` nessuno accede più ai dati, compresi file ed
+        esportazioni; le sessioni di tutti i membri sono revocate e gli inviti non valgono più.
+        File e dati vengono cancellati in background. Non si può annullare.
+        Se la risposta va persa, ripetere la richiesta dà `401`: il nucleo è già eliminato.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EliminazioneFamiglia' }
+      responses:
+        '202': { description: Eliminazione avviata }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '503': { $ref: '#/components/responses/NonDisponibile' }
+
+  /esportazioni:
+    post:
+      tags: [Esportazione]
+      operationId: creaEsportazione
+      summary: Prepara uno ZIP con tutto il nucleo (F-ESP-01)
+      description: |
+        Solo l'amministratore. Lo ZIP ha una cartella per area, con i file originali e i testi delle
+        note, e indici CSV di contenuti, eventi, pagamenti e liste. Un contenuto con più aree sta
+        nella cartella della prima; l'indice le riporta tutte. Sono esclusi il cestino, le proposte
+        non confermate e le conversazioni con la chat, che restano private.
+        Se un'esportazione è già in preparazione la restituisce, senza avviarne un'altra.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      responses:
+        '202':
+          description: Esportazione in preparazione
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Esportazione' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '429': { $ref: '#/components/responses/TroppeRichieste' }
+        '503': { $ref: '#/components/responses/NonDisponibile' }
+
+  /esportazioni/{esportazioneId}:
+    get:
+      tags: [Esportazione]
+      operationId: leggiEsportazione
+      summary: Stato dell'esportazione e indirizzo per scaricarla (F-ESP-01)
+      description: |
+        Solo l'amministratore. Da `pronta` ogni lettura dà un URL nuovo, di breve durata.
+        Dopo 2 giorni il file è cancellato e lo stato diventa `scaduta`.
+      parameters:
+        - $ref: '#/components/parameters/EsportazioneId'
+      responses:
+        '200':
+          description: Esportazione
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Esportazione' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '403': { $ref: '#/components/responses/NonPermesso' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
 
   /famiglia/membri:
     post:
@@ -1790,6 +1862,11 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/ListaIdValore' }
+    EsportazioneId:
+      name: esportazioneId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
     SeDiverso:
       name: If-None-Match
       in: header
@@ -1863,6 +1940,39 @@ components:
           schema: { $ref: '#/components/schemas/Problema' }
 
   schemas:
+    EliminazioneFamiglia:
+      type: object
+      required: [nomeConferma]
+      properties:
+        nomeConferma:
+          type: string
+          minLength: 1
+          description: Nome del nucleo scritto da chi elimina. Spazi ai bordi e maiuscole non contano
+    StatoEsportazione:
+      type: string
+      enum: [in_preparazione, pronta, errore, scaduta]
+    Esportazione:
+      type: object
+      required: [id, stato, creataIl]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        stato: { $ref: '#/components/schemas/StatoEsportazione' }
+        creataIl: { type: string, format: date-time }
+        scadeIl:
+          type: string
+          format: date-time
+          description: Quando il file viene cancellato. Presente da `pronta`
+        dimensioneByte:
+          type: integer
+          format: int64
+          description: Presente da `pronta`
+        fileMancanti:
+          type: integer
+          description: File che non è stato possibile leggere, segnati nell'indice. Presente da `pronta`
+        download:
+          description: Presente solo se `pronta`
+          allOf:
+            - $ref: '#/components/schemas/UrlLettura'
     Ulid:
       type: string
       pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
