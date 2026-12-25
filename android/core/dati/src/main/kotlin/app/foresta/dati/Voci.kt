@@ -9,8 +9,8 @@ import app.foresta.contratto.models.ModificaEvento
 import app.foresta.contratto.models.ModificaPagamento
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.NuovoPagamento
-import app.foresta.contratto.models.PaginaPagamenti
 import app.foresta.contratto.models.Pagamento
+import app.foresta.contratto.models.PaginaPagamenti
 import app.foresta.contratto.models.Riepilogo
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoVoce
@@ -97,9 +97,13 @@ class Voci internal constructor(private val foresta: Foresta) {
 
     suspend fun ripristinaPagamento(mio: Turno, id: String): Pagamento = chiedi(mio) { pagamenti.ripristinaPagamento(id) }
 
-    /** F-PAG-02, F-PAG-05. Con `abbina` la risposta è l'altro pagamento, quello che riceve la ricevuta. */
-    suspend fun confermaPagamento(mio: Turno, id: String, etag: String, esito: ConfermaPagamento.Esito): Pagamento =
-        chiedi(mio) { pagamenti.confermaPagamento(id, etag, ConfermaPagamento(esito)) }
+    /**
+     * F-PAG-02, F-PAG-05. Con `abbina` la risposta è l'altro pagamento, quello che riceve la ricevuta.
+     *
+     * @param abbinaA solo con `abbina`: il pagamento che la persona ha visto.
+     */
+    suspend fun confermaPagamento(mio: Turno, id: String, etag: String, esito: ConfermaPagamento.Esito, abbinaA: String? = null): Pagamento =
+        chiedi(mio) { pagamenti.confermaPagamento(id, etag, ConfermaPagamento(esito, abbinaA)) }
 
     suspend fun scartaPagamento(mio: Turno, id: String, etag: String): Pagamento = chiedi(mio) { pagamenti.scartaPagamento(id, etag) }
 

@@ -5,6 +5,7 @@ import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoDocumento
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.proposte.EsitoProposta
 import app.foresta.famiglia.proposte.Proposta
@@ -35,6 +36,13 @@ class ProposteTest {
     private fun nota() = banco.backend.contenuti.aggiungi("Recita lunedì", Categoria.nota)
     private fun fattura(fornitore: String = "Idraulico inventato") =
         Proposta.DiPagamento(voci.aggiungiPagamento("Riparazione", 12_000, oggi.plusDays(9), fornitore, da = banco.backend.contenuti.aggiungi("Fattura")))
+
+    private fun ricevuta() = Proposta.DiPagamento(
+        voci.aggiungiPagamento(
+            "Riparazione", 12_000, null, "Idraulico inventato",
+            da = banco.backend.contenuti.aggiungi("Ricevuta") { copy(tipoDocumento = TipoDocumento.ricevuta, dataDocumento = oggi.minusDays(2)) },
+        ),
+    )
 
     private fun decidi(proposta: Proposta, scelta: Scelta) {
         modello.decidi(proposta, scelta)
@@ -70,16 +78,31 @@ class ProposteTest {
     fun `F-PAG-05 l'abbinamento segna pagato l'altro, e annullarlo riporta tutti e due com'erano`() {
         banco.entra(sara)
         val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
-        val ricevuta = fattura()
+        assertNull(fattura().pagamento.abbinabileA)
+        val ricevuta = ricevuta()
         assertEquals(bolletta.id, ricevuta.pagamento.abbinabileA)
         decidi(ricevuta, Scelta.ABBINA)
         assertEquals(StatoPagamento.pagato, voci.pagamento(bolletta.id).stato)
+        assertEquals(oggi.minusDays(2), voci.pagamento(bolletta.id).pagatoIl)
         assertEquals(StatoPagamento.scartato, voci.pagamento(ricevuta.id).stato)
         modello.annulla()
         banco.fino(modello)
         assertNull(modello.azione.value.avviso)
         assertEquals(StatoPagamento.da_pagare, voci.pagamento(bolletta.id).stato)
         assertNull(voci.pagamento(bolletta.id).ricevuta)
+        assertEquals(StatoPagamento.proposto, voci.pagamento(ricevuta.id).stato)
+    }
+
+    @Test
+    fun `F-PAG-05 si abbina al pagamento che si è visto, non a uno uguale arrivato dopo`() {
+        banco.entra(sara)
+        val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val ricevuta = ricevuta()
+        val gemella = voci.aggiungiPagamento("Altra bolletta", 12_000, oggi, "Idraulico inventato")
+        voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato) }
+        decidi(ricevuta, Scelta.ABBINA)
+        assertEquals(R.string.proposta_non_compatibile, modello.azione.value.avviso)
+        assertEquals(StatoPagamento.da_pagare, voci.pagamento(gemella.id).stato)
         assertEquals(StatoPagamento.proposto, voci.pagamento(ricevuta.id).stato)
     }
 
