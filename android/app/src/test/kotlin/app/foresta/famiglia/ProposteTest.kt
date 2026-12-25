@@ -112,7 +112,7 @@ class ProposteTest {
         val seconda = voci.aggiungiPagamento("Rata di gennaio", 12_000, oggi.plusDays(30), "Idraulico inventato")
         val prima = voci.aggiungiPagamento("Rata di dicembre", 12_000, oggi.plusDays(2), "Idraulico inventato")
         val vista = ricevuta()
-        assertEquals("quello che scade prima", prima.id, vista.ricevutaDi)
+        assertEquals("quello più vicino", prima.id, vista.ricevutaDi)
         guarda(vista)
         assertEquals("Rata di dicembre", modello.altro.stato.value.collegabile!!.causale)
 
@@ -137,11 +137,11 @@ class ProposteTest {
     @Test
     fun `F-PAG-05 a un pagamento segnato a mano la ricevuta si collega senza cambiare chi e quando`() {
         banco.entra(sara)
-        voci.aggiungiPagamento("Rata aperta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        voci.aggiungiPagamento("Rata aperta", 12_000, oggi.plusDays(20), "Idraulico inventato")
         val aMano = voci.aggiungiPagamento("Rata pagata", 12_000, oggi.minusDays(9), "Idraulico inventato")
         voci.cambiaPagamento(aMano.id) { copy(stato = StatoPagamento.pagato, pagatoIl = oggi.minusDays(7), pagatoDa = Autore(sara.id, "Sara")) }
         val ricevuta = ricevuta()
-        assertEquals("viene prima di quello aperto", aMano.id, ricevuta.ricevutaDi)
+        assertEquals("è più vicino di quello aperto", aMano.id, ricevuta.ricevutaDi)
         guarda(ricevuta)
         decidi(ricevuta, Scelta.ABBINA)
         voci.pagamento(aMano.id).run {

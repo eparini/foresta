@@ -38,6 +38,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlinx.serialization.KSerializer
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
@@ -458,9 +459,12 @@ class VociFinte(private val backend: BackendFinto) {
         a.provenienza?.fonte?.contenutoId != p.provenienza?.fonte?.contenutoId &&
         a.importoCentesimi == p.importoCentesimi && a.valuta == p.valuta && normale(a.fornitore) == normale(p.fornitore)
 
-    /** Se sono più di uno prima quelli pagati a mano, poi quello che scade prima. */
-    private fun abbinabileA(p: Pagamento) =
-        pagamenti.values.filter { abbinabile(p, it) }.minWithOrNull(compareBy({ it.stato != StatoPagamento.pagato }, { it.scadenza ?: LocalDate.MAX }, { it.id }))?.id
+    /** Se sono più di uno, il più vicino alla data della ricevuta; a parità prima quello pagato a mano. */
+    private fun abbinabileA(p: Pagamento): String? {
+        val data = (documento(p) ?: oggi).toEpochDay()
+        fun distanza(a: Pagamento) = (if (a.stato == StatoPagamento.pagato) a.pagatoIl else a.scadenza)?.let { abs(it.toEpochDay() - data) } ?: Long.MAX_VALUE
+        return pagamenti.values.filter { abbinabile(p, it) }.minWithOrNull(compareBy({ distanza(it) }, { it.stato != StatoPagamento.pagato }, { it.id }))?.id
+    }
 
     private fun Pagamento.pagato(dati: DatiPagato, data: LocalDate? = null): Pagamento {
         if (dati.pagatoIl?.let { it > oggi } == true) throw Rifiuto(400, "dati_non_validi")
