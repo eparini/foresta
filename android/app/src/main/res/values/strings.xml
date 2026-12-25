@@ -659,7 +659,6 @@
     <string name="per_mese">Per mese</string>
     <string name="senza_fornitore">Senza fornitore</string>
     <string name="area_tolta">Area non più disponibile</string>
-    <string name="proposte_nel_totale_testo">Risultano già pagati, ma qui non sono contati. Valgono %1$s</string>
     <string name="guarda">Guarda</string>
     <string name="segna_pagato">Segna pagato</string>
     <string name="torna_da_pagare">Torna da pagare</string>
@@ -698,6 +697,11 @@
         <item quantity="one">%1$d pagamento da confermare</item>
         <item quantity="many">%1$d pagamenti da confermare</item>
         <item quantity="other">%1$d pagamenti da confermare</item>
+    </plurals>
+    <plurals name="proposte_nel_totale_testo">
+        <item quantity="one">Risulta già pagato, ma qui non è contato: %1$s</item>
+        <item quantity="many">Risultano già pagati, ma qui non sono contati: %1$s</item>
+        <item quantity="other">Risultano già pagati, ma qui non sono contati: %1$s</item>
     </plurals>
     <string name="in_arrivo">In arrivo</string>
     <string name="niente_in_arrivo">Niente in arrivo.</string>

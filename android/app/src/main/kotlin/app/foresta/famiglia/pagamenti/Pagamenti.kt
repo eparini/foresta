@@ -252,7 +252,7 @@ private fun LazyListScope.daPagare(pagina: PaginaPagamenti, famiglia: Famiglia, 
         val entro = pagina.voci.lastOrNull()?.scadenza?.takeIf { pagina.cursoreSuccessivo == null && it >= oggi }
         val quanti = entro?.let { pluralStringResource(R.plurals.pagamenti_entro, pagina.numero, pagina.numero, giornoVicino(it, oggi)) }
             ?: quanti(pagina.numero)
-        Column {
+        Column(Modifier.fillMaxWidth()) {
             Totale(pagina.totaleCentesimi, quanti, pagina.altreValute)
             AzioneSottolineata(Azione(stringResource(R.string.nuovo_pagamento), vai.nuovo), Modifier.align(Alignment.End))
         }
@@ -354,7 +354,7 @@ private fun LazyListScope.spese(r: Riepilogo, famiglia: Famiglia, fai: AzioniPag
         blocco("proposte") {
             SchedaAzione(
                 pluralStringResource(R.plurals.proposte_nel_totale, r.proposte.numero, r.proposte.numero),
-                stringResource(R.string.proposte_nel_totale_testo, importo(r.proposte.totaleCentesimi, null)),
+                pluralStringResource(R.plurals.proposte_nel_totale_testo, r.proposte.numero, importo(r.proposte.totaleCentesimi, null)),
                 Azione(stringResource(R.string.guarda)) { fai.vista(VistaPagamenti.DA_PAGARE) },
             )
         }
