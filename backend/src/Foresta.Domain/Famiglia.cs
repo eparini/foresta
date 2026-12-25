@@ -41,6 +41,10 @@ public sealed record Membro : IDocumento
         UtenteId is null && RimossoIl is null
             ? this with { UtenteId = utenteId, Ruolo = Domain.Ruolo.Membro }
             : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>Rimosso: chi aveva l'account non accede più.</summary>
+    public Membro Scollega(DateTimeOffset adesso) =>
+        this with { RimossoIl = adesso, AvevaAccount = UtenteId is not null, UtenteId = null, Ruolo = null, FotoVersione = null };
 }
 
 /// <summary>Regole che riguardano l'insieme dei membri.</summary>
@@ -73,7 +77,7 @@ public static class RegoleMembri
         }
 
         RichiediAltroAmministratore(membri, membro);
-        return membro with { RimossoIl = adesso, AvevaAccount = membro.UtenteId is not null, UtenteId = null, Ruolo = null, FotoVersione = null };
+        return membro.Scollega(adesso);
     }
 
     private static void RichiediAltroAmministratore(IEnumerable<Membro> membri, Membro membro)

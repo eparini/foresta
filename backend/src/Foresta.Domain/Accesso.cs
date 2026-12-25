@@ -12,6 +12,14 @@ public sealed record Utente : IDocumento
     public string? FamigliaId { get; init; }
     public string? MembroId { get; init; }
     public IReadOnlyList<Dispositivo> Dispositivi { get; init; } = [];
+
+    /// <summary>F-ESP-02: quel nucleo non c'è più. Se intanto è entrato in un altro, ci resta. Senza nulla da togliere è lo stesso.</summary>
+    /// <param name="daTogliere">I telefoni che non vanno più avvisati.</param>
+    public Utente Lascia(string famigliaId, Func<Dispositivo, bool> daTogliere)
+    {
+        var senza = FamigliaId == famigliaId ? this with { FamigliaId = null, MembroId = null } : this;
+        return Dispositivi.Any(daTogliere) ? senza with { Dispositivi = [.. Dispositivi.Where(d => !daTogliere(d))] } : senza;
+    }
 }
 
 /// <param name="Id">Scelto dall'app, uno per installazione.</param>
