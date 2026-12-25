@@ -96,8 +96,8 @@ fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: ((
     val dettaglio = listOfNotNull(quando(voce, oggi), chi).joinToString()
     val ora = voce.ora?.let(::oraDetta)
     val centesimi = voce.importoCentesimi
-    val valore = if (centesimi != null) importo(centesimi, null) else ora
-    val valoreLetto = if (centesimi != null) importoLetto(centesimi, null) else ora?.let { stringResource(R.string.alle, it) }
+    val valore = if (centesimi != null) importo(centesimi, voce.valuta) else ora
+    val valoreLetto = if (centesimi != null) importoLetto(centesimi, voce.valuta) else ora?.let { stringResource(R.string.alle, it) }
     Riga(
         voce.titolo,
         dettaglio = dettaglio,

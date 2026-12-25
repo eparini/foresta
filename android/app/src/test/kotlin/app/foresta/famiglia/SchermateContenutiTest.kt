@@ -202,10 +202,10 @@ class SchermateContenutiTest(private val scala: Float) {
     )
     private fun letto(briefing: Briefing) = Letto(BriefingLetto(briefing, Instant.parse("2026-12-25T09:00:00Z")))
     private val evento = VoceCalendario(
-        TipoVoce.evento, ulid('V'), "Pranzo dai nonni", natale, "12:30", null, null, false, null, null, false, emptySet(), emptySet(),
+        TipoVoce.evento, ulid('V'), "Pranzo dai nonni", natale, "12:30", null, null, false, null, null, null, false, emptySet(), emptySet(),
     )
     private val bolletta = VoceCalendario(
-        TipoVoce.pagamento, ulid('W'), "Bolletta della luce", natale.plusDays(3), null, null, null, false, 8_430, StatoPagamento.da_pagare,
+        TipoVoce.pagamento, ulid('W'), "Bolletta della luce", natale.plusDays(3), null, null, null, false, 8_430, "EUR", StatoPagamento.da_pagare,
         false, emptySet(), setOf("area-casa"),
     )
     private val senzaVoci: Briefing.() -> Briefing = { copy(agenda = emptyList(), pagamenti = emptyList(), novita = emptyList()) }
@@ -242,6 +242,13 @@ class SchermateContenutiTest(private val scala: Float) {
         verifica { CasaCon(briefing(incerto, altro) { copy(altreDecisioni = 2) }) }
         c("Per chi è questa circolare?")
         nonC("Di quale area?")
+    }
+
+    @Test
+    fun `F-HOM-02 un importo in un'altra valuta non diventa euro`() {
+        verifica { CasaCon(briefing { copy(pagamenti = listOf(bolletta.copy(valuta = "CHF"))) }) }
+        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28, 84 CHF e 30")).assertExists()
+        compose.onNode(hasText("84,30\u00A0CHF"), useUnmergedTree = true).assertExists()
     }
 
     @Test

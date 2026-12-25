@@ -93,12 +93,12 @@ class GiornataFinta(private val backend: BackendFinto) {
     }
 
     private fun voce(e: Evento) = VoceCalendario(
-        TipoVoce.evento, e.id, e.titolo, e.giorno, e.ora, e.giornoFine, e.oraFine, e.ripetizione != null, null, null, false,
+        TipoVoce.evento, e.id, e.titolo, e.giorno, e.ora, e.giornoFine, e.oraFine, e.ripetizione != null, null, null, null, false,
         e.personeIds, e.areeIds,
     )
 
     private fun voce(p: Pagamento) = VoceCalendario(
-        TipoVoce.pagamento, p.id, p.causale ?: p.fornitore!!, p.scadenza!!, null, null, null, false, p.importoCentesimi, p.stato,
+        TipoVoce.pagamento, p.id, p.causale ?: p.fornitore!!, p.scadenza!!, null, null, null, false, p.importoCentesimi, p.valuta, p.stato,
         p.scadenza!! < backend.voci.oggi, p.personeIds, setOf(p.areaId),
     )
 }
