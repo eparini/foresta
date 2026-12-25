@@ -97,6 +97,7 @@ public sealed class Promemoria(IDeposito deposito, IRicercaAgenda ricerca, ICoda
                 .Select(a => new VoceNotificata(TipoVoce.Pagamento, p.Id, oggi.AddDays(a), a)).Where(v => ServizioNotifiche.Vale(p, v.Giorno))),
         ];
 
+        // Una voce spostata a oggi dopo le otto conta lo stesso, se il job è in ritardo: l'avviso è ancora utile.
         bool InTempo(VoceAgenda voce) => (voce.DecisoIl ?? voce.CreatoIl) <= partenza;
     }
 }
