@@ -595,7 +595,7 @@
     <string name="scarta">Scarta</string>
     <string name="abbina">Collega</string>
     <string name="abbina_spiegazione">Sembra la ricevuta di «%1$s». %2$s. Se la colleghi, lo segno come pagato.</string>
-    <string name="abbina_gia_pagato">Sembra la ricevuta di «%1$s», che risulta già pagato. Se la colleghi, chi ha pagato e quando non cambia.</string>
+    <string name="abbina_gia_pagato">Sembra la ricevuta di «%1$s»: il pagamento è già segnato come fatto. Se la colleghi, chi ha pagato e quando non cambia.</string>
     <string name="abbina_in_lettura">Sembra la ricevuta di un pagamento che hai già. Controllo quale…</string>
     <string name="abbina_non_letto">Sembra la ricevuta di un pagamento che hai già, ma non riesco a leggere quale. Puoi segnarla come già pagata senza collegarla.</string>
     <string name="abbina_sparito">Al pagamento di cui sembrava la ricevuta non si può più collegare. Puoi segnarla come già pagata senza collegarla.</string>
