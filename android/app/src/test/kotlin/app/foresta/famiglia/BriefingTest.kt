@@ -10,6 +10,10 @@ import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.VerificaModello
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.BriefingModello
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -118,6 +122,34 @@ class BriefingTest {
             assertTrue(lettura.await().exceptionOrNull() is ErroreForesta.SessioneFinita)
         }
         assertTrue(copia.scritte.isEmpty())
+    }
+
+    @Test
+    fun `F-HOM-04 chi esce fra la risposta e la scrittura non lascia il briefing`() {
+        entra()
+        var alProssimo: (() -> Unit)? = null
+        // L'ora si chiede quando la risposta è già stata accettata, e prima di scriverla.
+        val orologio = object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zona: ZoneId): Clock = this
+            override fun instant(): Instant = Instant.now().also {
+                val fai = alProssimo
+                alProssimo = null
+                fai?.invoke()
+            }
+        }
+        foresta = backend.foresta(deposito, copia, orologio)
+        entra()
+        copia.scritte.remove("briefing")
+        alProssimo = {
+            runBlocking {
+                foresta.esci(foresta.turno)
+                foresta.accedi("token-inventato")
+            }
+        }
+        runBlocking { foresta.giornata.leggi(foresta.turno) }
+        assertNull("l'uscita non è avvenuta", alProssimo)
+        assertNull(copia.scritte["briefing"])
     }
 
     @Test

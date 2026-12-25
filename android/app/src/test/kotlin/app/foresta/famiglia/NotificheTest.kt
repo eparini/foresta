@@ -23,10 +23,13 @@ import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.notifiche.LavoroNotifica
 import app.foresta.famiglia.notifiche.Messaggio
 import app.foresta.famiglia.notifiche.Meta
+import app.foresta.famiglia.notifiche.NotificheFamiglia
+import app.foresta.famiglia.notifiche.Ricezione
 import app.foresta.famiglia.notifiche.TipoAvviso
 import app.foresta.famiglia.notifiche.pianificaNotifica
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -189,6 +192,29 @@ class NotificheTest {
         val gruppo = backend.giornata.avvisa(autrice, backend.contenuti.aggiungi("Pagella", autore = sara))
         backend.primaDiRispondere = { if ("notifiche" in it.url.encodedPath) runBlocking { foresta.esci(foresta.turno) } }
         ricevi(TipoAvviso.NUOVI_CONTENUTI, gruppo)
+        assertEquals(0, mostrate().size)
+    }
+
+    @Test
+    fun `se il server non risponde e intanto entra un altro, niente nemmeno di generico`() {
+        entra()
+        val gruppo = backend.giornata.avvisa(autrice, backend.contenuti.aggiungi("Pagella", autore = sara))
+        val fine = CountDownLatch(1)
+        var cambiato = false
+        backend.primaDiRispondere = {
+            if ("notifiche" in it.url.encodedPath) {
+                runBlocking {
+                    foresta.esci(foresta.turno)
+                    foresta.accedi("token-inventato")
+                }
+                cambiato = true
+                fine.await() // La risposta non arriva più: scade l'attesa.
+            }
+        }
+        val ricezione = Ricezione(app, foresta, postino, NotificheFamiglia(app), attesa = 3_000)
+        runBlocking { ricezione.ricevi(Messaggio(TipoAvviso.NUOVI_CONTENUTI, gruppo, ulid('E'))) }
+        fine.countDown()
+        assertTrue(cambiato)
         assertEquals(0, mostrate().size)
     }
 

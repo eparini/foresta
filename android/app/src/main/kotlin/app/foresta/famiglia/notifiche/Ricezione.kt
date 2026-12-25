@@ -35,6 +35,8 @@ class Ricezione(
     private val foresta: Foresta,
     private val postino: Postino,
     private val notifiche: NotificheFamiglia,
+    /** Il server può impiegare 10 secondi ad avviarsi (SPEC 12). */
+    private val attesa: Long = 20_000,
 ) {
     private val preferenze = contesto.getSharedPreferences("notifiche", Context.MODE_PRIVATE)
 
@@ -113,19 +115,17 @@ class Ricezione(
         if (io == null) foresta.aggiorna() // La copia sul telefono può mancare.
         if (foresta.statoSessione.value != StatoSessione.Aperta || io != messaggio.membroId) return
         val dettagli = try {
-            withTimeoutOrNull(ATTESA) { foresta.avvisi.leggi(mio, messaggio.notificaId) }
+            withTimeoutOrNull(attesa) { foresta.avvisi.leggi(mio, messaggio.notificaId) }
         } catch (e: ErroreForesta) {
             if (e is ErroreForesta.SessioneFinita || e.codice == CodiceErrore.non_trovato) return
             null
         }
+        // Mentre si aspettava può essere uscito, ed entrato qualcun altro.
         if (foresta.turno === mio) notifiche.mostra(messaggio, dettagli)
     }
 
     private companion object {
         const val DISPOSITIVO = "dispositivo"
         const val ISCRITTO = "iscritto"
-
-        /** Il server può impiegare 10 secondi ad avviarsi (SPEC 12). */
-        const val ATTESA = 20_000L
     }
 }
