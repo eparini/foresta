@@ -137,16 +137,40 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
 
     /** `azione_superata` se intanto qualcuno ha cambiato ciò che c'era: anche allora chi lo mostra rilegge. */
     private suspend fun decidi(mio: Turno, chiamata: suspend Api.() -> Response<Azione>): Azione {
-        var tipo: TipoAzione? = null
-        return try {
-            foresta.cambia(mio, conConteggi = true) { foresta.crea(mio, chiamata) }.also {
-                tipo = it.tipo
+        var decisa: Azione? = null
+        var forseFatta = true
+        try {
+            return foresta.cambia(mio, conConteggi = true) { foresta.crea(mio, chiamata) }.also {
+                decisa = it
                 foresta.richiedi(mio)
             }
+        } catch (e: ErroreForesta) {
+            forseFatta = !e.senzaEffetto || e is ErroreForesta.Rifiutato // Mai partita: ciò che si era letto vale ancora.
+            throw e
         } finally {
-            foresta.voci.forseCambiate(mio)
-            foresta.contenuti.forseCambiati(mio)
-            if (tipo == null || tipo == TipoAzione.modifica_lista) foresta.liste.forseCambiate(mio)
+            try {
+                if (forseFatta) dimentica(mio, decisa)
+            } finally {
+                foresta.voci.forseCambiate(mio)
+                foresta.contenuti.forseCambiati(mio)
+                if (decisa == null || decisa?.tipo == TipoAzione.modifica_lista) foresta.liste.forseCambiate(mio)
+            }
+        }
+    }
+
+    /**
+     * Ciò che si era letto prima dell'azione, come per una modifica fatta dalle schermate.
+     *
+     * @param azione nulla se non si sa com'è finita: allora non si sa nemmeno che cosa riguardasse.
+     */
+    private suspend fun dimentica(mio: Turno, azione: Azione?) {
+        val id = azione?.correzione?.contenutoId ?: azione?.risultatoId
+        when {
+            azione?.tipo == TipoAzione.modifica_lista -> {} // Le liste hanno la loro copia.
+            // Annullata, la nota non dice più quale fosse.
+            azione == null || azione.tipo == TipoAzione.crea_nota && id == null ->
+                foresta.dimentica(mio, emptySet(), Risposta.Tipo.VOCI, Risposta.Tipo.CONTENUTI, briefing = true)
+            else -> foresta.dimentica(mio, setOfNotNull(id), Risposta.Tipo.VOCI, briefing = true)
         }
     }
 
@@ -211,9 +235,10 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
         return channelFlow(blocco).flowOn(Dispatchers.IO).onEach { evento ->
             foresta.richiedi(mio)
             // F-CHA-05: ciò che la chat fa senza chiedere conferma si vede subito anche nelle liste.
-            val nuove = evento.azioni.filter { it.tipo == TipoAzione.modifica_lista && it.stato == StatoAzione.eseguita && it.id !in viste }
-            if (nuove.isNotEmpty()) foresta.liste.forseCambiate(mio)
+            val nuove = evento.azioni.filter { it.stato == StatoAzione.eseguita && it.id !in viste }
+            if (nuove.any { it.tipo == TipoAzione.modifica_lista }) foresta.liste.forseCambiate(mio)
             viste += nuove.map { it.id }
+            nuove.forEach { dimentica(mio, it) }
         }
     }
 

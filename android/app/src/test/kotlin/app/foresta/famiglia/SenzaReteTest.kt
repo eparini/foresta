@@ -4,7 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.NuovoEvento
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.dati.Domanda
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.FiltroVoci
@@ -20,12 +23,17 @@ import app.foresta.famiglia.contenuti.FileAperti
 import app.foresta.famiglia.pagamenti.DatiPagamenti
 import app.foresta.famiglia.pagamenti.PagamentiModello
 import app.foresta.famiglia.pagamenti.VistaPagamenti
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -173,7 +181,7 @@ class SenzaReteTest {
         titoli(calendario())
         assertEquals(4, risposte().size)
         runBlocking { banco.foresta.contenuti.elimina(banco.foresta.turno, gita.id) }
-        banco.finche("la pulizia") { banco.copia.scritte.filterKeys { it in risposte() }.values.none { gita.id in it } }
+        assertTrue(banco.copia.scritte.filterKeys { it in risposte() }.values.none { gita.id in it })
         inAereo()
         assertNull(dettaglio(gita.id).stato.value.contenuto)
         assertEquals("Altro", dettaglio(altro.id).stato.value.contenuto?.titolo)
@@ -187,11 +195,115 @@ class SenzaReteTest {
         leggi()
         assertEquals(2, risposte().size)
         runBlocking { banco.foresta.voci.segnaPagato(banco.foresta.turno, luce.id, luce.etag) }
-        banco.finche("la pulizia") { risposte().size == 1 }
+        assertEquals("già sparita quando la modifica è riuscita", 1, risposte().size)
         // Ciò che si rilegge dopo resta.
         leggi()
         Thread.sleep(200)
         assertEquals(2, risposte().size)
+    }
+
+    @Test
+    fun `con il Keystore fermo la modifica non resta appesa alla pulizia`() {
+        val luce = voci.aggiungiPagamento("Luce", 8_430, oggi.plusDays(3))
+        prova { banco.foresta.voci.pagamento(banco.foresta.turno, luce.id) }
+        val fermo = CountDownLatch(1)
+        banco.copia.primaDiLeggere = { fermo.await() }
+        assertTrue(prova { withTimeout(20_000) { banco.foresta.voci.segnaPagato(banco.foresta.turno, luce.id, luce.etag) } }.isSuccess)
+        fermo.countDown()
+        banco.finche("la pulizia") { risposte().isEmpty() }
+    }
+
+    /** Ciò che la chat fa dopo una domanda, con le schermate chiuse. */
+    private fun chiede(finta: AzioneFinta): String = runBlocking {
+        backend.chat.risponde = { RispostaFinta(listOf("Fatto."), azioni = listOf(finta)) }
+        val chat = banco.foresta.conversazioni
+        val turno = banco.foresta.turno
+        val id = chat.crea(turno, UUID.randomUUID().toString()).id
+        chat.chiedi(turno, Domanda(id, UUID.randomUUID().toString(), "Fallo")).collect()
+        chat.leggi(turno, id).messaggi.flatMap { it.azioni.orEmpty() }.single().id
+    }
+
+    /** Senza rete, con un processo nuovo. */
+    private fun <T : Any> ricordato(leggi: suspend () -> T): T? {
+        inAereo()
+        return prova { banco.foresta.dallaCopia(ErroreForesta.ReteAssente(IOException()), leggi) }.getOrThrow()?.dati
+            .also {
+                backend.offline = false
+                banco.riapri()
+            }
+    }
+
+    // Senza schermate aperte, che rileggerebbero da sole.
+    private suspend fun evento(id: String) = banco.foresta.voci.evento(banco.foresta.turno, id).titolo
+    private suspend fun mese() = banco.foresta.voci.calendario(banco.foresta.turno, oggi.withDayOfMonth(1), oggi.withDayOfMonth(31)).map { it.titolo }
+    private suspend fun titolo(id: String) = banco.foresta.contenuti.leggi(banco.foresta.turno, id).titolo
+
+    @Test
+    fun `F-CHA-05 un evento annullato dalla chat non ricompare senza rete`() {
+        val azione = chiede(backend.chat.creaEvento(NuovoEvento("Cena", oggi.plusDays(2))))
+        val id = backend.chat.azione(azione).risultatoId!!
+        assertEquals("Cena" to listOf("Cena"), prova { evento(id) to mese() }.getOrThrow())
+        runBlocking { banco.foresta.conversazioni.annulla(banco.foresta.turno, azione) }
+        assertNull(ricordato { evento(id) })
+        assertNull(ricordato { mese() })
+    }
+
+    @Test
+    fun `F-CHA-05 un titolo corretto dalla chat non torna quello di prima, che si confermi o si faccia subito`() {
+        for (subito in listOf(false, true)) {
+            val bolletta = backend.contenuti.aggiungi("Vecchio").id
+            val altro = backend.contenuti.aggiungi("Altro").id
+            val finta = backend.chat.correggiTitolo(bolletta, "Nuovo").run {
+                if (subito) AzioneFinta(scheda.copy(stato = StatoAzione.eseguita), esegui, annulla, esiste) else this
+            }
+            val azione = if (subito) null else chiede(finta)
+            assertEquals("Vecchio" to "Altro", prova { titolo(bolletta) to titolo(altro) }.getOrThrow())
+            if (azione == null) chiede(finta) else runBlocking { banco.foresta.conversazioni.conferma(banco.foresta.turno, azione) }
+            assertNull(ricordato { titolo(bolletta) })
+            assertEquals("Altro", ricordato { titolo(altro) })
+        }
+    }
+
+    @Test
+    fun `se non si sa com'è finita un'azione della chat, non resta né una voce né un contenuto`() {
+        val bolletta = backend.contenuti.aggiungi("Vecchio").id
+        val azione = chiede(backend.chat.correggiTitolo(bolletta, "Nuovo"))
+        prova { titolo(bolletta) to mese() }.getOrThrow()
+        assertEquals(2, risposte().size)
+        backend.davanti = 503
+        assertTrue(prova { banco.foresta.conversazioni.conferma(banco.foresta.turno, azione) }.isFailure)
+        assertEquals(emptyList<String>(), risposte())
+    }
+
+    @Test
+    fun `F-SEZ-02 i pagamenti in arrivo non accorciano l'elenco da pagare`() {
+        repeat(8) { voci.aggiungiPagamento("Rata $it", 100, oggi.plusDays(3L + it)) }
+        suspend fun leggi(limite: Int? = null) = banco.foresta.voci.run {
+            if (limite == null) pagamenti(banco.foresta.turno, StatoPagamento.da_pagare) else pagamenti(banco.foresta.turno, StatoPagamento.da_pagare, limite = limite)
+        }.voci.size
+        assertEquals(8 to 5, prova { leggi() to leggi(5) }.getOrThrow())
+        inAereo()
+        val senzaRete = ErroreForesta.ReteAssente(IOException())
+        assertEquals(8, prova { banco.foresta.dallaCopia(senzaRete) { leggi() } }.getOrThrow()?.dati)
+        assertEquals(5, prova { banco.foresta.dallaCopia(senzaRete) { leggi(5) } }.getOrThrow()?.dati)
+    }
+
+    @Test
+    fun `F-HOM-04 il briefing non ricorda una voce cambiata, e quello riletto dopo resta`() {
+        val luce = voci.aggiungiPagamento("Luce", 8_430, oggi)
+        fun salvato() = prova { banco.foresta.giornata.salvato(banco.foresta.turno) }.getOrThrow()
+        fun leggi() = prova { banco.foresta.giornata.leggi(banco.foresta.turno) }.getOrThrow()
+        leggi()
+        assertNotNull(salvato())
+        runBlocking { banco.foresta.voci.segnaPagato(banco.foresta.turno, luce.id, luce.etag) }
+        assertNull(salvato())
+        Thread.sleep(5)
+        leggi()
+        assertNotNull(salvato())
+        val nota = backend.contenuti.aggiungi("Nota")
+        Thread.sleep(5)
+        runBlocking { banco.foresta.contenuti.elimina(banco.foresta.turno, nota.id) }
+        assertNull("può nominare i collegati", salvato())
     }
 
     @Test

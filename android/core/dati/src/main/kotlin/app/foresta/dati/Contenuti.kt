@@ -188,7 +188,7 @@ class Contenuti internal constructor(
             throw e
         } finally {
             // Un contenuto porta con sé eventi e pagamenti, e un elenco del calendario non dice da dove vengono.
-            superate?.let { foresta.dimentica(mio, setOf(it), tutte = Risposta.Tipo.VOCI) }
+            superate?.let { foresta.dimentica(mio, setOf(it), Risposta.Tipo.VOCI, briefing = true) }
         }
     }
 

@@ -44,7 +44,7 @@ class Banco : ExternalResource() {
             foresta.avvia()
             foresta.aggiorna()
         }
-        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto))
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto, pianificaListe = {})) // Senza WorkManager, che qui non parte.
         gira()
     }
 

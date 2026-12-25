@@ -27,6 +27,7 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -388,10 +390,14 @@ class Foresta(
         }
     }
 
-    /** Dopo una modifica: le risposte chieste prima mostrerebbero ciò che non c'è più. Non fa aspettare chi chiama. */
-    internal fun dimentica(mio: Turno, ids: Set<String>, tutte: Risposta.Tipo? = null) {
+    /**
+     * Dopo una modifica: le risposte chieste prima mostrerebbero ciò che non c'è più. Chi chiama aspetta che siano
+     * sparite, così non tornano nemmeno se l'app si chiude subito dopo; ma non più di [ATTESA_PULIZIA].
+     */
+    internal suspend fun dimentica(mio: Turno, ids: Set<String>, vararg tutte: Risposta.Tipo, briefing: Boolean = false) {
         val adesso = orologio.instant()
-        inDisparte { copia.dimentica(mio, adesso, ids, tutte) }
+        val pulizia = inDisparte { copia.dimentica(mio, adesso, ids, tutte.toSet(), briefing) }
+        withContext(Dispatchers.IO) { val _ = withTimeoutOrNull(ATTESA_PULIZIA) { pulizia.join() } }
     }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
@@ -452,19 +458,17 @@ class Foresta(
     }
 
     /** Non fa aspettare chi chiama, che non saprà se non riesce. */
-    internal fun inDisparte(fai: suspend () -> Unit) {
-        ambito.launch {
-            try {
-                fai()
-            } catch (_: ErroreForesta) {
-                // Lo dice chi chiama.
-            }
+    internal fun inDisparte(fai: suspend () -> Unit): Job = ambito.launch {
+        try {
+            fai()
+        } catch (_: ErroreForesta) {
+            // Lo dice chi chiama.
         }
     }
 
     /** Non fa aspettare chi chiama. */
     internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
-        inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
+        val _ = inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
     }
 
     /** Non fa aspettare le modifiche: se intanto ce n'è stata una, ciò che ha letto può essere vecchio e rilegge. */
@@ -536,6 +540,9 @@ class Foresta(
 }
 
 private const val PAUSA = 1_000L
+
+/** Su un telefono lento, o con il Keystore occupato, la pulizia continua da sola. */
+private const val ATTESA_PULIZIA = 2_000L
 
 private fun <T> List<T>.con(elemento: T, id: (T) -> String): List<T> =
     if (any { id(it) == id(elemento) }) map { if (id(it) == id(elemento)) elemento else it } else this + elemento
