@@ -105,11 +105,15 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
     }
 
     /// <summary>
-    /// Se sono più di uno, prima quelli già segnati pagati a mano (SPEC 7.6), dal più vicino alla data della ricevuta;
-    /// poi quello che scade prima.
+    /// Se sono più di uno, il più vicino alla data della ricevuta (SPEC 7.6): per i pagati a mano conta il giorno del
+    /// pagamento, per gli altri la scadenza, e senza vengono per ultimi. A parità prima quello pagato a mano.
     /// </summary>
-    private static Documento<Pagamento>? Scegli(Pagamento proposta, IEnumerable<Documento<Pagamento>> candidati) =>
-        candidati.Where(c => proposta.SiAbbinaA(c.Valore))
-            .OrderBy(c => c.Valore.PagatoIl is { } giorno ? Math.Abs(giorno.DayNumber - (proposta.DataDocumento ?? Roma.Giorno(proposta.CreatoIl)).DayNumber) : int.MaxValue)
+    private static Documento<Pagamento>? Scegli(Pagamento proposta, IEnumerable<Documento<Pagamento>> candidati)
+    {
+        var ricevuta = proposta.DataDocumento ?? Roma.Giorno(proposta.CreatoIl);
+        return candidati.Where(c => proposta.SiAbbinaA(c.Valore))
+            .OrderBy(c => (c.Valore.PagatoIl ?? c.Valore.Scadenza) is { } giorno ? Math.Abs(giorno.DayNumber - ricevuta.DayNumber) : int.MaxValue)
+            .ThenBy(c => c.Valore.PagatoIl is null)
             .ThenBy(c => c.Valore.Scadenza ?? DateOnly.MaxValue).ThenBy(c => c.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
+    }
 }

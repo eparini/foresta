@@ -366,6 +366,43 @@ public class PagamentiTest(Ambiente ambiente)
         };
     }
 
+    [Fact] // F-PAG-05, SPEC 7.6: un canone mensile, sempre uguale
+    public async Task Tra_i_pagamenti_possibili_la_ricevuta_va_al_piu_vicino_alla_sua_data()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+
+        // In ordine: ognuno è più vicino di quelli prima. Gli importi separano i casi.
+        await Prova(100, 1, Da(31), Scade(0));
+        await Prova(200, 1, Scade(-40), Da(10));
+        await Prova(300, 0, Da(5), Scade(5));
+        await Prova(400, 0, Da(5), Scade(-5));
+        await Prova(500, 0, Scade(40), Scade(null));
+        await Prova(600, 0, Da(59), Scade(null));
+        await Prova(700, 1, Scade(20), Scade(-3), Scade(9));
+
+        async Task Prova(int importo, int atteso, params (DateOnly? Pagato, DateOnly? Scadenza)[] possibili)
+        {
+            var ids = new List<string>();
+            foreach (var (pagato, scadenza) in possibili)
+            {
+                ids.Add(Id(await scena.Anna.Crea(Pagamenti, new
+                {
+                    fornitore = "Fornitore Energia",
+                    importoCentesimi = importo,
+                    areaId = "area-casa",
+                    scadenza = scadenza is { } s ? $"{s:yyyy-MM-dd}" : null,
+                    pagato = pagato is { } p ? new { pagatoDa = scena.Chi.Membro!.Id, pagatoIl = $"{p:yyyy-MM-dd}" } : null,
+                })));
+            }
+
+            var ricevuta = await Proponi(scena, [], [Bolletta(importo, pagato: true, data: $"{Oggi:yyyy-MM-dd}")]);
+            Assert.Equal((importo, atteso), (importo, ids.IndexOf((string)(await Leggi(scena.Anna, Proposta(ricevuta)))["abbinabileA"]!)));
+        }
+
+        (DateOnly?, DateOnly?) Da(int giorni) => (Oggi.AddDays(-giorni), null);
+        (DateOnly?, DateOnly?) Scade(int? fra) => (null, fra is { } g ? Oggi.AddDays(g) : null);
+    }
+
     [Fact] // F-PAG-05
     public async Task Riproporre_il_pagamento_abbinato_riapre_anche_la_ricevuta()
     {
