@@ -247,7 +247,6 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
             } catch (e: ErroreForesta.Rifiutato) {
                 if (e.stato != 503) throw e
                 rimanda(mio, e.riprovaDopo ?: PAUSA) // Per esempio `scritture_in_corso`: nulla è stato salvato, e si ripete uguale.
-                return false
             } finally {
                 synchronized(serratura) { inVolo = emptySet() }
             }

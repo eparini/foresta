@@ -709,6 +709,20 @@ class ListeTest {
     }
 
     @Test
+    fun `F-LIS-05 chi è rientrato non le perde, anche se poi non apre l'app per mesi`() {
+        lascia("Latte")
+        scade()
+        rientra()
+        repeat(2) {
+            passano(Duration.ofDays(31))
+            processoNuovo()
+            assertEquals(1, inAttesa)
+        }
+        assertTrue(allinea())
+        assertEquals(listOf("Latte"), backend.liste.voci())
+    }
+
+    @Test
     fun `la lista eliminata mentre si era fuori si dice per nome`() {
         lascia("Latte")
         scade()
