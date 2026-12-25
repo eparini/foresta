@@ -273,7 +273,22 @@ class VociFinte(private val backend: BackendFinto) {
         val tipo = url.queryParameter("tipo")
         val membro = url.queryParameter("membroId")
         val area = url.queryParameter("areaId")
-        val daEventi = eventi.values.filter { it.stato == StatoEvento.confermato && it.eliminatoIl == null }.flatMap { e ->
+        val daEventi = impegni(dal, al)
+        val daPagamenti = pagamenti.values.map(::completo)
+            .filter { it.stato in setOf(StatoPagamento.da_pagare, StatoPagamento.pagato) && it.eliminatoIl == null }
+            .filter { it.scadenza != null && it.scadenza!! in dal..al }
+            .map(::voce)
+        return Calendario(
+            (daEventi + daPagamenti)
+                .filter { tipo == null || it.tipo.value == tipo }
+                .filter { (membro == null || membro in it.personeIds) && (area == null || area in it.areeIds) }
+                .sortedWith(PER_GIORNO),
+        )
+    }
+
+    /** Gli eventi confermati che toccano quei giorni, una voce per ogni ricorrenza. */
+    internal fun impegni(dal: LocalDate, al: LocalDate): List<VoceCalendario> =
+        eventi.values.filter { it.stato == StatoEvento.confermato && it.eliminatoIl == null }.flatMap { e ->
             val durata = e.giornoFine?.let { ChronoUnit.DAYS.between(e.giorno, it) } ?: 0
             ricorrenze(e, al).filter { it.plusDays(durata) >= dal }.map { giorno ->
                 VoceCalendario(
@@ -281,23 +296,13 @@ class VociFinte(private val backend: BackendFinto) {
                     e.ripetizione != null, null, null, null, false, e.personeIds, e.areeIds,
                 )
             }
-        }
-        val daPagamenti = pagamenti.values.map(::completo)
-            .filter { it.stato in setOf(StatoPagamento.da_pagare, StatoPagamento.pagato) && it.eliminatoIl == null }
-            .filter { it.scadenza != null && it.scadenza!! in dal..al }
-            .map {
-                VoceCalendario(
-                    TipoVoce.pagamento, it.id, it.causale ?: it.fornitore!!, it.scadenza!!, null, null, null, false,
-                    it.importoCentesimi, it.valuta, it.stato, it.inRitardo, it.personeIds, setOf(it.areaId),
-                )
-            }
-        return Calendario(
-            (daEventi + daPagamenti)
-                .filter { tipo == null || it.tipo.value == tipo }
-                .filter { (membro == null || membro in it.personeIds) && (area == null || area in it.areeIds) }
-                .sortedWith(compareBy({ it.giorno }, { it.ora.orEmpty() }, { it.id })),
-        )
-    }
+        }.sortedWith(PER_GIORNO)
+
+    /** Un pagamento con una scadenza, già [completo]. */
+    internal fun voce(p: Pagamento) = VoceCalendario(
+        TipoVoce.pagamento, p.id, p.causale ?: p.fornitore!!, p.scadenza!!, null, null, null, false,
+        p.importoCentesimi, p.valuta, p.stato, p.inRitardo, p.personeIds, setOf(p.areaId),
+    )
 
     private fun ricorrenze(e: Evento, al: LocalDate): List<LocalDate> {
         val r = e.ripetizione ?: return listOf(e.giorno).filter { it <= al }
@@ -640,6 +645,7 @@ class VociFinte(private val backend: BackendFinto) {
         .addHeader("Content-Type", "application/json").body(FormatoJson.encodeToString(tipo, valore)).build()
 
     private companion object {
+        val PER_GIORNO = compareBy<VoceCalendario>({ it.giorno }, { it.ora.orEmpty() }, { it.id })
         val ROMA: ZoneId = ZoneId.of("Europe/Rome")
         val INTERVALLI = mapOf(Ripetizione.Ogni.settimana to 7, Ripetizione.Ogni.mese to 28, Ripetizione.Ogni.anno to 365)
         val ORA = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$")

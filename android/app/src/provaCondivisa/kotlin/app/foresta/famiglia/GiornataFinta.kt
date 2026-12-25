@@ -13,7 +13,6 @@ import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoNotifica
-import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.VoceCalendario
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.contenuti.sintesi
@@ -35,33 +34,44 @@ class GiornataFinta(private val backend: BackendFinto) {
     /** I telefoni registrati, con il loro FID. */
     val dispositivi: MutableMap<String, String> = linkedMapOf()
 
-    private val notifiche = mutableMapOf<String, () -> Notifica>()
-    private val gruppi = mutableMapOf<String, Set<String>>()
+    /** Come sul server, chi non è tra i destinatari non sa nemmeno che esiste. */
+    private class Avviso(val destinatari: Set<String>, val contenuti: Set<String>, val leggi: () -> Notifica)
 
-    internal fun gruppo(notificaId: String) = gruppi[notificaId].orEmpty()
+    private val avvisi = mutableMapOf<String, Avviso>()
+    private fun mio(notificaId: String) = avvisi[notificaId]?.takeIf { backend.io.membroId in it.destinatari }
+
+    internal fun gruppo(notificaId: String) = mio(notificaId)?.contenuti.orEmpty()
+    internal fun notifica(id: String) = mio(id)?.leggi() ?: throw Rifiuto(404, "non_trovato")
+
+    private fun nuovo(destinatari: Set<String>?, contenuti: Set<String> = emptySet(), leggi: (String) -> Notifica): String = synchronized(backend) {
+        backend.nuovoId().also { id -> avvisi[id] = Avviso(destinatari ?: setOf(backend.io.membroId!!), contenuti) { leggi(id) } }
+    }
 
     /** F-NOT-02: i contenuti di uno stesso autore, in una notifica sola. */
-    fun avvisa(autore: Autore, vararg contenuti: Contenuto): String = synchronized(backend) {
-        val id = backend.nuovoId()
-        gruppi[id] = contenuti.map { it.id }.toSet()
-        notifiche[id] = {
-            val presenti = backend.contenuti.tutti.filter { it.id in gruppo(id) && it.eliminatoIl == null }
+    fun avvisa(autore: Autore, vararg contenuti: Contenuto, destinatari: Set<String>? = null): String {
+        val gruppo = contenuti.map { it.id }.toSet()
+        return nuovo(destinatari, gruppo) { id ->
+            val presenti = backend.contenuti.tutti.filter { it.id in gruppo && it.eliminatoIl == null }
             Notifica(id, TipoNotifica.nuovi_contenuti, autore, presenti.size, presenti.singleOrNull()?.id, null)
         }
-        id
     }
 
-    fun ricorda(evento: Evento) = promemoria { backend.voci.evento(evento.id).takeIf { it.eliminatoIl == null }?.let(::voce) }
-
-    fun ricorda(pagamento: Pagamento) = promemoria {
-        backend.voci.pagamento(pagamento.id).takeIf { it.eliminatoIl == null && it.stato == StatoPagamento.da_pagare }?.let(::voce)
+    /** Vale finché la voce comincia, o scade, ancora quel giorno. */
+    fun ricorda(evento: Evento, giorno: LocalDate = evento.giorno, destinatari: Set<String>? = null) = promemoria(destinatari) {
+        backend.voci.impegni(giorno, giorno).find { it.id == evento.id && it.giorno == giorno }
     }
 
-    private fun promemoria(voce: () -> VoceCalendario?): String = synchronized(backend) {
-        backend.nuovoId().also { id -> notifiche[id] = { Notifica(id, TipoNotifica.promemoria, null, 0, null, voce()) } }
+    fun ricorda(pagamento: Pagamento, destinatari: Set<String>? = null): String {
+        val giorno = pagamento.scadenza!!
+        return promemoria(destinatari) { daPagare().find { it.id == pagamento.id && it.scadenza == giorno }?.let(backend.voci::voce) }
     }
 
-    internal fun notifica(id: String) = notifiche[id]?.invoke() ?: throw Rifiuto(404, "non_trovato")
+    private fun promemoria(destinatari: Set<String>?, voce: () -> VoceCalendario?) = nuovo(destinatari) { id ->
+        voce().let { Notifica(id, TipoNotifica.promemoria, null, if (it == null) 0 else 1, null, it) }
+    }
+
+    private fun daPagare() = backend.voci.tuttiPagamenti.filter { it.eliminatoIl == null && it.stato == StatoPagamento.da_pagare }
+        .map { backend.voci.pagamento(it.id) }
 
     internal fun registra(id: String, r: RecordedRequest) {
         val fid = FormatoJson.decodeFromString(Dispositivo.serializer(), r.body!!.utf8()).fid
@@ -70,37 +80,37 @@ class GiornataFinta(private val backend: BackendFinto) {
         dispositivi[id] = fid
     }
 
+    /** Come `ServizioBriefing`: in ogni sezione ciò che riguarda chi legge viene prima (F-HOM-03). */
     internal fun briefing(): Briefing {
         val oggi = backend.voci.oggi
-        val eventi = backend.voci.tuttiEventi.filter { it.eliminatoIl == null }
-        val pagamenti = backend.voci.tuttiPagamenti.filter { it.eliminatoIl == null }
-        val decisioni = backend.contenuti.tutti.filter { it.eliminatoIl == null && it.stato == StatoContenuto.da_verificare }
-            .sortedByDescending { it.creatoIl.toInstant() }
-            .map { DecisioneDaPrendere(contenuto = it.sintesi()) } +
-            eventi.filter { it.stato == StatoEvento.proposto }.map { DecisioneDaPrendere(evento = it) } +
-            pagamenti.filter { it.stato == StatoPagamento.proposto }.map { DecisioneDaPrendere(pagamento = backend.voci.pagamento(it.id)) }
+        val io = backend.io.membroId
+        val decisioni = decisioni(oggi).sortedWith(
+            compareBy({ io !in it.persone }, { it.passata }, { it.data ?: LocalDate.MAX }, { it.id }),
+        ).map { it.decisione }
         return Briefing(
             giorno ?: oggi,
             OffsetDateTime.now(ZoneOffset.UTC),
             introduzione,
             decisioni.take(20),
             (decisioni.size - 20).coerceAtLeast(0),
-            eventi.filter { it.stato == StatoEvento.confermato && it.giorno in oggi..oggi.plusDays(1) }.map(::voce).sortedBy { it.giorno },
-            pagamenti.filter { it.stato == StatoPagamento.da_pagare && it.scadenza?.let { s -> s <= oggi.plusDays(7) } == true }
-                .map(::voce).sortedBy { it.giorno },
+            backend.voci.impegni(oggi, oggi.plusDays(1)).sortedBy { io !in it.personeIds },
+            daPagare().filter { it.scadenza?.let { s -> s <= oggi.plusDays(7) } == true }
+                .sortedWith(compareBy({ io !in it.personeIds }, { it.scadenza }, { it.id })).map(backend.voci::voce),
             novita,
         )
     }
 
-    private fun voce(e: Evento) = VoceCalendario(
-        TipoVoce.evento, e.id, e.titolo, e.giorno, e.ora, e.giornoFine, e.oraFine, e.ripetizione != null, null, null, null, false,
-        e.personeIds, e.areeIds,
-    )
+    private class Candidata(val decisione: DecisioneDaPrendere, val id: String, val persone: Set<String>, val data: LocalDate?, val passata: Boolean = false)
 
-    private fun voce(p: Pagamento) = VoceCalendario(
-        TipoVoce.pagamento, p.id, p.causale ?: p.fornitore!!, p.scadenza!!, null, null, null, false, p.importoCentesimi, p.valuta, p.stato,
-        p.scadenza!! < backend.voci.oggi, p.personeIds, setOf(p.areaId),
-    )
+    private fun decisioni(oggi: LocalDate) =
+        backend.contenuti.tutti.filter { it.eliminatoIl == null && it.stato == StatoContenuto.da_verificare }.map {
+            Candidata(DecisioneDaPrendere(contenuto = it.sintesi()), it.id, it.personeIds, it.datiEstratti.scadenza)
+        } + backend.voci.tuttiEventi.filter { it.eliminatoIl == null && it.stato == StatoEvento.proposto }.map {
+            val finisce = it.ripetizione.let { r -> if (r == null) it.giornoFine ?: it.giorno else r.finoAl ?: LocalDate.MAX }
+            Candidata(DecisioneDaPrendere(evento = it), it.id, it.personeIds, it.giorno, finisce < oggi)
+        } + backend.voci.tuttiPagamenti.filter { it.eliminatoIl == null && it.stato == StatoPagamento.proposto }.map {
+            Candidata(DecisioneDaPrendere(pagamento = backend.voci.pagamento(it.id)), it.id, it.personeIds, it.scadenza)
+        }
 }
 
 /** Al posto di Firebase: nessun messaggio vero. */

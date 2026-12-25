@@ -159,6 +159,10 @@ class NotificheTest {
         backend.voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato) }
         ricevi(TipoAvviso.PROMEMORIA, promemoria)
         ricevi(TipoAvviso.NUOVI_CONTENUTI, ulid('Z')) // 404
+        val dentista = backend.voci.aggiungiEvento("Dentista", oggiInventato().plusDays(1))
+        val spostato = backend.giornata.ricorda(dentista)
+        backend.voci.cambiaEvento(dentista.id) { copy(giorno = giorno.plusDays(7)) }
+        ricevi(TipoAvviso.PROMEMORIA, spostato)
         assertEquals(0, mostrate().size)
     }
 

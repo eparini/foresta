@@ -1,7 +1,10 @@
 package app.foresta.famiglia
 
 import androidx.lifecycle.viewModelScope
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Ripetizione
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.famiglia.BackendFinto.Companion.membro
@@ -22,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -150,6 +154,58 @@ class BriefingTest {
         runBlocking { foresta.giornata.leggi(foresta.turno) }
         assertNull("l'uscita non è avvenuta", alProssimo)
         assertNull(copia.scritte["briefing"])
+    }
+
+    /** Il server finto risponde come `ServizioBriefing` e `ServizioNotifiche`: se no le altre prove non provano nulla. */
+    @Test
+    fun `F-HOM-03 il server finto ordina e sceglie come quello vero`() {
+        entra()
+        val oggi = oggiInventato()
+        val io = ulid('E')
+        val voci = backend.voci
+        val senzaData = backend.contenuti.aggiungi("Senza data", domande = listOf(DomandaFinta("areeIds", "Di quale area?")))
+        voci.aggiungiEvento("Passato", oggi.minusDays(3), da = senzaData)
+        voci.aggiungiEvento("Lontano", oggi.plusDays(9), da = senzaData)
+        voci.aggiungiPagamento("Vicino", 100, oggi.plusDays(2), da = senzaData)
+        voci.aggiungiEvento("Mio", oggi.plusDays(20), da = senzaData, persone = setOf(io))
+        voci.aggiungiEvento("Vacanza", oggi.minusDays(2)) { copy(giornoFine = oggi.plusDays(2)) }
+        voci.aggiungiEvento("Nuoto", oggi.minusDays(14)) { copy(ripetizione = Ripetizione(Ripetizione.Ogni.settimana, null)) }
+        voci.aggiungiEvento("Visita", oggi.plusDays(1), persone = setOf(io))
+        voci.aggiungiEvento("Dopodomani", oggi.plusDays(2))
+        voci.aggiungiPagamento("Fra otto giorni", 100, oggi.plusDays(8))
+        voci.aggiungiPagamento("Fra sette giorni", 100, oggi.plusDays(7))
+        voci.aggiungiPagamento("In ritardo", 100, oggi.minusDays(1))
+        val briefing = runBlocking { foresta.giornata.leggi(foresta.turno) }.briefing
+        assertEquals(
+            listOf("Mio", "Vicino", "Lontano", "Senza data", "Passato"),
+            briefing.decisioni.map { it.evento?.titolo ?: it.pagamento?.causale ?: it.contenuto!!.titolo },
+        )
+        assertEquals(listOf("Visita" to oggi.plusDays(1), "Vacanza" to oggi.minusDays(2), "Nuoto" to oggi), briefing.agenda.map { it.titolo to it.giorno })
+        assertEquals(listOf("In ritardo" to true, "Fra sette giorni" to false), briefing.pagamenti.map { it.titolo to it.inRitardo })
+    }
+
+    @Test
+    fun `F-NOT-01 il server finto risponde sulle notifiche come quello vero`() {
+        entra()
+        val oggi = oggiInventato()
+        fun leggi(id: String) = runBlocking { foresta.avvisi.leggi(foresta.turno, id) }
+        fun nonTrovata(id: String) = assertEquals(
+            CodiceErrore.non_trovato,
+            assertThrows(ErroreForesta::class.java) { leggi(id) }.codice,
+        )
+        val circolare = backend.contenuti.aggiungi("Circolare")
+        val autore = Autore(giulia.id, giulia.nome)
+        nonTrovata(backend.giornata.avvisa(autore, circolare, destinatari = setOf(giulia.id)))
+        nonTrovata(ulid('Z'))
+        val nuoto = backend.voci.aggiungiEvento("Nuoto", oggi) { copy(ripetizione = Ripetizione(Ripetizione.Ogni.settimana, null)) }
+        val fraUnaSettimana = backend.giornata.ricorda(nuoto, oggi.plusDays(7))
+        assertEquals(1 to oggi.plusDays(7), leggi(fraUnaSettimana).let { it.quanti to it.voce?.giorno })
+        val bolletta = backend.voci.aggiungiPagamento("Bolletta", 100, oggi)
+        val scadenza = backend.giornata.ricorda(bolletta)
+        assertEquals(1, leggi(scadenza).quanti)
+        backend.voci.cambiaEvento(nuoto.id) { copy(giorno = oggi.plusDays(1)) }
+        backend.voci.cambiaPagamento(bolletta.id) { copy(scadenza = oggi.plusDays(1)) }
+        listOf(fraUnaSettimana, scadenza).forEach { id -> assertEquals(0 to null, leggi(id).let { it.quanti to it.voce }) }
     }
 
     @Test

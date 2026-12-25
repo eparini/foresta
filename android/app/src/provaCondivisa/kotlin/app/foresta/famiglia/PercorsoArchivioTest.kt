@@ -324,6 +324,7 @@ class PercorsoArchivioTest {
         archivio()
         val id = backend.contenuti.aggiungi(
             "Verbale di assemblea",
+            persone = setOf(ulid('E')), // Riguarda chi legge: nella Home viene prima (F-HOM-03).
             domande = listOf(
                 DomandaFinta(
                     "dataDocumento",
