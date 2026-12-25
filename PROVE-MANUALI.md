@@ -72,6 +72,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 
 - [ ] Microfono negato due volte, poi concesso dalle impostazioni: tornando si registra (F-ACQ-06)
 - [ ] Nota vocale di 10 minuti a schermo spento e in tasca: si salva e si riascolta bene (F-ACQ-06)
+- [ ] Registrare un minuto esatto con una pausa e lo schermo spento: la durata della nota coincide con quella contata, senza un secondo mancante (F-ACQ-06)
 - [ ] Telefonata mentre si registra: va in pausa, si riprende dopo, nulla è perso (F-ACQ-06)
 - [ ] Un'altra app prende il microfono mentre si registra (F-ACQ-06)
 - [ ] App chiusa a forza mentre si registra: riaprendola la nota è in Aggiungi, da salvare o buttare (F-ACQ-06)
