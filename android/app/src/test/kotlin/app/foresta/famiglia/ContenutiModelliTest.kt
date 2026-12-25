@@ -679,7 +679,7 @@ class ContenutiModelliTest {
     @Test
     fun `F-SEZ-04 il file si copia per un'altra app e sparisce con la sessione`() {
         entra()
-        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("../bolletta.pdf", "application/pdf", 12, 1, true)) }.id
+        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("../bolletta.pdf", "application/pdf", 12, 1, null, false, true)) }.id
         val modello = dettaglio(id)
         modello.prepara(Uso.APRI)
         modello.fino()
@@ -734,7 +734,7 @@ class ContenutiModelliTest {
     @Test
     fun `F-SEZ-04 il file di chi e uscito non resta sul telefono`() {
         entra()
-        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", "application/pdf", 12, 1, true)) }.id
+        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", "application/pdf", 12, 1, null, false, true)) }.id
         val lente = CountDownLatch(1)
         backend.archivio = lente
         val lavoro = operazioni.ambito.async {

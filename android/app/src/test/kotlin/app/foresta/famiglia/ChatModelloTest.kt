@@ -114,7 +114,7 @@ class ChatModelloTest {
     private val ChatModello.testi get() = stato.value.messaggi.map { it.testo }
     private fun invii() = backend.richieste.filter { it.url.encodedPath.endsWith("/messaggi") }
     private fun chiavi() = invii().map { it.headers["Idempotency-Key"] }.toSet()
-    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", "pdf", 2, true)
+    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", "pdf", 2, null, true)
 
     @Test
     fun `F-CHA-01 F-CHA-02 la risposta cresce e finisce con fonti e dato principale`() {
@@ -971,7 +971,7 @@ class ChatModelloTest {
     fun `una fonte eliminata si vede tornando alla chat`() {
         val modello = entra()
         val contenuto = backend.contenuti.aggiungi("Circolare")
-        val viva = Fonte(contenuto.id, "Circolare", null, null, true)
+        val viva = Fonte(contenuto.id, "Circolare", null, null, null, true)
         backend.chat.risponde = { RispostaFinta(listOf("Il 12."), fonti = listOf(viva)) }
         modello.chiedi("Quando?")
         modello.fino()

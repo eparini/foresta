@@ -77,7 +77,7 @@ class CaricamentiFinti(private val backend: BackendFinto) {
                 origine = corpo.origine,
                 lottoId = corpo.lottoId,
                 dataRiferimento = corpo.dataRiferimento ?: creatoIl,
-                file = FileContenuto(file.nomeOriginale, file.mime, file.byte, null, !file.mime.startsWith("audio/")),
+                file = FileContenuto(file.nomeOriginale, file.mime, file.byte, null, null, false, !file.mime.startsWith("audio/")),
             )
         }
         attesi[nuovo.id] = Atteso(file, backend.io.membroId!!)

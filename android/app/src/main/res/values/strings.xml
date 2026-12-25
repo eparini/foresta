@@ -225,6 +225,7 @@
     <string name="lettura_rinviata">Per oggi ho letto abbastanza: riprendo %1$s</string>
     <string name="causa_illeggibile">Non riesco a leggere il file</string>
     <string name="causa_protetto">Il file è protetto da una password</string>
+    <string name="causa_audio_lungo">L’audio è troppo lungo</string>
     <string name="causa_non_corrispondente">Il file arrivato non è quello inviato</string>
     <string name="causa_servizio">Il servizio di lettura non risponde</string>
     <string name="causa_sconosciuta">La lettura non è riuscita</string>
@@ -525,6 +526,7 @@
     <string name="chat_cerco">Cerco tra i contenuti…</string>
     <string name="chat_cerco_eventi">Guardo il calendario…</string>
     <string name="chat_cerco_pagamenti">Guardo i pagamenti…</string>
+    <string name="chat_cerco_liste">Guardo le liste…</string>
     <string name="chat_leggo">Leggo un contenuto…</string>
     <string name="chat_scrivo">Scrivo la risposta…</string>
     <string name="chat_riprendo">Aspetto la risposta…</string>

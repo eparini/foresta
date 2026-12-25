@@ -63,8 +63,8 @@ class SchermateChatTest(private val scala: Float) {
     private val finto = BackendFinto().also { it.close() }.conFamiglia()
     private val chat = finto.chat
     private val lettura = Lettura(Dati(finto.io, finto.famiglia, null, Instant.parse("2026-12-24T09:00:00Z")))
-    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", "pdf", 2, true, Categoria.documento)
-    private val sparita = Fonte(ulid('Z'), null, null, null, false)
+    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", "pdf", 2, null, true, Categoria.documento)
+    private val sparita = Fonte(ulid('Z'), null, null, null, null, false)
     private val domanda = chat.domanda("Quanto ho speso di bollo auto l’anno scorso?")
     private val risposta = chat.risposta("Un solo pagamento, il 28 gennaio 2025.", "214,60 €", listOf(bollo, sparita))
     private val toccate = mutableListOf<String>()
@@ -109,10 +109,10 @@ class SchermateChatTest(private val scala: Float) {
     @Test
     fun `F-CHA-01 F-CHA-02 eventi e pagamenti citati si aprono, quelli spariti no`() {
         val voci = listOf(
-            VoceCitata(TipoVoce.evento, ulid('E'), "Festa della scuola", true),
-            VoceCitata(TipoVoce.pagamento, ulid('P'), "Bollo auto", true),
-            VoceCitata(TipoVoce.evento, ulid('X'), null, false),
-            VoceCitata(TipoVoce.pagamento, ulid('Y'), null, false),
+            VoceCitata(TipoVoce.evento, ulid('E'), "Festa della scuola", null, null, null, false, true),
+            VoceCitata(TipoVoce.pagamento, ulid('P'), "Bollo auto", null, null, null, false, true),
+            VoceCitata(TipoVoce.evento, ulid('X'), null, null, null, null, false, false),
+            VoceCitata(TipoVoce.pagamento, ulid('Y'), null, null, null, null, false, false),
         )
         verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = listOf(bollo), voci = voci))) }
         compose.fotografa("ChatVoci-$scala")

@@ -96,7 +96,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             datiEstratti = DatiEstratti(null, null, null, null, null, null),
             campiCorretti = emptyList(),
             testo = titolo.takeIf { nota },
-            file = FileContenuto("$titolo.pdf", "application/pdf", 1_200, 1, true).takeIf { !nota },
+            file = FileContenuto("$titolo.pdf", "application/pdf", 1_200, 1, null, false, true).takeIf { !nota },
             collegati = Collegati(emptyList(), emptyList()),
             aggiornatoIl = quando,
         ).cambia()

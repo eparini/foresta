@@ -94,7 +94,7 @@ class PercorsoChatTest {
     @Test
     fun domandaRispostaFonteECronologia() { // F-CHA-01, F-CHA-02, F-CHA-03
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, null, true))) }
         backend.chat.cancello = CountDownLatch(1)
         apri()
         tocca(hasText("Chiedi a Foresta"))
@@ -139,7 +139,7 @@ class PercorsoChatTest {
     @Test
     fun fonteSenzaPaginaApreIlDettaglio() { // F-CHA-02
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, null, true))) }
         apri()
         tocca(hasText("Chiedi a Foresta"))
         aspetta(campo)
@@ -159,7 +159,7 @@ class PercorsoChatTest {
         val festa = backend.voci.aggiungiEvento("Festa della scuola", LocalDate.of(2027, 6, 12))
         val quota = backend.voci.aggiungiPagamento("Quota della festa", 1_500)
         backend.chat.risponde = {
-            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(VoceCitata(TipoVoce.evento, festa.id, festa.titolo, true), VoceCitata(TipoVoce.pagamento, quota.id, quota.causale, true)))
+            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(VoceCitata(TipoVoce.evento, festa.id, festa.titolo, null, null, null, false, true), VoceCitata(TipoVoce.pagamento, quota.id, quota.causale, null, null, null, false, true)))
         }
         apri()
         tocca(hasText("Chiedi a Foresta"))

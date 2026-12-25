@@ -74,6 +74,7 @@ fun causa(errore: ErroreElaborazione?): Int = when (errore) {
     ErroreElaborazione.file_illeggibile -> R.string.causa_illeggibile
     ErroreElaborazione.file_protetto -> R.string.causa_protetto
     ErroreElaborazione.file_non_corrispondente -> R.string.causa_non_corrispondente
+    ErroreElaborazione.audio_troppo_lungo -> R.string.causa_audio_lungo
     ErroreElaborazione.servizio_non_disponibile -> R.string.causa_servizio
     ErroreElaborazione.sconosciuto, null -> R.string.causa_sconosciuta
 }

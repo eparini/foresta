@@ -297,7 +297,11 @@ private fun fase(arrivo: InArrivo): Int = when {
         StrumentoChat.cerca_contenuti -> R.string.chat_cerco
         StrumentoChat.cerca_eventi -> R.string.chat_cerco_eventi
         StrumentoChat.cerca_pagamenti, StrumentoChat.somma_pagamenti -> R.string.chat_cerco_pagamenti
-        null -> R.string.chat_lavoro
+        StrumentoChat.leggi_liste -> R.string.chat_cerco_liste
+        // Le azioni proposte dalla chat (F-CHA-05) hanno la loro scheda.
+        StrumentoChat.crea_evento, StrumentoChat.crea_pagamento, StrumentoChat.crea_nota, StrumentoChat.modifica_lista,
+        StrumentoChat.correggi_contenuto, null,
+        -> R.string.chat_lavoro
     }
     arrivo.testo.isNotEmpty() -> R.string.chat_scrivo
     else -> R.string.chat_lavoro

@@ -150,7 +150,7 @@ class VociFinte(private val backend: BackendFinto) {
         } else {
             pagamenti[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoPagamento.scartato }?.let { it.causale ?: it.fornitore }
         }
-        VoceCitata(tipo, id, titolo, titolo != null)
+        VoceCitata(tipo, id, titolo, null, null, null, false, titolo != null)
     }
 
     /** Un altro membro decide, o cambia qualcosa. */
@@ -606,8 +606,8 @@ class VociFinte(private val backend: BackendFinto) {
     private fun origineAttiva(da: Provenienza?) = da == null || fonte(da.fonte.contenutoId).disponibile
 
     private fun fonte(id: String): Fonte {
-        val c = backend.contenuti.tutti.find { it.id == id && it.eliminatoIl == null } ?: return Fonte(id, null, null, null, false)
-        return Fonte(id, c.titolo, "pdf".takeIf { c.testo == null }, if (c.testo == null) 1 else null, true, c.categoria)
+        val c = backend.contenuti.tutti.find { it.id == id && it.eliminatoIl == null } ?: return Fonte(id, null, null, null, null, false)
+        return Fonte(id, c.titolo, "pdf".takeIf { c.testo == null }, if (c.testo == null) 1 else null, null, true, c.categoria)
     }
 
     private fun completo(e: Evento) = e.copy(provenienza = e.provenienza?.let { it.copy(fonte = fonte(it.fonte.contenutoId)) })
