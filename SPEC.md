@@ -308,8 +308,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `sessioni` | `/utenteId` | Una per accesso da dispositivo, con refresh token in hash, TTL attivo |
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
-| `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo, `spesa` AI del giorno (7 giorni) |
+| `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`); segno di un nucleo eliminato, per 24 ore |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): esportazioni e ultima esportazione, impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo, `spesa` AI del giorno (7 giorni) |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -518,7 +518,7 @@ Sta nel contenitore `conversazioni`, accanto alla risposta, e si elimina con la 
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
 9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario. Una chiamata per i vettori scade dopo 30 secondi (10 nell'API) [A] e resta contata nella spesa. Dopo 3 guasti di seguito il servizio non si chiama per una pausa da 1 a 15 minuti [A]. Gli indici non occupano mai tutti i posti del worker: uno resta alla catalogazione. Un testo rifiutato si riprova una volta sola, dopo un giorno.
 
-Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
+Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. Un'attesa oltre 15 minuti [A] non resta in coda: il momento della ripresa si salva nel documento e il lavoro lo riaccoda il job orario, così il worker può spegnersi. Il messaggio di un lavoro in mano a un worker resta invece sempre in coda. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
 ### 8.2 Estrazione del testo
 
@@ -661,7 +661,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /auth/google` | Scambia il token Google con una sessione Foresta |
 | `POST /auth/rinnova`, `POST /auth/esci` | Rinnovo e uscita |
 | `GET /io` | Profilo, nucleo, inviti in attesa |
-| `POST /famiglia`, `GET /famiglia`, `DELETE /famiglia` | Nucleo |
+| `POST /famiglia`, `GET /famiglia` | Nucleo |
 | `POST/PATCH/DELETE /famiglia/membri[/{id}]` | Membri |
 | `POST/DELETE /famiglia/inviti[/{id}]` | Inviti |
 | `PUT /famiglia/membri/{id}/foto`, `GET`, `DELETE` | Foto del membro |
@@ -716,7 +716,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti, finisce di eliminare le conversazioni cancellate e quelle dei membri rimossi |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, e i lavori rinviati il cui momento è arrivato, riprende le esportazioni ferme e le eliminazioni dei nuclei non finite, toglie i file delle esportazioni scadute, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti, finisce di eliminare le conversazioni cancellate e quelle dei membri rimossi |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
