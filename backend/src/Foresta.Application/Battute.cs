@@ -115,7 +115,7 @@ public sealed partial class DettoAVoce
             }
         }
 
-        // Detto da solo in un altro punto vale.
+        // Detto da solo in un altro punto si può proporre.
         esclusi.ExceptWith(importi);
     }
 
@@ -235,6 +235,7 @@ public sealed partial class DettoAVoce
         {
             Aggiungi(vicino.Totale + suoi);
             esclusi.Add(vicino.Totale);
+            incerti.Add(vicino.Totale);
         }
 
         void Aggiungi(long importo)
