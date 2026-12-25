@@ -267,6 +267,8 @@ class SchermateContenutiTest(private val scala: Float) {
         verifica { CasaCon(briefing(incerto, altro) { copy(altreDecisioni = 2) }) }
         c("Per chi è questa circolare?")
         nonC("Di quale area?")
+        c("1 altro da verificare")
+        c("Poi ce ne sono altre 2 da confermare") // Oltre a quelle elencate.
     }
 
     @Test

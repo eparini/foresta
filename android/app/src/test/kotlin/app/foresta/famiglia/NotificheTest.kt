@@ -415,6 +415,39 @@ class NotificheTest {
     }
 
     @Test
+    fun `F-NOT-01 senza permesso, o se l'app l'ha svegliata Android, il telefono non si registra`() {
+        shadowOf(gestore).setNotificationsEnabled(false)
+        entra()
+        runBlocking { dipendenze.ricezione.registra("fid-inventato") } // Firebase può averlo dato prima.
+        ozia()
+        assertTrue(postino.chiamate.isEmpty() && backend.giornata.dispositivi.isEmpty())
+        shadowOf(gestore).setNotificationsEnabled(true)
+        avvia()
+        arriva()
+        ozia()
+        assertEquals(1, mostrate().size)
+        assertEquals(emptyList<String>(), postino.chiamate.toList())
+        dipendenze.notifiche.appDavanti()
+        finche("la registrazione, all'apertura") { postino.chiamate.toList() == listOf("iscrivi") }
+    }
+
+    @Test
+    fun `due notifiche insieme portano ognuna al suo posto, e suonano una volta sola`() {
+        entra()
+        val uno = arriva()
+        val due = arriva()
+        val bolletta = backend.voci.aggiungiPagamento("Bolletta", 100, oggiInventato())
+        val tre = backend.giornata.ricorda(bolletta)
+        ricevi(TipoAvviso.PROMEMORIA, tre)
+        val mete = gestore.activeNotifications.associate { it.tag to meta(it.notification) }
+        val contenuti = backend.contenuti.tutti.map { it.id }
+        assertEquals(setOf(uno, due, tre), mete.keys)
+        assertEquals(contenuti.toSet(), setOf(mete[uno], mete[due]).map { (it as Meta.Contenuto).id }.toSet())
+        assertEquals(bolletta.id, (mete[tre] as Meta.Voce).id)
+        mostrate().forEach { assertTrue(it.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) }
+    }
+
+    @Test
     fun `F-NOT-05 due canali, con i nomi del contratto`() {
         val canali = gestore.notificationChannels.associate { it.id to it.name.toString() }
         assertEquals("Nuovi contenuti", canali["nuovi_contenuti"])

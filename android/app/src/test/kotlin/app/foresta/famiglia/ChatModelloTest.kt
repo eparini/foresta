@@ -12,6 +12,7 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoMessaggio
+import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
@@ -981,6 +982,20 @@ class ChatModelloTest {
         modello.davanti(true)
         finche("rilettura") { modello.stato.value.messaggi.last().fonti.single().disponibile.not() }
         assertEquals(2, modello.testi.size)
+    }
+
+    @Test
+    fun `un evento cambiato si vede tornando alla chat`() {
+        val modello = entra()
+        val cena = backend.voci.aggiungiEvento("Cena", oggiInventato())
+        backend.chat.risponde = { RispostaFinta(listOf("Stasera."), voci = listOf(backend.voci.citata(TipoVoce.evento, cena.id))) }
+        modello.chiedi("Che cosa c'è stasera?")
+        modello.fino()
+        modello.davanti(false)
+        runBlocking { foresta.voci.eliminaEvento(foresta.turno, cena.id) }
+        gira()
+        modello.davanti(true)
+        finche("rilettura") { modello.stato.value.messaggi.last().voci!!.single().disponibile.not() }
     }
 
     @Test

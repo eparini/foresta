@@ -95,6 +95,11 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var offline = false
 
+    /** Le richieste arrivate mentre non rispondeva. */
+    @Volatile
+    var cadute = 0
+        private set
+
     /** In aereo: nessuna connessione si apre e le richieste non partono, mentre con [offline] non si sa. */
     @Volatile
     var aereo = false
@@ -198,7 +203,10 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun esito(request: RecordedRequest): MockResponse {
-        if (offline || spento) return caduta
+        if (offline || spento) {
+            cadute++
+            return caduta
+        }
         davanti?.let { return MockResponse.Builder().code(it).body("<html>").build() }
         richieste += request
         val risposta = rispondi(request)

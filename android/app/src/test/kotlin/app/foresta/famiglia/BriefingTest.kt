@@ -14,6 +14,7 @@ import app.foresta.famiglia.contenuti.VerificaModello
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.BriefingModello
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -114,6 +115,51 @@ class BriefingTest {
     }
 
     @Test
+    fun `F-HOM-04 a chi resta senza famiglia non resta la copia`() {
+        entra()
+        runBlocking { foresta.giornata.leggi(foresta.turno) }
+        assertTrue(copia.scritte.keys.toString(), copia.scritte.keys.containsAll(listOf("casa", "briefing")))
+        backend.famiglia = null // Un amministratore l'ha rimosso.
+        backend.io = backend.io.copy(membroId = null, ruolo = null)
+        runBlocking { foresta.aggiorna() }
+        assertTrue(copia.scritte.keys.toString(), copia.scritte.isEmpty())
+    }
+
+    @Test
+    fun `senza rete si riprova da soli, ma non in secondo piano`() {
+        entra()
+        backend.offline = true
+        runBlocking { foresta.aggiorna() }
+        val radice = RadiceModello(foresta, Operazioni(foresta), GoogleFinto())
+        fun chieste() = backend.cadute
+        fun passa() = repeat(20) {
+            shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofSeconds(5))
+            Thread.sleep(10)
+        }
+        try {
+            radice.davanti(true)
+            val prima = chieste()
+            finche("due riprove") {
+                shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofSeconds(5))
+                chieste() >= prima + 2
+            }
+            radice.davanti(false)
+            passa() // Quella in corso arriva in fondo.
+            val ferme = chieste()
+            passa()
+            assertEquals(ferme, chieste())
+            backend.offline = false
+            radice.davanti(true)
+            finche("i dati di nuovo buoni") {
+                shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofSeconds(5))
+                foresta.lettura.value.errore == null
+            }
+        } finally {
+            radice.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `F-HOM-04 una risposta arrivata dopo l'uscita non si salva`() {
         entra()
         val lente = CountDownLatch(1)
@@ -202,10 +248,14 @@ class BriefingTest {
         assertEquals(1 to oggi.plusDays(7), leggi(fraUnaSettimana).let { it.quanti to it.voce?.giorno })
         val bolletta = backend.voci.aggiungiPagamento("Bolletta", 100, oggi)
         val scadenza = backend.giornata.ricorda(bolletta)
+        val vacanza = backend.voci.aggiungiEvento("Vacanza", oggi) { copy(giornoFine = oggi.plusDays(3)) }
+        val partenza = backend.giornata.ricorda(vacanza)
+        assertEquals(1, leggi(partenza).quanti)
+        backend.voci.cambiaEvento(vacanza.id) { copy(giorno = oggi.minusDays(1)) } // Quel giorno c'è ancora, ma è cominciata prima.
         assertEquals(1, leggi(scadenza).quanti)
         backend.voci.cambiaEvento(nuoto.id) { copy(giorno = oggi.plusDays(1)) }
         backend.voci.cambiaPagamento(bolletta.id) { copy(scadenza = oggi.plusDays(1)) }
-        listOf(fraUnaSettimana, scadenza).forEach { id -> assertEquals(0 to null, leggi(id).let { it.quanti to it.voce }) }
+        listOf(fraUnaSettimana, scadenza, partenza).forEach { id -> assertEquals(0 to null, leggi(id).let { it.quanti to it.voce }) }
     }
 
     @Test
