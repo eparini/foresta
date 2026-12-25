@@ -23,15 +23,23 @@ class MicrofonoFinto : Microfono {
     var sente = true
     var forza = 0.5f
 
+    /** Vero se ogni comando non riesce, senza che Android abbia detto nulla. */
+    var rotto = false
+
     inner class Preso(val file: File, val guasto: () -> Unit) : Microfono.Presa {
         val fatto = mutableListOf<String>()
         override fun pausa() {
             fatto += "pausa"
+            if (rotto) guasto()
         }
         override fun riprendi() {
             fatto += "riprendi"
+            if (rotto) guasto()
         }
-        override fun livello() = forza
+        override fun livello(): Float {
+            if (rotto) guasto()
+            return if (rotto) 0f else forza
+        }
         override fun silenziato() = zitto
         override fun chiudi(): Boolean {
             fatto += "chiudi"

@@ -43,6 +43,7 @@ import app.foresta.famiglia.notifiche.Ricezione
 import app.foresta.famiglia.registrazione.Microfono
 import app.foresta.famiglia.registrazione.MicrofonoDelTelefono
 import app.foresta.famiglia.registrazione.NoteVocali
+import app.foresta.famiglia.registrazione.Segno
 import app.foresta.famiglia.registrazione.ServizioRegistrazione
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
@@ -126,6 +127,7 @@ class Dipendenze(
     val audio: ApriAudio = AudioSulTelefono(contesto),
     microfono: Microfono = MicrofonoDelTelefono(contesto),
     servizioRegistrazione: () -> Unit = { ServizioRegistrazione.avvia(contesto) },
+    registrazioneNascosta: () -> Boolean = Segno(contesto)::nascosto,
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -138,6 +140,7 @@ class Dipendenze(
     val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, caricamenti, orologioLocale)
     val noteVocali = NoteVocali(
         foresta, scansioniFerme, microfono, operazioni.ambito, orologioLocale, { contesto.getString(R.string.nota_vocale_nome, it) }, servizioRegistrazione,
+        registrazioneNascosta,
     )
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val ricezione = Ricezione(contesto, foresta, postino, NotificheFamiglia(contesto, orologioLocale))

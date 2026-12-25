@@ -29,7 +29,7 @@ interface Microfono {
     /**
      * Comincia a registrare in [file].
      *
-     * @param guasto se si ferma da solo: quello che c'era resta nel file.
+     * @param guasto se si ferma da solo, anche durante un comando a [Presa]: quello che c'era resta nel file.
      * @return nullo se il microfono non si apre. Può restare un file vuoto.
      */
     fun apri(file: File, guasto: () -> Unit): Presa?
@@ -80,7 +80,7 @@ class MicrofonoDelTelefono(private val contesto: Context) : Microfono {
             registratore.setOnErrorListener { _, _, _ -> guasto() }
             registratore.prepare()
             registratore.start()
-            Aperto(registratore)
+            Aperto(registratore, guasto)
         } catch (_: IOException) {
             registratore.release()
             null
@@ -90,7 +90,7 @@ class MicrofonoDelTelefono(private val contesto: Context) : Microfono {
         }
     }
 
-    private inner class Aperto(private val registratore: MediaRecorder) : Microfono.Presa {
+    private inner class Aperto(private val registratore: MediaRecorder, private val guasto: () -> Unit) : Microfono.Presa {
         private val gestore = contesto.getSystemService(AudioManager::class.java)
 
         /** Chi suona si ferma mentre si parla. Se non si ottiene si registra lo stesso. */
@@ -139,10 +139,11 @@ class MicrofonoDelTelefono(private val contesto: Context) : Microfono {
             }
         }
 
-        /** Dopo un guasto ogni comando lancia: lo dice già [apri] a chi ascolta. */
+        /** Se un comando lancia non si sta più registrando, anche se Android non l'ha detto. */
         private fun prova(comando: () -> Unit) = try {
             comando()
-        } catch (_: IllegalStateException) {
+        } catch (_: RuntimeException) {
+            guasto()
         }
     }
 

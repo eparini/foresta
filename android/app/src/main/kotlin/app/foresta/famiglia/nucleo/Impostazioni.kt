@@ -42,8 +42,10 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -52,10 +54,14 @@ class ImpostazioniModello(
     operazioni: Operazioni,
     private val google: AccessoGoogle,
     caricamenti: Caricamenti,
+    noteEScansioni: Flow<Int> = flowOf(0),
 ) : ModelloAzioni(operazioni) {
     /** I file che restano indietro se si esce adesso: anche quelli falliti o da decidere. */
     val inSospeso: StateFlow<Int> = caricamenti.file.map { tutti -> tutti.count { it.stato != StatoCaricamento.CARICATO } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Note vocali e scansioni non ancora in coda: restano sul telefono, solo per chi le ha fatte. */
+    val daSalvare: StateFlow<Int> = noteEScansioni.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
@@ -72,6 +78,7 @@ fun Impostazioni(
     apriCestino: () -> Unit,
 ) {
     val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
+    val daSalvare by modello.daSalvare.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     var accese by remember { mutableStateOf(true) }
     LifecycleResumeEffect(contesto) {
@@ -80,6 +87,7 @@ fun Impostazioni(
     }
     ImpostazioniContenuto(
         lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche,
+        daSalvare = daSalvare,
     )
 }
 
@@ -101,6 +109,7 @@ fun ImpostazioniContenuto(
     inSospeso: Int = 0,
     notificheAccese: Boolean = true,
     apriNotifiche: () -> Unit = {},
+    daSalvare: Int = 0,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -161,6 +170,7 @@ fun ImpostazioniContenuto(
             listOfNotNull(
                 stringResource(R.string.esci_testo),
                 if (inSospeso > 0) pluralStringResource(R.plurals.esci_in_sospeso, inSospeso, inSospeso) else null,
+                if (daSalvare > 0) pluralStringResource(R.plurals.esci_da_salvare, daSalvare, daSalvare) else null,
             ).joinToString("\n\n"),
             stringResource(R.string.esci),
             true, // Uscire è l'unica azione di questa schermata.

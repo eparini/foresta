@@ -131,6 +131,7 @@ import app.foresta.famiglia.proposte.Scelta
 import app.foresta.famiglia.proposte.StatoProposte
 import app.foresta.famiglia.proposte.VersoProposte
 import app.foresta.famiglia.proposte.proposta
+import app.foresta.famiglia.registrazione.Fase
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -657,6 +658,18 @@ class SchermateContenutiTest(private val scala: Float) {
         // Un file troppo grande non si riprova: si toglie.
         assertEquals(2, compose.onAllNodes(hasText("Riprova") and hasClickAction()).fetchSemanticsNodes().size)
         assertEquals(5, compose.onAllNodes(hasText("Togli") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `F-ACQ-06 Aggiungi distingue chi sta registrando da chi è in pausa`() {
+        var nota by mutableStateOf<Fase?>(null)
+        verifica { AggiungiContenuto(lettura, pieno, StatoAggiungi(), {}, {}, {}, {}, {}, niente, fermi, nota = nota) }
+        mapOf(null to "Registra", Fase.ASCOLTA to "Sto registrando", Fase.PAUSA to "Riprendi la nota vocale", Fase.FINITA to "Nota vocale da salvare").forEach { (fase, testo) ->
+            nota = fase
+            compose.onNode(hasText(testo) and hasClickAction()).assertExists()
+        }
+        nota = Fase.ASCOLTA
+        compose.fotografa("E-Aggiungi-$scala")
     }
 
     @Test

@@ -9,16 +9,23 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,14 +35,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -47,18 +57,23 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.design.Colori
+import app.foresta.design.Forme
+import app.foresta.design.Icone
 import app.foresta.design.Stili
 import app.foresta.design.componenti.AzioneDistruttiva
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.SchedaElenco
+import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.audio.PulsanteTondo
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.caricamento.RigaFerma
 import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.famiglia.caricamento.ScansioniFerme
-import app.foresta.famiglia.caricamento.chiediNotifiche
+import app.foresta.famiglia.caricamento.notificheChiesteRegistrando
+import app.foresta.famiglia.caricamento.notificheDaChiedereRegistrando
+import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
@@ -93,16 +108,19 @@ fun Registra(note: NoteVocali, ferme: ScansioniFerme, inizia: Boolean, indietro:
     val contesto = LocalContext.current
     val attivita = LocalActivity.current
     var permesso by rememberSaveable { mutableStateOf(PermessoMicrofono.DATO) }
-    val notifiche = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var spiega by rememberSaveable { mutableStateOf(false) }
+    // Chi le nega registra lo stesso.
+    val notifiche = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { note.inizia() }
+    val parti = { if (contesto.notificheDaChiedereRegistrando()) spiega = true else note.inizia() }
     val chiedi = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { dato ->
         permesso = when {
             dato -> PermessoMicrofono.DATO
             attivita != null && ActivityCompat.shouldShowRequestPermissionRationale(attivita, Manifest.permission.RECORD_AUDIO) -> PermessoMicrofono.NEGATO
             else -> PermessoMicrofono.NEGATO_PER_SEMPRE
         }
-        if (dato) note.inizia()
+        if (dato) parti()
     }
-    val comincia = { if (contesto.puoAscoltare()) note.inizia() else chiedi.launch(Manifest.permission.RECORD_AUDIO) }
+    val comincia = { if (contesto.puoAscoltare()) parti() else chiedi.launch(Manifest.permission.RECORD_AUDIO) }
     var cominciata by rememberSaveable { mutableStateOf(!inizia) }
     LaunchedEffect(Unit) {
         note.letto()
@@ -138,10 +156,7 @@ fun Registra(note: NoteVocali, ferme: ScansioniFerme, inizia: Boolean, indietro:
                 }
             },
             salva = {
-                if (note.salva()) {
-                    if (contesto.chiediNotifiche()) notifiche.launch(PERMESSO_NOTIFICHE)
-                    salvata()
-                }
+                if (note.salva()) salvata()
             },
             butta = {
                 note.butta()
@@ -152,6 +167,64 @@ fun Registra(note: NoteVocali, ferme: ScansioniFerme, inizia: Boolean, indietro:
             buttaFerma = note::buttaFerma,
         ),
     )
+    if (spiega) {
+        FinestraNotifiche(
+            continua = {
+                spiega = false
+                contesto.notificheChiesteRegistrando()
+                notifiche.launch(PERMESSO_NOTIFICHE)
+            },
+            nonOra = {
+                spiega = false
+                contesto.notificheChiesteRegistrando()
+                note.inizia()
+            },
+            chiudi = { spiega = false },
+        )
+    }
+}
+
+/** Prima della prima registrazione, dopo il permesso del microfono. Chi la chiude senza scegliere non comincia. */
+@Composable
+fun FinestraNotifiche(continua: () -> Unit, nonOra: () -> Unit, chiudi: () -> Unit) = AlertDialog(
+    onDismissRequest = chiudi,
+    confirmButton = { Pulsante(stringResource(R.string.continua), continua, stile = StilePulsante.AZIONE) },
+    dismissButton = { Pulsante(stringResource(R.string.non_ora), nonOra) },
+    title = { Text(stringResource(R.string.registra_avviso), Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
+    text = {
+        Text(stringResource(R.string.registra_avviso_testo), Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco)
+    },
+    shape = Forme.scheda,
+    containerColor = Colori.carta,
+)
+
+/** Che cosa dire della nota da un'altra schermata. Nullo se è in pausa perché l'ha chiesto la persona, o se non c'è. */
+@get:StringRes
+val NotaInCorso?.segno: Int?
+    get() = when {
+        this == null -> null
+        fase == Fase.ASCOLTA -> R.string.registra_notifica
+        fase == Fase.FINITA -> R.string.registra_da_salvare
+        interruzione != null -> R.string.registra_notifica_pausa
+        else -> null
+    }
+
+/** F-ACQ-06: mentre si registra un segno è sempre visibile, in qualunque schermata. */
+@Composable
+fun RigaSegno(@StringRes segno: Int, torna: () -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 8.dp)
+        .clip(Forme.scheda)
+        .background(Colori.foglia)
+        .clickable(role = Role.Button, onClick = torna)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(Icone.voce, null, tint = Colori.bosco)
+    Text(stringResource(segno), Modifier.weight(1f), style = Stili.voce, color = Colori.bosco)
 }
 
 @Composable
@@ -211,6 +284,7 @@ fun RegistraContenuto(
             if (nota == null && permesso == PermessoMicrofono.NEGATO_PER_SEMPRE) {
                 Pulsante(stringResource(R.string.apri_impostazioni), azioni.impostazioni)
             }
+            if (nota?.interruzione == Interruzione.NASCOSTA) AzioneTesto(stringResource(R.string.apri_impostazioni), azioni.impostazioni)
         }
         Text(
             stringResource(R.string.registra_frase),
@@ -259,6 +333,7 @@ private fun stato(nota: NotaInCorso?, errore: NonRegistrata?, permesso: Permesso
         nota.interruzione != null -> stringResource(
             when (nota.interruzione) {
                 Interruzione.MICROFONO_OCCUPATO -> R.string.registra_occupato
+                Interruzione.NASCOSTA -> R.string.registra_nascosta
                 Interruzione.LIMITE -> R.string.registra_limite
                 Interruzione.SPAZIO -> R.string.registra_spazio
                 Interruzione.GUASTO -> R.string.registra_guasto

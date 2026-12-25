@@ -167,6 +167,18 @@ class SchermateTest(private val scala: Float) {
         verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = 2) }
         compose.onNodeWithText("Esci").performClick()
         compose.onNode(hasText("2 file", substring = true)).assertExists()
+        compose.onNode(hasText("nota vocale", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `F-NUC-08 F-ACQ-06 chi esce con una nota non salvata sa dove resta, e chi la ritrova`() {
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = 1, daSalvare = 2) }
+        compose.onNodeWithText("Esci").performClick()
+        listOf(
+            "Per rientrare userai", "1 file non è ancora partito", "2 note vocali o scansioni non sono salvate", "restano su questo telefono",
+            "le ritrovi solo tu, rientrando in questa famiglia", "Dopo 30 giorni si eliminano",
+        ).forEach { compose.onNode(hasText(it, substring = true)).assertExists() }
+        compose.fotografa("ImpostazioniEsci-$scala")
     }
 
     @Test

@@ -100,12 +100,15 @@ class AppDiProva : Application(), ConDipendenze {
     val cifra = CifraFinta()
     val postino = PostinoFinto()
     val microfono = MicrofonoFinto()
+
+    /** Chi registra usa un'altra app, e la notifica non si vede. */
+    var nascosta = false
     lateinit var scanner: ScannerFinto
     var orologio: Clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
     private fun nuove(): Dipendenze {
         scanner = ScannerFinto(this) { orologio }
         val foresta = finto.foresta(deposito)
-        return finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino, microfono = microfono))
+        return finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino, microfono = microfono, registrazioneNascosta = { nascosta }))
     }
     /** Quella che vede il telefono. */
     @Volatile

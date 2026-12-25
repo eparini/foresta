@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -116,6 +117,8 @@ import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.registrazione.Registra
+import app.foresta.famiglia.registrazione.RigaSegno
+import app.foresta.famiglia.registrazione.segno
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
 import java.time.LocalDate
@@ -125,7 +128,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -555,7 +560,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
             }
             composable<RottaImpostazioni> {
                 Impostazioni(
-                    viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google, dipendenze.caricamenti) },
+                    viewModel { ImpostazioniModello(foresta, dipendenze.operazioni, dipendenze.google, dipendenze.caricamenti, dipendenze.noteVocali.daSalvare) },
                     lettura,
                     indietro = indietro,
                     apriMembro = { apri(RottaMembro(it)) },
@@ -608,7 +613,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
     }
 }
 
-/** Sotto le schermate principali c'è la barra; sotto tutte, per qualche secondo, "Annulla" dopo un'eliminazione. */
+/** Sotto le schermate principali c'è la barra; sotto tutte, per qualche secondo, "Annulla" dopo un'eliminazione, e il segno di una registrazione. */
 @Composable
 private fun ConBarra(
     dipendenze: Dipendenze,
@@ -627,13 +632,18 @@ private fun ConBarra(
         else -> null
     }
     val conBarra = scheda != null || attuale?.hasRoute<RottaAggiungi>() == true
+    val nota = dipendenze.noteVocali.nota
+    val segno by remember(nota) { nota.map { it.segno }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
+    val registra = segno.takeIf { attuale?.hasRoute<RottaRegistra>() != true }
+    val conPiede = conBarra || eliminato != null || registra != null
     val sotto = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
     Column(Modifier.fillMaxSize().background(Colori.radura)) {
-        Box(Modifier.weight(1f).then(if (conBarra || eliminato != null) Modifier.consumeWindowInsets(sotto) else Modifier)) {
+        Box(Modifier.weight(1f).then(if (conPiede) Modifier.consumeWindowInsets(sotto) else Modifier)) {
             schermata()
         }
-        if (conBarra || eliminato != null) {
+        if (conPiede) {
             Column(Modifier.lontanoDaiBordi().windowInsetsPadding(sotto)) {
+                if (registra != null) RigaSegno(registra) { navigazione.apri(RottaRegistra()) }
                 AnnullaEliminazione(
                     eliminato,
                     annulla = {

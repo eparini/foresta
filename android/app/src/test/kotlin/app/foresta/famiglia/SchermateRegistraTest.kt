@@ -1,5 +1,6 @@
 package app.foresta.famiglia
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,12 +18,15 @@ import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.ScansioneFerma
 import app.foresta.famiglia.registrazione.AzioniRegistra
 import app.foresta.famiglia.registrazione.Fase
+import app.foresta.famiglia.registrazione.FinestraNotifiche
 import app.foresta.famiglia.registrazione.Interruzione
 import app.foresta.famiglia.registrazione.NonRegistrata
 import app.foresta.famiglia.registrazione.NotaInCorso
 import app.foresta.famiglia.registrazione.NoteVocali
 import app.foresta.famiglia.registrazione.PermessoMicrofono
 import app.foresta.famiglia.registrazione.RegistraContenuto
+import app.foresta.famiglia.registrazione.RigaSegno
+import app.foresta.famiglia.registrazione.segno
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -83,6 +87,31 @@ class SchermateRegistraTest(private val scala: Float) {
     }
 
     @Test
+    fun `prima della prima si dice a che serve la notifica`() {
+        compose.verifica(scala) { FinestraNotifiche({ fatto += "continua" }, { fatto += "non ora" }) { fatto += "chiudi" } }
+        c("una notifica ti ricorda che il microfono è acceso")
+        c("quando passi a un’altra app mi metto in pausa")
+        compose.fotografa("R-Avviso-$scala")
+        tocca("Continua")
+        tocca("Non ora")
+        assertEquals(listOf("continua", "non ora"), fatto)
+    }
+
+    @Test
+    fun `il segno nelle altre schermate dice com'è la nota`() {
+        var segno by mutableStateOf(NotaInCorso().segno)
+        compose.verifica(scala) { Column { segno?.let { RigaSegno(it) { fatto += "torna" } } } }
+        compose.fotografa("R-Segno-$scala")
+        tocca("Sto registrando una nota vocale")
+        assertEquals("torna", fatto.single())
+        segno = NotaInCorso(Fase.PAUSA, interruzione = Interruzione.NASCOSTA).segno
+        c("Nota vocale in pausa")
+        segno = NotaInCorso(Fase.FINITA, interruzione = Interruzione.LIMITE).segno
+        c("Nota vocale da salvare")
+        assertEquals("l'ha messa in pausa la persona", null, NotaInCorso(Fase.PAUSA).segno)
+    }
+
+    @Test
     fun `in pausa, e quando si ferma da sola`() {
         nota = NotaInCorso(Fase.PAUSA, 3_595_000 - 1, voce)
         mostra()
@@ -101,6 +130,12 @@ class SchermateRegistraTest(private val scala: Float) {
         c("Resta meno di un minuto")
         nota = nota!!.copy(fase = Fase.PAUSA, interruzione = Interruzione.MICROFONO_OCCUPATO)
         c("tocca per riprendere")
+        compose.onNode(hasText("Apri le impostazioni")).assertDoesNotExist()
+        nota = nota!!.copy(interruzione = Interruzione.NASCOSTA)
+        c("eri in un’altra app, e senza la notifica lì non continuo")
+        compose.fotografa("R-Nascosta-$scala")
+        compose.onNode(hasText("Apri le impostazioni")).performScrollTo().performClick()
+        assertEquals("impostazioni", fatto.last())
         mapOf(Interruzione.LIMITE to "al massimo 60 minuti", Interruzione.SPAZIO to "Lo spazio sul telefono è finito", Interruzione.GUASTO to "si è interrotta").forEach { (perche, testo) ->
             nota = nota!!.copy(fase = Fase.FINITA, interruzione = perche)
             c(testo)

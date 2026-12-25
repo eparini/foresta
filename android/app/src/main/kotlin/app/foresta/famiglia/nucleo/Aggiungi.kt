@@ -5,6 +5,7 @@ import android.content.IntentSender
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,6 +92,7 @@ import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.RigaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.statoElenco
+import app.foresta.famiglia.registrazione.Fase
 import app.foresta.famiglia.registrazione.NotaInCorso
 import java.io.File
 import java.time.LocalDate
@@ -336,7 +338,7 @@ fun Aggiungi(
         modello::chiudiPersi,
         modello::eliminaIlleggibili,
         registra,
-        aMeta = nota != null,
+        nota?.fase,
     )
 }
 
@@ -355,7 +357,7 @@ fun AggiungiContenuto(
     chiudiPersi: () -> Unit = {},
     eliminaIlleggibili: () -> Unit = {},
     registra: () -> Unit = {},
-    aMeta: Boolean = false,
+    nota: Fase? = null,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -371,7 +373,7 @@ fun AggiungiContenuto(
         RiquadroScanner(stato.scanner == StatoScanner.APRO, scanner.scansiona)
         Coppia(
             { Riquadro({ IconaSuFondo(IconaVoce.IMMAGINE) }, stringResource(R.string.foto_o_file), scegli, it) },
-            { Riquadro({ IconaMicrofono() }, stringResource(if (aMeta) R.string.registra_torna else R.string.registra), registra, it) },
+            { Riquadro({ IconaMicrofono() }, stringResource(etichetta(nota)), registra, it) },
         )
         Coppia(
             { Riquadro({ IconaSuFondo(IconaVoce.NOTE) }, stringResource(R.string.scrivi_nota), scrivi, it) },
@@ -397,6 +399,15 @@ fun AggiungiContenuto(
             }
         }
     }
+}
+
+/** Chi sta registrando non deve credere di essere in pausa. */
+@StringRes
+private fun etichetta(nota: Fase?) = when (nota) {
+    null -> R.string.registra
+    Fase.ASCOLTA -> R.string.registra_in_corso
+    Fase.PAUSA -> R.string.registra_torna
+    Fase.FINITA -> R.string.registra_da_salvare
 }
 
 /** DESIGN, `Aggiungi`: il primo comando, 92 dp su `sole`. */

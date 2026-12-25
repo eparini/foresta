@@ -20,6 +20,8 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.foresta.contratto.models.Origine
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.MotivoFerma
+import app.foresta.famiglia.caricamento.chiediNotifiche
+import app.foresta.famiglia.caricamento.notificheDaChiedere
 import app.foresta.famiglia.nucleo.AggiungiModello
 import app.foresta.famiglia.registrazione.Fase
 import app.foresta.famiglia.registrazione.Interruzione
@@ -212,6 +214,84 @@ class NoteVocaliTest {
     }
 
     @Test
+    fun `F-ACQ-06 se un comando al microfono non riesce la nota finisce, e si salva`() {
+        fun rompi(comando: () -> Unit) {
+            inizia()
+            comando()
+            gira()
+            assertEquals(NotaInCorso(Fase.FINITA, 3_000, nota.livelli, Interruzione.GUASTO), nota)
+            assertEquals("chiudi", microfono.ultimo.fatto.last())
+            passa(1_000)
+            assertEquals(Fase.FINITA, nota.fase)
+            microfono.rotto = false
+            assertTrue(note.salva())
+        }
+        rompi {
+            microfono.rotto = true
+            note.pausa()
+        }
+        rompi {
+            note.pausa()
+            microfono.rotto = true
+            note.riprendi()
+        }
+        rompi {
+            microfono.rotto = true
+            passa(0)
+        }
+        finche("in coda") { coda().size == 3 }
+    }
+
+    @Test
+    fun `F-ACQ-06 in un'altra app senza notifica si mette in pausa e non riparte da sola`() {
+        inizia()
+        app.nascosta = true
+        passa(1_000)
+        app.nascosta = false // Si è solo girato il telefono.
+        passa(1_000)
+        app.nascosta = true
+        passa(1_000)
+        assertEquals(Fase.ASCOLTA, nota.fase)
+        passa(1_000)
+        assertEquals(Fase.PAUSA to Interruzione.NASCOSTA, nota.fase to nota.interruzione)
+        assertEquals(listOf("pausa"), microfono.ultimo.fatto)
+        app.nascosta = false
+        passa(5_000)
+        assertEquals(Fase.PAUSA, nota.fase)
+        note.riprendi()
+        passa(1_000)
+        assertEquals(Fase.ASCOLTA to null, nota.fase to nota.interruzione)
+    }
+
+    @Test
+    fun `F-ACQ-06 tolta l'app dalle recenti il microfono si spegne e la nota aspetta`() {
+        inizia()
+        val servizio = Robolectric.buildService(ServizioRegistrazione::class.java).create().startCommand(0, 1)
+        gira()
+        assertFalse(shadowOf(servizio.get()).isStoppedBySelf)
+        servizio.get().onTaskRemoved(Intent())
+        gira()
+        assertEquals("chiudi", microfono.ultimo.fatto.last())
+        assertNull(note.nota.value)
+        assertTrue(shadowOf(servizio.get()).run { isStoppedBySelf && isForegroundStopped })
+        assertEquals(NOME, ferme().single().nome)
+        servizio.destroy()
+    }
+
+    @Test
+    fun `F-NUC-08 si contano la nota in corso e quelle rimaste`() {
+        fun daSalvare() = runBlocking { note.daSalvare.first() }
+        assertEquals(0, daSalvare())
+        inizia()
+        assertEquals(1, daSalvare())
+        note.lascia()
+        assertEquals(1, daSalvare())
+        inizia()
+        note.pausa()
+        assertEquals(2, daSalvare())
+    }
+
+    @Test
     fun `F-ACQ-06 se non si puo cominciare si dice perche, e non resta un file`() {
         gira()
         microfono.apribile = false
@@ -354,8 +434,8 @@ class NoteVocaliTest {
         servizio.destroy()
     }
 
-    private fun apri(azione: String): ActivityController<MainActivity> {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    private fun apri(azione: String, notifiche: Boolean = true): ActivityController<MainActivity> {
+        if (notifiche) shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         return Robolectric.buildActivity(MainActivity::class.java, Intent(azione)).setup().also { schermo = it }
     }
 
@@ -392,6 +472,39 @@ class NoteVocaliTest {
         rispondi(true)
         aspetta(hasText("Ti ascolto"))
         assertEquals(1, microfono.presi.size)
+    }
+
+    private fun senzaNotifiche(): MainActivity {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val attivita = apri(Verso.AZIONE_AGGIUNGI, notifiche = false).get()
+        tocca(hasText("Registra"))
+        aspetta(hasText("una notifica ti ricorda che il microfono è acceso", substring = true))
+        assertEquals(0, microfono.presi.size)
+        return attivita
+    }
+
+    @Test
+    fun `F-ACQ-06 le notifiche si chiedono prima della prima registrazione, e chi le nega registra lo stesso`() {
+        app.chiediNotifiche() // Già chieste per gli avvisi: qui servono ad altro.
+        val attivita = senzaNotifiche()
+        tocca(hasText("Continua"))
+        finche("richiesta") { shadowOf(attivita).lastRequestedPermission?.requestedPermissions?.toList() == listOf(Manifest.permission.POST_NOTIFICATIONS) }
+        assertEquals("non ancora", 0, microfono.presi.size)
+        val richiesta = shadowOf(attivita).lastRequestedPermission
+        attivita.onRequestPermissionsResult(richiesta.requestCode, richiesta.requestedPermissions, intArrayOf(-1))
+        aspetta(hasText("Ti ascolto"))
+        note.butta()
+        tocca(hasContentDescription("Comincia a registrare"))
+        aspetta(hasText("Ti ascolto"))
+        assertEquals("si chiede una volta", 2, microfono.presi.size)
+    }
+
+    @Test
+    fun `F-ACQ-06 chi non vuole le notifiche ora registra subito`() {
+        senzaNotifiche()
+        tocca(hasText("Non ora"))
+        aspetta(hasText("Ti ascolto"))
+        assertFalse(app.notificheDaChiedere())
     }
 
     @Test

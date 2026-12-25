@@ -32,6 +32,7 @@
     <string name="modifica_fallita">La modifica non è riuscita</string>
     <string name="modifica_interrotta">Una modifica è rimasta in sospeso</string>
     <string name="modifica_interrotta_testo">La sessione è finita mentre era in corso. Quando rientri, controlla se è arrivata.</string>
+    <string name="errore_scritture_in_corso">Foresta è occupata e non ha salvato nulla. Riprova tra poco</string>
     <string name="errore_esito_incerto">Non sappiamo se la modifica è arrivata. Controlla prima di rifarla</string>
     <string name="errore_troppe_aree">Al massimo 50 aree, archiviate comprese. Puoi rinominare una di quelle che non usi</string>
     <string name="errore_nome_area">C’è già un’area con questo nome, magari archiviata</string>
@@ -474,6 +475,11 @@
         <item quantity="many">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
         <item quantity="other">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
     </plurals>
+    <plurals name="esci_da_salvare">
+        <item quantity="one">%1$d nota vocale o scansione non è salvata: resta su questo telefono e la ritrovi solo tu, rientrando in questa famiglia. Dopo 30 giorni si elimina.</item>
+        <item quantity="many">%1$d note vocali o scansioni non sono salvate: restano su questo telefono e le ritrovi solo tu, rientrando in questa famiglia. Dopo 30 giorni si eliminano.</item>
+        <item quantity="other">%1$d note vocali o scansioni non sono salvate: restano su questo telefono e le ritrovi solo tu, rientrando in questa famiglia. Dopo 30 giorni si eliminano.</item>
+    </plurals>
     <string name="canale_caricamenti">Caricamenti</string>
     <string name="canale_caricamenti_testo">Avanzamento dei file che aggiungi. Senza suono</string>
     <plurals name="notifica_carico">
@@ -813,6 +819,8 @@
     <string name="nota_vocale_nome">Nota vocale %1$s.ogg</string>
     <string name="registra">Registra</string>
     <string name="registra_torna">Riprendi la nota vocale</string>
+    <string name="registra_in_corso">Sto registrando</string>
+    <string name="registra_da_salvare">Nota vocale da salvare</string>
     <string name="registra_comincia">Comincia a registrare</string>
     <string name="registra_riprendi">Riprendi</string>
     <string name="registra_pronto">Tocca e parla</string>
@@ -824,6 +832,9 @@
     <string name="registra_senza_spazio">Non c’è abbastanza spazio sul telefono per registrare. Fai posto e riprova</string>
     <string name="registra_vuota">Non ho sentito nulla, quindi non c’è niente da salvare. Riprova</string>
     <string name="registra_occupato">In pausa: il microfono serve a una telefonata o a un’altra app. Quando ha finito, tocca per riprendere</string>
+    <string name="registra_nascosta">In pausa: eri in un’altra app, e senza la notifica lì non continuo. Tocca per riprendere</string>
+    <string name="registra_avviso">Ti mostro quando registro?</string>
+    <string name="registra_avviso_testo">Mentre registri, una notifica ti ricorda che il microfono è acceso e ti fa tornare qui. Se non può comparire, quando passi a un’altra app mi metto in pausa.</string>
     <string name="registra_limite">Una nota può durare al massimo 60 minuti, e ci siamo. Salvala, poi se vuoi ne fai un’altra</string>
     <string name="registra_spazio">Lo spazio sul telefono è finito. Quello che hai detto c’è: puoi salvarlo</string>
     <string name="registra_guasto">La registrazione si è interrotta. Quello che hai detto fin lì c’è: puoi salvarlo</string>

@@ -11,9 +11,11 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 enum class Fase {
@@ -25,7 +27,15 @@ enum class Fase {
 }
 
 /** Perché si è fermata senza che la persona lo chiedesse. */
-enum class Interruzione { MICROFONO_OCCUPATO, LIMITE, SPAZIO, GUASTO }
+enum class Interruzione {
+    MICROFONO_OCCUPATO,
+
+    /** La persona usa un'altra app, e non può vedere che si sta registrando. */
+    NASCOSTA,
+    LIMITE,
+    SPAZIO,
+    GUASTO,
+}
 
 /**
  * @property durata in millisecondi, senza le pause.
@@ -64,6 +74,8 @@ class NoteVocali(
     private val nome: (String) -> String,
     /** Tiene viva l'app a schermo spento, e si ferma da solo quando [nota] torna nulla o finita. */
     private val servizio: () -> Unit,
+    /** Vero se la persona usa un'altra app e non può vedere che si sta registrando: vedi [Segno]. */
+    private val nascosta: () -> Boolean,
 ) {
     private class Aperta(val file: ScansioneFerma, val mio: Turno) {
         var presa: Microfono.Presa? = null
@@ -71,12 +83,17 @@ class NoteVocali(
         var dal = 0L
         var prima = 0L
         var zittaDal: Long? = null
+        var guardataAl = 0L
+        var nascosta = false
         var piena = true
     }
 
     private var aperta: Aperta? = null
     private val _nota = MutableStateFlow<NotaInCorso?>(null)
     val nota: StateFlow<NotaInCorso?> = _nota.asStateFlow()
+
+    /** Le note non salvate e le scansioni ferme di chi è dentro: se esce restano sul telefono. */
+    val daSalvare: Flow<Int> = combine(_nota, ferme.mie) { nota, ferme -> ferme.size + if (nota == null) 0 else 1 }
 
     private val _errore = MutableStateFlow<NonRegistrata?>(null)
     val errore: StateFlow<NonRegistrata?> = _errore.asStateFlow()
@@ -102,6 +119,7 @@ class NoteVocali(
         questa.presa = microfono.apri(file.pdf) { ambito.launch { if (aperta === questa) finisci(Interruzione.GUASTO) } }
             ?: return nonRegistrata(file, NonRegistrata.MICROFONO)
         questa.dal = microfono.adesso()
+        questa.guardataAl = questa.dal
         aperta = questa
         _nota.value = NotaInCorso()
         questa.battito = ambito.launch { microfono.battito.collect { guarda() } }
@@ -114,17 +132,18 @@ class NoteVocali(
         val questa = aperta ?: return
         val nota = _nota.value?.takeIf { it.fase == Fase.ASCOLTA } ?: return
         questa.prima = durata(questa)
-        questa.presa?.pausa()
         _nota.value = nota.copy(fase = Fase.PAUSA, durata = questa.prima, interruzione = perche)
+        questa.presa?.pausa() // Per ultimo, anche in [riprendi]: se non riesce la nota finisce qui dentro.
     }
 
     fun riprendi() {
         val questa = aperta ?: return
         val nota = _nota.value?.takeIf { it.fase == Fase.PAUSA } ?: return
-        questa.presa?.riprendi()
         questa.dal = microfono.adesso()
         questa.zittaDal = null
+        questa.nascosta = false
         _nota.value = nota.copy(fase = Fase.ASCOLTA, interruzione = null)
+        questa.presa?.riprendi()
     }
 
     /** @return falso se non c'era nulla da salvare. Da qui la nota segue la coda, anche se si cambia schermata. */
@@ -169,7 +188,8 @@ class NoteVocali(
         ambito.launch { ferme.elimina(file) }
     }
 
-    private fun lascia() {
+    /** Il microfono si spegne, e la nota aspetta tra quelle da salvare: chi parlava è uscito, o ha tolto l'app dalle recenti. */
+    fun lascia() {
         val questa = aperta ?: return
         chiudi(questa)
         aperta = null
@@ -202,15 +222,25 @@ class NoteVocali(
         if (microfono.spazio(questa.file.pdf) < SPAZIO_MINIMO) return finisci(Interruzione.SPAZIO)
         val nota = _nota.value?.takeIf { it.fase == Fase.ASCOLTA } ?: return
         val adesso = microfono.adesso()
-        if (presa.silenziato()) {
+        val silenziato = presa.silenziato()
+        if (questa.presa == null) return
+        if (silenziato) {
             val dal = questa.zittaDal ?: adesso.also { questa.zittaDal = it }
             if (adesso - dal >= SILENZIO) return pausa(Interruzione.MICROFONO_OCCUPATO)
         } else {
             questa.zittaDal = null
         }
+        if (adesso - questa.guardataAl >= SGUARDO) {
+            val prima = questa.nascosta
+            questa.guardataAl = adesso
+            questa.nascosta = nascosta()
+            if (prima && questa.nascosta) return pausa(Interruzione.NASCOSTA)
+        }
         val durata = durata(questa)
         if (durata >= LIMITE) return finisci(Interruzione.LIMITE)
-        _nota.value = nota.copy(durata = durata, livelli = (nota.livelli + presa.livello()).takeLast(BARRE))
+        val livello = presa.livello()
+        if (questa.presa == null) return // Si è scoperto adesso che non registra più.
+        _nota.value = nota.copy(durata = durata, livelli = (nota.livelli + livello).takeLast(BARRE))
     }
 
     companion object {
@@ -225,6 +255,9 @@ class NoteVocali(
 
         /** Meno di così può essere solo il passaggio da un'app all'altra. */
         const val SILENZIO = 500L
+
+        /** [A] Ogni quanto si guarda se si vede. Nascosta vale solo alla seconda volta: girare il telefono la nasconde un attimo. */
+        const val SGUARDO = 1_000L
 
         /** Con meno, oltre alla nota, non funzionerebbe più nemmeno la coda. */
         const val SPAZIO_MINIMO = 20L * 1024 * 1024

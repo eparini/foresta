@@ -62,6 +62,9 @@ class ServizioRegistrazione : Service() {
         return START_NOT_STICKY
     }
 
+    /** Chi toglie Foresta dalle app recenti non si aspetta che continui ad ascoltare. Finita la nota, finisce anche il servizio. */
+    override fun onTaskRemoved(intento: Intent?) = (application as ConDipendenze).dipendenze.noteVocali.lascia()
+
     override fun onDestroy() {
         ambito.cancel()
         super.onDestroy()
