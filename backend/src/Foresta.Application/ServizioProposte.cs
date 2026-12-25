@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Foresta.Domain;
 
@@ -11,7 +13,7 @@ public sealed record PropostaEvento(NuovoEvento Dati, string? Citazione, bool Da
 
 /// <param name="Dati">Senza `Pagato`: quello lo decide chi conferma.</param>
 /// <param name="GiaPagato">F-PAG-06: è una ricevuta, o il documento dice che è già saldato.</param>
-/// <param name="DataDocumento">Diventa la data di pagamento se chi conferma non ne sceglie un'altra.</param>
+/// <param name="DataDocumento">Solo di una ricevuta: diventa la data di pagamento se chi conferma non ne sceglie un'altra.</param>
 public sealed record PropostaPagamento(
     NuovoPagamento Dati, string? Citazione, bool DataCerta, string Valuta = Pagamento.Euro, bool GiaPagato = false, DateOnly? DataDocumento = null);
 
@@ -25,10 +27,13 @@ public sealed record EsitoProposte(int Create, int Aggiornate, int Ritirate, int
 /// </summary>
 public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca, Etichette etichette, Collegati collegati, TimeProvider orologio)
 {
-    /// <summary>[A] Per tipo. Con l'evento più lungo restano lontani dai limiti di una transazione.</summary>
-    public const int Massimo = 40;
+    /// <summary>
+    /// Per tipo, come gli eventi di SPEC 8.3. Crearne altrettante e ritirare quelle di prima riempie giusto una
+    /// transazione di Cosmos DB, che ha 100 operazioni.
+    /// </summary>
+    public const int Massimo = 50;
 
-    /// <summary>L'identificativo viene dal contenuto e dalla posizione nell'elenco.</summary>
+    /// <summary>L'identificativo viene dal contenuto e dal posto, che di norma è la posizione nell'elenco.</summary>
     public static string IdDi<T>(string contenutoId, int posizione) where T : VoceAgenda =>
         Identificativo.DaChiave($"{contenutoId}:{(typeof(T) == typeof(Evento) ? "evento" : "pagamento")}:{posizione}");
 
@@ -54,7 +59,7 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 DataCerta = p.DataCerta,
                 PersoneIds = [.. e.PersoneIds.Where(persone.Contains).Distinct()],
                 AreeIds = [.. e.AreeIds.Where(aree.Contains).Distinct()],
-                Impronta = Impronta(e.Giorno, e.Ora, Riscontri.Normalizza(e.Titolo)),
+                Impronta = Impronta(Riscontri.Normalizza(e.Titolo), e.Giorno, e.Ora),
             };
         }), annulla);
         var esitoPagamenti = await Allinea(famigliaId, contenutoId, Valide(pagamenti, p =>
@@ -71,8 +76,8 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 PersoneIds = [.. d.PersoneIds.Where(persone.Contains).Distinct()],
                 AreaId = aree.Contains(d.AreaId) ? d.AreaId : Area.IdAltro,
                 PropostoPagato = p.GiaPagato,
-                DataDocumento = p.DataDocumento is { } giorno && DateAmmesse.Contiene(giorno.Year) && giorno <= Roma.Giorno(adesso) ? giorno : null,
-                Impronta = Impronta(d.ImportoCentesimi, p.Valuta, d.FornitoreNormalizzato, d.Scadenza),
+                DataDocumento = p.GiaPagato && p.DataDocumento is { } giorno && DateAmmesse.Contiene(giorno.Year) && giorno <= Roma.Giorno(adesso) ? giorno : null,
+                Impronta = Impronta(d.FornitoreNormalizzato, $"{d.ImportoCentesimi} {p.Valuta}", d.Scadenza),
             };
         }), annulla);
 
@@ -101,7 +106,8 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
 
         static string? Citazione(string? testo) => testo is null ? null : Riscontri.Riga(testo, 500);
 
-        static string Impronta(params object?[] parti) => string.Join('|', parti.Select(p => Convert.ToString(p, CultureInfo.InvariantCulture)));
+        string[] Impronta(params object?[] parti) =>
+            [.. parti.Select(p => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{contenutoId}|{Convert.ToString(p, CultureInfo.InvariantCulture)}")))[..16])];
     }
 
     private async Task<(int Create, int Aggiornate, int Ritirate)> Allinea<T>(
@@ -169,44 +175,53 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     }
 
     /// <summary>
-    /// A quale proposta già salvata corrisponde ognuna di quelle nuove, o nessuna se è da creare. Prima si guarda che
-    /// cosa diceva: se in un testo cambiato un evento è scivolato di posto, resta lo stesso. Poi la posizione: il
-    /// modello può aver scritto lo stesso evento con altre parole. Se il posto è già di un'altra, se ne prende uno libero.
+    /// A quale proposta già salvata corrisponde ognuna di quelle nuove, o nessuna se è da creare. Prima quelle che
+    /// dicono lo stesso, ovunque siano: in un testo cambiato un evento può scivolare di posto. Poi quelle in cui è
+    /// cambiato il titolo o il giorno, ma non tutti e due (fornitore e importo per i pagamenti): il modello può aver
+    /// scelto altre parole, o qualcuno ha corretto la data. Altrimenti è un'altra voce e prende un posto libero, anche
+    /// se al suo c'è una proposta già decisa: non deve sparire con quella.
     /// </summary>
     private static List<(T Voce, Documento<T>? Attuale)> Assegna<T>(
         string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, IReadOnlyDictionary<string, Documento<T>> esistenti) where T : VoceAgenda
     {
         var prese = new HashSet<string>();
         var scelte = new Documento<T>?[nuove.Count];
-        foreach (var (i, (posizione, voce)) in nuove.Index())
-        {
-            var propria = IdDi<T>(contenutoId, posizione);
-            scelte[i] = esistenti.Values.Where(v => v.Valore.Impronta == voce.Impronta && !prese.Contains(v.Valore.Id))
-                .OrderByDescending(v => v.Valore.Id == propria).ThenBy(v => v.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
-            if (scelte[i] is { } trovata)
-            {
-                prese.Add(trovata.Valore.Id);
-            }
-        }
+        Cerca((nuova, salvata, _) => nuova.Impronta.SequenceEqual(salvata.Impronta));
+        Cerca((nuova, salvata, _) => Uguale(nuova, salvata, 0));
+
+        // Fuori posto il giorno o l'importo non bastano: due cose diverse possono averlo uguale.
+        Cerca((nuova, salvata, suoPosto) => suoPosto && Uguale(nuova, salvata, 1));
 
         var assegnate = new List<(T, Documento<T>?)>();
-        var libera = nuove.Count == 0 ? 0 : nuove.Max(n => n.Posizione) + 1;
+        var libero = nuove.Count == 0 ? 0 : nuove.Max(n => n.Posizione) + 1;
         foreach (var (i, (posizione, voce)) in nuove.Index())
         {
-            var id = IdDi<T>(contenutoId, posizione);
-            if (scelte[i] is null && prese.Contains(id))
+            var id = scelte[i]?.Valore.Id ?? IdDi<T>(contenutoId, posizione);
+            while (scelte[i] is null && esistenti.ContainsKey(id))
             {
-                do
-                {
-                    id = IdDi<T>(contenutoId, libera++);
-                }
-                while (esistenti.ContainsKey(id));
+                id = IdDi<T>(contenutoId, libero++);
             }
 
-            assegnate.Add((voce with { Id = id }, scelte[i] ?? esistenti.GetValueOrDefault(id)));
+            assegnate.Add((voce with { Id = id }, scelte[i]));
         }
 
         return assegnate;
+
+        void Cerca(Func<T, T, bool, bool> corrisponde)
+        {
+            foreach (var (i, (posizione, voce)) in nuove.Index())
+            {
+                var propria = IdDi<T>(contenutoId, posizione);
+                if (scelte[i] is null && esistenti.Values.Where(v => !prese.Contains(v.Valore.Id) && corrisponde(voce, v.Valore, v.Valore.Id == propria))
+                    .OrderByDescending(v => v.Valore.Id == propria).ThenBy(v => v.Valore.Id, StringComparer.Ordinal).FirstOrDefault() is { } trovata)
+                {
+                    scelte[i] = trovata;
+                    prese.Add(trovata.Valore.Id);
+                }
+            }
+        }
+
+        static bool Uguale(T a, T b, int parte) => a.Impronta.Count > parte && b.Impronta.Count > parte && a.Impronta[parte] == b.Impronta[parte];
     }
 
     /// <summary>Una persona l'ha vista e ha scelto: non si tocca più.</summary>

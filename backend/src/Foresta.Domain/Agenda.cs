@@ -29,8 +29,12 @@ public abstract record VoceAgenda : IDocumento
     public string? CreatoDa { get; init; }
     public DateTimeOffset CreatoIl { get; init; }
 
-    /// <summary>Che cosa diceva la proposta quando è nata: rielaborando si riconosce anche se una persona l'ha corretta.</summary>
-    public string? Impronta { get; init; }
+    /// <summary>
+    /// Che cosa diceva la proposta quando è nata, una parte per volta: titolo, giorno e ora, oppure fornitore, importo
+    /// e scadenza. Rielaborando si riconosce anche se una persona l'ha corretta. Sono hash, così possono restare anche
+    /// quando il resto è cancellato.
+    /// </summary>
+    public IReadOnlyList<string> Impronta { get; init; } = [];
 
     /// <summary>Una persona l'ha modificata, riproposta o ripristinata: rielaborare il contenuto non la cambia più.</summary>
     public bool Toccata { get; init; }
@@ -93,7 +97,7 @@ public static class VociAgenda
     /// <summary>F-ELI-02: il contenuto non c'è più, la voce confermata resta. La citazione era testo del contenuto.</summary>
     public static T Sciogli<T>(this T voce, string contenutoId) where T : VoceAgenda
     {
-        var sciolta = voce.ContenutoId == contenutoId ? voce with { ContenutoId = null, Citazione = null, Impronta = null } : voce;
+        var sciolta = voce.ContenutoId == contenutoId ? voce with { ContenutoId = null, Citazione = null, Impronta = [] } : voce;
         return sciolta is Pagamento { RicevutaContenutoId: var ricevuta } p && ricevuta == contenutoId
             ? (T)(VoceAgenda)(p with { RicevutaContenutoId = null })
             : sciolta;
@@ -160,6 +164,7 @@ public sealed record Evento : VoceAgenda
         Giorno = default,
         ContenutoId = ContenutoId,
         CreatoIl = CreatoIl,
+        Impronta = Impronta,
         EliminatoIl = EliminatoIl,
         CancellatoIl = adesso,
     };
@@ -242,7 +247,7 @@ public sealed record Pagamento : VoceAgenda
     /// <summary>F-PAG-06: il documento è una ricevuta, o dice che è già saldato.</summary>
     public bool PropostoPagato { get; init; }
 
-    /// <summary>Del documento. È la data di pagamento predefinita quando si conferma.</summary>
+    /// <summary>Solo di una ricevuta. È la data di pagamento predefinita quando si conferma.</summary>
     public DateOnly? DataDocumento { get; init; }
 
     public EsitoProposta? Esito { get; init; }
@@ -338,6 +343,7 @@ public sealed record Pagamento : VoceAgenda
         AreaId = "",
         ContenutoId = ContenutoId,
         CreatoIl = CreatoIl,
+        Impronta = Impronta,
         EliminatoIl = EliminatoIl,
         CancellatoIl = adesso,
     };

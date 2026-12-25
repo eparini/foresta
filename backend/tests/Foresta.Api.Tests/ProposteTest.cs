@@ -95,6 +95,10 @@ public class ProposteTest
         await Allinea(scena, id, [.. proposte.Select(p => p with { Dati = p.Dati with { Titolo = $"{p.Dati.Titolo} bis" } })]);
         Assert.Equal(attesi.Select(a => a.Replace("Libera", "Libera bis")), await Eventi(scena, id));
 
+        // Lo stesso evento spostato: cambia solo il giorno.
+        await Allinea(scena, id, [.. proposte.Select(p => p with { Dati = p.Dati with { Giorno = new DateOnly(2027, 3, 3) } })]);
+        Assert.Equal(attesi, await Eventi(scena, id));
+
         // Scivolati di un posto perché ce n'è uno nuovo in cima: quelli di prima restano loro.
         PropostaEvento[] conNuovo = [Festa("Nuova"), .. proposte];
         await Allinea(scena, id, conNuovo);
@@ -104,6 +108,47 @@ public class ProposteTest
         // Senza più nulla nel testo si ritirano solo quelle che nessuno ha toccato.
         await Allinea(scena, id, []);
         Assert.Equal(["Confermato Confermata", "Proposto Mia", "Proposto Riproposta", "Scartato Scartata"], await Eventi(scena, id));
+    }
+
+    [Fact] // F-CAL-03, F-PAG-02: ciò che era deciso non fa sparire una voce diversa che ne ha preso il posto.
+    public async Task Una_voce_diversa_non_sparisce_al_posto_di_una_gia_decisa()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa("Scartata"), Festa("Eliminata"), Festa("Libera")], [Bolletta()]);
+        await Decidi(scena, id, 0, "scarta");
+        await scena.Anna.Ok(HttpMethod.Delete, $"{AgendaTest.Eventi}/{Id<Evento>(id, 1)}");
+        var pagamento = $"{Pagamenti}/{Id<Pagamento>(id)}";
+        await scena.Anna.Ok(HttpMethod.Post, $"{pagamento}/scarta", etag: Etag(await scena.Anna.Ok(HttpMethod.Get, pagamento)));
+
+        PropostaEvento[] diversi = [Festa("Gita", "2027-05-01"), Festa("Saggio", "2027-05-02"), Festa("Recita", "2027-05-03")];
+        Assert.Equal(new EsitoProposte(4, 0, 1, 0), await Allinea(scena, id, diversi, Bolletta(5000, "Acqua Inventata")));
+        string[] attesi = ["Proposto Gita", "Proposto Recita", "Proposto Saggio", "Scartato Scartata"];
+        Assert.Equal(attesi, await Eventi(scena, id));
+        Assert.Equal(new EsitoProposte(0, 0, 0, 0), await Allinea(scena, id, diversi, Bolletta(5000, "Acqua Inventata")));
+
+        // Solo l'importo o solo il fornitore: è lo stesso pagamento, già scartato.
+        foreach (var simile in new[] { Bolletta(9000), Bolletta(fornitore: "Energia Fornitore") })
+        {
+            await Allinea(scena, id, diversi, simile);
+            Assert.DoesNotContain(await scena.Ambiente.Services.GetRequiredService<IRicercaAgenda>().Di<Pagamento>(scena.FamigliaId, id, Annulla), p => p.Valore is { DaDecidere: true, EliminatoIl: null });
+        }
+
+        // Stesso giorno di quella scartata, che intanto si è spostata: il titolo conta più del posto.
+        var altro = await Proponi(scena, [Festa("Festa", "2027-01-10")], []);
+        await Decidi(scena, altro, 0, "scarta");
+        await Allinea(scena, altro, [Festa("Riunione", "2027-01-10"), Festa("Festa", "2027-01-11")]);
+        Assert.Equal(["Proposto Riunione", "Scartato Festa"], await Eventi(scena, altro));
+
+        // Anche al posto di una cancellata in modo definitivo, di cui resta solo il segno.
+        await JobDopo(scena, 31);
+        Assert.Equal("", (await Letta<Evento>(scena, Id<Evento>(id, 1)))!.Titolo);
+        await Allinea(scena, id, [Festa("Zero", "2027-06-01"), Festa("Uno", "2027-06-02"), Festa("Eliminata", "2027-06-03")]);
+        Assert.Equal(["Proposto Uno", "Proposto Zero", "Scartato Scartata"], await Eventi(scena, id));
+
+        // Il massimo, tutte diverse da quelle di prima: una sola transazione.
+        PropostaEvento[] Tante(string nome, int mese) => [.. Enumerable.Range(0, ServizioProposte.Massimo).Select(i => Festa($"{nome} {i}", $"2027-{mese:00}-{(i % 28) + 1:00}"))];
+        var pieno = await Proponi(scena, Tante("Prima", 7), []);
+        Assert.Equal(new EsitoProposte(50, 0, 50, 0), await Allinea(scena, pieno, Tante("Dopo", 8)));
     }
 
     [Fact] // SPEC 8.6
@@ -268,7 +313,8 @@ public class ProposteTest
         await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"{AgendaTest.Eventi}/{Id<Evento>(id)}");
         await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, $"{Pagamenti}/{Id<Pagamento>(id)}/ripristina");
         var resti = (await Letta<Evento>(scena, Id<Evento>(id)))!;
-        Assert.Equal(("", null, null), (resti.Titolo, resti.Citazione, resti.Impronta));
+        Assert.Equal(("", null, default), (resti.Titolo, resti.Citazione, resti.Giorno));
+        Assert.DoesNotContain(resti.Impronta, p => p.Contains("liminata"));
 
         // Il contenuto c'è ancora: rielaborarlo non la fa tornare.
         await Allinea(scena, id, [Festa("Eliminata"), Festa("Resta")], Bolletta());
