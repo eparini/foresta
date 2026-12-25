@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.blocco.copri
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private val dipendenze get() = (application as ConDipendenze).dipendenze
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         // Barre sempre chiare: l'app non segue il tema scuro del telefono.
         val barre = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(barre, barre)

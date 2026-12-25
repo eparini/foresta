@@ -22,6 +22,8 @@ public static class RegistrazioneWorker
             .AddSingleton<Annunci>()
             .AddSingleton<ServizioDispositivi>()
             .AddSingleton<Consegna>()
+            .AddSingleton<Esportatore>()
+            .AddSingleton<ServizioEliminazione>()
             .AddSingleton<BudgetAi>()
             .AddSingleton<Elaboratore>()
             .AddSingleton<ServizioVettori>()

@@ -86,7 +86,7 @@ class ProposteModello(private val foresta: Foresta, operazioni: Operazioni) : Mo
     private var davanti: Proposta? = null
 
     /** F-PAG-05. Il pagamento che "Collega" segnerebbe come pagato: chi decide deve sapere quale. */
-    val altro = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+    val altro = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
         foresta.voci.pagamento(mio, davanti!!.ricevutaDi!!)
     }
 

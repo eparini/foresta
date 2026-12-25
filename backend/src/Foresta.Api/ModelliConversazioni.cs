@@ -26,7 +26,7 @@ internal sealed record VistaMessaggio(
 {
     public static VistaMessaggio Di(MessaggioChat m, Citati citati) => new(
         m.Id, m.Autore, m.Stato, m.Testo, m.Evidenza, m.Fonti.Select(f => VistaFonte.Di(f, citati.Contenuti.GetValueOrDefault(f.ContenutoId))),
-        m.Autore == AutoreMessaggio.Persona ? null : m.Voci.Select(v => VistaVoceCitata.Di(v, citati.Voci)),
+        m.Autore == AutoreMessaggio.Persona ? null : m.Voci.Select(v => VistaVoceCitata.Di(v, citati)),
         m.Autore == AutoreMessaggio.Persona ? null : (citati.Azioni.GetValueOrDefault(m.Id) ?? []).Select(VistaAzione.Di), m.CodiceErrore, m.CreatoIl);
 }
 
@@ -41,13 +41,13 @@ internal sealed record VistaFonte(
         new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, secondo, contenuto is not null);
 }
 
-/// <param name="Giorno">Dell'evento, della scadenza o, se manca, del pagamento.</param>
+/// <param name="Giorno">Della prossima ricorrenza dell'evento, della scadenza o, se manca, del pagamento.</param>
 internal sealed record VistaVoceCitata(
     TipoVoce Tipo, string Id, string? Titolo, DateOnly? Giorno, long? ImportoCentesimi, string? Valuta, bool DaConfermare, bool Disponibile)
 {
-    public static VistaVoceCitata Di(VoceCitata citata, IReadOnlyDictionary<VoceCitata, VoceAgenda> voci) => voci.GetValueOrDefault(citata) switch
+    public static VistaVoceCitata Di(VoceCitata citata, Citati citati) => citati.Voci.GetValueOrDefault(citata) switch
     {
-        Evento e => new(citata.Tipo, citata.Id, e.Nome, e.Giorno, null, null, e.DaDecidere, true),
+        Evento e => new(citata.Tipo, citata.Id, e.Nome, e.Prossima(citati.Oggi), null, null, e.DaDecidere, true),
         Pagamento p => new(citata.Tipo, citata.Id, p.Nome, p.Scadenza ?? p.PagatoIl, p.ImportoCentesimi, p.Valuta, p.DaDecidere, true),
         _ => new(citata.Tipo, citata.Id, null, null, null, null, false, false),
     };

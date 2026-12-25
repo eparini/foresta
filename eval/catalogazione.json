@@ -1546,6 +1546,78 @@
           "importoCentesimi"
         ]
       }
+    },
+    {
+      "nome": "Preventivo con un intervallo di prezzo",
+      "categoria": "documento",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "pdf",
+      "testo": [
+        "Preventivo del 10/12/2026",
+        "Fornitore: Verde Inventato",
+        "Potatura della siepe",
+        "Costo stimato: da 120 a 150 euro"
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": "2026-12-10",
+        "fornitore": "Verde Inventato",
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [
+          "importoCentesimi"
+        ]
+      }
+    },
+    {
+      "nome": "Nota con un intervallo di prezzo",
+      "categoria": "nota",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": null,
+      "testo": [
+        "Il regalo per la maestra costa tra 20 e 30 euro."
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": []
+      }
+    },
+    {
+      "nome": "Bolletta con periodo e fasce",
+      "categoria": "documento",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "pdf",
+      "testo": [
+        "Bolletta gas dicembre 2026",
+        "Fornitore: Gas Inventato S.p.A.",
+        "Data di emissione: 11/12/2026",
+        "Contratto 20-30-4471",
+        "Periodo dal 20 al 30 novembre",
+        "Fascia da 0 a 120 smc",
+        "Totale da pagare: 96,40 euro",
+        "Scadenza: 18 gennaio 2027"
+      ],
+      "atteso": {
+        "tipoDocumento": "bolletta",
+        "persone": [],
+        "aree": [
+          "area-bollette"
+        ],
+        "dataDocumento": "2026-12-11",
+        "fornitore": "Gas Inventato S.p.A.",
+        "importoCentesimi": 9640,
+        "scadenza": "2027-01-18",
+        "domande": []
+      },
+      "simulato": true
     }
   ]
 }

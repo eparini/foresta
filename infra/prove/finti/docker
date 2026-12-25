@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Docker finto: non compila e non pubblica. Le immagini "pubblicate" sono file in $FINTO/registro.
+set -euo pipefail
+printf 'docker %s\n' "$*" >> "$FINTO/chiamate"
+mkdir -p "$FINTO/registro"
+nome() { sed 's#.*/##; s#[:@]#_#g' <<< "$1"; }
+case $* in
+  info*) ;;
+  "build "*) [ ! -f "$FINTO/build-guasta" ] ;;
+  "buildx imagetools inspect"*) [ -f "$FINTO/registro/$(nome "$4")" ] ;;
+  push*) touch "$FINTO/registro/$(nome "${*: -1}")" ;;
+  create*) echo contenitore-finto ;;
+  export*) cat "$FINTO/immagine.tar" ;;
+  "image inspect"* | history* | rm*) ;;
+  *) echo "docker finto: chiamata non prevista: $*" >&2; exit 64 ;;
+esac

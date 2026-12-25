@@ -84,6 +84,7 @@ public sealed partial class TestoCercabile
 
         var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
         senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
+        SegnaIntervalli();
         date = [.. date.Concat(dedotte.SelectMany(Proposte)).OrderBy(d => d.Inizio)];
         Importi = descritto is null ? importi : [.. importi, .. descritto.Importi.Select(Incerto)];
         Date = descritto is null ? date : [.. date, .. descritto.Date.Select(Incerta)];
@@ -223,6 +224,25 @@ public sealed partial class TestoCercabile
     }
 
     // Importi.
+
+    /// <summary>Di "tra 20 e 30 euro" non si sa quale dei due valga. In mezzo non può esserci una riga vuota: sarebbe un altro punto della pagina.</summary>
+    private void SegnaIntervalli()
+    {
+        var i = 0;
+        foreach (Match intervallo in Intervalli().Matches(testo))
+        {
+            var fine = intervallo.Index + intervallo.Length;
+            if (spazi.Skip(intervallo.Index).Take(intervallo.Length).Contains(Spazio.Vuoto))
+            {
+                continue;
+            }
+
+            for (; i < importi.Count && importi[i].Inizio < fine; i++)
+            {
+                importi[i] = importi[i].Inizio < intervallo.Index ? importi[i] : Incerto(importi[i]);
+            }
+        }
+    }
 
     private void Importo(int inizio, int fine, string scritto)
     {
@@ -702,6 +722,14 @@ public sealed partial class TestoCercabile
     /// <summary>Che cosa può seguire un importo sulla stessa riga: altro potrebbe cambiarne il senso, come "kWh" o "in meno".</summary>
     [GeneratedRegex(@"\G(?:ed? )?(?:alle|ore|il|entro|iva|con|presso|compres[ao]|inclus[ao]|scad|scade|scadenza|da (?:pagare|versare)|per (?:il|lo|la|i|gli|le|l|un|una))\b", RegexOptions.CultureInvariant)]
     private static partial Regex Seguono();
+
+    /// <summary>"Tra 20 e 30 euro", "da € 20 a € 30". Un periodo dice "dal" e "al", e una data non è un numero solo.</summary>
+    [GeneratedRegex($@"\b(?:(?:tra|fra){Quanto} ed?|(?:da|dai|dagli|dalle){Quanto} (?:fino )?(?:a|ad|ai|agli|alle)){Quanto}", RegexOptions.CultureInvariant)]
+    private static partial Regex Intervalli();
+
+    /// <summary>Un numero con ciò che può avere intorno in un intervallo.</summary>
+    private const string Quanto =
+        @"(?: (?:i|gli|le))?(?: (?:un )?(?:minimo|massimo) di)? (?:(?:€|euro|eur) ?)?(?:[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{1,9}(?:,[0-9]{1,2})?|(?:un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|quindici|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|duecento|trecento|cinquecento|mille)\b)(?![.,/:-]?[0-9])(?: ?(?:€|(?:euro|eur)\b))?";
 
     /// <summary>Moltiplicatori, segni in parole e numeri in lettere.</summary>
     [GeneratedRegex(@"^(?:k|meno|piu|virgola|oppure|ml|mln|mld|migliaia|milion[ei]|miliard[oi]|cent|centesim[oi]|mezzo|(?:(?:due|tre|quattro|cinque|sei|sette|otto|nove)?cento?)?(?:(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)[aeio]?)?(?:uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove)?(?:mila|mille)?)$", RegexOptions.CultureInvariant)]

@@ -5,6 +5,14 @@ namespace Foresta.Application;
 /// <summary>SPEC 7.1.</summary>
 public static class PercorsiFile
 {
+    /// <summary>Tutto ciò che un nucleo ha in un contenitore di file, foto dei membri comprese.</summary>
+    public static string Nucleo(string famigliaId) => $"{famigliaId}/";
+
+    /// <summary>Nel contenitore `esportazioni`.</summary>
+    public static string CartellaEsportazione(string famigliaId, string esportazioneId) => $"{Nucleo(famigliaId)}{esportazioneId}/";
+
+    public static string FileEsportazione(Esportazione esportazione, string versione) => $"{CartellaEsportazione(esportazione.FamigliaId, esportazione.Id)}{versione}.zip";
+
     public static string Cartella(string famigliaId, string contenutoId) => $"{famigliaId}/{contenutoId}/";
 
     /// <summary>

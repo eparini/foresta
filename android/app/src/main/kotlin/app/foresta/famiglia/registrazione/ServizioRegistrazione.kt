@@ -94,7 +94,7 @@ class ServizioRegistrazione : Service() {
         )
         val restano = nota?.restano
         return NotificationCompat.Builder(this, CANALE)
-            .setSmallIcon(R.drawable.ic_notifica)
+            .setSmallIcon(R.drawable.ic_stat_foresta)
             .setColor(getColor(R.color.bosco))
             .setContentTitle(getString(if (nota?.fase == Fase.PAUSA) R.string.registra_notifica_pausa else R.string.registra_notifica))
             .setContentText(if (restano == null) getString(R.string.registra_notifica_testo) else resources.getQuantityString(R.plurals.registra_restano, restano, restano))

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'java %s\n' "$*" >> "$FINTO/chiamate"
+case $* in
+  *" sign "*)
+    [ "${FORESTA_FIRMA_PASSWORD:-}" = parola-finta ]
+    while [ "$1" != --out ]; do shift; done; echo apk > "$2" ;;
+  *" verify "*) printf 'Signer #1 certificate SHA-1 digest: %040d\n' 0 ;;
+esac

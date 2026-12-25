@@ -155,3 +155,21 @@ Ogni schermata ha un'immagine in `design/anteprime/` e il sorgente del prototipo
 - `Calendario`: ai filtri si aggiungono persona e area. I giorni fuori mese usano `muschio`, perché il grigio del prototipo non raggiunge 4,5:1.
 - Il pulsante "Accedi con Google" deve seguire le linee guida ufficiali di Google.
 - Moduli di modifica (evento, correzione dei dati, area) e varianti di stato non hanno un'immagine: si compongono con le regole delle sezioni 5 e 6.
+
+## 10. Icona
+
+Casa con la finestra accesa tra tre alberi. È definitiva: non si ridisegna, non se ne cambiano i colori e non si rigenera. Sorgenti in `design/icona/`.
+
+| Parte | Valore |
+|---|---|
+| Fondo | `#123524` |
+| Alberi | `#86C98A`, `#B4E3BC`, `#55AE4C` |
+| Casa | `#FFF9EC` |
+| Finestra | `#F8A928` |
+| Prato | `#A4CF4E` |
+
+Questi colori valgono solo per l'icona e non diventano token dell'interfaccia.
+
+- **Accesso:** il logo, 88 dp, sopra il titolo. Ha già fondo e angoli tondi.
+- **Avvio:** l'icona nel suo tondo, su fondo `alba`.
+- **Notifiche:** solo la versione bianca (`ic_stat_foresta`), mai l'icona a colori.

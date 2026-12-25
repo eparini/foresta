@@ -44,9 +44,10 @@ public static class SchemaDatabase
         nameof(Sessione) => "sessioni",
         nameof(RichiestaEseguita) => "richieste",
         nameof(Invito) => "inviti",
-        nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
+        nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(EliminazioneNucleo) => "famiglie",
         nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto)
-            or nameof(CollegatiDaAllineare) or nameof(EstrazioneContenuto) or nameof(AvvisoContenuto) => "contenuti",
+            or nameof(CollegatiDaAllineare) or nameof(EstrazioneContenuto) or nameof(AvvisoContenuto)
+            or nameof(Esportazione) or nameof(UltimaEsportazione) => "contenuti",
         nameof(Evento) => "eventi",
         nameof(Pagamento) => "pagamenti",
         nameof(Lista) or nameof(RegistroListe) => "liste",
@@ -75,6 +76,9 @@ public static class SchemaDatabase
         nameof(CollegatiDaAllineare) => "collegati",
         nameof(EstrazioneContenuto) => "estrazione",
         nameof(AvvisoContenuto) => "avviso",
+        nameof(Esportazione) => "esportazione",
+        nameof(UltimaEsportazione) => "ultima_esportazione",
+        nameof(EliminazioneNucleo) => "eliminazione",
         nameof(Notifica) => "notifica",
         nameof(GruppoAperto) => "gruppo",
         nameof(ContenutoNotificato) => "contenuto",

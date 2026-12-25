@@ -70,6 +70,23 @@ public class AgendaTest
         Assert.Equal(attesi.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(G), evento.Occorrenze(G(dal), G(al)));
     }
 
+    [Theory] // F-CAL-04: la prima non ancora finita; se sono finite tutte, l'ultima
+    [InlineData("2020-12-29", null, null, null, "2026-12-25", "2020-12-29")]
+    [InlineData("2027-03-01", null, null, null, "2026-12-25", "2027-03-01")]
+    [InlineData("2020-12-29", null, Frequenza.Anno, null, "2026-12-25", "2026-12-29")]
+    [InlineData("2020-12-29", null, Frequenza.Anno, null, "2026-12-29", "2026-12-29")]
+    [InlineData("2020-12-29", null, Frequenza.Anno, null, "2026-12-30", "2027-12-29")]
+    [InlineData("2027-03-01", null, Frequenza.Settimana, null, "2026-12-25", "2027-03-01")]
+    [InlineData("2026-12-21", "2026-12-23", Frequenza.Settimana, null, "2026-12-30", "2026-12-28")] // Cominciata e non finita.
+    [InlineData("2026-12-21", "2026-12-23", Frequenza.Settimana, null, "2026-12-31", "2027-01-04")]
+    [InlineData("2026-01-31", null, Frequenza.Mese, "2026-07-15", "2026-12-25", "2026-06-30")]
+    [InlineData("2026-01-31", null, Frequenza.Mese, "2026-06-30", "2026-12-25", "2026-06-30")]
+    [InlineData("2020-02-29", null, Frequenza.Anno, "2024-02-28", "2026-12-25", "2023-02-28")]
+    [InlineData("2026-03-02", null, Frequenza.Anno, "2026-05-01", "2026-12-25", "2026-03-02")]
+    [InlineData("2026-12-21", null, Frequenza.Settimana, "2026-12-28", "2026-12-25", "2026-12-28")]
+    public void Prossima(string giorno, string? giornoFine, Frequenza? ogni, string? finoAl, string oggi, string attesa) =>
+        Assert.Equal(G(attesa), Evento(giorno, ogni is { } o ? new Ripetizione(o, finoAl is null ? null : G(finoAl)) : null, giornoFine).Prossima(G(oggi)));
+
     [Theory] // SPEC 7.6
     [InlineData(2025, null, "2026-12-25", "2024-01-01", "2024-12-31")] // Finito, anche se quello prima è bisestile.
     [InlineData(2026, null, "2026-12-25", "2025-01-01", "2025-12-25")]

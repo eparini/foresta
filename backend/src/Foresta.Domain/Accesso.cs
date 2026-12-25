@@ -12,6 +12,14 @@ public sealed record Utente : IDocumento
     public string? FamigliaId { get; init; }
     public string? MembroId { get; init; }
     public IReadOnlyList<Dispositivo> Dispositivi { get; init; } = [];
+
+    /// <summary>F-ESP-02: quel nucleo non c'è più. Se intanto è entrato in un altro, ci resta. Senza nulla da togliere è lo stesso.</summary>
+    /// <param name="daTogliere">I telefoni che non vanno più avvisati.</param>
+    public Utente Lascia(string famigliaId, Func<Dispositivo, bool> daTogliere)
+    {
+        var senza = FamigliaId == famigliaId ? this with { FamigliaId = null, MembroId = null } : this;
+        return Dispositivi.Any(daTogliere) ? senza with { Dispositivi = [.. Dispositivi.Where(d => !daTogliere(d))] } : senza;
+    }
 }
 
 /// <param name="Id">Scelto dall'app, uno per installazione.</param>
@@ -40,7 +48,26 @@ public sealed record Sessione : IDocumento
     /// <summary>TTL di Cosmos DB, in secondi.</summary>
     public required int Ttl { get; init; }
 
-    public bool Valida(DateTimeOffset adesso) => adesso < ScadeIl;
+    /// <summary>
+    /// F-ESP-02: era valida e l'ha chiusa l'eliminazione del nucleo. Resta fino alla sua scadenza solo per dirlo al
+    /// telefono, che così cancella i dati che ha. Non è del nucleo: la sua pulizia non la tocca.
+    /// </summary>
+    public bool FamigliaEliminata { get; init; }
+
+    public bool Valida(DateTimeOffset adesso) => !FamigliaEliminata && adesso < ScadeIl;
+
+    /// <summary>Il telefono può non aver ricevuto l'ultimo rinnovo: se era ancora ripetibile, vale anche il token di prima.</summary>
+    /// <param name="eliminatoIl">Quando è stato eliminato il nucleo.</param>
+    public Sessione Chiudi(DateTimeOffset eliminatoIl, DateTimeOffset adesso) => this with
+    {
+        FamigliaEliminata = true,
+        HashPrecedente = HashPrecedente is { } hash && RinnovoRipetuto(hash, eliminatoIl) ? hash : null,
+        RuotatoIl = null,
+        Ttl = Math.Max(1, (int)Math.Ceiling((ScadeIl - adesso).TotalSeconds)),
+    };
+
+    /// <summary>Uno sconosciuto con un token inventato non viene a sapere nulla.</summary>
+    public bool ChiusaPer(string hash) => FamigliaEliminata && (hash == HashToken || hash == HashPrecedente);
 
     public Sessione Ruota(string nuovoHash, DateTimeOffset adesso) => this with
     {

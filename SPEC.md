@@ -736,7 +736,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
 - File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
-- Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
+- Sull'app: refresh token cifrato con Android Keystore, copie locali in file cifrati con una chiave del Keystore, legate ad account e nucleo e cancellate all'uscita (al massimo 10 MB, 300 risposte e 30 giorni) [A], backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
 - **Scanner (F-ACQ-07):** ML Kit Document Scanner elabora le pagine sul telefono e non le invia, ma trasmette a Google metriche d'uso e di funzionamento. Accettato dal committente il 24 dicembre 2026. L'app lo dice alla persona prima del primo uso.
@@ -752,7 +752,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | Avvio a freddo dell'API | Entro 10 secondi, senza bloccare l'interfaccia |
 | Prima parola della chat | Entro 4 secondi con API attiva |
 | Documento di 3 pagine pronto | Entro 60 secondi |
-| Offline | Lettura di briefing, calendario, note e liste; modifiche alle liste |
+| Offline | Lettura di briefing, calendario, pagamenti, Archivio, note e liste già letti; modifiche alle liste |
 | Costo mensile | 5-10 € con l'uso previsto [V] |
 | Qualità estrazione | Sulle prove: importi e scadenze corretti almeno nel 95% dei casi, gli altri segnalati come dubbi |
 

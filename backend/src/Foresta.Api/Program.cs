@@ -62,6 +62,8 @@ builder.Services.AddSingleton<ServizioBriefing>();
 builder.Services.AddSingleton<ServizioEventi>();
 builder.Services.AddSingleton<ServizioPagamenti>();
 builder.Services.AddSingleton<ServizioListe>();
+builder.Services.AddSingleton<ServizioEsportazioni>();
+builder.Services.AddSingleton<ServizioEliminazione>();
 builder.Services.AggiungiChat(configurazione, builder.Environment.EnvironmentName);
 builder.Services.AggiungiSessioni();
 builder.Services.AggiungiLimiti(configurazione);
@@ -77,7 +79,8 @@ if (app.Environment.IsDevelopment())
         CancellationToken.None,
         configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome,
         configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore,
-        configurazione["Code:Nome"] ?? CodaAzure.Nome);
+        configurazione["Code:Nome"] ?? CodaAzure.Nome,
+        configurazione["File:Esportazioni"] ?? ArchivioEsportazioni.Contenitore);
 }
 
 app.UseForwardedHeaders();
@@ -101,6 +104,7 @@ v1.MapListe();
 v1.MapConversazioni();
 v1.MapAzioni();
 v1.MapNotifiche();
+v1.MapEsportazioni();
 app.Run();
 
 public partial class Program;

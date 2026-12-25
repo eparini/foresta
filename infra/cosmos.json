@@ -1,0 +1,304 @@
+{
+  "database": "foresta",
+  "contenitori": [
+    {
+      "id": "utenti",
+      "partitionKey": {
+        "paths": [
+          "/id"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "sessioni",
+      "defaultTtl": -1,
+      "partitionKey": {
+        "paths": [
+          "/utenteId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "richieste",
+      "defaultTtl": 86400,
+      "partitionKey": {
+        "paths": [
+          "/utenteId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "inviti",
+      "defaultTtl": -1,
+      "partitionKey": {
+        "paths": [
+          "/email"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "famiglie",
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "indexingPolicy": {
+        "automatic": true,
+        "indexingMode": "Consistent",
+        "includedPaths": [
+          {
+            "path": "/*"
+          }
+        ],
+        "compositeIndexes": [
+          [
+            {
+              "path": "/creatoIl",
+              "order": "descending"
+            },
+            {
+              "path": "/id",
+              "order": "descending"
+            }
+          ],
+          [
+            {
+              "path": "/eliminatoIl",
+              "order": "descending"
+            },
+            {
+              "path": "/id",
+              "order": "descending"
+            }
+          ]
+        ]
+      },
+      "id": "contenuti",
+      "defaultTtl": -1,
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "eventi",
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "indexingPolicy": {
+        "automatic": true,
+        "indexingMode": "Consistent",
+        "includedPaths": [
+          {
+            "path": "/*"
+          }
+        ],
+        "compositeIndexes": [
+          [
+            {
+              "path": "/scadenza",
+              "order": "ascending"
+            },
+            {
+              "path": "/id",
+              "order": "ascending"
+            }
+          ],
+          [
+            {
+              "path": "/pagatoIl",
+              "order": "descending"
+            },
+            {
+              "path": "/id",
+              "order": "descending"
+            }
+          ],
+          [
+            {
+              "path": "/creatoIl",
+              "order": "descending"
+            },
+            {
+              "path": "/id",
+              "order": "descending"
+            }
+          ]
+        ]
+      },
+      "id": "pagamenti",
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "liste",
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "conversazioni",
+      "partitionKey": {
+        "paths": [
+          "/membroId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "notifiche",
+      "defaultTtl": 5184000,
+      "partitionKey": {
+        "paths": [
+          "/famigliaId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    },
+    {
+      "id": "briefing",
+      "defaultTtl": 604800,
+      "partitionKey": {
+        "paths": [
+          "/membroId"
+        ],
+        "kind": "Hash",
+        "version": 2
+      }
+    }
+  ],
+  "frammenti": {
+    "indexingPolicy": {
+      "automatic": true,
+      "indexingMode": "Consistent",
+      "includedPaths": [
+        {
+          "path": "/*"
+        }
+      ],
+      "excludedPaths": [
+        {
+          "path": "/vettore/*"
+        }
+      ],
+      "vectorIndexes": [
+        {
+          "path": "/vettore",
+          "type": "quantizedFlat"
+        }
+      ]
+    },
+    "vectorEmbeddingPolicy": {
+      "vectorEmbeddings": [
+        {
+          "path": "/vettore",
+          "dataType": "float32",
+          "dimensions": 1536,
+          "distanceFunction": "cosine"
+        }
+      ]
+    },
+    "id": "frammenti-v1",
+    "partitionKey": {
+      "paths": [
+        "/famigliaId"
+      ],
+      "kind": "Hash",
+      "version": 2
+    }
+  },
+  "frammentiTestoItaliano": {
+    "indexingPolicy": {
+      "automatic": true,
+      "indexingMode": "Consistent",
+      "includedPaths": [
+        {
+          "path": "/*"
+        }
+      ],
+      "excludedPaths": [
+        {
+          "path": "/vettore/*"
+        }
+      ],
+      "vectorIndexes": [
+        {
+          "path": "/vettore",
+          "type": "quantizedFlat"
+        }
+      ],
+      "fullTextIndexes": [
+        {
+          "path": "/testo"
+        },
+        {
+          "path": "/titolo"
+        }
+      ]
+    },
+    "vectorEmbeddingPolicy": {
+      "vectorEmbeddings": [
+        {
+          "path": "/vettore",
+          "dataType": "float32",
+          "dimensions": 1536,
+          "distanceFunction": "cosine"
+        }
+      ]
+    },
+    "fullTextPolicy": {
+      "fullTextPaths": [
+        {
+          "path": "/testo",
+          "language": "it-IT"
+        },
+        {
+          "path": "/titolo",
+          "language": "it-IT"
+        }
+      ],
+      "defaultLanguage": "it-IT"
+    },
+    "id": "frammenti-v1",
+    "partitionKey": {
+      "paths": [
+        "/famigliaId"
+      ],
+      "kind": "Hash",
+      "version": 2
+    }
+  }
+}

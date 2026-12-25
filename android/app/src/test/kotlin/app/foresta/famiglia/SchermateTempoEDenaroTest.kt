@@ -542,6 +542,21 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CAL-04 F-SEZ-04 di un evento collegato che si ripete si vede la prossima volta`() {
+        val volantino = finto.contenuti.aggiungi("Volantino")
+        fun evento(titolo: String, ripetizione: Ripetizione?) =
+            voci.aggiungiEvento(titolo, oggi.minusDays(21), da = volantino, stato = StatoEvento.confermato) { copy(ripetizione = ripetizione) }
+        evento("Nuoto", Ripetizione(Ripetizione.Ogni.settimana))
+        evento("Corso finito", Ripetizione(Ripetizione.Ogni.settimana, oggi.minusDays(10)))
+        evento("Gita", null)
+        dettaglio(volantino)
+        fun riga(titolo: String, giorno: String) = compose.onNode(hasText(titolo) and hasText(giorno) and hasClickAction()).assertExists()
+        riga("Nuoto", "Oggi")
+        riga("Corso finito", "Mercoledì 9") // Il 16 sarebbe dopo la fine.
+        riga("Gita", "Mercoledì 2")
+    }
+
+    @Test
     fun `F-ELI-04 di un pagamento di cui e solo la ricevuta non si chiede nulla`() {
         val ricevuta = finto.contenuti.aggiungi("Ricevuta")
         voci.cambiaPagamento(luce.id) { copy(ricevuta = app.foresta.contratto.models.Fonte(ricevuta.id, null, null, null, null, true)) }

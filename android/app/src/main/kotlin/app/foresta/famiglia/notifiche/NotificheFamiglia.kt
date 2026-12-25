@@ -69,7 +69,7 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
         if (ContextCompat.checkSelfPermission(contesto, PERMESSO_NOTIFICHE) != PackageManager.PERMISSION_GRANTED) return
         val (titolo, testo, meta) = if (dettagli == null) generica(messaggio) else precisa(messaggio, dettagli) ?: return
         val notifica = NotificationCompat.Builder(contesto, messaggio.tipo.canale)
-            .setSmallIcon(R.drawable.ic_notifica)
+            .setSmallIcon(R.drawable.ic_stat_foresta)
             .setColor(contesto.getColor(R.color.bosco))
             .setContentTitle(titolo)
             .setContentText(testo)

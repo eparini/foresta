@@ -63,8 +63,9 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
     {
         var eventi = ricerca.Di<Evento>(chi.FamigliaId, contenutoId, annulla);
         var pagamenti = ricerca.Di<Pagamento>(chi.FamigliaId, contenutoId, annulla);
+        var oggi = Roma.Giorno(orologio.GetUtcNow());
         return new VociCollegate(
-            [.. (await eventi).Where(e => Visibile(e.Valore)).OrderBy(e => e.Valore.Giorno).ThenBy(e => e.Valore.Ora).ThenBy(e => e.Valore.Id, StringComparer.Ordinal)],
+            [.. (await eventi).Where(e => Visibile(e.Valore)).OrderBy(e => e.Valore.Prossima(oggi)).ThenBy(e => e.Valore.Ora).ThenBy(e => e.Valore.Id, StringComparer.Ordinal)],
             [.. (await pagamenti).Where(p => Visibile(p.Valore)).OrderBy(p => p.Valore.CreatoIl).ThenBy(p => p.Valore.Id, StringComparer.Ordinal)]);
 
         static bool Visibile(VoceAgenda voce) => !voce.Scartata && voce.EliminatoIl is null;

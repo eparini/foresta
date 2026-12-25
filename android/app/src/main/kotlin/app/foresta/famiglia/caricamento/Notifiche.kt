@@ -178,7 +178,7 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(contesto, CANALE)
-            .setSmallIcon(R.drawable.ic_notifica)
+            .setSmallIcon(R.drawable.ic_stat_foresta)
             .setColor(contesto.getColor(R.color.bosco))
             .setContentTitle(titolo)
             .setContentText(testo)

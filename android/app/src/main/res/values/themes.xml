@@ -2,10 +2,19 @@
 <resources>
     <color name="radura">#EAF1DE</color>
     <color name="bosco">#17402C</color>
+    <color name="alba">#FBE9B4</color>
 
     <style name="Tema.Foresta" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/radura</item>
         <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <!-- Solo all'avvio: MainActivity passa subito a Tema.Foresta. -->
+    <style name="Tema.Foresta.Avvio" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/alba</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+        <item name="postSplashScreenTheme">@style/Tema.Foresta</item>
     </style>
 
     <!-- F-ACQ-11: sopra l'app di origine, oscurata. -->

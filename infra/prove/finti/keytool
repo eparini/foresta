@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+[ "${FORESTA_FIRMA_PASSWORD:-}" = parola-finta ]
