@@ -23,7 +23,7 @@ public sealed record Riepilogo(
 
 /// <summary>F-PAG-02…05, F-PAG-07…10. Foresta registra i pagamenti, non li fa (F-PAG-09).</summary>
 public sealed class ServizioPagamenti(
-    IDeposito deposito, IRicercaAgenda ricerca, ServizioAgenda agenda, Etichette etichette, Collegati collegati, TimeProvider orologio)
+    IDeposito deposito, IRicercaAgenda ricerca, Etichette etichette, Collegati collegati, TimeProvider orologio)
 {
     private const int MassimoFornitori = 50;
 
@@ -158,6 +158,11 @@ public sealed class ServizioPagamenti(
             var (proposta, adesso, io) = (letta.Valore, orologio.GetUtcNow(), chi.Membro!.Id);
             if (proposta.GiaDeciso(conferma.Esito))
             {
+                if (proposta.AbbinatoA != conferma.AbbinaA)
+                {
+                    throw new RegolaViolata("gia_deciso");
+                }
+
                 return proposta.AbbinatoA is { } abbinato ? await deposito.Leggi<Pagamento>(chi.FamigliaId, abbinato, annulla) ?? letta : letta;
             }
 
@@ -167,13 +172,13 @@ public sealed class ServizioPagamenti(
                 return await deposito.Sostituisci(letta, proposta.ConfermaDaPagare(io, adesso), annulla);
             }
 
-            var (membroId, giorno) = await Pagato(chi, conferma.Pagato, "pagato.", null, proposta.DataDocumento, annulla);
+            var (membroId, giorno) = await Pagato(chi, conferma.Pagato, "pagato.", null, proposta.PropostoPagato ? proposta.DataDocumento : null, annulla);
             if (conferma.Esito == EsitoProposta.Pagato)
             {
                 return await deposito.Sostituisci(letta, proposta.ConfermaPagato(io, adesso, membroId, giorno), annulla);
             }
 
-            var altro = await agenda.Abbinabile(proposta, annulla) ?? throw RegolaViolata.StatoNonCompatibile();
+            var altro = await deposito.Leggi<Pagamento>(chi.FamigliaId, conferma.AbbinaA!, annulla) ?? throw RegolaViolata.StatoNonCompatibile();
             var (decisa, pagato) = proposta.Abbina(altro.Valore, io, adesso, membroId, giorno);
             var etags = await deposito.Scrivi(chi.FamigliaId, [new Scrittura.Sostituisci(decisa, letta.Etag), new Scrittura.Sostituisci(pagato, altro.Etag)], annulla);
             return new Documento<Pagamento>(pagato, etags[1]);

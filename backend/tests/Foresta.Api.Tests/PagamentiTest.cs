@@ -217,16 +217,16 @@ public class PagamentiTest(Ambiente ambiente)
     public async Task Una_proposta_si_conferma_da_pagare_o_gia_pagata()
     {
         var scena = await Scena.NuovoNucleo(ambiente);
-        var contenutoId = await Proponi(scena, [], [Bolletta(), Bolletta(100, data: "2026-02-03"), Bolletta(200)]);
+        var contenutoId = await Proponi(scena, [], [Bolletta(), Bolletta(100, pagato: true, data: "2026-02-03"), Bolletta(200, data: "2026-02-03")]);
         var proposta = await Leggi(scena.Anna, Proposta(contenutoId));
         Assert.Equal(("proposto", false), ((string)proposta["stato"]!, (bool)proposta["propostoPagato"]!));
-        foreach (var corpo in new object[] { new { }, new { esito = "scarta" }, new { esito = "da_pagare", pagato = new { } } })
+        foreach (var corpo in new object[] { new { }, new { esito = "scarta" }, new { esito = "da_pagare", pagato = new { } }, new { esito = "abbina" }, new { esito = "abbina", abbinaA = "x" }, new { esito = "pagato", abbinaA = Identificativo.DaChiave("x") } })
         {
             await scena.Anna.Rifiutata(HttpStatusCode.BadRequest, "dati_non_validi", HttpMethod.Post, $"{Proposta(contenutoId)}/conferma", corpo, etag: Etag(proposta));
         }
 
         await scena.Anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Put, $"{Proposta(contenutoId)}/pagato", new { }, etag: Etag(proposta));
-        await scena.Anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(contenutoId)}/conferma", new { esito = "abbina" }, etag: Etag(proposta));
+        await scena.Anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(contenutoId)}/conferma", new { esito = "abbina", abbinaA = Identificativo.DaChiave("x") }, etag: Etag(proposta));
         var confermata = await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(contenutoId)}/conferma", new { esito = "da_pagare" }, etag: Etag(proposta));
         Assert.Single((await Leggi(scena.Anna, "/v1/calendario?dal=2027-01-15&al=2027-01-15"))["voci"]!.AsArray());
 
@@ -256,7 +256,18 @@ public class PagamentiTest(Ambiente ambiente)
         var proposta = await Leggi(anna, Proposta(ricevutaId));
         Assert.Equal((Id(prima), true), ((string)proposta["abbinabileA"]!, (bool)proposta["propostoPagato"]!));
 
-        var pagato = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina" }, etag: Etag(proposta));
+        // Quello mostrato alla persona è cambiato: non se ne abbina un altro al suo posto.
+        var mostrato = await anna.Ok(HttpMethod.Patch, $"{Pagamenti}/{Id(prima)}", new { importoCentesimi = 8431 }, etag: Etag(prima));
+        await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(prima) }, etag: Etag(proposta));
+        Assert.Equal(("proposto", Id(dopo)), ((string)(await Leggi(anna, Proposta(ricevutaId)))["stato"]!, (string)(await Leggi(anna, Proposta(ricevutaId)))["abbinabileA"]!));
+        await anna.Ok(HttpMethod.Patch, $"{Pagamenti}/{Id(prima)}", new { importoCentesimi = 8430 }, etag: Etag(mostrato));
+
+        // Uno di un altro nucleo è come se non ci fosse.
+        var altrove = await Scena.NuovoNucleo(ambiente);
+        var loro = await altrove.Anna.Crea(Pagamenti, new { fornitore = "Fornitore Energia", importoCentesimi = 8430, areaId = "area-casa" });
+        await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(loro) }, etag: Etag(proposta));
+
+        var pagato = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(prima) }, etag: Etag(proposta));
         Assert.Equal((Id(prima), "pagato", ricevutaId, "2026-12-01"), (Id(pagato), (string)pagato["stato"]!, (string)pagato["ricevuta"]!["contenutoId"]!, (string)pagato["pagatoIl"]!));
         var scartata = await Leggi(anna, Proposta(ricevutaId));
         Assert.Equal("scartato", (string)scartata["stato"]!);
@@ -264,7 +275,8 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal(Id(prima), Id((await Leggi(anna, $"/v1/contenuti/{ricevutaId}"))["collegati"]!["pagamenti"]!.AsArray().Single()));
 
         // La stessa decisione dà la stessa risposta, un'altra no.
-        Assert.Equal(Id(prima), Id(await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina" }, etag: "vecchio")));
+        Assert.Equal(Id(prima), Id(await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(prima) }, etag: "vecchio")));
+        await anna.Rifiutata(HttpStatusCode.Conflict, "gia_deciso", HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(dopo) });
         await anna.Rifiutata(HttpStatusCode.Conflict, "gia_deciso", HttpMethod.Post, $"{Proposta(ricevutaId)}/scarta");
 
         var riproposta = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/riproponi", etag: Etag(scartata));
@@ -289,7 +301,7 @@ public class PagamentiTest(Ambiente ambiente)
         var bollettaId = await Proponi(scena, [], [Bolletta()]);
         await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(bollettaId)}/conferma", new { esito = "da_pagare" }, etag: Etag(await Leggi(scena.Anna, Proposta(bollettaId))));
         var ricevutaId = await Proponi(scena, [], [Bolletta(pagato: true)]);
-        var pagato = await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina" }, etag: Etag(await Leggi(scena.Anna, Proposta(ricevutaId))));
+        var pagato = await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = ServizioProposte.IdDi<Pagamento>(bollettaId, 0) }, etag: Etag(await Leggi(scena.Anna, Proposta(ricevutaId))));
         var riproposto = await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(bollettaId)}/riproponi", etag: Etag(pagato));
         Assert.True((string)riproposto["stato"]! == "proposto" && riproposto["ricevuta"] is null);
         Assert.Equal("proposto", (string)(await Leggi(scena.Anna, Proposta(ricevutaId)))["stato"]!);
@@ -305,14 +317,14 @@ public class PagamentiTest(Ambiente ambiente)
         var etag = Etag(await Leggi(scena.Anna, Proposta(una)));
 
         scena.Ambiente.Deposito.Guasto = (typeof(Pagamento), 1);
-        Assert.Equal(HttpStatusCode.InternalServerError, (await scena.Anna.Invia(HttpMethod.Post, $"{Proposta(una)}/conferma", new { esito = "abbina" }, etag: etag)).StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, (await scena.Anna.Invia(HttpMethod.Post, $"{Proposta(una)}/conferma", new { esito = "abbina", abbinaA = Id(pagamento) }, etag: etag)).StatusCode);
         Assert.Equal("proposto", (string)(await Leggi(scena.Anna, Proposta(una)))["stato"]!);
         Assert.Equal("da_pagare", (string)(await Leggi(scena.Anna, $"{Pagamenti}/{Id(pagamento)}"))["stato"]!);
 
         // Il processo muore dopo la prima scrittura: o c'è tutto o non c'è nulla, all'andata e al ritorno.
         var terza = await Proponi(scena, [], [Bolletta(777, pagato: true)]);
         var suo = $"{Pagamenti}/{Id(await scena.Anna.Crea(Pagamenti, new { fornitore = "Fornitore Energia", importoCentesimi = 777, areaId = "area-casa" }))}";
-        foreach (var (azione, corpo, attesi) in new (string, object?, string)[] { ("conferma", new { esito = "abbina" }, "scartato pagato"), ("riproponi", null, "proposto da_pagare") })
+        foreach (var (azione, corpo, attesi) in new (string, object?, string)[] { ("conferma", new { esito = "abbina", abbinaA = suo.Split('/')[^1] }, "scartato pagato"), ("riproponi", null, "proposto da_pagare") })
         {
             var prima = await Leggi(scena.Anna, Proposta(terza));
             scena.Ambiente.Deposito.ScrittureRimaste = 1;
@@ -323,8 +335,8 @@ public class PagamentiTest(Ambiente ambiente)
 
         // Due ricevute per lo stesso pagamento, da due persone insieme.
         var risposte = await Task.WhenAll(
-            scena.Anna.Invia(HttpMethod.Post, $"{Proposta(una)}/conferma", new { esito = "abbina" }, etag: etag),
-            bruno.Invia(HttpMethod.Post, $"{Proposta(due)}/conferma", new { esito = "abbina" }, etag: Etag(await Leggi(bruno, Proposta(due)))));
+            scena.Anna.Invia(HttpMethod.Post, $"{Proposta(una)}/conferma", new { esito = "abbina", abbinaA = Id(pagamento) }, etag: etag),
+            bruno.Invia(HttpMethod.Post, $"{Proposta(due)}/conferma", new { esito = "abbina", abbinaA = Id(pagamento) }, etag: Etag(await Leggi(bruno, Proposta(due)))));
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], risposte.Select(r => r.StatusCode).Order());
         var stati = new[] { (string)(await Leggi(bruno, Proposta(una)))["stato"]!, (string)(await Leggi(bruno, Proposta(due)))["stato"]! };
         Assert.Equal(["proposto", "scartato"], stati.Order());

@@ -167,13 +167,16 @@ public sealed record ModificaPagamento(
     }
 }
 
-public sealed record ConfermaPagamento(EsitoProposta Esito, DatiPagato? Pagato = null)
+/// <param name="AbbinaA">Il pagamento mostrato alla persona: se non si può più abbinare, non se ne sceglie un altro.</param>
+public sealed record ConfermaPagamento(EsitoProposta Esito, DatiPagato? Pagato = null, string? AbbinaA = null)
 {
     internal void Convalida()
     {
         var convalida = new Convalida();
         convalida.Richiedi("esito", Esito != EsitoProposta.Scarta, "da_pagare, pagato o abbina");
         convalida.Richiedi("pagato", Pagato is null || Esito != EsitoProposta.DaPagare, "Non si usa con da_pagare");
+        convalida.Richiedi(
+            "abbinaA", Esito == EsitoProposta.Abbina ? AbbinaA is not null && Identificativo.Valido(AbbinaA) : AbbinaA is null, "Obbligatorio con abbina, e solo con abbina");
         convalida.Concludi();
     }
 }

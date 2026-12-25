@@ -73,10 +73,6 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
             Roma.Giorno(orologio.GetUtcNow()));
     }
 
-    /// <summary>Se sono più di uno, quello che scade prima.</summary>
-    internal async Task<Documento<Pagamento>?> Abbinabile(Pagamento proposta, CancellationToken annulla) =>
-        proposta.FornitoreNormalizzato is not { } fornitore ? null : Scegli(proposta, await ricerca.SenzaRicevuta(proposta.FamigliaId, [fornitore], annulla));
-
     private async Task<IReadOnlyDictionary<string, string>> Abbinabili(string famigliaId, IEnumerable<Pagamento> pagamenti, CancellationToken annulla)
     {
         var proposte = pagamenti.Where(p => p is { DaDecidere: true, PropostoPagato: true, FornitoreNormalizzato: not null }).ToList();
@@ -89,6 +85,7 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
         return proposte.Select(p => (p.Id, Altro: Scegli(p, candidati)?.Valore.Id)).Where(c => c.Altro is not null).ToDictionary(c => c.Id, c => c.Altro!);
     }
 
+    /// <summary>Se sono più di uno, quello che scade prima.</summary>
     private static Documento<Pagamento>? Scegli(Pagamento proposta, IEnumerable<Documento<Pagamento>> candidati) =>
         candidati.Where(c => proposta.SiAbbinaA(c.Valore)).OrderBy(c => c.Valore.Scadenza ?? DateOnly.MaxValue).ThenBy(c => c.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
 }
