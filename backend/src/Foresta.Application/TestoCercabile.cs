@@ -733,10 +733,10 @@ public sealed partial class TestoCercabile
 
     /// <summary>
     /// "Tra 20 e 30 euro", "da € 20 a € 30". Un periodo dice "dal" e "al", e una data non è un numero solo. In "da 20 euro
-    /// alle 12" c'è un'ora; "dalle 20 alle 24" può essere un intervallo.
+    /// alle 12" c'è un'ora; "dalle 20 alle 24" e "dai 10 euro alle 20" possono essere intervalli.
     /// </summary>
     [GeneratedRegex(
-        $@"\b(?:(?:tra|fra){Quanto} ed?|(?:da|dai|dagli|dalle){Quanto} (?:fino )?(?:a|ad|ai|agli)|dalle{Quanto} (?:fino )?alle|(?:da|dai|dagli){Quanto} (?:fino )?alle(?!{Ora})){Quanto}",
+        $@"\b(?:(?:tra|fra){Quanto} ed?|(?:da|dai|dagli|dalle){Quanto} (?:fino )?(?:a|ad|ai|agli)|dalle{Quanto} (?:fino )?alle|(?:dai|dagli){Quanto} (?:fino )?alle|da{Quanto} (?:fino )?alle(?!{Ora}))(?:{Quanto}| [0-9]{{1,9}}[/-][0-9]{{1,9}} ?(?:€|(?:euro|eur)\b))",
         RegexOptions.CultureInvariant)]
     private static partial Regex Intervalli();
 
@@ -744,8 +744,8 @@ public sealed partial class TestoCercabile
     private const string Quanto =
         @"(?: circa)?(?: (?:i|gli|le))?(?: circa)?(?: (?:un )?(?:minimo|massimo) di)?(?: circa)? (?:(?:€|euro|eur) ?)?(?:[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{1,9}(?:,[0-9]{1,2})?|(?:un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|quindici|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|duecento|trecento|cinquecento|mille)\b)(?![.,/:-]?[0-9])(?: ?(?:€|(?:euro|eur)\b))?(?: circa\b)?";
 
-    /// <summary>Dopo "alle": un numero fino a 24 senza euro.</summary>
-    private const string Ora = @"(?: circa)? (?:[01]?[0-9]|2[0-4]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)(?![0-9]|[.,][0-9]| ?(?:€|(?:euro|eur)\b))";
+    /// <summary>Dopo "alle": un numero fino a 24 senza euro, e senza ciò che lo fa somigliare a una somma: "10 mila", "15 o 20", "20 / 25".</summary>
+    private const string Ora = @"(?: circa)? (?:[01]?[0-9]|2[0-4]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)(?![0-9]|[.,][0-9]| ?(?:€|(?:euro|eur|mila|k|circa|max|massimo)\b)| o(?:ppure)?" + Quanto + "| ?[/-] ?[0-9])";
 
     /// <summary>Moltiplicatori, segni in parole e numeri in lettere.</summary>
     [GeneratedRegex(@"^(?:k|meno|piu|virgola|oppure|ml|mln|mld|migliaia|milion[ei]|miliard[oi]|cent|centesim[oi]|mezzo|(?:(?:due|tre|quattro|cinque|sei|sette|otto|nove)?cento?)?(?:(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)[aeio]?)?(?:uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove)?(?:mila|mille)?)$", RegexOptions.CultureInvariant)]
