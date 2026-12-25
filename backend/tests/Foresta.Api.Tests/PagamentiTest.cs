@@ -358,7 +358,10 @@ public class PagamentiTest(Ambiente ambiente)
 
         object Dati(DateOnly? pagato, string? scadenza = null) => new
         {
-            fornitore = "Fornitore Energia", importoCentesimi = 8430, areaId = "area-casa", scadenza,
+            fornitore = "Fornitore Energia",
+            importoCentesimi = 8430,
+            areaId = "area-casa",
+            scadenza,
             pagato = pagato is { } giorno ? new { pagatoDa = brunoId, pagatoIl = $"{giorno:yyyy-MM-dd}" } : null,
         };
     }
