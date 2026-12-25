@@ -338,6 +338,26 @@ public class ProposteTest
         Assert.Null((await Letta<Pagamento>(scena, Id<Pagamento>(id)))!.EliminatoIl);
     }
 
+    [Fact] // F-ELI-02: anche se non c'era più nulla da concludere.
+    public async Task Un_ripristino_durante_un_ricontrollo_non_lascia_proposte_nascoste()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa("A"), Festa("B")], []);
+        var visibili = await scena.Ambiente.Services.GetRequiredService<IRicercaAgenda>().Di<Evento>(scena.FamigliaId, id, Annulla);
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+
+        // Come se il worker le avesse salvate dopo che l'eliminazione aveva finito.
+        foreach (var visibile in visibili)
+        {
+            var nascosta = (await scena.Ambiente.Deposito.Leggi<Evento>(scena.FamigliaId, visibile.Valore.Id, Annulla))!;
+            await scena.Ambiente.Deposito.Scrivi(scena.FamigliaId, [new Scrittura.Sostituisci(visibile.Valore, nascosta.Etag)], Annulla);
+        }
+
+        scena.Ambiente.Deposito.DopoScrittura = (typeof(Evento), () => scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/ripristina"));
+        await scena.Ambiente.Services.GetRequiredService<Collegati>().Allinea(scena.FamigliaId, id, Annulla);
+        Assert.Equal(["Proposto A", "Proposto B"], await Eventi(scena, id));
+    }
+
     [Fact] // F-ELI-01
     public async Task Dopo_trenta_giorni_gli_eliminati_spariscono_e_non_tornano()
     {

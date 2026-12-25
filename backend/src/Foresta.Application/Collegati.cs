@@ -54,6 +54,11 @@ public sealed class Collegati(IDeposito deposito, IRicercaAgenda ricerca, TimePr
         {
             await deposito.Sostituisci(segno, segno.Valore.Concludi(), annulla);
         }
+        else if ((await deposito.Leggi<CollegatiDaAllineare>(famigliaId, CollegatiDaAllineare.IdDi(contenutoId), annulla))?.Etag != segno?.Etag)
+        {
+            // Non c'è nulla da concludere, quindi nessuna scrittura si accorgerebbe che lo stato è cambiato.
+            throw new ConflittoScrittura();
+        }
 
         return true;
     });
