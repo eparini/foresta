@@ -1080,6 +1080,54 @@ class ChatModelloTest {
     }
 
     @Test
+    fun `F-CHA-05 di una scheda più su si rilegge la pagina giusta prima di dire com'è finita`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        fun scheda() = modello.stato.value.messaggi.flatMap { it.azioni.orEmpty() }.single()
+        // Intanto la conversazione è andata avanti: la scheda non è più nella prima pagina.
+        backend.chat.run { tutte.single().messaggi += (1..65).map { domanda("Domanda $it") } }
+        backend.primaDiRispondere = { if ("/azioni/" in it.url.encodedPath) backend.spento = true }
+        backend.rispostePerse = 1
+        modello.decidi(scheda(), true)
+        modello.deciso()
+        assertTrue(modello.stato.value.erroriAzione.values.single() is ErroreForesta.EsitoIncerto)
+        backend.primaDiRispondere = {}
+        backend.spento = false
+        modello.davanti(false)
+        modello.davanti(true)
+        finche("rilettura") { !modello.stato.value.leggo && modello.stato.value.errore == null }
+        assertEquals(StatoAzione.eseguita, scheda().stato)
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+        assertEquals(listOf("Segnalo", "Ecco.") + (1..65).map { "Domanda $it" }, modello.testi)
+        // Quando non c'è più un dubbio basta la prima pagina.
+        fun lette() = backend.richieste.count { it.method == "GET" && "/conversazioni/" in it.url.encodedPath }
+        val prima = lette()
+        modello.rileggi()
+        modello.fino()
+        assertEquals(prima + 1, lette())
+    }
+
+    @Test
+    fun `F-CHA-05 F-CHA-06 se scrivono in troppi la scheda resta com'era e si riprova`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        backend.occupato = 1
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertEquals("ripete da sola", StatoAzione.eseguita, modello.azioni.single().stato)
+        listOf(false to StatoAzione.eseguita, true to StatoAzione.annullata).forEach { (fai, prima) ->
+            backend.occupato = 2
+            modello.decidi(modello.azioni.single(), fai)
+            modello.deciso()
+            assertEquals(CodiceErrore.scritture_in_corso, modello.stato.value.erroriAzione.values.single().codice)
+            assertEquals(prima, modello.azioni.single().stato)
+            modello.decidi(modello.azioni.single(), fai)
+            modello.deciso()
+            assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+        }
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals(1, eventi.size)
+    }
+
+    @Test
     fun `F-CHA-05 senza rete non si fa nulla e si può riprovare`() {
         val modello = conAzione { creaEvento(cena, daConfermare = true) }
         backend.aereo = true

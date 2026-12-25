@@ -398,6 +398,7 @@ private fun causa(codice: CodiceErrore?): Int = when (codice) {
     CodiceErrore.chat_non_disponibile -> R.string.chat_non_disponibile
     CodiceErrore.risposta_in_corso -> R.string.chat_altra_in_corso
     CodiceErrore.troppe_richieste -> R.string.errore_troppe_richieste
+    CodiceErrore.scritture_in_corso -> R.string.errore_scritture_in_corso
     CodiceErrore.dati_non_validi -> R.string.chat_domanda_non_valida
     CodiceErrore.non_trovato -> R.string.chat_sparita
     else -> R.string.errore_server

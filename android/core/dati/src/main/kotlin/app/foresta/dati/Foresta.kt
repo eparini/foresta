@@ -3,6 +3,7 @@ package app.foresta.dati
 import app.foresta.contratto.apis.AccessoApi
 import app.foresta.contratto.apis.ServizioApi
 import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Invito
@@ -317,19 +318,18 @@ class Foresta(
         throw e
     }
 
-    /** Se l'esito è ignoto riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
+    /** Se l'esito è ignoto, o se il server chiede di ripetere perché scrivono in troppi, riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
     internal suspend fun <T> crea(mio: Turno, chiamata: suspend Api.() -> Response<T>): T = try {
         chiamaERileggi(mio, chiamata)
     } catch (prima: ErroreForesta) {
-        if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente) throw prima
+        if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente && prima.codice != CodiceErrore.scritture_in_corso) throw prima
         withContext(Dispatchers.IO) { delay(PAUSA) }
         richiedi(mio)
         try {
             chiamaERileggi(mio, chiamata)
         } catch (dopo: ErroreForesta) {
-            // Con la stessa chiave un rifiuto vale anche per il primo tentativo, tranne un 429: non l'ha guardata.
-            val chiarito = dopo.senzaEffetto &&
-                (prima.senzaEffetto || dopo !is ErroreForesta.ReteAssente && (dopo as? ErroreForesta.Rifiutato)?.stato != 429)
+            // Con la stessa chiave un rifiuto vale anche per il primo tentativo, tranne quelli [daRipetere].
+            val chiarito = dopo.senzaEffetto && (prima.senzaEffetto || dopo !is ErroreForesta.ReteAssente && !dopo.daRipetere)
             if (chiarito) throw dopo
             rileggiDopo(mio)
             throw ErroreForesta.EsitoIncerto(dopo)

@@ -149,6 +149,10 @@ class BackendFinto : AutoCloseable {
     @Volatile
     var rispostePerse = 0
 
+    /** Quante modifiche rifiutare perché scrivono in troppi: non salva nulla, e chiede di ripetere. */
+    @Volatile
+    var occupato = 0
+
     /** Finché non arriva a zero le letture aspettano, come con una rete lenta. */
     @Volatile
     var letture = CountDownLatch(0)
@@ -229,6 +233,10 @@ class BackendFinto : AutoCloseable {
         }
         davanti?.let { return MockResponse.Builder().code(it).body("<html>").build() }
         richieste += request
+        if (occupato > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+            occupato--
+            return problema(503, "scritture_in_corso", null).newBuilder().addHeader("Retry-After", "1").build()
+        }
         val risposta = rispondi(request)
         if (request.url.encodedPath.endsWith("/completa") && caricamenti.muto(request.url.pathSegments.let { it[it.size - 2] })) return caduta
         if (rispostePerse > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {

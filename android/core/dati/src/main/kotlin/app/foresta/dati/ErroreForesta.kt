@@ -35,11 +35,15 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     internal val senzaEffetto: Boolean
         get() = when (this) {
             is ReteAssente -> cause is NonPartitaIO
-            is Rifiutato -> stato < 500 && stato != 408
+            is Rifiutato -> stato < 500 && stato != 408 || codice == CodiceErrore.scritture_in_corso
             is SessioneFinita -> true
             is EsitoIncerto, is Imprevisto, is CopiaNonScritta -> false
         }
 }
+
+/** Il server non ha guardato la chiave, e ripetere uguale può riuscire: di un tentativo di prima non dice nulla. */
+internal val ErroreForesta.daRipetere: Boolean
+    get() = this is ErroreForesta.Rifiutato && (stato == 429 || codice == CodiceErrore.scritture_in_corso)
 
 /** L'errore che ha lasciato l'esito incerto, o questo. */
 val ErroreForesta.radice: ErroreForesta get() = if (this is ErroreForesta.EsitoIncerto) cause as? ErroreForesta ?: this else this

@@ -259,6 +259,9 @@ class SchermateChatTest(private val scala: Float) {
         compose.onNode(hasText("Nel frattempo qualcuno l’ha modificato", substring = true) and annunciato).assertExists()
         compose.onNode(hasText("Annulla") and hasClickAction()).assertIsEnabled()
         compose.fotografa("SchedaSuperata-$scala")
+        stato = stato.copy(erroriAzione = mapOf(azione.id to ErroreForesta.Rifiutato(503, CodiceErrore.scritture_in_corso)))
+        compose.onNode(hasText("non ha salvato nulla. Riprova tra poco", substring = true) and annunciato).assertExists()
+        compose.onNode(hasText("Annulla") and hasClickAction()).assertIsEnabled()
     }
 
     @Test

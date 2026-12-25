@@ -475,7 +475,8 @@ class ChatModello(
         _stato.update { it.copy(leggo = true, errore = it.errore.takeIf { _ -> it.letta }) }
         daRileggere = false
         try {
-            val letta = foresta.conversazioni.leggi(mio, id)
+            val letta = foresta.conversazioni.leggi(mio, id).finoAlleIncerte(id)
+            val riletti = letta.messaggi.flatMap { it.azioni.orEmpty() }.map(Azione::id).toSet()
             _stato.update {
                 val messaggi = letta.messaggi.asReversed()
                 val gia = it.lettiAlle != null
@@ -487,7 +488,7 @@ class ChatModello(
                     leggo = false,
                     errore = null,
                     // Adesso com'è finita si vede.
-                    erroriAzione = it.erroriAzione.filterValues { e -> e !is ErroreForesta.EsitoIncerto },
+                    erroriAzione = it.erroriAzione.filterNot { (azione, e) -> e is ErroreForesta.EsitoIncerto && azione in riletti },
                     lettiAlle = orologio.instant(),
                 )
             }
@@ -523,6 +524,18 @@ class ChatModello(
             }
             daRileggere = true
             _stato.update { it.copy(leggo = false, errore = e) }
+        }
+    }
+
+    /** Aggiunge le pagine più vecchie finché c'è un'azione di cui non si sa com'è finita: può essere più su. */
+    private suspend fun ConversazioneConMessaggi.finoAlleIncerte(id: String): ConversazioneConMessaggi {
+        var letta = this
+        while (true) {
+            val cursore = letta.cursore ?: return letta
+            val lette = letta.messaggi.flatMap { it.azioni.orEmpty() }.map(Azione::id).toSet()
+            if (_stato.value.erroriAzione.none { (azione, e) -> e is ErroreForesta.EsitoIncerto && azione !in lette }) return letta
+            val altra = foresta.conversazioni.leggi(mio, id, cursore)
+            letta = letta.copy(messaggi = letta.messaggi + altra.messaggi, cursore = altra.cursore)
         }
     }
 
