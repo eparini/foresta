@@ -197,13 +197,13 @@ class NotificheTest {
         val messaggio = Messaggio(TipoAvviso.NUOVI_CONTENUTI, gruppo, ulid('E'))
         pianificaNotifica(app, messaggio, urgente = true)
         finche("la notifica") { mostrate().size == 1 }
-        val lavori = WorkManager.getInstance(app).getWorkInfosForUniqueWork("notifica-$gruppo")
-        finche("la fine del lavoro") { lavori.get().single().state.isFinished }
+        fun lavori() = WorkManager.getInstance(app).getWorkInfosForUniqueWork("notifica-$gruppo").get()
+        finche("la fine del lavoro") { lavori().single().state.isFinished }
         gestore.cancelAll() // Vista e scartata.
         backend.richieste.clear()
         pianificaNotifica(app, messaggio, urgente = true)
         shadowOf(app.mainLooper).idle()
-        assertEquals(1, WorkManager.getInstance(app).getWorkInfosForUniqueWork("notifica-$gruppo").get().size)
+        assertEquals(1, lavori().size)
         Thread.sleep(200)
         assertEquals(0, mostrate().size)
         assertTrue(backend.richieste.isEmpty())

@@ -101,12 +101,6 @@
     <string name="home_solo">In %1$s per ora ci sei solo tu.</string>
     <string name="briefing_vecchio">Questo briefing è di %1$s</string>
     <string name="niente_da_segnalare">Oggi non c’è niente da segnalare</string>
-    <plurals name="altre_proposte">
-        <item quantity="one">Dopo questa c’è %1$d altra proposta</item>
-        <item quantity="other">Dopo questa ci sono altre %1$d proposte</item>
-    </plurals>
-    <string name="scade">Scade %1$s</string>
-    <string name="scadeva">Scadeva %1$s</string>
     <string name="fino_a">fino a %1$s</string>
     <string name="alle">alle %1$s</string>
     <string name="tutta_la_famiglia">tutta la famiglia</string>
@@ -568,4 +562,59 @@
     <string name="voce_non_capita">Non ho capito. Riprova, oppure scrivi la domanda</string>
     <string name="voce_senza_rete">Per ascoltarti serve la connessione. Puoi scrivere la domanda</string>
     <string name="voce_non_riuscita">Il riconoscimento vocale non ha funzionato. Puoi scrivere la domanda</string>
+
+    <!-- Tempo e denaro: proposte, calendario, pagamenti -->
+    <string name="qualcuno">Qualcuno</string>
+    <string name="da_confermare">Da confermare</string>
+    <string name="da_pagare">Da pagare</string>
+    <string name="pagato">Pagato</string>
+    <string name="scartato">Scartato</string>
+    <string name="gia_pagato">Già pagato</string>
+    <string name="scarta">Scarta</string>
+    <string name="abbina">Collega</string>
+    <string name="abbina_spiegazione">Sembra la ricevuta di un pagamento ancora da pagare. Se la colleghi, lo segno come pagato.</string>
+    <string name="conferma">Conferma</string>
+    <string name="vedi_fonte">Vedi da dove arriva</string>
+    <string name="trovato_nella_nota">Trovato nella nota «%1$s»</string>
+    <string name="trovato_in">Trovato in «%1$s»</string>
+    <string name="evento_giorno">%1$s, %2$s</string>
+    <string name="evento_giorno_ora">%1$s, %2$s alle %3$s</string>
+    <string name="pagamento_importo">%1$s, %2$s</string>
+    <string name="data_incerta">Controlla la data: non ne sono sicuro.</string>
+    <string name="data_incerta_citazione">Controlla la data: ho letto solo «%1$s».</string>
+    <string name="esito_calendario">%1$s: aggiunto al calendario</string>
+    <string name="esito_da_pagare">%1$s: aggiunto ai pagamenti da fare</string>
+    <string name="esito_pagato">%1$s: segnato come pagato</string>
+    <string name="esito_abbinato">%1$s: ricevuta collegata, segnato come pagato</string>
+    <string name="esito_scartato">%1$s: scartato</string>
+    <string name="gia_in_calendario">%1$s l’ha già aggiunto al calendario</string>
+    <string name="gia_in_calendario_io">L’hai già aggiunto al calendario</string>
+    <string name="gia_da_pagare">%1$s l’ha già messo tra i pagamenti da fare</string>
+    <string name="gia_da_pagare_io">L’hai già messo tra i pagamenti da fare</string>
+    <string name="gia_segnato_pagato">%1$s l’ha già segnato come pagato</string>
+    <string name="gia_segnato_pagato_io">L’hai già segnato come pagato</string>
+    <string name="gia_scartato">%1$s l’ha già scartato</string>
+    <string name="gia_scartato_io">L’hai già scartato</string>
+    <string name="gia_scartato_pagamento">%1$s l’ha già scartato, o collegato a un altro pagamento</string>
+    <string name="gia_scartato_pagamento_io">L’hai già scartato, o collegato a un altro pagamento</string>
+    <string name="proposta_cambiata">Nel frattempo è cambiata. L’ho riletta: controllala e decidi</string>
+    <string name="proposta_non_compatibile">Non si può più fare: qualcosa è cambiato. L’ho riletta, scegli di nuovo</string>
+    <string name="senza_scadenza">Senza scadenza</string>
+    <string name="scade">Scade %1$s</string>
+    <string name="in_ritardo">In ritardo, scadeva %1$s</string>
+    <plurals name="altre_proposte">
+        <item quantity="one">Poi ce n’è un’altra da confermare</item>
+        <item quantity="many">Poi ce ne sono altre %1$d da confermare</item>
+        <item quantity="other">Poi ce ne sono altre %1$d da confermare</item>
+    </plurals>
+    <plurals name="tra_giorni">
+        <item quantity="one">Tra %1$d giorno</item>
+        <item quantity="many">Tra %1$d giorni</item>
+        <item quantity="other">Tra %1$d giorni</item>
+    </plurals>
+    <plurals name="giorni_fa">
+        <item quantity="one">%1$d giorno fa</item>
+        <item quantity="many">%1$d giorni fa</item>
+        <item quantity="other">%1$d giorni fa</item>
+    </plurals>
 </resources>

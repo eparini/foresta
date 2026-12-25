@@ -18,6 +18,7 @@ import app.foresta.famiglia.Verso
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.oggiARoma
+import app.foresta.famiglia.comuni.oraDetta
 import java.time.Clock
 
 /** F-NOT-05: un canale per tipo, che ognuno regola dalle impostazioni del telefono. I nomi sono quelli del contratto. */
@@ -103,7 +104,7 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
             TipoVoce.pagamento -> contesto.getString(R.string.scade, giorno)
             TipoVoce.evento -> listOfNotNull(
                 giorno.replaceFirstChar(Char::uppercase),
-                voce.ora?.let { contesto.getString(R.string.alle, it.replace(':', '.')) },
+                voce.ora?.let { contesto.getString(R.string.alle, oraDetta(it)) },
             ).joinToString(" ")
         }
     }

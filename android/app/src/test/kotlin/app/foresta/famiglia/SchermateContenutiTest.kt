@@ -112,7 +112,15 @@ import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.VoceCalendario
 import app.foresta.famiglia.nucleo.InvitoNotifiche
-import app.foresta.famiglia.nucleo.StatoBriefing
+import app.foresta.famiglia.comuni.Letto
+import app.foresta.dati.BriefingLetto
+import app.foresta.famiglia.proposte.EsitoProposta
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.ProposteContenuto
+import app.foresta.famiglia.proposte.Scelta
+import app.foresta.famiglia.proposte.StatoProposte
+import app.foresta.famiglia.proposte.VersoProposte
+import app.foresta.famiglia.proposte.proposta
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.hasContentDescription
 import java.io.IOException
@@ -189,13 +197,13 @@ class SchermateContenutiTest(private val scala: Float) {
     private val natale = LocalDate.of(2026, 12, 25)
 
     /** Un briefing con tutto: le decisioni sono dei contenuti dati. */
-    private fun briefing(vararg daVerificare: Contenuto, cambia: Briefing.() -> Briefing = { this }) = StatoBriefing(
+    private fun briefing(vararg daVerificare: Contenuto, cambia: Briefing.() -> Briefing = { this }) = letto(
         Briefing(
             natale, OffsetDateTime.now(ZoneOffset.UTC), null, daVerificare.map { DecisioneDaPrendere(contenuto = it.sintesi()) }, 0,
             listOf(evento), listOf(bolletta), listOf(Novita(Autore(giulia.id, "Giulia"), 3, setOf("area-casa"), null, natale)),
         ).cambia(),
-        Instant.parse("2026-12-25T09:00:00Z"),
     )
+    private fun letto(briefing: Briefing) = Letto(BriefingLetto(briefing, Instant.parse("2026-12-25T09:00:00Z")))
     private val evento = VoceCalendario(
         TipoVoce.evento, ulid('V'), "Pranzo dai nonni", natale, "12:30", null, null, false, null, null, false, emptySet(), emptySet(),
     )
@@ -207,14 +215,15 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Composable
     private fun CasaCon(
-        stato: StatoBriefing,
+        stato: Letto<BriefingLetto>,
         risposto: ContenutoSintesi? = null,
         azione: StatoAzione = fermo,
         invito: InvitoNotifiche? = null,
-        proposta: (@Composable (DecisioneDaPrendere) -> Unit)? = null,
+        decise: StatoProposte = StatoProposte(),
     ) = HomeContenuto(
-        lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {}, natale, invito, proposta,
-    )
+        lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, nessuna, {}, {}, {}), { _, _ -> }, {}, natale, invito, decise,
+    ) { ProposteContenuto(it, decise, fermo, null, { _, _ -> }, {}, {}, nessuna) }
+    private val nessuna = VersoProposte({}, {}, null)
 
     @Test
     fun `F-HOM-02 Home con la domanda, l'agenda, i pagamenti e le novità`() {
@@ -223,7 +232,7 @@ class SchermateContenutiTest(private val scala: Float) {
         val ordine = listOf("Per chi è questa circolare?", "Pranzo dai nonni", "Bolletta della luce", "Giulia ha aggiunto 3 contenuti")
             .map { compose.onNode(detto(it)).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(ordine.sorted(), ordine)
-        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28 dicembre, 84 euro e 30")).assert(hasClickAction())
+        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28, 84 euro e 30")).assert(hasClickAction())
         compose.onNode(hasContentDescription("Pranzo dai nonni, oggi, tutta la famiglia, alle 12.30")).assert(hasClickAction())
         nonC("niente da segnalare")
         c("Ciao, Ema")
@@ -268,11 +277,20 @@ class SchermateContenutiTest(private val scala: Float) {
     }
 
     @Test
-    fun `F-HOM-05 le proposte hanno un punto solo dove mostrarsi`() {
-        val proposta = finto.voci.aggiungiEvento("Recita", natale, da = incerto)
-        val stato = briefing { copy(decisioni = listOf(DecisioneDaPrendere(evento = proposta))) }
-        verifica { CasaCon(stato) { Text("Proposta: ${it.evento?.titolo}") } }
-        c("Proposta: Recita")
+    fun `F-HOM-05 una proposta si decide dalla home, e l'esito resta sopra la prossima decisione`() {
+        val evento = finto.voci.aggiungiEvento("Recita", natale.plusDays(3), da = incerto)
+        val stato = briefing { copy(decisioni = listOf(DecisioneDaPrendere(evento = evento), DecisioneDaPrendere(contenuto = incerto.sintesi()))) }
+        var decise by mutableStateOf(StatoProposte())
+        verifica { CasaCon(stato, decise = decise) }
+        compose.fotografa("H-Proposta-$scala")
+        c("Recita, lunedì 28")
+        nonC("Per chi è questa circolare?")
+        val proposta = stato.dati!!.briefing.decisioni[0].proposta() as Proposta.DiEvento
+        decise = StatoProposte(EsitoProposta.Mia(proposta, Scelta.CALENDARIO), setOf(proposta.versione))
+        compose.waitForIdle()
+        c("aggiunto al calendario")
+        c("Per chi è questa circolare?")
+        nonC("Recita, lunedì 28")
     }
 
     @Test
@@ -296,7 +314,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `Home senza rete dice la causa e si riprova`() {
-        verifica { CasaCon(StatoBriefing(errore = rete)) }
+        verifica { CasaCon(Letto(errore = rete)) }
         compose.onNodeWithText("Riprova").assert(hasClickAction())
         c("Chiedi a Foresta")
     }

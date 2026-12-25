@@ -352,7 +352,14 @@ class BozzeFinte : DepositoBozze {
 
     /** Le scritture cominciate. */
     val iniziate = AtomicInteger()
-    override fun leggi(nome: String) = scritte[nome]
+
+    /** Per fermare o osservare una lettura. */
+    @Volatile
+    var primaDiLeggere: (String) -> Unit = {}
+    override fun leggi(nome: String): String? {
+        primaDiLeggere(nome)
+        return scritte[nome]
+    }
     override fun scrivi(nome: String, testo: String) {
         iniziate.incrementAndGet()
         lente.await()

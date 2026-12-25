@@ -108,6 +108,9 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.proposte.VersoProposte
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
 import kotlinx.coroutines.flow.SharingStarted
@@ -320,6 +323,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
     // TODO fase-3/app-tempo-denaro
     fun apriVoce(tipo: TipoVoce, id: String) = Unit
+    fun apriProposta(proposta: Proposta) = apriVoce(if (proposta is Proposta.DiEvento) TipoVoce.evento else TipoVoce.pagamento, proposta.id)
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
     val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
@@ -352,6 +356,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                 Home(
                     viewModel { BriefingModello(foresta) },
                     viewModel { VerificaModello(foresta, dipendenze.operazioni) },
+                    viewModel { ProposteModello(foresta, dipendenze.operazioni) },
                     lettura,
                     VersoHome(
                         impostazioni = { apri(RottaImpostazioni) },
@@ -360,11 +365,15 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
                         voce = { apriVoce(it.tipo, it.id) },
+                        proposte = VersoProposte(
+                            modifica = ::apriProposta,
+                            apri = ::apriProposta,
+                            fonte = ::apriContenuto,
+                        ),
                         archivio = { apri(RottaArchivio) },
                         chiedi = { apri(RottaChat()) },
                         parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
-                    dipendenze.orologioLocale,
                 )
             }
             composable<RottaArchivio> {

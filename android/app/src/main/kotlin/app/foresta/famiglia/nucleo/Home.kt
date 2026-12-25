@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +42,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.ContenutoSintesi
-import app.foresta.contratto.models.DecisioneDaPrendere
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.VoceCalendario
+import app.foresta.dati.BriefingLetto
 import app.foresta.dati.Lettura
 import app.foresta.design.Colori
 import app.foresta.design.componenti.Avatar
@@ -62,6 +63,8 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
+import app.foresta.famiglia.comuni.Letto
+import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.MargineElenco
 import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.Nota
@@ -71,13 +74,19 @@ import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.giornoPerEsteso
 import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.lontanoDaiBordi
-import app.foresta.famiglia.comuni.oggiARoma
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.statoDi
+import app.foresta.famiglia.comuni.statoLetto
 import app.foresta.famiglia.contenuti.PannelloVerifica
 import app.foresta.famiglia.contenuti.RispostaSalvata
 import app.foresta.famiglia.contenuti.VerificaModello
-import java.time.Clock
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.Proposte
+import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.proposte.StatoProposte
+import app.foresta.famiglia.proposte.VersoProposte
+import app.foresta.famiglia.proposte.daMostrare
+import app.foresta.famiglia.proposte.proposta
 import java.time.LocalDate
 
 /** Dove porta la home. */
@@ -89,6 +98,7 @@ class VersoHome(
     val daVerificare: () -> Unit,
     /** Un evento o un pagamento. */
     val voce: (VoceCalendario) -> Unit,
+    val proposte: VersoProposte,
     val archivio: () -> Unit,
     val chiedi: () -> Unit,
     /** Nullo se il telefono non sa ascoltare. */
@@ -98,22 +108,25 @@ class VersoHome(
 /** La richiesta delle notifiche, che si fa una volta sola. */
 class InvitoNotifiche(val attiva: () -> Unit, val nonOra: () -> Unit)
 
-/** @param orologio si chiede ogni volta che la home torna davanti: il giorno può essere cambiato. */
 @Composable
-fun Home(modello: BriefingModello, verifica: VerificaModello, lettura: Lettura, vai: VersoHome, orologio: () -> Clock) {
+fun Home(modello: BriefingModello, verifica: VerificaModello, proposte: ProposteModello, lettura: Lettura, vai: VersoHome) {
     val azione by statoDi(verifica)
-    val stato by modello.stato.collectAsStateWithLifecycle()
+    val stato by statoLetto(modello.lettore)
     val risposto by verifica.risposto.collectAsStateWithLifecycle()
-    var oggi by remember { mutableStateOf(oggiARoma(orologio())) }
-    LifecycleResumeEffect(modello, verifica) {
-        oggi = oggiARoma(orologio())
-        modello.davanti(true)
+    val decise by proposte.stato.collectAsStateWithLifecycle()
+    val adesso by rememberUpdatedState(LocalOggi.current)
+    var oggi by remember { mutableStateOf(adesso()) }
+    LifecycleResumeEffect(verifica, proposte) {
+        oggi = adesso() // Può essere passata la mezzanotte.
         onPauseOrDispose {
-            modello.davanti(false)
             verifica.dimentica()
+            proposte.dimentica()
         }
     }
-    HomeContenuto(lettura, stato, risposto, azione, vai, verifica::rispondi, modello::aggiorna, oggi, invitoNotifiche())
+    val io = lettura.dati?.io?.membroId
+    HomeContenuto(lettura, stato, risposto, azione, vai, verifica::rispondi, modello.lettore::aggiorna, oggi, invitoNotifiche(), decise) {
+        Proposte(proposte, it, io, vai.proposte)
+    }
 }
 
 /** Il momento giusto è la home, dopo aver visto il briefing: chi ha già scelto, qui o aggiungendo un file, non lo rivede. */
@@ -138,13 +151,12 @@ private fun invitoNotifiche(): InvitoNotifiche? {
  * F-HOM-01, F-HOM-02: una decisione alla volta, l'agenda, i pagamenti, le novità degli altri, e il campo
  * della chat sempre in basso. L'ordine delle voci è del server (F-HOM-03).
  *
- * @param proposta il solo punto in cui si mostra un evento o un pagamento da confermare (F-HOM-05). Senza,
- * le proposte restano in attesa e non si vedono.
+ * @param mostraProposte la proposta da decidere, se tocca a lei, con l'esito dell'ultima (F-HOM-05).
  */
 @Composable
 fun HomeContenuto(
     lettura: Lettura,
-    stato: StatoBriefing,
+    stato: Letto<BriefingLetto>,
     risposto: ContenutoSintesi?,
     azione: StatoAzione,
     vai: VersoHome,
@@ -152,13 +164,16 @@ fun HomeContenuto(
     riprova: () -> Unit,
     oggi: LocalDate,
     invito: InvitoNotifiche? = null,
-    proposta: (@Composable (DecisioneDaPrendere) -> Unit)? = null,
+    decise: StatoProposte = StatoProposte(),
+    mostraProposte: @Composable (List<Proposta>) -> Unit,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
     val io = dati.mioMembro ?: return
-    val briefing = stato.briefing
-    val decisioni = briefing?.decisioni.orEmpty().filter { if (it.contenuto != null) it.contenuto?.domandaVerifica != null else proposta != null }
+    val briefing = stato.dati?.briefing
+    val decisioni = briefing?.decisioni.orEmpty().filter { d ->
+        d.contenuto?.let { it.domandaVerifica != null } ?: decise.daMostrare(listOfNotNull(d.proposta())).isNotEmpty()
+    }
     val solo = famiglia.membri.size == 1 && dati.amministratore
     Column(Modifier.fillMaxSize().background(Colori.radura).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
         Box(Modifier.background(Colori.alba).lontanoDaiBordi()) {
@@ -175,7 +190,7 @@ fun HomeContenuto(
             }
         }
         Column(Modifier.weight(1f).lontanoDaiBordi()) {
-            if (stato.errore != null && briefing != null) NonAggiornati(stato.errore, stato.lettoAlle) else DatiNonAggiornati(lettura)
+            if (stato.errore != null && briefing != null) NonAggiornati(stato.errore, stato.dati.lettoAlle) else DatiNonAggiornati(lettura)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = MargineElenco) {
                 // Un elenco resta fermo sulla prima riga che si vede: senza questa, una domanda arrivata dopo
                 // il resto comparirebbe sopra, fuori dallo schermo.
@@ -185,19 +200,19 @@ fun HomeContenuto(
                 }
                 if (risposto != null) blocco("risposto") { RispostaSalvata(risposto) { vai.correggi(risposto.id) } }
                 if (azione.avviso != null) blocco("avviso") { Avviso(azione.avviso) }
-                decisioni.firstOrNull()?.let { prima ->
-                    blocco("decisione") {
-                        val voce = prima.contenuto
-                        if (voce == null) {
-                            proposta?.invoke(prima)
-                        } else {
+                val prima = decisioni.firstOrNull()
+                val proposta = prima?.proposta()
+                if (proposta != null || decise.esito != null) blocco("proposta") { mostraProposte(listOfNotNull(proposta)) }
+                if (prima != null) {
+                    prima.contenuto?.let { voce ->
+                        blocco("decisione") {
                             PannelloVerifica(voce, azione, { rispondi(voce, it) }, { vai.correggi(voce.id) }, { vai.contenuto(voce.id) })
                         }
                     }
                     val altre = decisioni.size + (briefing?.altreDecisioni ?: 0) - 1
                     val contenuti = (maxOf(dati.conteggi?.daVerificare ?: 0, decisioni.count { it.contenuto != null }) - if (prima.contenuto != null) 1 else 0)
                         .coerceIn(0, altre)
-                    if (altre > 0) blocco("altre") { InCoda(contenuti, if (proposta == null) 0 else altre - contenuti, vai.daVerificare) }
+                    if (altre > 0) blocco("altre") { InCoda(contenuti, altre - contenuti, vai.daVerificare) }
                 }
                 if (solo) {
                     blocco("soli") {
@@ -213,7 +228,7 @@ fun HomeContenuto(
                 if (briefing == null) {
                     blocco("attesa") { DatiMancanti(stato.errore, stato.inCorso, riprova) }
                 } else {
-                    voci(briefing, famiglia, oggi, vai, senzaDecisioni = briefing.decisioni.isEmpty() && risposto == null)
+                    voci(briefing, famiglia, oggi, vai, senzaDecisioni = decisioni.isEmpty() && risposto == null && decise.esito == null)
                 }
                 if (invito != null && briefing != null && !solo && decisioni.isEmpty()) blocco("notifiche") { ChiediNotifiche(invito) }
             }

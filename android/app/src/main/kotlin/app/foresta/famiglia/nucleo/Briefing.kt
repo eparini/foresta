@@ -12,92 +12,50 @@ import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.VoceCalendario
+import app.foresta.dati.BriefingLetto
 import app.foresta.dati.Cambiamento
-import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.design.IconaVoce
 import app.foresta.design.componenti.IconaSuFondo
 import app.foresta.design.componenti.Riga
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.importo
 import app.foresta.famiglia.comuni.importoLetto
+import app.foresta.famiglia.comuni.oraDetta
+import app.foresta.famiglia.comuni.scadenzaDetta
+import app.foresta.famiglia.comuni.urgente
 import app.foresta.famiglia.comuni.voce
-import app.foresta.famiglia.contenuti.Riletture
 import app.foresta.famiglia.contenuti.sintesi
-import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * @property briefing nullo finché non si è letto nulla, nemmeno dal telefono.
- * @property errore dell'ultima lettura: con [briefing] presente è quello di prima.
- */
-data class StatoBriefing(
-    val briefing: Briefing? = null,
-    val lettoAlle: Instant? = null,
-    val inCorso: Boolean = false,
-    val errore: ErroreForesta? = null,
-)
-
 /** F-HOM-01, F-HOM-04: prima quello salvato sul telefono, poi quello del server. */
-class BriefingModello(private val foresta: Foresta) : ViewModel() {
-    private val _stato = MutableStateFlow(StatoBriefing())
-    val stato: StateFlow<StatoBriefing> = _stato.asStateFlow()
-
+class BriefingModello(foresta: Foresta) : ViewModel() {
     /** Quello di chi ha aperto la schermata, che non gli sopravvive. */
     private val mio = foresta.turno
-    private var lavoro: Job? = null
-    private val riletture = Riletture(viewModelScope, ::aggiorna)
+    val lettore = Lettore(viewModelScope, foresta.contenuti.cambiamenti, foresta.voci.cambiamenti) { foresta.giornata.leggi(mio) }
 
     init {
         viewModelScope.launch {
             val salvato = foresta.giornata.salvato(mio) ?: return@launch
             // La risposta del server può essere arrivata prima.
-            _stato.update { if (it.briefing == null) it.copy(briefing = salvato.briefing, lettoAlle = salvato.lettoAlle) else it }
+            if (lettore.stato.value.dati == null) lettore.mostra(salvato)
         }
         viewModelScope.launch { foresta.contenuti.cambiamenti.collect(::applica) }
     }
 
-    fun davanti(davanti: Boolean) = riletture.davanti(davanti, inCorso = lavoro?.isActive == true, aspetta = senzaRete())
-
-    fun aggiorna() {
-        lavoro?.cancel()
-        riletture.iniziata()
-        // Senza dati un nuovo tentativo mostra il caricamento; con i dati resta l'avviso di prima.
-        _stato.update { it.copy(inCorso = true, errore = it.errore.takeIf { _ -> it.briefing != null }) }
-        lavoro = viewModelScope.launch {
-            try {
-                val letto = foresta.giornata.leggi(mio)
-                _stato.value = StatoBriefing(letto.briefing, letto.lettoAlle)
-            } catch (e: ErroreForesta) {
-                _stato.update { it.copy(inCorso = false, errore = e) }
-            }
-            riletture.finita(riuscita = _stato.value.errore == null, aspetta = senzaRete())
-        }
-    }
-
     /** Una domanda a cui si è risposto sparisce subito, senza aspettare la rilettura. */
     private fun applica(cambiamento: Cambiamento) {
-        if (cambiamento.id != null) {
-            val dopo = cambiamento.dopo?.sintesi()?.takeIf { it.stato == StatoContenuto.da_verificare && it.eliminatoIl == null }
-            _stato.update { s ->
-                val decisioni = s.briefing?.decisioni?.mapNotNull { d ->
-                    if (d.contenuto?.id == cambiamento.id) dopo?.let { d.copy(contenuto = it) } else d
-                } ?: return@update s
-                s.copy(briefing = s.briefing.copy(decisioni = decisioni))
-            }
+        val letto = lettore.stato.value.dati ?: return
+        if (cambiamento.id == null) return
+        val dopo = cambiamento.dopo?.sintesi()?.takeIf { it.stato == StatoContenuto.da_verificare && it.eliminatoIl == null }
+        val decisioni = letto.briefing.decisioni.mapNotNull { d ->
+            if (d.contenuto?.id == cambiamento.id) dopo?.let { d.copy(contenuto = it) } else d
         }
-        riletture.cambiato()
+        lettore.mostra(BriefingLetto(letto.briefing.copy(decisioni = decisioni), letto.lettoAlle))
     }
-
-    private fun senzaRete() = _stato.value.errore is ErroreForesta.ReteAssente
 }
 
 /**
@@ -112,17 +70,13 @@ private const val FRASE_MASSIMA = 200
 /** Senza gli eventi già finiti, se il briefing è di un altro giorno. */
 fun Briefing.agendaDa(oggi: LocalDate): List<VoceCalendario> = agenda.filter { (it.giornoFine ?: it.giorno) >= oggi }
 
-/** Da quanti giorni prima una scadenza si vede in rosso: gli stessi del primo promemoria (F-CAL-06). */
-private const val GIORNI_URGENTI = 5
-
-/** Quando, senza il titolo: "Scade lunedì 28", "Domani", "Fino a sabato 26". */
+/** Quando, senza il titolo: "Scade lunedì 28", "In ritardo, scadeva domenica 20 dicembre", "Domani", "Fino a sabato 26". */
 @Composable
 fun quando(voce: VoceCalendario, oggi: LocalDate): String {
     val giorno = giornoVicino(voce.giorno, oggi)
     val fine = voce.giornoFine?.takeIf { it > voce.giorno }?.let { giornoVicino(it, oggi) }
     return when {
-        voce.tipo == TipoVoce.pagamento && voce.giorno < oggi -> stringResource(R.string.scadeva, giorno)
-        voce.tipo == TipoVoce.pagamento -> stringResource(R.string.scade, giorno)
+        voce.tipo == TipoVoce.pagamento -> scadenzaDetta(voce.giorno, voce.inRitardo, oggi)
         fine != null && voce.giorno < oggi -> stringResource(R.string.fino_a, fine).replaceFirstChar(Char::uppercase)
         fine != null -> giorno.replaceFirstChar(Char::uppercase) + ", " + stringResource(R.string.fino_a, fine)
         else -> giorno.replaceFirstChar(Char::uppercase)
@@ -140,7 +94,7 @@ fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: ((
         else -> stringResource(R.string.tutta_la_famiglia)
     }
     val dettaglio = listOfNotNull(quando(voce, oggi), chi).joinToString()
-    val ora = voce.ora?.replace(':', '.')
+    val ora = voce.ora?.let(::oraDetta)
     val centesimi = voce.importoCentesimi
     val valore = if (centesimi != null) importo(centesimi, null) else ora
     val valoreLetto = if (centesimi != null) importoLetto(centesimi, null) else ora?.let { stringResource(R.string.alle, it) }
@@ -148,7 +102,7 @@ fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: ((
         voce.titolo,
         dettaglio = dettaglio,
         valore = valore,
-        urgente = pagamento && ChronoUnit.DAYS.between(oggi, voce.giorno) <= GIORNI_URGENTI,
+        urgente = pagamento && urgente(voce.giorno, voce.inRitardo, oggi),
         lettura = listOfNotNull(voce.titolo, dettaglio.replaceFirstChar(Char::lowercase), valoreLetto).joinToString(),
         premi = apri,
     ) { IconaSuFondo(icona(voce, famiglia.aree)) }

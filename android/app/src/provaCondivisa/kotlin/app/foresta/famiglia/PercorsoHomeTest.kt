@@ -1,0 +1,173 @@
+package app.foresta.famiglia
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Novita
+import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoEvento
+import app.foresta.dati.BozzeCifrate
+import app.foresta.dati.DepositoBozze
+import app.foresta.design.TemaForesta
+import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.notifiche.Meta
+import java.io.File
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Come [PercorsoCompletoTest], per il briefing e per ciò che si apre da una notifica. */
+@RunWith(AndroidJUnit4::class)
+class PercorsoHomeTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+    private val sara = membro('S', "Sara", Colore.sole, Ruolo.membro)
+    private val giulia = membro('G', "Giulia", Colore.petalo)
+    private val backend = BackendFinto().conFamiglia(sara, giulia)
+    private val deposito = DepositoFinto("refresh")
+    private val postino = PostinoFinto()
+
+    /** Sull'emulatore quella vera, con il Keystore. */
+    private val copia: DepositoBozze by lazy { if (conRobolectric) BozzeFinte() else BozzeCifrate(compose.activity.application, "prova") }
+
+    @After
+    fun chiudi() {
+        listOf("casa", "briefing").forEach(copia::cancella)
+        backend.close()
+    }
+
+    private fun apri(scala: Float = 1f): Dipendenze {
+        val dipendenze = Dipendenze(backend.foresta(deposito, copia), GoogleFinto(), BozzeFinte(), compose.activity.application, postino = postino)
+        compose.activity.mostraSempre {
+            key(dipendenze) { // La seconda volta è un processo nuovo: i modelli di prima non ci sono più.
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, scala),
+                    LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
+                ) { TemaForesta { Radice(dipendenze) } }
+            }
+        }
+        return dipendenze
+    }
+
+    private fun detto(testo: String) = hasText(testo, substring = true) or hasContentDescription(testo, substring = true)
+    private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes().size
+    private fun aspetta(testo: String) = compose.waitUntil(LIMITE) { quanti(detto(testo)) > 0 }
+    private fun sparisce(testo: String) = compose.waitUntil(LIMITE) { quanti(detto(testo)) == 0 }
+    private fun tocca(testo: String) {
+        val comando = detto(testo) and hasClickAction() and isEnabled()
+        compose.waitUntil(LIMITE) { quanti(comando) > 0 }
+        val _ = runCatching { compose.onAllNodes(comando)[0].performScrollTo() }
+        compose.onAllNodes(comando)[0].performClick()
+    }
+
+    private fun fotografa(nome: String) {
+        compose.waitForIdle()
+        val immagine = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(cartellaSchermate(compose.activity), "$nome.png").outputStream().use { immagine.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Come `design/anteprime/Main.png`. */
+    private fun giornata() {
+        val oggi = oggiInventato()
+        val circolare = backend.contenuti.aggiungi("Circolare gita", aree = setOf("area-scuola"), autore = sara)
+        backend.voci.aggiungiEvento("Gita al museo", oggi.plusDays(20), "08:15", da = circolare)
+        backend.voci.aggiungiEvento("Cena dai nonni", oggi.plusDays(1), "20:00")
+        backend.voci.aggiungiPagamento("Bolletta della luce", 8_430, oggi.plusDays(3), area = "area-bollette")
+        backend.giornata.novita = listOf(Novita(Autore(sara.id, "Sara"), 2, setOf("area-scuola"), null, oggi))
+        backend.giornata.introduzione = "Una giornata tranquilla"
+    }
+
+    @Test
+    fun dallaDecisioneAllAgenda() { // F-HOM-01, F-HOM-02, F-HOM-05
+        giornata()
+        apri()
+        aspetta("Una giornata tranquilla")
+        aspetta("Gita al museo")
+        aspetta("Bolletta della luce, scade")
+        aspetta("Sara ha aggiunto 2 contenuti")
+        aspetta("Chiedi a Foresta")
+        fotografa("H-Home")
+        tocca("Aggiungi al calendario")
+        aspetta("aggiunto al calendario")
+        assertEquals(StatoEvento.confermato, backend.voci.tuttiEventi.first().stato)
+        tocca("Annulla")
+        aspetta("Aggiungi al calendario")
+        assertEquals(StatoEvento.proposto, backend.voci.tuttiEventi.first().stato)
+    }
+
+    @Test
+    fun conIlTestoRaddoppiato() {
+        giornata()
+        apri(scala = 2f)
+        aspetta("Gita al museo")
+        fotografa("H-Home-200")
+    }
+
+    @Test
+    fun senzaReteLaHomeSiApreLoStesso() { // F-HOM-04
+        giornata()
+        apri()
+        aspetta("Cena dai nonni")
+        compose.waitUntil(LIMITE) { copia.leggi("briefing") != null && copia.leggi("casa") != null }
+        backend.offline = true
+        backend.giornata.introduzione = null
+        val dopo = apri() // Come dopo un riavvio.
+        aspetta("Cena dai nonni")
+        aspetta("Sei offline")
+        fotografa("H-Offline")
+        backend.offline = false
+        sparisce("Sei offline") // Da sola, entro qualche secondo.
+        dopo.operazioni.ambito.launch { dopo.foresta.esci(dopo.foresta.turno) }
+        aspetta("Accedi con Google")
+        compose.waitUntil(LIMITE) { copia.leggi("briefing") == null && copia.leggi("casa") == null }
+    }
+
+    @Test
+    fun ilToccoDiUnaNotificaApreSoloAChiEraDiretta() { // F-NOT-03
+        val uno = backend.contenuti.aggiungi("Circolare gita", autore = sara)
+        val due = backend.contenuti.aggiungi("Certificato", autore = sara)
+        backend.contenuti.aggiungi("Di un altro giorno", autore = sara)
+        val gruppo = backend.giornata.avvisa(Autore(sara.id, "Sara"), uno, due)
+        val dipendenze = apri()
+        aspetta("Ciao, Ema")
+        fun verso(membroId: String, meta: Meta) {
+            dipendenze.verso.value = Verso.Notifica(membroId, meta)
+            compose.waitUntil(LIMITE) { dipendenze.verso.value == null }
+            compose.waitForIdle()
+        }
+        verso(sara.id, Meta.Gruppo(gruppo))
+        assertEquals(1, quanti(hasText("Ciao, Ema")))
+        verso(ulid('E'), Meta.Gruppo(gruppo))
+        aspetta("Circolare gita")
+        aspetta("Certificato")
+        assertEquals(0, quanti(detto("Di un altro giorno")))
+        fotografa("H-Gruppo")
+        verso(ulid('E'), Meta.Contenuto(uno.id))
+        aspetta("Cosa ho letto")
+        verso(ulid('E'), Meta.Home)
+        aspetta("Ciao, Ema")
+    }
+}

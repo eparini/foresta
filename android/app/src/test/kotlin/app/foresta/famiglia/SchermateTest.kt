@@ -61,7 +61,9 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniContenuto
-import app.foresta.famiglia.nucleo.StatoBriefing
+import app.foresta.dati.BriefingLetto
+import app.foresta.famiglia.comuni.Letto
+import app.foresta.famiglia.proposte.VersoProposte
 import app.foresta.famiglia.nucleo.VersoHome
 import java.io.IOException
 import java.time.Instant
@@ -107,9 +109,10 @@ class SchermateTest(private val scala: Float) {
     private fun verifica(schermata: @Composable () -> Unit) = compose.verifica(scala, schermata)
 
     @Composable
-    private fun Casa(stato: StatoBriefing = StatoBriefing()) = HomeContenuto(
-        Lettura(dati), stato, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {}, LocalDate.of(2026, 12, 25),
-    )
+    private fun Casa(stato: Letto<BriefingLetto> = Letto()) = HomeContenuto(
+        Lettura(dati), stato, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, VersoProposte({}, {}, null), {}, {}, {}), { _, _ -> }, {},
+        LocalDate.of(2026, 12, 25),
+    ) {}
 
     private fun scheda(m: Membro, chi: Dati = dati): @Composable () -> Unit = {
         MembroContenuto(
