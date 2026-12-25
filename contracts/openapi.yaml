@@ -1252,7 +1252,7 @@ paths:
       summary: 'Conferma la proposta: da pagare, già pagato o ricevuta di un altro (F-PAG-02, F-PAG-05, F-PAG-10)'
       description: |
         Con `da_pagare` e una scadenza, il pagamento compare anche in calendario.
-        Con `abbina` il pagamento in `abbinabileA` diventa `pagato` e ne riceve la ricevuta; la proposta diventa
+        Con `abbina` il pagamento `abbinaA` diventa `pagato` e ne riceve la ricevuta; la proposta diventa
         `scartato`. La risposta è il pagamento abbinato. `409 stato_non_compatibile` se non è più abbinabile.
         La decisione di uno vale per tutti. Ripetere la stessa decisione risponde `200`;
         una decisione diversa da quella già presa risponde `409 gia_deciso`, prima di guardare `If-Match`.
@@ -2203,7 +2203,7 @@ components:
       type: object
       description: |
         Dal `giorno` dell'evento. Una ricorrenza che cade in un giorno inesistente, come il 31 o il
-        29 febbraio, va all'ultimo giorno del mese.
+        29 febbraio, va all'ultimo giorno del mese. L'evento deve durare meno della ripetizione, altrimenti `400`.
       required: [ogni]
       properties:
         ogni: { type: string, enum: [settimana, mese, anno] }
@@ -2353,7 +2353,7 @@ components:
         abbinabileA:
           type: string
           nullable: true
-          description: 'Solo per una proposta: il pagamento da pagare con lo stesso fornitore e importo (F-PAG-05)'
+          description: 'Solo per una proposta che è una ricevuta o risulta saldata: il pagamento da pagare con lo stesso fornitore e importo (F-PAG-05)'
           allOf: [{ $ref: '#/components/schemas/Ulid' }]
         pagatoDa:
           type: object
@@ -2409,8 +2409,11 @@ components:
       required: [esito]
       properties:
         esito: { type: string, enum: [da_pagare, pagato, abbina] }
+        abbinaA:
+          description: Obbligatorio con `abbina`, altrimenti `400`. È l'`abbinabileA` mostrato alla persona
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
         pagato:
-          description: Per `pagato` e `abbina`. Se manca, la data del documento o oggi, e chi chiama
+          description: Per `pagato` e `abbina`. Se manca, chi chiama e la data del documento, se è una ricevuta, o oggi
           allOf: [{ $ref: '#/components/schemas/DatiPagato' }]
     CollegaRicevuta:
       type: object
@@ -2426,7 +2429,7 @@ components:
           items: { $ref: '#/components/schemas/Pagamento' }
         cursoreSuccessivo: { type: string, nullable: true }
         totaleCentesimi: { type: integer, format: int64, description: Solo euro }
-        numero: { type: integer }
+        numero: { type: integer, description: Comprese le altre valute }
         altreValute: { type: integer, description: 'Pagamenti in altra valuta, fuori dal totale' }
     Riepilogo:
       type: object
@@ -2466,7 +2469,7 @@ components:
               totaleCentesimi: { type: integer, format: int64 }
         proposte:
           type: object
-          description: Proposte non decise che cambierebbero il totale. L'app e la chat le segnalano (F-PAG-08)
+          description: Proposte non decise che risultano già pagate, quindi cambierebbero il totale. L'app e la chat le segnalano (F-PAG-08)
           required: [numero, totaleCentesimi]
           properties:
             numero: { type: integer }
