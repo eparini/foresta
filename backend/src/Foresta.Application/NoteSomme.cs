@@ -18,7 +18,7 @@ public sealed record SommaLetta(DatiLetti Dati, Totale Totale, string Filtro, st
 public static partial class NoteSomme
 {
     /// <param name="noti">Centesimi restituiti dagli strumenti o scritti nelle fonti citate.</param>
-    /// <returns>Vuoto se la risposta non riporta nessuna di queste somme.</returns>
+    /// <returns>Vuoto se la risposta non riporta nessuna di queste somme e nessuna è zero con delle proposte in sospeso.</returns>
     public static string Per(string testo, string? evidenza, IReadOnlyList<SommaLetta> somme, IReadOnlySet<long> noti, DateOnly oggi)
     {
         if (somme.Count == 0)
@@ -29,7 +29,9 @@ public static partial class NoteSomme
         var scritti = new TestoCercabile(testo, oggi).Importi;
         var estraneo = Estraneo(testo, scritti, noti);
         var riportati = scritti.Concat(evidenza is null ? [] : new TestoCercabile(evidenza, oggi).Importi).Select(i => i.Centesimi).ToHashSet();
-        var usate = somme.Where(s => estraneo || s.Dati.Importi.Any(riportati.Contains)).DistinctBy(s => (s.Filtro, s.PeriodoPrima)).ToList();
+
+        // "Non hai speso nulla" non ha cifre, ma con delle proposte in sospeso è dove tacere inganna di più.
+        var usate = somme.Where(s => estraneo || s.Dati.Importi.Any(riportati.Contains) || (s.Totale.Centesimi == 0 && s.Proposte.Numero + s.Proposte.AltreValute > 0)).DistinctBy(s => (s.Filtro, s.PeriodoPrima)).ToList();
         return string.Join("\n\n", usate.Select(s => $"{(estraneo ? Totale(s) : Contati(s))}{Proposte(s.Proposte, usate.Count > 1 ? s.Periodo : "")}"));
     }
 
