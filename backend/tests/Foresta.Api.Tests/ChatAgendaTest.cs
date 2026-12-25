@@ -166,6 +166,23 @@ public class ChatAgendaTest
 
     }
 
+    [Fact] // F-CHA-01: di una fonte citata senza rileggerla si conosce l'importo della sua scheda
+    public async Task L_importo_di_una_fonte_citata_da_una_risposta_precedente_e_noto()
+    {
+        await using var scena = await Prepara();
+        await Paga(scena, "Luce", 5_000, "2025-03-01");
+        var documento = await Documento(scena, "Contratto", ["Deposito inventato"], c => c with { DatiEstratti = new() { ImportoCentesimi = 33_300 } });
+        var conversazione = await Apri(scena.Anna);
+        string Citata(string testo) => JsonSerializer.Serialize(new { testo, evidenza = (string?)null, fonti = new[] { new { id = documento, pagina = (int?)null } }, voci = Array.Empty<string>() });
+        await Rispondi(scena, conversazione, Citata("333,00 €"), Cerca("deposito"));
+        var fine = await Rispondi(scena, conversazione, Citata("Hai speso 50,00 €; il deposito era di 333,00 €."), Somma(testo: "luce"));
+        Assert.EndsWith("333,00 €.\n\nNel totale c'è 1 pagamento (filtro: pagati, con «luce»).", (string)fine["testo"]!);
+
+        // Senza citarla, no.
+        fine = await Rispondi(scena, conversazione, Risposta("Hai speso 50,00 €; il deposito era di 333,00 €.", null), Somma(testo: "luce"));
+        Assert.Contains("Totale calcolato dall'archivio: 50,00 €", (string)fine["testo"]!);
+    }
+
     [Fact] // F-CHA-01: ciò che aggiunge il codice arriva con il resto del testo e resta nella cronologia
     public async Task Le_note_del_codice_arrivano_a_pezzi_e_restano_in_cronologia()
     {
