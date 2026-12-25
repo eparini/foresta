@@ -287,6 +287,48 @@ public class ChatAgendaTest
         static string Scritte(JsonNode esito) => esito["proposteNonComprese"] is { } p ? $"{p["numero"]} {p["totale"]} {p["inAltreValute"]}" : "-";
     }
 
+    [Fact] // F-PAG-07: senza una data varrebbero oggi
+    public async Task Una_proposta_gia_pagata_senza_data_conta_nel_periodo_di_oggi()
+    {
+        await using var scena = await Prepara();
+        var oggi = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow());
+        await Proponi(scena, [], [Bolletta(1_200, scadenza: "2025-01-15", pagato: true)]);
+        string Tra(int giorni) => Scritta(oggi.AddDays(giorni));
+        Assert.Equal(1, (int)(await Esito(scena, Somma(dal: Tra(0), al: Tra(0))))["proposteNonComprese"]!["numero"]!);
+        Assert.Null((await Esito(scena, Somma(dal: Tra(1), al: Tra(9))))["proposteNonComprese"]);
+        Assert.Null((await Esito(scena, Somma(dal: Tra(-9), al: Tra(-1))))["proposteNonComprese"]);
+    }
+
+    private static string Scritta(DateOnly giorno) => giorno.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact] // SPEC 7.6
+    public async Task Il_confronto_di_un_periodo_in_corso_si_ferma_agli_stessi_giorni()
+    {
+        await using var scena = await Prepara();
+        var oggi = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow());
+        var (dal, al) = (oggi.AddDays(-5), oggi.AddDays(5));
+        await Paga(scena, "Entro", 100, Scritta(oggi.AddYears(-1)));
+        await Paga(scena, "Oltre", 200, Scritta(oggi.AddYears(-1).AddDays(1)));
+        var prima = (await Esito(scena, Somma(dal: Scritta(dal), al: Scritta(al), confronta: "anno_prima")))["periodoPrecedente"]!;
+        Assert.Equal((Scritta(oggi.AddYears(-1)), "1,00 €"), ((string)prima["al"]!, (string)prima["totale"]!));
+
+        // Per scadenza quelle future si sanno già.
+        prima = (await Esito(scena, Somma("tutti", dal: Scritta(dal), al: Scritta(al), confronta: "anno_prima")))["periodoPrecedente"]!;
+        Assert.Equal("3,00 €", (string)prima["totale"]!);
+    }
+
+    [Fact]
+    public async Task Le_altre_valute_non_si_sommano_agli_euro()
+    {
+        await using var scena = await Prepara();
+        await Paga(scena, "Hotel", 1_000, "2025-05-05");
+        var estero = (await scena.Ambiente.Deposito.Leggi<Pagamento>(scena.FamigliaId, await Paga(scena, "Hotel", 700, "2025-05-06"), Annulla))!;
+        await scena.Ambiente.Deposito.Scrivi(scena.FamigliaId, [new Scrittura.Sostituisci(estero.Valore with { Valuta = "CHF" }, estero.Etag)], Annulla);
+        var esito = await Esito(scena, Somma(testo: "hotel"));
+        Assert.Equal(("10,00 €", 1, 1), ((string)esito["totale"]!, (int)esito["numero"]!, (int)esito["nonSommatiInAltreValute"]!));
+        Assert.Contains("7,00 CHF", esito["pagamenti"]!.AsArray().Select(p => (string)p!["importo"]!));
+    }
+
     [Fact] // F-CHA-02: fornitore e causale possono venire da un documento
     public async Task L_importo_di_un_pagamento_e_solo_quello_del_database()
     {
@@ -298,6 +340,96 @@ public class ChatAgendaTest
         }
 
         Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
+    }
+
+    [Theory] // F-ELI-03: ogni voce che è entrata in un totale, anche se non era nell'elenco dato al modello
+    [InlineData("oltre l'elenco")]
+    [InlineData("proposta")]
+    [InlineData("periodo precedente")]
+    public async Task Una_voce_eliminata_conta_anche_se_era_solo_in_un_numero(string quale)
+    {
+        await using var scena = await Prepara();
+        await Paga(scena, "Altro", 100, "2025-05-05");
+        string id;
+        if (quale == "proposta")
+        {
+            id = ServizioProposte.IdDi<Pagamento>(await Proponi(scena, [], [Bolletta(1_200, pagato: true, data: "2025-04-02")]), 0);
+        }
+        else if (quale == "periodo precedente")
+        {
+            id = await Paga(scena, "Di prima", 100, "2024-05-05");
+        }
+        else
+        {
+            // I più vecchi restano fuori dall'elenco.
+            id = await Paga(scena, "Primo", 100, "2025-01-01");
+            for (var i = 0; i < 40; i++)
+            {
+                await Paga(scena, $"Voce {i}", 100, "2025-05-06");
+            }
+        }
+
+        var conversazione = await Apri(scena.Anna);
+        await Rispondi(scena, conversazione, Risposta("Ecco il totale.", null), Somma(dal: "2025-01-01", al: "2025-12-31", confronta: "anno_prima"));
+        if (quale == "oltre l'elenco")
+        {
+            Assert.DoesNotContain("Primo", Titoli(Assert.Single(Esiti(scena))));
+        }
+
+        await Rispondi(scena, conversazione, Risposta("Prego.", null));
+        Assert.Equal(2, Precedenti(scena).Count);
+        await scena.Anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{id}");
+        await Rispondi(scena, conversazione, Risposta("Non lo so.", null));
+        Assert.Empty(Precedenti(scena));
+    }
+
+    [Fact] // F-CAL-04
+    public async Task Gli_eventi_di_una_persona_sono_i_suoi_e_quelli_di_tutti()
+    {
+        await using var scena = await Prepara();
+        var (_, altroId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var io = scena.Chi.Membro!.Id;
+        foreach (var (titolo, persone) in new (string, string[])[] { ("Mio", [io]), ("Suo", [altroId]), ("Di tutti", []) })
+        {
+            await scena.Anna.Crea(AgendaTest.Eventi, new { titolo, giorno = "2027-01-20", personeIds = persone });
+        }
+
+        Assert.Equal(["Di tutti", "Mio"], Titoli(await Esito(scena, Eventi(dal: "2027-01-01", al: "2027-01-31", personaId: io))).Order());
+    }
+
+    [Fact] // F-CHA-02
+    public async Task Si_citano_al_massimo_venti_voci_una_volta_sola()
+    {
+        await using var scena = await Prepara();
+        var ids = new List<string>();
+        for (var i = 0; i < 25; i++)
+        {
+            ids.Add(await Paga(scena, $"Voce {i}", 100, "2025-05-05"));
+        }
+
+        var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", null, [ids[0], .. ids]), Elenca());
+        Assert.Equal(ids.Take(20), fine["voci"]!.AsArray().Select(Id));
+    }
+
+    [Fact] // F-ELI-02
+    public async Task Una_voce_eliminata_mentre_si_scrive_non_si_cita_e_non_fa_da_evidenza()
+    {
+        await using var scena = await Prepara();
+        var id = await Paga(scena, "Girasolite", 1_000, "2025-05-05");
+        var conversazione = await Apri(scena.Anna);
+        scena.Ambiente.Chat.Durante = async (numero, _) =>
+        {
+            if (numero == 2)
+            {
+                await scena.Anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{id}");
+            }
+        };
+        var fine = await Rispondi(scena, conversazione, Risposta("10 €", "10,00 €", id), Elenca());
+        scena.Ambiente.Chat.Durante = null;
+        Assert.Empty(fine["voci"]!.AsArray());
+        Assert.Null((string?)fine["evidenza"]);
+        await Dialogo(scena, conversazione, "E poi?", "Boh.");
+        Assert.Empty(Precedenti(scena));
     }
 
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti
