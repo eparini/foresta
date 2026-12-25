@@ -186,10 +186,10 @@ private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri:
         is Proposta.DiEvento -> proposta.evento.decisione to (proposta.evento.stato == StatoEvento.scartato)
         is Proposta.DiPagamento -> proposta.pagamento.decisione to (proposta.pagamento.stato == StatoPagamento.scartato)
     }
-    val pagato = (proposta as? Proposta.DiPagamento)?.pagamento?.stato == StatoPagamento.pagato
+    val pagamento = (proposta as? Proposta.DiPagamento)?.pagamento
+    val pagato = pagamento?.stato == StatoPagamento.pagato
     val testo = when {
-        // Il contratto non distingue uno scarto da un abbinamento.
-        scartata && proposta is Proposta.DiPagamento -> R.string.gia_scartato_pagamento to R.string.gia_scartato_pagamento_io
+        pagamento?.abbinatoA != null -> R.string.gia_abbinato to R.string.gia_abbinato_io
         scartata -> R.string.gia_scartato to R.string.gia_scartato_io
         proposta is Proposta.DiEvento -> R.string.gia_in_calendario to R.string.gia_in_calendario_io
         pagato -> R.string.gia_segnato_pagato to R.string.gia_segnato_pagato_io

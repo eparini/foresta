@@ -85,11 +85,13 @@ class ProposteTest {
         assertEquals(StatoPagamento.pagato, voci.pagamento(bolletta.id).stato)
         assertEquals(oggi.minusDays(2), voci.pagamento(bolletta.id).pagatoIl)
         assertEquals(StatoPagamento.scartato, voci.pagamento(ricevuta.id).stato)
+        assertEquals(bolletta.id, voci.pagamento(ricevuta.id).abbinatoA)
         modello.annulla()
         banco.fino(modello)
         assertNull(modello.azione.value.avviso)
         assertEquals(StatoPagamento.da_pagare, voci.pagamento(bolletta.id).stato)
         assertNull(voci.pagamento(bolletta.id).ricevuta)
+        assertNull(voci.pagamento(ricevuta.id).abbinatoA)
         assertEquals(StatoPagamento.proposto, voci.pagamento(ricevuta.id).stato)
     }
 

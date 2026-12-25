@@ -109,7 +109,12 @@ class PagamentoModello(private val foresta: Foresta, private val operazioni: Ope
 }
 
 /** Dove porta il dettaglio di un pagamento. */
-class VersoPagamento(val modifica: () -> Unit, val ricevuta: () -> Unit, val contenuto: (String, Int?) -> Unit)
+class VersoPagamento(
+    val modifica: () -> Unit,
+    val ricevuta: () -> Unit,
+    val contenuto: (String, Int?) -> Unit,
+    val pagamento: (String) -> Unit,
+)
 
 class AzioniPagamento(
     val segnaPagato: () -> Unit,
@@ -188,6 +193,13 @@ fun PagamentoContenuto(
         val valore = importo(pagamento.importoCentesimi, pagamento.valuta)
         when {
             eliminato -> SchedaElenco { Riga(stringResource(R.string.pagamento_eliminato)) }
+            pagamento.abbinatoA != null -> SchedaElenco {
+                RigaApribile(
+                    stringResource(R.string.abbinato),
+                    dettaglio = stringResource(R.string.abbinato_spiegazione),
+                    premi = { vai.pagamento(pagamento.abbinatoA!!) },
+                )
+            }
             scartato -> SchedaElenco { Riga(stringResource(R.string.scartato), dettaglio = stringResource(R.string.scartato_spiegazione)) }
             pagamento.stato == StatoPagamento.da_pagare -> PannelloDecisione(
                 scadenzaDetta(pagamento.scadenza, pagamento.inRitardo, oggi),

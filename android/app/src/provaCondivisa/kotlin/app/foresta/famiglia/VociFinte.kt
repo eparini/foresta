@@ -124,6 +124,7 @@ class VociFinte(private val backend: BackendFinto) {
             provenienza = da?.let { Provenienza(fonte(it.id), null, dataCerta) },
             ricevuta = null,
             abbinabileA = null,
+            abbinatoA = null,
             pagatoDa = null,
             pagatoIl = null,
             creatoDa = if (da == null) io() else null,
@@ -253,7 +254,7 @@ class VociFinte(private val backend: BackendFinto) {
             ricorrenze(e, al).filter { it.plusDays(durata) >= dal }.map { giorno ->
                 VoceCalendario(
                     TipoVoce.evento, e.id, e.titolo, giorno, e.ora, e.giornoFine?.let { giorno.plusDays(durata) }, e.oraFine,
-                    e.ripetizione != null, null, null, false, e.personeIds, e.areeIds,
+                    e.ripetizione != null, null, null, null, false, e.personeIds, e.areeIds,
                 )
             }
         }
@@ -263,7 +264,7 @@ class VociFinte(private val backend: BackendFinto) {
             .map {
                 VoceCalendario(
                     TipoVoce.pagamento, it.id, it.causale ?: it.fornitore!!, it.scadenza!!, null, null, null, false,
-                    it.importoCentesimi, it.stato, it.inRitardo, it.personeIds, setOf(it.areaId),
+                    it.importoCentesimi, it.valuta, it.stato, it.inRitardo, it.personeIds, setOf(it.areaId),
                 )
             }
         return Calendario(
@@ -529,6 +530,7 @@ class VociFinte(private val backend: BackendFinto) {
         inRitardo = p.stato == StatoPagamento.da_pagare && p.scadenza?.let { it < oggi } == true,
         provenienza = p.provenienza?.let { it.copy(fonte = fonte(it.fonte.contenutoId)) },
         ricevuta = p.ricevuta?.let { fonte(it.contenutoId) },
+        abbinatoA = abbinati[p.id],
         abbinabileA = pagamenti.values.find { abbinabile(p, it) }?.id,
     )
 

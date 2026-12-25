@@ -314,8 +314,8 @@ private val GiornoCorto = DateTimeFormatter.ofPattern("EEE", Locale.ITALIAN)
 fun RigaVoce(voce: VoceCalendario, dettaglio: String, quando: String, apri: () -> Unit, inizio: @Composable () -> Unit) {
     val oggi = LocalOggi.current()
     val importo = voce.importoCentesimi
-    val valore = importo?.let { importo(it, null) } ?: voce.ora?.let(::oraDetta)
-    val letto = importo?.let { importoLetto(it, null) } ?: voce.ora?.let { stringResource(R.string.alle_ore, oraDetta(it)) }
+    val valore = importo?.let { importo(it, voce.valuta) } ?: voce.ora?.let(::oraDetta)
+    val letto = importo?.let { importoLetto(it, voce.valuta) } ?: voce.ora?.let { stringResource(R.string.alle_ore, oraDetta(it)) }
     Riga(
         voce.titolo,
         Modifier.semantics { role = Role.Button },
