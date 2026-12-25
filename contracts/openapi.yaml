@@ -2576,7 +2576,7 @@ components:
         abbinabileA:
           type: string
           nullable: true
-          description: 'Solo per una proposta che è una ricevuta o risulta saldata: il pagamento da pagare con lo stesso fornitore e importo (F-PAG-05)'
+          description: 'Solo per una proposta che è una ricevuta o risulta saldata: il pagamento con lo stesso fornitore e importo, da pagare oppure già segnato pagato a mano e senza ricevuta (F-PAG-05). Con `abbina` quest''ultimo conserva chi e quando ha pagato'
           allOf: [{ $ref: '#/components/schemas/Ulid' }]
         abbinatoA:
           type: string
