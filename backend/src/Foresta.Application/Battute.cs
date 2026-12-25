@@ -53,12 +53,12 @@ public sealed partial class DettoAVoce
     /// <summary>Come si possono scrivere i numeri fino a 999, senza spazi.</summary>
     private static readonly Dictionary<string, int> Scritti = new(Enumerable.Range(1, 999).SelectMany(Modi).Append(KeyValuePair.Create("zero", 0)), StringComparer.Ordinal);
 
-    /// <summary>
-    /// Dopo i centesimi la frase può continuare solo così. "Ottanta euro e trenta giorni" non è 80,30, e nel dubbio non
-    /// si propone.
-    /// </summary>
-    private static readonly HashSet<string> Seguiti =
-        ["e", "ed", "o", "ma", "che", "da", "di", "a", "ad", "al", "alla", "ai", "in", "con", "per", "entro", "del", "della", "dal", "dalla", "il", "la", "lo", "l", "i", "le", "gli", "non", "sono"];
+    /// <summary>Se una di queste parole viene prima, "ottantaquattro e trenta euro" è un importo solo.</summary>
+    private static readonly HashSet<string> Segni =
+    [
+        "sono", "costa", "costano", "costava", "costato", "costo", "fa", "fanno", "viene", "vengono", "paga", "pago", "paghi", "paghiamo", "pagare", "pagato", "spesa",
+        "speso", "totale", "tutto", "importo", "prezzo", "conto", "bolletta", "fattura", "rata", "saldo",
+    ];
 
     private readonly HashSet<long> importi = [];
     private readonly HashSet<(int Giorno, int Mese)> giorni = [];
@@ -69,9 +69,9 @@ public sealed partial class DettoAVoce
         var parole = testo.Split('\n').SelectMany(r => Parole().Matches(Riscontri.Normalizza(r)).Select(p => p.Value == "€" ? "euro" : p.Value).Append(".")).ToArray();
         for (var i = 0; i < parole.Length; i++)
         {
-            if (parole[i] is "euro" or "centesimi" or "centesimo" && Importo(parole, i) is { } centesimi)
+            if (parole[i] is "euro" or "centesimi" or "centesimo")
             {
-                importi.Add(centesimi);
+                importi.UnionWith(Vicini(parole, i));
             }
 
             if (Array.IndexOf(TestoCercabile.Mesi, parole[i]) is >= 0 and var mese && Giorno(parole, i) is { } giorno)
@@ -85,6 +85,9 @@ public sealed partial class DettoAVoce
     public IReadOnlyCollection<long> Importi => importi;
 
     public bool Importo(long centesimi) => importi.Contains(centesimi);
+
+    /// <summary>Giorni con il mese, in lettere o in cifre.</summary>
+    public IReadOnlyCollection<(int Giorno, int Mese)> Giorni => giorni;
 
     /// <summary>Giorno e mese: l'anno di solito non si dice.</summary>
     public bool Giorno(DateOnly data) => giorni.Contains((data.Day, data.Month));
@@ -114,42 +117,86 @@ public sealed partial class DettoAVoce
         return modi.Select(m => KeyValuePair.Create(m, n));
     }
 
-    /// <summary>I centesimi dell'importo detto intorno a `parole[qui]`, nullo se non è un importo o non si capisce.</summary>
-    private static long? Importo(string[] parole, int qui)
+    /// <summary>
+    /// In centesimi, gli importi detti prima e dopo "euro" o "centesimi" in `parole[qui]`. Nel dubbio vale solo il numero
+    /// più vicino, o nessuno.
+    /// </summary>
+    private static IEnumerable<long> Vicini(string[] parole, int qui)
     {
-        var prima = Prima(parole, qui);
+        var (altro, vicino, intervallo) = Detti(parole, qui);
         if (parole[qui] != "euro")
         {
             // "Cinquanta centesimi": se prima c'è "euro" sono di quell'importo.
-            var suoi = parole[..prima.Start.Value] is [.., "euro"] or [.., "euro", "e"];
-            return !suoi && Intero(parole[prima]) is >= 1 and <= 99 and var pochi ? pochi : null;
+            var suoi = parole[..Prima(parole, qui).Start.Value] is [.., "euro"] or [.., "euro", "e"];
+            return !suoi && vicino is (>= 1 and <= 99 and var pochi, null) ? [pochi] : [];
         }
 
-        if (Decimale(parole[prima]) is not var (euro, centesimi))
+        if (vicino is not var (euro, centesimi))
         {
-            return null;
+            return [];
         }
 
-        var da = qui + 1 < parole.Length && parole[qui + 1] == "e" ? qui + 2 : qui + 1;
+        IEnumerable<long> primo = altro is var (x, y) ? [(x * 100) + (y ?? 0)] : [];
+        var importo = (euro * 100) + (centesimi ?? 0);
+        var congiunto = parole[qui + 1] == "e";
+        var da = congiunto ? qui + 2 : qui + 1;
         var fine = da;
-        while (fine < parole.Length && Numerale().IsMatch(parole[fine]))
+        while (Numerale().IsMatch(parole[fine]))
         {
             fine++;
         }
 
-        var dopo = parole.ElementAtOrDefault(fine) ?? ".";
-        if (fine == da)
+        if (centesimi is null && congiunto && fine == da && parole[fine] is "mezzo" or "mezza")
         {
-            return dopo is "mezzo" or "mezza" && da == qui + 2 ? centesimi is null ? (euro * 100) + 50 : null : (euro * 100) + (centesimi ?? 0);
+            return [.. primo, importo + 50];
         }
 
-        // Ciò che segue è un altro numero, come in "ottanta euro, trenta giorni", o sono i centesimi.
-        if (!(dopo is "centesimi" or "centesimo" || !char.IsLetterOrDigit(dopo[0]) || (Seguiti.Contains(dopo) && parole.ElementAtOrDefault(fine + 1) != "cento")))
+        if (centesimi is not null || Intero(parole[da..fine]) is not (>= 1 and <= 99 and var detti))
         {
-            return (euro * 100) + (centesimi ?? 0);
+            return [.. primo, importo];
         }
 
-        return centesimi is null && Intero(parole[da..fine]) is >= 1 and <= 99 and var detti ? (euro * 100) + detti : null;
+        // Ciò che segue può essere un altro numero, come in "ottanta euro e trenta giorni" o "cento euro sei in ritardo".
+        return parole[fine] is "centesimi" or "centesimo" ? [.. primo, importo + detti]
+            : parole[fine][0] is not ('.' or ',' or ';' or ':' or '!' or '?') ? [.. primo, importo]
+            : intervallo && altro is null ? [importo, detti * 100]
+            : [.. primo, importo + detti];
+    }
+
+    /// <summary>
+    /// I numeri che finiscono in `parole[qui]`: quello più vicino e, in un intervallo come "tra venti e trenta" o "da
+    /// venti a trenta", anche l'altro.
+    /// </summary>
+    private static ((long Euro, int? Centesimi)? Altro, (long Euro, int? Centesimi)? Vicino, bool Intervallo) Detti(string[] parole, int qui)
+    {
+        var prima = Prima(parole, qui);
+        var inizio = prima.Start.Value;
+        var numero = parole[prima];
+        var precede = parole.ElementAtOrDefault(inizio - 1);
+        if (numero.Length == 0 || (precede == "per" && numero[0] == "cento"))
+        {
+            // Una percentuale.
+            return default;
+        }
+
+        var intero = Valore(numero);
+        if (precede == "a" && Prima(parole, inizio - 1) is var primo && parole.ElementAtOrDefault(primo.Start.Value - 1) == "da")
+        {
+            return (Valore(parole[primo]), intero, false);
+        }
+
+        // Dove si può dividere in due numeri.
+        var divisioni = Enumerable.Range(0, numero.Length).Where(i => numero[i] == "e")
+            .Select(i => (Primo: Valore(numero[..i]), Secondo: Valore(numero[(i + 1)..]))).Where(d => d.Secondo is not null).ToList();
+        if (precede is "tra" or "fra" || (precede == "da" && intero is null))
+        {
+            return !numero.Contains("e") ? (null, intero, true) : divisioni.Where(d => d.Primo is not null).ToList() is [var due] ? (due.Primo, due.Secondo, true) : default;
+        }
+
+        return intero is not null ? (null, intero, false)
+            : divisioni.Count == 0 ? default
+            : precede is not null && Segni.Contains(precede) && divisioni[^1] is ((var euro, null), (>= 10 and <= 99 and var centesimi, null)) ? (null, (euro, (int)centesimi), false)
+            : (null, divisioni[0].Secondo, false);
     }
 
     private static int? Giorno(string[] parole, int mese)
@@ -183,24 +230,19 @@ public sealed partial class DettoAVoce
         return char.IsDigit(precede[0]) || precede.StartsWith("milion", StringComparison.Ordinal) || precede.StartsWith("miliard", StringComparison.Ordinal) ? fine..fine : inizio..fine;
     }
 
-    /// <summary>"Ottantaquattro", "ottantaquattro virgola trenta" o "ottantaquattro e trenta".</summary>
-    private static (long Euro, int? Centesimi)? Decimale(string[] parole)
+    /// <summary>"Ottantaquattro" o "ottantaquattro virgola trenta".</summary>
+    private static (long Euro, int? Centesimi)? Valore(string[] parole)
     {
-        if (Array.IndexOf(parole, "virgola") is >= 0 and var virgola)
+        if (Array.IndexOf(parole, "virgola") is not (>= 0 and var virgola))
         {
-            // Dopo la virgola "cinque" sono 50 centesimi, "zero cinque" 5.
-            var decimali = parole[(virgola + 1)..];
-            int? centesimi = decimali is ["zero", var unita] ? Intero([unita]) is <= 9 and var una ? una : null
-                : Intero(decimali) is <= 99 and var valore ? (valore < 10 ? valore * 10 : valore) : null;
-            return Intero(parole[..virgola]) is { } euro && centesimi is not null ? (euro, centesimi) : null;
+            return Intero(parole) is { } intero ? (intero, null) : null;
         }
 
-        if (Intero(parole) is { } intero)
-        {
-            return (intero, null);
-        }
-
-        return Array.LastIndexOf(parole, "e") is > 0 and var e && Intero(parole[..e]) is { } prima && Intero(parole[(e + 1)..]) is >= 10 and <= 99 and var dopo ? (prima, dopo) : null;
+        // Dopo la virgola "cinque" sono 50 centesimi, "zero cinque" 5.
+        var decimali = parole[(virgola + 1)..];
+        int? centesimi = decimali is ["zero", var unita] ? Intero([unita]) is <= 9 and var una ? una : null
+            : Intero(decimali) is <= 99 and var valore ? (valore < 10 ? valore * 10 : valore) : null;
+        return Intero(parole[..virgola]) is { } euro && centesimi is not null ? (euro, centesimi) : null;
     }
 
     /// <summary>Il numero scritto da tutte quelle parole. Una "e" ci può stare solo dopo le centinaia e le migliaia: "cento e venti".</summary>

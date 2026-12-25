@@ -299,9 +299,14 @@ public sealed class Valutazione
     private void ChiediData(string campo, string domanda, string nessuna, DateOnly? proposta, Riscontro? citato)
     {
         var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
+
+        // In un audio, se si dicono date per esteso e il modello ne dà un'altra, valgono quelle dette.
+        List<DateOnly> dette = detto is null || proposta is not { } data || nelTesto.Contains(data) || Detta(data) ? []
+            : [.. testo.Date.Where(d => d.Intera).Select(d => d.Valore), .. detto.Giorni.SelectMany(g => testo.Ricorrenze(g.Mese, g.Giorno))];
+        proposta = dette.Count > 0 ? null : proposta;
         var proposte = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
             .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || (d == proposta && Plausibile(d)))
-            .Concat(citato?.Date.Select(d => d.Valore) ?? []).Distinct().Take(MassimoOpzioni - 1).ToList();
+            .Concat(citato?.Date.Select(d => d.Valore) ?? []).Concat(dette).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
             domanda,

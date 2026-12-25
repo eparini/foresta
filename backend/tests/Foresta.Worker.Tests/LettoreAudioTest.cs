@@ -67,7 +67,8 @@ public class LettoreAudioTest
 
             // Le altre due intestazioni non sono suono.
             Audio.Pagina(file, 0, [[3, .. new byte[30]], [5, .. new byte[30]]]);
-            Audio.Pagina(file, posizione, [.. Enumerable.Repeat(new byte[20], 100)]);
+            var caso = new Random(7);
+            Audio.Pagina(file, posizione, [.. Enumerable.Range(0, 100).Select(_ => (byte[])[(byte)(caso.Next(256) & 0xFE), .. new byte[19]])]);
             return file.ToArray();
         }
     }
@@ -93,6 +94,33 @@ public class LettoreAudioTest
         Illeggibile("audio/ogg", Ogg([InizioSpeex(uint.MaxValue)], suono));
         Illeggibile("audio/ogg", Ogg([InizioSpeex(modo: 3)], suono));
         Illeggibile("audio/ogg", Ogg([InizioSpeex(blocchi: 0)], suono));
+    }
+
+    [Theory] // SPEC 11: il primo byte di un pacchetto non deve cambiare quanti se ne contano
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(null)]
+    public void Di_uno_speex_e_di_un_opus_ogni_pacchetto_conta_qualunque_sia_il_primo_byte(int? ultimoBit)
+    {
+        var caso = new Random(7);
+        var speex = Enumerable.Range(0, 100).Select(_ => Pacchetto()).ToArray();
+        Assert.Equal(100 * 100 * 0.04, Secondi("audio/ogg", Ogg([[InizioSpeex()], [new byte[20]], .. Enumerable.Repeat(speex, 100)])), 0.1);
+
+        // In Opus l'ultimo bit dice quanti blocchi ci sono: uno da 20 millisecondi, o due.
+        var opus = Enumerable.Range(0, 100).Select(_ => Pacchetto()).Select(p => (byte[])[(byte)(0x18 | (p[0] & 1)), .. p[1..]]).ToArray();
+        Assert.Equal(100 * opus.Sum(p => (p[0] & 1) == 0 ? 0.06 : 0.12), Secondi("audio/ogg", Ogg([[[.. "OpusHead"u8, 1, 1]], [[.. "OpusTags"u8, 1]], .. Enumerable.Repeat(opus, 100)])), 0.001);
+
+        // Che cominci come un'intestazione non basta: quelle vere sono solo le prime due.
+        byte[][] finti = [.. Enumerable.Repeat<byte[]>([.. "OpusTags"u8, 1], 100)];
+        Assert.Equal(12, Secondi("audio/ogg", Ogg([[.. "OpusHead"u8, 1, 1]], [[.. "OpusTags"u8, 1]], finti)));
+
+        byte[] Pacchetto()
+        {
+            var pacchetto = new byte[20];
+            caso.NextBytes(pacchetto);
+            pacchetto[0] = (byte)(ultimoBit is { } bit ? (pacchetto[0] & 0xFE) | bit : pacchetto[0]);
+            return pacchetto;
+        }
     }
 
     [Fact] // SPEC 11: un flusso resta del codec con cui comincia
@@ -388,7 +416,29 @@ public class LettoreAudioTest
     [InlineData("un euro e cinquanta", "150")]
     [InlineData("ottanta euro e trenta", "8030")]
     [InlineData("Ottanta euro e trenta centesimi.", "8030")]
-    [InlineData("ottanta euro e trenta da pagare", "8030")]
+    [InlineData("ottanta euro e trenta da pagare", "8000")]
+    [InlineData("ottanta euro e trenta centesimi da pagare", "8030")]
+    [InlineData("ottanta euro trenta", "8030")]
+    [InlineData("ottanta euro trenta centesimi da pagare", "8030")]
+    [InlineData("cinquanta euro e venti di mancia", "5000")]
+    [InlineData("sono cento euro sei in ritardo", "10000")]
+    [InlineData("costa tra venti e trenta euro", "2000 3000")]
+    [InlineData("fra cento e venti euro", "2000 10000")]
+    [InlineData("tra cento e venti e duecento euro", "12000 20000")]
+    [InlineData("tra dieci e cento e venti euro", "1000 12000")]
+    [InlineData("tra venti virgola cinque e trenta euro", "2050 3000")]
+    [InlineData("tra venti euro e trenta", "2000 3000")]
+    [InlineData("tra venti euro e trenta euro", "2000 3000")]
+    [InlineData("tra due e tre e quattro euro", "")]
+    [InlineData("da venti a trenta euro", "2000 3000")]
+    [InlineData("da ottantaquattro e trenta euro", "3000 8400")]
+    [InlineData("una bolletta da cento e venti euro", "12000")]
+    [InlineData("una bolletta da ottanta euro e trenta", "8030")]
+    [InlineData("ne prendo due e dieci euro di resto", "1000")]
+    [InlineData("ne prendo due e cento e venti euro di resto", "12000")]
+    [InlineData("il venti per cento euro trenta", "")]
+    [InlineData("il venti per cento venti euro", "")]
+    [InlineData("due e cinquanta centesimi", "50")]
     [InlineData("ottanta euro e trenta giorni di tempo", "8000")]
     [InlineData("ottanta euro e trenta per cento di sconto", "8000")]
     [InlineData("Sono ottanta euro. Ci vediamo tra trenta giorni", "8000")]
@@ -398,8 +448,9 @@ public class LettoreAudioTest
     [InlineData("ottantaquattro virgola trenta euro", "8430")]
     [InlineData("ottantaquattro virgola zero cinque euro", "8405")]
     [InlineData("ottantaquattro virgola cinque euro", "8450")]
-    [InlineData("ottantaquattro e trenta euro", "8430")]
-    [InlineData("cento e ottantaquattro e trenta euro", "18430")]
+    [InlineData("ottantaquattro e trenta euro", "3000")]
+    [InlineData("sono ottantaquattro e trenta euro", "8430")]
+    [InlineData("in totale cento e ottantaquattro e trenta euro", "18430")]
     [InlineData("due euro e mezzo", "250")]
     [InlineData("cinquanta centesimi", "50")]
     [InlineData("ventitré €", "2300")]
@@ -407,8 +458,8 @@ public class LettoreAudioTest
     [InlineData("un milione e duecento euro", "")]
     [InlineData("3 cento euro", "")]
     [InlineData("due tre euro", "")]
-    [InlineData("ottanta e cinque euro", "")]
-    [InlineData("ottanta euro e duecento", "")]
+    [InlineData("ottanta e cinque euro", "500")]
+    [InlineData("ottanta euro e duecento", "8000")]
     [InlineData("ottanta virgola duecento euro", "")]
     [InlineData("mila euro", "")]
     [InlineData("euro ottanta", "")]
