@@ -206,6 +206,7 @@ public class ValutazioneTest
     [InlineData("Costa 80 euro e 30.", 8000, "")]
     [InlineData("Costa 80 euro e 30 centesimi in tutto.", 8030, "8030")]
     [InlineData("Costa 80 euro e 30. Ieri costava 80 euro.", 8000, "8000")]
+    [InlineData("Costa 80 euro e 30. Ieri costava 80 euro.", 8030, "8030 8000")]
     [InlineData("Costa 42 euro e 50 al supermercato", 4250, "4250 4200")]
     [InlineData("Costa 42 euro e 50 al supermercato", 4200, "4200")]
     [InlineData("Costa quarantadue euro e cinquanta al supermercato", 4250, "4250")]
