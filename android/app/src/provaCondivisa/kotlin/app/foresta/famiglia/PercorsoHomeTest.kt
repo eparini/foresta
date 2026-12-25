@@ -110,11 +110,11 @@ class PercorsoHomeTest {
         aspetta("Sara ha aggiunto 2 contenuti")
         aspetta("Chiedi a Foresta")
         fotografa("H-Home")
-        tocca("Aggiungi al calendario")
+        tocca("Conferma")
         aspetta("aggiunto al calendario")
         assertEquals(StatoEvento.confermato, backend.voci.tuttiEventi.first().stato)
         tocca("Annulla")
-        aspetta("Aggiungi al calendario")
+        aspetta("Conferma")
         assertEquals(StatoEvento.proposto, backend.voci.tuttiEventi.first().stato)
     }
 
