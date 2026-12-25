@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -82,6 +83,8 @@ class SchermateProposteTest(private val scala: Float) {
         c("Recita, lunedì 28 dicembre alle 16.30")
         c("Controlla la data: ho letto solo «la recita è lunedì alle 16 e mezza»")
         c("Poi ce n’è un’altra da confermare")
+        fun dove(testo: String) = compose.onNode(hasText(testo) and hasClickAction()).getUnclippedBoundsInRoot()
+        assertEquals("con il testo grande il pulsante principale ha una riga sua", scala == 2f, dove("Scarta").top >= dove("Aggiungi al calendario").bottom)
         listOf("Aggiungi al calendario", "Scarta", "Modifica", "Vedi da dove arriva").forEach(::premi)
         assertEquals(listOf("CALENDARIO ${recita.id}", "SCARTA ${recita.id}", "modifica", "fonte ${nota.id}"), scelte)
         compose.fotografa("proposta-evento-$scala")
