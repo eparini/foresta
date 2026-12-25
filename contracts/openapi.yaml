@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Foresta API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Contratto della fase 1 (Archivio). Approvato il 23 dicembre 2026.
 
@@ -13,6 +13,9 @@ info:
 
     Dalla versione 1.2.0 copre anche la fase 3 (Tempo e denaro): calendario, proposte, pagamenti,
     riepiloghi, briefing e notifiche. Giorni e ore di eventi e scadenze sono locali, a Roma.
+
+    Dalla versione 1.3.0 copre anche la fase 4 (Voce e liste): trascrizione degli audio, liste
+    condivise e azioni dalla chat.
 
     **Convenzioni**
 
@@ -44,6 +47,7 @@ tags:
   - name: Calendario
   - name: Pagamenti
   - name: Notifiche
+  - name: Liste
   - name: Servizio
 
 paths:
@@ -697,7 +701,9 @@ paths:
       summary: Nuova elaborazione dopo un errore (F-CAT-06)
       description: |
         Ammessa nello stato `errore`, oppure se l'elaborazione è ancora `in_coda`: in quel caso
-        rimanda solo il messaggio. Altrimenti `409 stato_non_compatibile`.
+        rimanda solo il messaggio. Ammessa anche per un audio `pronto` archiviato prima che ci fosse
+        la trascrizione (`trascrivibile` vero): lo chiede la persona, perché trascrivere costa.
+        Altrimenti `409 stato_non_compatibile`.
       responses:
         '202':
           description: Rimesso in coda
@@ -708,6 +714,25 @@ paths:
         '404': { $ref: '#/components/responses/NonTrovato' }
         '409': { $ref: '#/components/responses/Conflitto' }
         '429': { $ref: '#/components/responses/TroppeRichieste' }
+
+  /contenuti/{contenutoId}/trascrizione:
+    parameters:
+      - $ref: '#/components/parameters/ContenutoId'
+    get:
+      tags: [Contenuti]
+      operationId: leggiTrascrizione
+      summary: Testo di un audio, con i tempi (F-ACQ-06, F-SEZ-04)
+      description: |
+        `404` se il contenuto non è un audio o non è ancora stato trascritto. Un audio senza parole
+        riconosciute risponde con `battute` vuoto.
+      responses:
+        '200':
+          description: Trascrizione
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Trascrizione' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
 
   /contenuti/{contenutoId}/ripristina:
     parameters:
@@ -831,6 +856,7 @@ paths:
         | `strumento` | `strumento` | Che cosa sta cercando. Solo il nome, mai i parametri |
         | `testo` | `testo` | Un pezzo di risposta, da accodare |
         | `fonte` | `fonte` | Un contenuto usato, già verificato dal server |
+        | `azione` | `azione` | Un'azione eseguita o da confermare (F-CHA-05) |
         | `fine` | `messaggio` | Risposta completa: sostituisce ciò che è arrivato a pezzi |
         | `errore` | `codice` | La risposta non è riuscita. È sempre l'ultimo evento |
 
@@ -838,7 +864,7 @@ paths:
 
         **Connessione persa.** Il server finisce e salva la risposta anche se l'app se ne va: si
         rilegge la conversazione. Ripetere la richiesta con la stessa `Idempotency-Key` non paga
-        un'altra risposta: se è pronta arrivano subito `inizio`, `fonte` e `fine`; se era finita
+        un'altra risposta: se è pronta arrivano subito `inizio`, `fonte`, `azione` e `fine`, e nessuna azione si ripete; se era finita
         male, `inizio` ed `errore` con lo stesso codice; se è in corso risponde
         `409 risposta_in_corso`. Per un nuovo tentativo dopo un errore serve una chiave nuova.
 
@@ -868,6 +894,173 @@ paths:
         '409': { $ref: '#/components/responses/Conflitto' }
         '429': { $ref: '#/components/responses/TroppeRichieste' }
         '503': { $ref: '#/components/responses/NonDisponibile' }
+
+  /azioni/{azioneId}/conferma:
+    parameters:
+      - $ref: '#/components/parameters/AzioneId'
+    post:
+      tags: [Chat]
+      operationId: confermaAzione
+      summary: Esegue un'azione da confermare, o ripete una annullata (F-CHA-05, F-CHA-06)
+      description: |
+        Vale solo per chi ha la conversazione: per chiunque altro `404`, anche nello stesso nucleo.
+        Ripeterla su un'azione già `eseguita` non cambia nulla. I dati sono quelli mostrati nella scheda.
+        `409 azione_superata` se ciò che doveva cambiare è cambiato o non c'è più.
+      responses:
+        '200':
+          description: Azione eseguita
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Azione' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /azioni/{azioneId}/annulla:
+    parameters:
+      - $ref: '#/components/parameters/AzioneId'
+    post:
+      tags: [Chat]
+      operationId: annullaAzione
+      summary: Annulla un'azione eseguita, o rinuncia a una da confermare (F-CHA-05)
+      description: |
+        Riporta tutto a prima dell'azione. Ripeterla su un'azione già `annullata` non cambia nulla.
+        `409 azione_superata` se nel frattempo qualcuno ha modificato ciò che l'azione aveva creato
+        o cambiato: una modifica umana non si perde. Nelle liste si annullano solo le voci che nessuno
+        ha più toccato, senza errore.
+      responses:
+        '200':
+          description: Azione annullata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Azione' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /liste:
+    get:
+      tags: [Liste]
+      operationId: elencaListe
+      summary: Tutte le liste con le loro voci (F-LIS-01, F-LIS-05)
+      description: |
+        In ordine di creazione, senza le eliminate. Un nucleo nato prima della fase 4 trova qui le
+        liste iniziali. Con `If-None-Match` risponde `304` se nulla è cambiato.
+      parameters:
+        - $ref: '#/components/parameters/SeDiverso'
+      responses:
+        '200':
+          description: Liste
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ElencoListe' }
+        '304': { description: Nulla è cambiato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /liste/{listaId}:
+    parameters:
+      - $ref: '#/components/parameters/ListaId'
+    get:
+      tags: [Liste]
+      operationId: leggiLista
+      summary: Una lista con le sue voci (F-LIS-02, F-LIS-04)
+      description: |
+        Con la lista aperta l'app la chiede ogni 4 secondi con `If-None-Match`: `304` se non è cambiata.
+      parameters:
+        - $ref: '#/components/parameters/SeDiverso'
+      responses:
+        '200':
+          description: Lista
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lista' }
+        '304': { description: Nulla è cambiato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    put:
+      tags: [Liste]
+      operationId: salvaLista
+      summary: Crea una lista o le cambia nome (F-LIS-01)
+      description: |
+        L'identificativo lo crea l'app, così funziona anche senza rete e ripetere la richiesta non
+        crea doppioni: per questo non servono `Idempotency-Key` e `If-Match`. Due liste possono avere
+        lo stesso nome. `409 limite_raggiunto` oltre 30 liste [A]; `409 stato_non_compatibile` se è eliminata.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NomeLista' }
+      responses:
+        '200':
+          description: Lista
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lista' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+    delete:
+      tags: [Liste]
+      operationId: eliminaLista
+      summary: Elimina una lista con le sue voci (F-ELI-01)
+      description: Si annulla per 30 giorni, poi è definitiva. Ripeterla non cambia nulla.
+      responses:
+        '204': { description: Eliminata }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /liste/{listaId}/ripristina:
+    parameters:
+      - $ref: '#/components/parameters/ListaId'
+    post:
+      tags: [Liste]
+      operationId: ripristinaLista
+      summary: Annulla l'eliminazione di una lista (F-ELI-01)
+      responses:
+        '200':
+          description: Lista
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lista' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /liste/{listaId}/modifiche:
+    parameters:
+      - $ref: '#/components/parameters/ListaId'
+    post:
+      tags: [Liste]
+      operationId: modificaVoci
+      summary: Aggiunge, spunta, modifica o elimina voci (F-LIS-02, F-LIS-05)
+      description: |
+        Tutte le modifiche insieme o nessuna, nell'ordine inviato. L'app manda qui anche quelle fatte
+        senza rete. Ogni modifica dice solo i campi che cambia: gli altri restano come sono, così due
+        persone possono spuntare e correggere la stessa voce. Sullo stesso campo vale l'ultima arrivata [A].
+
+        Ripetere la richiesta non crea doppioni: non servono `Idempotency-Key` e `If-Match`.
+        Una modifica a una voce eliminata si ignora, salvo `eliminata: false`, che la ripristina con i
+        suoi dati. Si ignora anche se la voce non esiste e manca `testo`. La risposta è la lista com'è
+        dopo: è quella da mostrare. `409 limite_raggiunto` oltre 300 voci presenti [A].
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificheVoci' }
+      responses:
+        '200':
+          description: Lista aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lista' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
 
   /calendario:
     get:
@@ -1582,6 +1775,23 @@ components:
       description: Creato dall'app alla prima apertura
       schema: { $ref: '#/components/schemas/Ulid' }
 
+    AzioneId:
+      name: azioneId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    ListaId:
+      name: listaId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ListaIdValore' }
+    SeDiverso:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Valore dell'intestazione `ETag` dell'ultima risposta
+      schema: { type: string }
+
   responses:
     RichiestaNonValida:
       description: Dati non validi
@@ -1715,6 +1925,8 @@ components:
         - tetto_ai_raggiunto
         - chat_non_disponibile
         - gia_deciso
+        - azione_superata
+        - limite_raggiunto
         - errore_interno
 
     AccessoGoogle:
@@ -2079,12 +2291,14 @@ components:
         nome: { type: string }
     FileContenuto:
       type: object
-      required: [nomeOriginale, mime, byte, pagine, testoRicercabile]
+      required: [nomeOriginale, mime, byte, pagine, durataSecondi, trascrivibile, testoRicercabile]
       properties:
         nomeOriginale: { type: string }
         mime: { type: string }
         byte: { type: integer, format: int64 }
         pagine: { type: integer, nullable: true }
+        durataSecondi: { type: integer, nullable: true, description: 'Solo per un audio, quando è nota' }
+        trascrivibile: { type: boolean, description: 'Vero per un audio pronto e mai trascritto: l''app offre "Trascrivi"' }
         testoRicercabile:
           type: boolean
           description: Falso se il formato è solo archiviato. L'app lo dice chiaramente (F-ACQ-02)
@@ -2125,7 +2339,7 @@ components:
       enum: [in_coda, lettura_testo, catalogazione]
     ErroreElaborazione:
       type: string
-      enum: [file_illeggibile, file_protetto, file_non_corrispondente, servizio_non_disponibile, sconosciuto]
+      enum: [file_illeggibile, file_protetto, file_non_corrispondente, audio_troppo_lungo, servizio_non_disponibile, sconosciuto]
     DomandaVerifica:
       type: object
       description: Una domanda alla volta, precisa (F-CAT-03)
@@ -2670,13 +2884,18 @@ components:
           maxItems: 20
           description: Eventi e pagamenti usati, trovati dagli strumenti. Assente nelle domande
           items: { $ref: '#/components/schemas/VoceCitata' }
+        azioni:
+          type: array
+          maxItems: 10
+          description: Azioni nate da questa risposta, con lo stato attuale. Assente nelle domande
+          items: { $ref: '#/components/schemas/Azione' }
         codiceErrore:
           description: Solo se `stato` è `errore`
           allOf: [{ $ref: '#/components/schemas/CodiceErrore' }]
         creatoIl: { type: string, format: date-time }
     Fonte:
       type: object
-      required: [contenutoId, titolo, estensione, pagina, disponibile]
+      required: [contenutoId, titolo, estensione, pagina, secondo, disponibile]
       properties:
         contenutoId: { $ref: '#/components/schemas/Ulid' }
         titolo:
@@ -2696,12 +2915,17 @@ components:
           minimum: 1
           nullable: true
           description: Da aprire direttamente, se è nota
+        secondo:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 'Solo per un audio: da dove ascoltarlo'
         disponibile:
           type: boolean
           description: Falso se il contenuto è nel cestino o cancellato
     StrumentoChat:
       type: string
-      enum: [cerca_contenuti, leggi_contenuto, cerca_eventi, cerca_pagamenti, somma_pagamenti]
+      enum: [cerca_contenuti, leggi_contenuto, cerca_eventi, cerca_pagamenti, somma_pagamenti, leggi_liste, crea_evento, crea_pagamento, crea_nota, modifica_lista, correggi_contenuto]
     EventoChat:
       type: object
       description: Un evento dello streaming. Sono presenti solo i campi del suo tipo
@@ -2711,5 +2935,147 @@ components:
         strumento: { $ref: '#/components/schemas/StrumentoChat' }
         testo: { type: string }
         fonte: { $ref: '#/components/schemas/Fonte' }
+        azione: { $ref: '#/components/schemas/Azione' }
         messaggio: { $ref: '#/components/schemas/Messaggio' }
         codice: { $ref: '#/components/schemas/CodiceErrore' }
+    TipoAzione:
+      type: string
+      enum: [crea_evento, crea_pagamento, crea_nota, modifica_lista, correggi_contenuto]
+    StatoAzione:
+      type: string
+      enum: [da_confermare, eseguita, annullata]
+    Azione:
+      type: object
+      description: |
+        Scheda di un'azione della chat. È presente un solo campo tra `evento`, `pagamento`, `nota`,
+        `lista` e `correzione`, secondo `tipo`. I dati li ha convalidati il server: la scheda mostra
+        questi, mai ciò che dice il testo della risposta
+      required: [id, tipo, stato, risultatoId]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        tipo: { $ref: '#/components/schemas/TipoAzione' }
+        stato: { $ref: '#/components/schemas/StatoAzione' }
+        risultatoId:
+          type: string
+          nullable: true
+          description: Evento, pagamento, contenuto o lista da aprire. Nullo se non c'è o non c'è più
+        evento: { $ref: '#/components/schemas/NuovoEvento' }
+        pagamento: { $ref: '#/components/schemas/NuovoPagamento' }
+        nota: { $ref: '#/components/schemas/NuovaNota' }
+        lista: { $ref: '#/components/schemas/AzioneLista' }
+        correzione: { $ref: '#/components/schemas/AzioneCorrezione' }
+    AzioneLista:
+      type: object
+      required: [nome, nuova, aggiunte, spuntate]
+      properties:
+        nome: { type: string }
+        nuova: { type: boolean, description: 'La lista nasce con questa azione' }
+        aggiunte:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/VoceDaAggiungere' }
+        spuntate:
+          type: array
+          maxItems: 50
+          description: Testo delle voci da spuntare
+          items: { type: string }
+    VoceDaAggiungere:
+      type: object
+      required: [testo, quantita]
+      properties:
+        testo: { type: string }
+        quantita: { type: string, nullable: true }
+    AzioneCorrezione:
+      type: object
+      required: [contenutoId, titolo, campi]
+      properties:
+        contenutoId: { $ref: '#/components/schemas/Ulid' }
+        titolo: { type: string, nullable: true, description: 'Titolo attuale del contenuto. Nullo se non è più disponibile' }
+        campi:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { $ref: '#/components/schemas/CampoCorretto' }
+    CampoCorretto:
+      type: object
+      required: [campo, prima, dopo]
+      properties:
+        campo: { type: string, description: 'Nome del campo di `ModificaContenuto`' }
+        prima: { type: string, nullable: true, description: 'Testo da mostrare: nomi al posto degli identificativi, date `YYYY-MM-DD`, importi in centesimi' }
+        dopo: { type: string, nullable: true }
+    ListaIdValore:
+      type: string
+      description: ULID creato dall'app, oppure `lista-…` per le liste iniziali
+      pattern: '^(lista-[a-z]+|[0-9A-HJKMNP-TV-Z]{26})$'
+      example: lista-spesa
+    NomeLista:
+      type: object
+      required: [nome]
+      properties:
+        nome: { type: string, minLength: 1, maxLength: 60 }
+    ElencoListe:
+      type: object
+      required: [liste]
+      properties:
+        liste:
+          type: array
+          items: { $ref: '#/components/schemas/Lista' }
+    Lista:
+      type: object
+      required: [id, nome, voci, aggiornataIl, etag]
+      properties:
+        id: { $ref: '#/components/schemas/ListaIdValore' }
+        nome: { type: string }
+        voci:
+          type: array
+          description: Prima quelle da prendere, in ordine di aggiunta, poi le spuntate, dall'ultima
+          items: { $ref: '#/components/schemas/VoceLista' }
+        aggiornataIl: { type: string, format: date-time }
+        etag: { type: string, description: 'Uguale all''intestazione `ETag` di `GET /liste/{listaId}`' }
+    VoceLista:
+      type: object
+      required: [id, testo, quantita, spuntata, creataDa, spuntataDa]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        testo: { type: string }
+        quantita: { type: string, nullable: true, description: 'Testo libero, per esempio "2 litri"' }
+        spuntata: { type: boolean }
+        creataDa: { $ref: '#/components/schemas/Autore' }
+        spuntataDa:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+    ModificheVoci:
+      type: object
+      required: [modifiche]
+      properties:
+        modifiche:
+          type: array
+          minItems: 1
+          maxItems: 300
+          items: { $ref: '#/components/schemas/ModificaVoce' }
+    ModificaVoce:
+      type: object
+      required: [voceId]
+      properties:
+        voceId:
+          description: Creato dall'app. Se non esiste, la voce nasce
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        testo: { type: string, minLength: 1, maxLength: 200 }
+        quantita: { type: string, maxLength: 40, description: 'Vuota per toglierla' }
+        spuntata: { type: boolean }
+        eliminata: { type: boolean, description: 'Falso ripristina una voce eliminata negli ultimi 30 giorni' }
+    Trascrizione:
+      type: object
+      required: [durataSecondi, battute]
+      properties:
+        durataSecondi: { type: integer }
+        battute:
+          type: array
+          items: { $ref: '#/components/schemas/Battuta' }
+    Battuta:
+      type: object
+      required: [inizioSecondi, testo]
+      properties:
+        inizioSecondi: { type: integer, minimum: 0 }
+        testo: { type: string }

@@ -162,6 +162,8 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-LIS-04** Con la lista aperta, le modifiche degli altri compaiono entro 5 secondi.
 - **F-LIS-05** Le liste funzionano offline e si riallineano al ritorno della rete.
 - **F-LIS-06** Le modifiche alle liste non generano notifiche push [A].
+- **F-LIS-07** Si uniscono i campi, non le voci intere: uno spunta e un altro corregge senza perdere nulla. Sullo stesso campo vale l'ultima modifica arrivata; una voce eliminata resta eliminata finché qualcuno non preme "Annulla" [A].
+- **F-LIS-08** Al massimo 30 liste e 300 voci per lista [A].
 
 ### 4.9 Sezioni e archivio
 
@@ -492,6 +494,14 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 - Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
 - Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
 
+### 7.7 Lista
+
+Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare. In caso di conflitto di ETag il server rilegge e riapplica le modifiche.
+
+### 7.8 Azione della chat
+
+Sta nel contenitore `conversazioni`, accanto alla risposta, e si elimina con la conversazione; ciò che ha creato resta. Conserva i dati convalidati, lo stato, l'identificativo di ciò che ha creato, scelto prima di scrivere perché ripetere non crei doppioni, e i valori precedenti per annullare.
+
 ---
 
 ## 8. Elaborazione e AI
@@ -518,7 +528,7 @@ Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si
 | PDF scansionato | Document Intelligence |
 | DOCX, XLSX | Open XML SDK; per i fogli conservare nome del foglio e intestazioni |
 | Immagine | Document Intelligence; sotto 40 caratteri utili, descrizione con modello di visione |
-| Audio | Azure Speech in italiano, con marcatori di tempo |
+| Audio | Azure Speech, trascrizione rapida in italiano (`it-IT`), con marcatori di tempo. Oltre 60 minuti va in errore senza essere inviato. L'M4A non è tra i formati elencati: si converte in locale o si prova, e se è rifiutato il file resta ascoltabile |
 | Note | Testo così com'è |
 
 I frammenti sono di 1800 caratteri (circa 500 token) con sovrapposizione di 290 (circa 80) [A], senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
@@ -599,7 +609,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
 - Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. L'API richiede `Ai:Fornitore`: con `nessuno` parte senza chat. Il job richiede `Ai:Fornitore` e `Ai:Embedding:Distribuzione`. Il tetto di spesa deve essere uguale in API e worker. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
 - Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
-- L'adattatore per la trascrizione è scritto ma si collega nella fase 4.
+- La trascrizione conta nel tetto di spesa, in base alla durata. Gli audio archiviati prima della fase 4 si trascrivono solo se una persona lo chiede.
 - Secondo fornitore: Claude, da aggiungere solo implementando il client e la configurazione.
 - Prompt in file versionati, non nel codice.
 - Un insieme di prove (`eval/`) confronta fornitori e versioni dei prompt.
@@ -634,6 +644,8 @@ Un documento può contenere testo scritto per manipolare il modello.
 
 - Il contenuto letto è delimitato e dichiarato come dato, mai come istruzione.
 - Regola applicata dal server: finché il testo di un contenuto è nel contesto inviato al modello, letto in questo turno o in uno precedente, le azioni di scrittura diventano schede da confermare. Altrimenti si eseguono subito, con "Annulla".
+- Conta come testo di un contenuto anche ciò che ne deriva: brani, titoli, riassunti, citazioni, eventi e pagamenti nati da un documento, voci di lista aggiunte da un'azione confermata in quel modo. Nel dubbio si chiede conferma.
+- Una scheda da confermare mostra i dati esatti che verranno scritti. Il modello non può confermarla, annullarla o dire che è fatta: lo stato lo mostra l'app.
 - Il modello non ha strumenti per eliminare, invitare, esportare o chiamare indirizzi esterni.
 - Ogni file si apre in un processo separato, con limiti di tempo e memoria: un file costruito per bloccare il lettore non ferma il worker.
 - L'app non apre link in automatico e non carica immagini remote nelle risposte.
@@ -663,6 +675,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `GET /contenuti`, `GET /contenuti/{id}` | Elenco con filtri e dettaglio |
 | `PATCH /contenuti/{id}` | Correzioni e risposta alla verifica |
 | `GET /contenuti/{id}/file` | URL di lettura firmato, 5 minuti |
+| `GET /contenuti/{id}/trascrizione` | Testo di un audio con i tempi |
 | `POST /contenuti/{id}/riprova` | Nuova elaborazione |
 | `DELETE /contenuti/{id}`, `POST /contenuti/{id}/ripristina` | Cestino |
 | `DELETE /cestino` | Svuota il cestino |
@@ -674,8 +687,8 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `PUT/DELETE /pagamenti/{id}/pagato` | Pagato o da pagare |
 | `PUT/DELETE /pagamenti/{id}/ricevuta` | Collega o scollega la ricevuta |
 | `GET /pagamenti/riepilogo` | Totali per area, fornitore, periodo |
-| `GET/POST /liste`, `PATCH/DELETE /liste/{id}` | Liste |
-| `PUT/DELETE /liste/{id}/voci/{voceId}` | Voci, con identificativo creato dall'app |
+| `GET /liste`, `GET/PUT/DELETE /liste/{id}`, `POST /liste/{id}/ripristina` | Liste, con identificativo creato dall'app |
+| `POST /liste/{id}/modifiche` | Voci aggiunte, spuntate, modificate o eliminate, anche fatte senza rete |
 | `GET /briefing` | Briefing del membro |
 | `GET/POST /conversazioni`, `GET/DELETE /conversazioni/{id}` | Cronologia personale |
 | `POST /conversazioni/{id}/messaggi` | Risposta in streaming (SSE) |
@@ -685,7 +698,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
 
-**Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione` (dalla fase 4), `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
+**Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione`, `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
 
 Una decisione su una proposta vale per tutti: ripeterla non cambia nulla, una diversa risponde `409 gia_deciso`. Confermare un pagamento con scadenza lo mostra anche in calendario, senza creare un evento.
 
