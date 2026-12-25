@@ -541,7 +541,8 @@ public class AzioniTest
         var lasciata = await DaConfermare(scena, Evento("Lasciata"));
         scena.Ambiente.Deposito.DopoScrittura = (typeof(Domain.Evento), async () =>
         {
-            scena.Ambiente.Deposito.ScrittureRimaste = 1;
+            // La prima dice che l'evento c'è già, la seconda che lo si vuole togliere.
+            scena.Ambiente.Deposito.ScrittureRimaste = 2;
             Assert.False((await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(lasciata)}/annulla")).IsSuccessStatusCode);
             scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         }
@@ -661,6 +662,61 @@ public class AzioniTest
         await scena.Correggi(id, new { titolo = "Di nuovo di Anna" });
         Assert.Equal("annullata", (string)(await Annulla_(scena, altra))["stato"]!);
         Assert.Equal("Di nuovo di Anna", (await scena.Leggi(id)).Titolo);
+    }
+
+    [Theory] // F-CHA-05: il risultato c'è, lo stato no, e intanto una persona ci mette mano
+    [InlineData("correggi_contenuto", "conferma")]
+    [InlineData("correggi_contenuto", "annulla")]
+    [InlineData("crea_evento", "conferma")]
+    [InlineData("crea_evento", "annulla")]
+    [InlineData("crea_pagamento", "annulla")]
+    [InlineData("crea_nota", "annulla")]
+    public async Task Eseguita_senza_averlo_detto_e_poi_corretta_la_scheda_mostra_il_vero(string tipo, string verso)
+    {
+        await using var scena = await Prepara();
+        var id = await Documento(scena, "Volantino vecchio", ["Girasole inventato"]);
+        var azione = await DaConfermare(scena, tipo switch
+        {
+            "correggi_contenuto" => Correggi(id, "Della chat", "84,30"),
+            "crea_evento" => Evento(),
+            "crea_pagamento" => Pagamento(),
+            _ => Nota(),
+        });
+        scena.Ambiente.Deposito.ScrittureRimaste = 2;
+        Assert.False((await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma")).IsSuccessStatusCode);
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+
+        var risultato = (await scena.Ambiente.Deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore.RisultatoId;
+        switch (tipo)
+        {
+            case "crea_evento":
+                await Cambia($"/v1/eventi/{risultato}", new { titolo = "Di Anna" });
+                break;
+            case "crea_pagamento":
+                await Cambia($"/v1/pagamenti/{risultato}", new { causale = "Di Anna" });
+                break;
+            default:
+                await scena.Correggi(risultato, new { titolo = "Di Anna" });
+                break;
+        }
+
+        if (verso == "conferma")
+        {
+            Assert.Equal("eseguita", (string)(await Conferma(scena, azione))["stato"]!);
+        }
+
+        await Superata(scena, azione, "annulla");
+        var rimasta = (await scena.Ambiente.Deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore;
+        Assert.Equal((StatoAzione.Eseguita, null), (rimasta.Stato, rimasta.InCorso));
+        Assert.Equal("eseguita", (string)(await Conferma(scena, azione))["stato"]!);
+        if (tipo == "correggi_contenuto")
+        {
+            var contenuto = await scena.Leggi(id);
+            Assert.Equal(("Di Anna", 8430), (contenuto.Titolo, contenuto.DatiEstratti.ImportoCentesimi));
+        }
+
+        async Task Cambia(string percorso, object modifica) =>
+            await scena.Anna.Ok(HttpMethod.Patch, percorso, modifica, etag: (string)(await scena.Anna.Ok(HttpMethod.Get, percorso))["etag"]!);
     }
 
     [Theory] // F-CHA-05: una scheda non resta mai bloccata

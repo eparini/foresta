@@ -224,13 +224,19 @@ public sealed record Contenuto : IDocumento
             : throw RegolaViolata.AzioneSuperata();
     }
 
+    /// <summary>
+    /// L'azione ha corretto questo contenuto e nessuno l'ha annullata: ne resta traccia finché una persona non ha
+    /// corretto tutti i suoi campi.
+    /// </summary>
+    public bool CorrettoDa(string azioneId) => CorrettiDaAzioni.Values.Contains(azioneId);
+
     /// <summary>F-CHA-05: tornano i valori, le domande e i campi liberi di prima. Ripetuta non cambia nulla.</summary>
     /// <param name="eseguita">Falso se per quanto si sa la correzione non è in vigore: se non ce n'è traccia non c'è nulla da annullare.</param>
     /// <exception cref="RegolaViolata">`azione_superata` se intanto qualcuno ha corretto uno di quei campi.</exception>
     public Contenuto AnnullaCorrezione(Correzione correzione, string azioneId, bool eseguita, DateTimeOffset adesso)
     {
         var campi = correzione.Campi;
-        if (!eseguita && !CorrettiDaAzioni.Values.Contains(azioneId))
+        if (!eseguita && !CorrettoDa(azioneId))
         {
             return this;
         }

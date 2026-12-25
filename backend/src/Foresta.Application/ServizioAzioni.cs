@@ -104,6 +104,12 @@ public sealed class ServizioAzioni(
         StatoAzione? applicato = null;
         for (var tentativo = 1; ; tentativo++)
         {
+            if (applicato is null && await GiaEseguita(chi, letta.Valore, annulla)
+                && await Segna(letta, letta.Valore with { Stato = StatoAzione.Eseguita, InCorso = null, AggiornataIl = orologio.GetUtcNow() }) is { } vera)
+            {
+                letta = vera;
+            }
+
             var azione = letta.Valore;
             if (azione.InCorso is null && azione.Stato == verso && (applicato ?? verso) == verso)
             {
@@ -145,6 +151,21 @@ public sealed class ServizioAzioni(
             verso = applicato is null ? verso : letta.Valore.InCorso ?? letta.Valore.Stato;
         }
     }
+
+    /// <summary>
+    /// Il risultato c'è, ma chi lo ha scritto non è arrivato a dirlo. Va detto prima di ogni altra cosa: se intanto una
+    /// persona l'ha cambiato non si può più annullare, e la scheda deve mostrare ciò che è successo.
+    /// </summary>
+    private async Task<bool> GiaEseguita(Chiamante chi, AzioneChat azione, CancellationToken annulla) => azione switch
+    {
+        { Stato: StatoAzione.Eseguita, InCorso: null } => false,
+        { Correzione: { } correzione } => await deposito.Leggi<Contenuto>(chi.FamigliaId, correzione.ContenutoId, annulla) is { } corretto && corretto.Valore.CorrettoDa(azione.Id),
+        { InCorso: not StatoAzione.Eseguita } => false,
+        { Evento: { } evento } => await deposito.Leggi<Evento>(chi.FamigliaId, evento.Id, annulla) is { Valore.EliminatoIl: null },
+        { Pagamento: { } pagamento } => await deposito.Leggi<Pagamento>(chi.FamigliaId, pagamento.Id, annulla) is { Valore.EliminatoIl: null },
+        { Nota: { } nota } => await deposito.Leggi<Contenuto>(chi.FamigliaId, nota.ContenutoId, annulla) is { Valore.EliminatoIl: null },
+        _ => false,
+    };
 
     /// <summary>Nullo se intanto l'ha scritta un altro.</summary>
     private async Task<Documento<AzioneChat>?> Segna(Documento<AzioneChat> letta, AzioneChat nuova)
