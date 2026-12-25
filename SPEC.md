@@ -77,7 +77,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ACQ-03** Limiti: 50 MB per documento o immagine, 100 MB o 60 minuti per audio, 30 file per condivisione [A]: oltre, si prendono i primi 30 e l'app lo dice. Il testo che accompagna un file non si archivia, e il pannello lo dice [A].
 - **F-ACQ-04** "Incolla in Foresta": pulsante che legge gli appunti e crea una nota generica. Persona e area sono facoltative.
 - **F-ACQ-05** Nota scritta a mano, con la stessa struttura della nota incollata.
-- **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento.
+- **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento. Mentre si registra un segno è sempre visibile. A schermo spento la registrazione continua. Se la persona passa a un'altra app continua solo se può vedere la notifica, altrimenti va in pausa [A]. Se toglie Foresta dalle app recenti il microfono si ferma. La nota non salvata resta sul telefono, legata a quella persona in quella famiglia, per 30 giorni; uscendo dall'account l'app dice che c'è.
 - **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF. Una scansione che non entra in coda resta sul telefono, legata a chi l'ha fatta in quella famiglia, con Riprova e Togli. Si elimina dopo 30 giorni se quella persona non rientra [A]. Se non c'è spazio nemmeno per metterla da parte, l'app avvisa che chiudendola si perde.
 - **F-ACQ-08** L'invio continua in background e riprende quando torna la rete. Nessun file va perso se l'app viene chiusa o resta offline a lungo: l'URL di caricamento si rinnova e, se il record non esiste più, l'app lo ricrea dalla copia locale.
 - **F-ACQ-09** I file dello stesso invio condividono un `lottoId`.
@@ -496,7 +496,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 
 ### 7.7 Lista
 
-Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda.
+Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda. A sessione scaduta le modifiche non inviate restano sul telefono, legate a quella persona in quella famiglia, per 30 giorni [A]; uscendo si perdono, e la conferma lo dice.
 
 ### 7.8 Azione della chat
 
@@ -734,7 +734,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Identità gestita per Storage, Cosmos DB, Key Vault e servizi AI; chiavi locali disattivate dove possibile.
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
-- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
+- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
