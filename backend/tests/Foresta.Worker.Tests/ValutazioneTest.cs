@@ -222,6 +222,7 @@ public class ValutazioneTest
     [InlineData("Siamo in 4 e 30 euro a testa", 3000, "3000")]
     [InlineData("Arrivo alle 20 euro", 2000, "")]
     [InlineData("Pagare 80 euro 20/01/2027", 8000, null)]
+    [InlineData("Pagare 80 euro 20.01.2027", 8000, null)]
     [InlineData("La fattura 12 e 80 euro di mora", 8000, "8000")]
     [InlineData("Costa dalle 80 alle 100 euro", 10000, "10000")]
     [InlineData("Parte dalle 80 euro", 8000, "8000")]
