@@ -202,6 +202,20 @@ class PercorsoTempoEDenaroTest {
     }
 
     @Test
+    fun dallaSezioneSiVedonoSoloISuoiPagamenti() { // F-SEZ-02, F-PAG-10
+        backend.conFamiglia(giulia)
+        voci.aggiungiPagamento("Luce", 8_430, oggi, area = "area-bollette")
+        voci.aggiungiPagamento("Bollo", 21_460, oggi, area = "area-auto")
+        apri()
+        tocca("Archivio")
+        tocca("Bollette")
+        tocca("Pagamenti")
+        aspetta(hasText("Solo Bollette"))
+        cerca(riga("Luce"))
+        assertEquals(0, quanti(riga("Bollo")))
+    }
+
+    @Test
     fun ilPagamentoNuovoParteDaCioCheSiGuarda() { // F-PAG-04
         backend.conFamiglia(giulia)
         apri()
