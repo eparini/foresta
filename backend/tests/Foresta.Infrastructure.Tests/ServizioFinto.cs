@@ -27,20 +27,13 @@ internal sealed class ServizioFinto : IDisposable
 
     private static readonly string[] Ammessi = [Indirizzo.Host, "fcm.googleapis.com", "sts.googleapis.com", "iamcredentials.googleapis.com"];
 
-    private readonly HttpListener server = new();
+    private readonly HttpListener server;
     private readonly Queue<Risposta> risposte;
 
     public ServizioFinto(params Risposta[] risposte)
     {
         this.risposte = new(risposte);
-        using (var libera = new TcpListener(IPAddress.Loopback, 0))
-        {
-            libera.Start();
-            Locale = new Uri($"http://localhost:{((IPEndPoint)libera.LocalEndpoint).Port}/");
-        }
-
-        server.Prefixes.Add(Locale.ToString());
-        server.Start();
+        (server, Locale) = Avvia();
         Http = new HttpClient(new Deviazione(Locale));
         _ = Servi();
     }
@@ -57,6 +50,35 @@ internal sealed class ServizioFinto : IDisposable
     {
         Http.Dispose();
         server.Close();
+    }
+
+    /// <summary>
+    /// `HttpListener` non sa scegliersi una porta. Tra quando se ne trova una libera e quando la si usa può prenderla
+    /// un'altra prova: allora se ne cerca un'altra.
+    /// </summary>
+    private static (HttpListener Server, Uri Locale) Avvia()
+    {
+        for (var tentativo = 1; ; tentativo++)
+        {
+            Uri locale;
+            using (var libera = new TcpListener(IPAddress.Loopback, 0))
+            {
+                libera.Start();
+                locale = new Uri($"http://localhost:{((IPEndPoint)libera.LocalEndpoint).Port}/");
+            }
+
+            var server = new HttpListener();
+            server.Prefixes.Add(locale.ToString());
+            try
+            {
+                server.Start();
+                return (server, locale);
+            }
+            catch (HttpListenerException) when (tentativo < 20)
+            {
+                server.Close();
+            }
+        }
     }
 
     private async Task Servi()
