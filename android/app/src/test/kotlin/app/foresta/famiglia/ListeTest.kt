@@ -328,6 +328,22 @@ class ListeTest {
     }
 
     @Test
+    fun `ciò che si aggiunge dopo aver ripristinato una lista non parte prima`() {
+        allinea()
+        val spesa = lista()
+        senzaRete {
+            aggiungi("Latte")
+            foresta.liste.elimina(mio, SPESA)
+            foresta.liste.ripristina(mio, spesa)
+            aggiungi("Pane")
+        }
+        backend.richieste.clear()
+        invia()
+        assertEquals(listOf("modifiche", SPESA, "ripristina", "modifiche"), backend.richieste.map { it.url.pathSegments.last() })
+        assertEquals(listOf("Latte", "Pane"), backend.liste.voci())
+    }
+
+    @Test
     fun `F-LIS-08 trecento voci in un gruppo, e ciò che non ci sta si dice`() {
         allinea()
         senzaRete { aggiungi(*Array(300) { "Cosa $it" }) }

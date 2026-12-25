@@ -65,7 +65,7 @@ class FormatoJsonTest {
             nota()
                 .replace("\"stato\":\"pronto\"", "\"stato\":\"in_viaggio\"")
                 .replace("\"scadenza\":null", "\"scadenza\":\"2027-01-15\"")
-                .replace("\"file\":null", """"file":{"nomeOriginale":"bolletta.pdf","mime":"application/pdf","byte":1200,"pagine":2,"testoRicercabile":true}"""),
+                .replace("\"file\":null", """"file":{"nomeOriginale":"bolletta.pdf","mime":"application/pdf","byte":1200,"pagine":2,"trascrivibile":false,"testoRicercabile":true}"""),
         )
         assertEquals("bolletta.pdf", contenuto.documento?.nomeOriginale)
         // Uno stato nuovo non deve far girare per sempre l'indicatore di elaborazione.

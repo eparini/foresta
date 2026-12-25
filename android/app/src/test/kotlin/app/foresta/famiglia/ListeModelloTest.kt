@@ -85,8 +85,22 @@ class ListeModelloTest {
         }
         modello.davanti(false)
         val ferme = letture()
-        passa(60_000)
+        repeat(5) {
+            passa(10_000)
+            Thread.sleep(100)
+        }
         assertEquals(ferme, letture())
+    }
+
+    @Test
+    fun `F-LIS-05 lasciando la schermata ciò che aspetta parte subito`() {
+        apri()
+        backend.offline = true
+        scrivi("Latte")
+        banco.finche("non riesce") { stato.errore != null }
+        backend.offline = false
+        modello.davanti(false)
+        banco.finche("arrivata") { backend.liste.voci() == listOf("Latte") }
     }
 
     @Test

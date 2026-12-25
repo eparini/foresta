@@ -809,7 +809,7 @@
     <string name="voce_da_prendere">Da prendere: %1$s</string>
     <string name="voce_stato_presa">Già preso</string>
     <string name="voce_stato_da_prendere">Da prendere</string>
-    <string name="troppo_lungo">Al massimo %1$d caratteri</string>
+    <string name="troppo_lungo">Al massimo %1$s caratteri</string>
     <string name="liste_voce_invito">Di’ che cosa aggiungere</string>
     <string name="liste_voce_avviso_testo">Ad ascoltare è il riconoscimento vocale di questo telefono, di solito quello di Google, che può mandare la tua voce ai suoi server. Foresta non riceve l’audio, solo il testo: lo controlli prima di aggiungerlo alla lista.</string>
     <string name="liste_voce_non_capita">Non ho capito. Riprova, oppure scrivi che cosa aggiungere</string>
@@ -826,7 +826,7 @@
     <string name="scarto_eliminata_titolo">La lista non c’è più</string>
     <string name="scarto_titolo">Non tutto è arrivato</string>
     <string name="scarto_eliminata">«%1$s» è stata eliminata da qualcun altro.</string>
-    <string name="scarto_piena">«%1$s» ha già %2$d voci, il massimo.</string>
+    <string name="scarto_piena">«%1$s» ha già %2$s voci, il massimo.</string>
     <string name="scarto_troppe">Non ho potuto aggiungere «%1$s»: le liste sono al massimo %2$d.</string>
     <string name="scarto_non_accettata">Una modifica a «%1$s» non è stata accettata.</string>
     <string name="scarto_voci">Non ho aggiunto: %1$s</string>
