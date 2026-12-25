@@ -386,7 +386,7 @@ class BozzeFinte : DepositoBozze {
         quando.remove(nome)
     }
 
-    private val quando = ConcurrentHashMap<String, Long>()
+    val quando = ConcurrentHashMap<String, Long>()
     override fun elenco() = scritte.map { (nome, testo) -> Scritto(nome, testo.length.toLong(), quando[nome] ?: 0) }
 }
 

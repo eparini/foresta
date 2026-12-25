@@ -726,7 +726,7 @@ class ContenutiModelliTest {
         modello.fino()
         finche("bozza riscritta") { deposito.iniziate.get() == 2 && deposito.scritte.isNotEmpty() }
         assertEquals(emptyList<Any>(), note())
-        assertEquals(setOf("nota-" + BackendFinto.ulid('U')), deposito.scritte.keys)
+        assertEquals(setOf("nota-${BackendFinto.ulid('U')}-${BackendFinto.ulid('F')}"), deposito.scritte.keys)
         assertTrue(deposito.scritte.values.single().contains("Segreto di Ema"))
         assertTrue(operazioni.avvisi.value.isEmpty())
     }

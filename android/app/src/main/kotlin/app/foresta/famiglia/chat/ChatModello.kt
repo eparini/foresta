@@ -161,9 +161,8 @@ class ChatModello(
 
     /** Quello di chi è entrato: il modello non gli sopravvive. */
     private val mio = foresta.turno
-    private val utenteId = foresta.lettura.value.dati?.io?.utenteId.orEmpty()
-    private val nome = TipoBozza.CHAT.di(utenteId)
-    private val nomeTesto = TipoBozza.TESTO_CHAT.di(utenteId)
+    private val nome = TipoBozza.CHAT.di(foresta)
+    private val nomeTesto = TipoBozza.TESTO_CHAT.di(foresta)
 
     /** L'ultima è quella più recente. */
     private var tutte = emptyList<Sospesa>()

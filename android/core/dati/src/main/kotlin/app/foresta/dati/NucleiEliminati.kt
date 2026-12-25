@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** @property utenteId chi era dentro. Nullo quando le sue bozze sono già cancellate: da lì può scriverne altre. */
-data class NucleoEliminato(val famigliaId: String, val utenteId: String?)
+/** @property utenteId chi era dentro quando si è saputo. */
+data class NucleoEliminato(val famigliaId: String, val utenteId: String)
 
 /**
  * F-ESP-02. I nuclei che non ci sono più e di cui questo telefono ha ancora dei dati. Si segna prima di
@@ -31,7 +31,7 @@ internal class NucleiEliminati(private val cartella: File?) {
     private fun leggi(): List<NucleoEliminato> = try {
         elenco?.takeIf { it.exists() }?.readLines().orEmpty().mapNotNull { riga ->
             val (famigliaId, utenteId) = riga.split(' ').takeIf { it.size == 2 } ?: return@mapNotNull null
-            NucleoEliminato(famigliaId, utenteId.takeIf { it != NESSUNO })
+            NucleoEliminato(famigliaId, utenteId)
         }
     } catch (_: IOException) {
         emptyList()
@@ -49,10 +49,6 @@ internal class NucleiEliminati(private val cartella: File?) {
         if (utente != null) cambia { filter { it.famigliaId != utente.famigliaId } + NucleoEliminato(utente.famigliaId, utente.utenteId) }
     }
 
-    /** Le bozze sono della persona, che può averne altre in un'altra famiglia: si cancellano una volta sola. */
-    @Synchronized
-    fun senzaBozze(famigliaId: String) = cambia { map { if (it.famigliaId == famigliaId) it.copy(utenteId = null) else it } }
-
     @Synchronized
     fun finito(famigliaId: String) = cambia { filter { it.famigliaId != famigliaId } }
 
@@ -68,15 +64,11 @@ internal class NucleiEliminati(private val cartella: File?) {
             if (nuovi.isEmpty()) {
                 elenco?.delete()
             } else {
-                elenco?.sostituisci(nuovi.joinToString("\n") { "${it.famigliaId} ${it.utenteId ?: NESSUNO}" }.encodeToByteArray())
+                elenco?.sostituisci(nuovi.joinToString("\n") { "${it.famigliaId} ${it.utenteId}" }.encodeToByteArray())
             }
         } catch (_: IOException) {
             // Senza spazio nemmeno per questo: si cancella adesso, ma non dopo un riavvio.
         }
         _restano.value = nuovi
-    }
-
-    private companion object {
-        const val NESSUNO = "-"
     }
 }

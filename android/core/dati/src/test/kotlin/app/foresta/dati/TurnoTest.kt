@@ -189,7 +189,7 @@ class TurnoTest {
             "rimuoviMembro" to { rimuoviMembro(it, ALTRO) },
             "eliminaFamiglia" to { eliminaFamiglia(it, "Casa") },
             "creaEsportazione" to { val _ = esportazioni.crea(it, "k") },
-            "scaricaEsportazione" to { val _ = esportazioni.scarica(it, ALTRO) { dati -> dati.readBytes() } },
+            "scaricaEsportazione" to { val _ = esportazioni.scarica<ByteArray>(it, ALTRO) { dati -> dati.readBytes() } },
             "rimuoviSeStesso" to { rimuoviMembro(it, IO_STESSO) },
             "creaInvito" to { creaInvito(it, "k", NuovoInvito("sara@example.com", membroId = ALTRO)) },
             "revocaInvito" to { revocaInvito(it, ALTRO) },

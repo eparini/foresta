@@ -40,7 +40,6 @@ import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
-import app.foresta.famiglia.contenuti.TipoBozza
 import app.foresta.famiglia.liste.pianificaListe
 import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.notifiche.NotificheFamiglia
@@ -163,8 +162,8 @@ class Dipendenze(
 
     init {
         operazioni.ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) blocco.chiudi() } }
-        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(TipoBozza.TESTO_CHAT.di(it), null) } }
-        operazioni.ambito.launch { foresta.statoSessione.collect { if (it == StatoSessione.Aperta) bozze.riapri() } }
+        operazioni.ambito.launch { foresta.uscite.collect { bozze.dimenticaTesto(it) } }
+        operazioni.ambito.launch { bozze.eliminaVecchie(orologioLocale().instant()) }
         operazioni.ambito.launch { cancellaNucleiEliminati() }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
@@ -202,8 +201,10 @@ class Dipendenze(
     private suspend fun cancellaNucleiEliminati() {
         val fatti = mutableSetOf<String>()
         foresta.daCancellare.collect { nuclei ->
+            if (nuclei.isNotEmpty()) foresta.avvia() // Prima bisogna sapere chi è dentro: le sue copie non si toccano.
             nuclei.filter { fatti.add(it.famigliaId) }.forEach { nucleo ->
-                foresta.cancella(nucleo, bozze::elimina) {
+                bozze.elimina(nucleo.famigliaId, nucleo.utenteId)
+                foresta.cancella(nucleo) {
                     val file = caricamenti.eliminaNucleo(nucleo.famigliaId)
                     val ferme = scansioniFerme.eliminaNucleo(nucleo.famigliaId)
                     file && ferme
