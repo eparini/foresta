@@ -423,11 +423,12 @@ public class NotificheTest
             };
         };
 
-        Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(3), "fcm_429_QUOTA_EXCEEDED", 1), await Consegna(scena, id));
+        Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(3), "fcm_429_QUOTA_EXCEEDED", 2), await Consegna(scena, id));
         Assert.Equal(["buono", "guasto", "nuovo", "rifiutato"], (await Fid(scena, bruno)).Order());
         Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(4), "fcm_429_QUOTA_EXCEEDED"), await Consegna(scena, id));
         Assert.Equal((TipoConsegna.Conclusa, 1), (await Consegna(scena, id)) is var e ? (e.Tipo, e.Inviati) : default);
-        Assert.Equal(["buono", "guasto"], Partiti(scena).Select(p => p.Fid).Order());
+        // Anche al nuovo identificativo di chi l'ha cambiato durante l'invio.
+        Assert.Equal(["buono", "guasto", "nuovo"], Partiti(scena).Select(p => p.Fid).Order());
 
         // Un servizio che non torna: dopo cinque tentativi si rinuncia.
         await NotaElaborata(scena, scena.Anna);

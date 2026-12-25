@@ -39,6 +39,9 @@ public sealed class Consegna(
     /// <summary>[A] Telefoni avvisati insieme.</summary>
     private const int InParallelo = 5;
 
+    /// <summary>Chi registra un identificativo nuovo mentre si invia al vecchio si cerca ancora, ma non all'infinito.</summary>
+    private const int Giri = 3;
+
     /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica.</summary>
     private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
@@ -75,15 +78,31 @@ public sealed class Consegna(
                 return new EsitoConsegna(TipoConsegna.Conclusa, Causa: invio.Attivo ? "NonServePiu" : "SenzaFornitore");
             }
 
-            var telefoni = (await Telefoni(lavoro.FamigliaId, corrente.Valore.Destinatari!, tempo.Token))
-                .Where(t => !corrente.Valore.Avvisati.Contains(t.Chiave)).ToList();
+            // Chi intanto ha registrato un altro identificativo al posto di uno non più valido riceve la notifica lì.
+            var provati = new HashSet<(string, string)>();
+            for (var giro = 0; giro < Giri; giro++)
+            {
+                var telefoni = (await Telefoni(lavoro.FamigliaId, corrente.Valore.Destinatari!, tempo.Token))
+                    .Where(t => !corrente.Valore.Avvisati.Contains(t.Chiave) && provati.Add((t.Chiave, t.Dispositivo.Fid))).ToList();
 
-            // Ogni tentativo comincia da altri: pochi telefoni lenti non devono escludere sempre gli stessi.
-            var primo = telefoni.Count == 0 ? 0 : corrente.Valore.Tentativi * InParallelo % telefoni.Count;
-            await Parallel.ForEachAsync(
-                telefoni.Skip(primo).Concat(telefoni.Take(primo)),
-                new ParallelOptions { MaxDegreeOfParallelism = InParallelo, CancellationToken = tempo.Token },
-                async (telefono, ferma) => await Avvisa(telefono, ferma));
+                // Ogni tentativo comincia da altri: pochi telefoni lenti non devono escludere sempre gli stessi.
+                var primo = telefoni.Count == 0 ? 0 : corrente.Valore.Tentativi * InParallelo % telefoni.Count;
+                var dimenticati = false;
+                await Parallel.ForEachAsync(
+                    telefoni.Skip(primo).Concat(telefoni.Take(primo)),
+                    new ParallelOptions { MaxDegreeOfParallelism = InParallelo, CancellationToken = tempo.Token },
+                    async (telefono, ferma) =>
+                    {
+                        if (await Avvisa(telefono, ferma) == EsitoInvio.NonRegistrato)
+                        {
+                            dimenticati = true;
+                        }
+                    });
+                if (!dimenticati)
+                {
+                    break;
+                }
+            }
         }
         catch (ConflittoScrittura)
         {
@@ -112,7 +131,7 @@ public sealed class Consegna(
         await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, RiaccodaDal = Adesso + attesa + MessaggioPerso });
         return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
 
-        async Task Avvisa(Telefono telefono, CancellationToken ferma)
+        async Task<EsitoInvio?> Avvisa(Telefono telefono, CancellationToken ferma)
         {
             EsitoInvio esito;
             try
@@ -125,13 +144,14 @@ public sealed class Consegna(
                 causa = e.Motivo ?? e.GetType().Name;
                 attesa = e.Attesa is { } chiesta && chiesta > attesa ? chiesta : attesa;
                 unoPerVolta.Release();
-                return;
+                return null;
             }
 
             if (esito == EsitoInvio.NonRegistrato)
             {
-                // Solo se è ancora quello: intanto l'app può averne registrato uno nuovo.
+                // Solo se è ancora quello: intanto l'app può averne registrato uno nuovo, che non risulta avvisato.
                 await dispositivi.Togli(telefono.UtenteId, d => d == telefono.Dispositivo, CancellationToken.None);
+                return esito;
             }
 
             // È partito: si salva anche se intanto il tempo è finito.
@@ -139,13 +159,15 @@ public sealed class Consegna(
             try
             {
                 inviati += esito == EsitoInvio.Inviato ? 1 : 0;
-                rifiuto = esito == EsitoInvio.Rifiutato ? "Rifiutato" : rifiuto;
+                rifiuto = esito == EsitoInvio.Inviato ? rifiuto : "Rifiutato";
                 await Salva(n => n with { Avvisati = [.. n.Avvisati, telefono.Chiave] });
             }
             finally
             {
                 unoPerVolta.Release();
             }
+
+            return esito;
         }
 
         async Task Salva(Func<Notifica, Notifica> cambia)
