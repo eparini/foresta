@@ -52,6 +52,14 @@ class VociFinte(private val backend: BackendFinto) {
     private val abbinati = mutableMapOf<String, String>()
     private val saldati = mutableSetOf<String>()
 
+    private enum class Esito { DA_PAGARE, PAGATO, ABBINA, SCARTA }
+
+    /** Com'è stata decisa una proposta: chi ripete la stessa decisione trova il risultato, anche se poi è cambiata. */
+    private val esiti = mutableMapOf<String, Esito>()
+
+    /** Pagati con un abbinamento, finché nessuno corregge chi o quando: annullandolo tornano da pagare. */
+    private val conAbbinamento = mutableSetOf<String>()
+
     /** Contenuto → voci eliminate insieme a lui: il ripristino le riporta. */
     private val conContenuto = mutableMapOf<String, Set<String>>()
 
@@ -138,10 +146,9 @@ class VociFinte(private val backend: BackendFinto) {
     /** Come la chat cita un evento o un pagamento, com'è adesso. */
     fun citata(tipo: TipoVoce, id: String): VoceCitata = synchronized(backend) {
         val titolo = if (tipo == TipoVoce.evento) {
-            eventi[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoEvento.scartato && nonNascosta(it.stato == StatoEvento.proposto, it.provenienza) }?.titolo
+            eventi[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoEvento.scartato }?.titolo
         } else {
-            pagamenti[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoPagamento.scartato && nonNascosta(it.stato == StatoPagamento.proposto, it.provenienza) }
-                ?.let { it.causale ?: it.fornitore }
+            pagamenti[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoPagamento.scartato }?.let { it.causale ?: it.fornitore }
         }
         VoceCitata(tipo, id, titolo, titolo != null)
     }
@@ -177,7 +184,7 @@ class VociFinte(private val backend: BackendFinto) {
     // Eventi
 
     private fun suEvento(r: RecordedRequest, id: String, azione: String?): MockResponse {
-        val e = eventi[id]?.takeIf { nonNascosta(it.stato == StatoEvento.proposto, it.provenienza) } ?: throw Rifiuto(404, "non_trovato")
+        val e = eventi[id] ?: throw Rifiuto(404, "non_trovato")
         val etag = r.headers["If-Match"]
         val dopo = when ("${r.method} ${azione.orEmpty()}") {
             "GET " -> e
@@ -190,14 +197,17 @@ class VociFinte(private val backend: BackendFinto) {
                 if (e.eliminatoIl == null) salva(e.copy(eliminatoIl = adesso()))
                 return VUOTA
             }
-            "POST ripristina" -> if (e.eliminatoIl == null) e else salva(e.copy(eliminatoIl = null))
+            "POST ripristina" -> when {
+                e.eliminatoIl == null -> e
+                e.stato == StatoEvento.proposto && !origineAttiva(e.provenienza) -> throw Rifiuto(404, "non_trovato")
+                else -> salva(e.copy(eliminatoIl = null))
+            }
             "POST conferma" -> decidi(e, StatoEvento.confermato, etag)
             "POST scarta" -> decidi(e, StatoEvento.scartato, etag)
             "POST riproponi" -> {
-                if (!nonNascosta(true, e.provenienza)) throw Rifiuto(404, "non_trovato")
-                if (e.provenienza == null || e.eliminatoIl != null) throw Rifiuto(409, "stato_non_compatibile")
                 versione(etag, e.etag)
-                salva(e.copy(stato = StatoEvento.proposto, decisione = null))
+                if (e.creatoDa != null || e.eliminatoIl != null || !origineAttiva(e.provenienza)) throw Rifiuto(409, "stato_non_compatibile")
+                if (e.stato == StatoEvento.proposto) e else salva(e.copy(stato = StatoEvento.proposto, decisione = null))
             }
             else -> throw Rifiuto(404, "non_trovato")
         }
@@ -205,9 +215,11 @@ class VociFinte(private val backend: BackendFinto) {
     }
 
     private fun decidi(e: Evento, stato: StatoEvento, etag: String?): Evento {
+        if (e.stato != StatoEvento.proposto) {
+            if (e.creatoDa != null) throw Rifiuto(409, "stato_non_compatibile")
+            return if (e.stato == stato) e else throw Rifiuto(409, "gia_deciso")
+        }
         if (e.eliminatoIl != null) throw Rifiuto(409, "stato_non_compatibile")
-        if (e.stato == stato) return e
-        if (e.stato != StatoEvento.proposto) throw Rifiuto(409, "gia_deciso")
         versione(etag, e.etag)
         return salva(e.copy(stato = stato, decisione = decisione(io())))
     }
@@ -302,7 +314,7 @@ class VociFinte(private val backend: BackendFinto) {
     // Pagamenti
 
     private fun suPagamento(r: RecordedRequest, id: String, azione: String?): MockResponse {
-        val p = pagamenti[id]?.takeIf { nonNascosta(it.stato == StatoPagamento.proposto, it.provenienza) } ?: throw Rifiuto(404, "non_trovato")
+        val p = pagamenti[id] ?: throw Rifiuto(404, "non_trovato")
         val etag = r.headers["If-Match"]
         fun vivo(vararg stati: StatoPagamento) {
             versione(etag, p.etag)
@@ -318,25 +330,27 @@ class VociFinte(private val backend: BackendFinto) {
                 if (p.eliminatoIl == null) salva(p.copy(eliminatoIl = adesso()))
                 return VUOTA
             }
-            "POST ripristina" -> if (p.eliminatoIl == null) p else salva(p.copy(eliminatoIl = null))
+            "POST ripristina" -> when {
+                p.eliminatoIl == null -> p
+                p.stato == StatoPagamento.proposto && !origineAttiva(p.provenienza) -> throw Rifiuto(404, "non_trovato")
+                else -> salva(p.copy(eliminatoIl = null))
+            }
             "POST conferma" -> conferma(p, etag, leggi(ConfermaPagamento.serializer(), r))
-            "POST scarta" -> decidi(p, StatoPagamento.scartato, etag) { copy(stato = StatoPagamento.scartato) }
+            "POST scarta" -> if (giaDeciso(p, Esito.SCARTA)) p else decidi(p, Esito.SCARTA, etag) { copy(stato = StatoPagamento.scartato) }
             "POST riproponi" -> {
-                if (!nonNascosta(true, p.provenienza)) throw Rifiuto(404, "non_trovato")
-                if (p.provenienza == null || p.eliminatoIl != null) throw Rifiuto(409, "stato_non_compatibile")
                 versione(etag, p.etag)
-                abbinati.remove(id)?.let {
-                    salva(pagamenti.getValue(it).copy(stato = StatoPagamento.da_pagare, ricevuta = null, pagatoDa = null, pagatoIl = null))
-                }
-                salva(p.copy(stato = StatoPagamento.proposto, decisione = null, pagatoDa = null, pagatoIl = null))
+                if (p.creatoDa != null || p.eliminatoIl != null || !origineAttiva(p.provenienza)) throw Rifiuto(409, "stato_non_compatibile")
+                if (p.stato == StatoPagamento.proposto) p else riproponi(p)
             }
             "PUT pagato" -> {
                 vivo(StatoPagamento.da_pagare, StatoPagamento.pagato)
-                salva(p.pagato(leggi(DatiPagato.serializer(), r)))
+                val pagato = p.pagato(leggi(DatiPagato.serializer(), r))
+                if (pagato == p) p else salva(pagato).also { conAbbinamento -= id }
             }
             "DELETE pagato" -> {
                 vivo(StatoPagamento.da_pagare, StatoPagamento.pagato)
-                salva(p.copy(stato = StatoPagamento.da_pagare, pagatoDa = null, pagatoIl = null))
+                conAbbinamento -= id
+                if (p.stato == StatoPagamento.da_pagare) p else salva(p.copy(stato = StatoPagamento.da_pagare, pagatoDa = null, pagatoIl = null))
             }
             "PUT ricevuta" -> {
                 vivo(StatoPagamento.da_pagare, StatoPagamento.pagato)
@@ -352,27 +366,69 @@ class VociFinte(private val backend: BackendFinto) {
         return json(Pagamento.serializer(), completo(dopo))
     }
 
-    private fun decidi(p: Pagamento, stato: StatoPagamento, etag: String?, cambia: Pagamento.() -> Pagamento): Pagamento {
-        if (p.eliminatoIl != null) throw Rifiuto(409, "stato_non_compatibile")
-        if (p.stato == stato && p.id !in abbinati) return p
-        if (p.stato != StatoPagamento.proposto) throw Rifiuto(409, "gia_deciso")
-        versione(etag, p.etag)
-        return salva(p.cambia().copy(decisione = decisione(io())))
+    /** Falso se è ancora da decidere, vero se questa stessa decisione è già stata presa. */
+    private fun giaDeciso(p: Pagamento, esito: Esito): Boolean {
+        if (p.stato == StatoPagamento.proposto) return false
+        if (p.creatoDa != null) throw Rifiuto(409, "stato_non_compatibile")
+        val preso = esiti[p.id] ?: when (p.stato) {
+            StatoPagamento.da_pagare -> Esito.DA_PAGARE
+            StatoPagamento.pagato -> Esito.PAGATO
+            else -> Esito.SCARTA
+        }
+        return if (preso == esito) true else throw Rifiuto(409, "gia_deciso")
     }
 
-    private fun conferma(p: Pagamento, etag: String?, corpo: ConfermaPagamento): Pagamento = when (corpo.esito) {
-        ConfermaPagamento.Esito.da_pagare -> decidi(p, StatoPagamento.da_pagare, etag) { copy(stato = StatoPagamento.da_pagare) }
-        ConfermaPagamento.Esito.pagato -> decidi(p, StatoPagamento.pagato, etag) { pagato(corpo.pagato ?: DatiPagato(), documento(p)) }
-        ConfermaPagamento.Esito.abbina -> {
-            val scelto = corpo.abbinaA ?: throw Rifiuto(400, "dati_non_validi")
-            if (abbinati[p.id] == scelto) return pagamenti.getValue(scelto)
-            if (p.stato != StatoPagamento.proposto) throw Rifiuto(409, "gia_deciso")
-            versione(etag, p.etag)
-            val altro = pagamenti[scelto]?.takeIf { abbinabile(p, it) } ?: throw Rifiuto(409, "stato_non_compatibile")
-            abbinati[p.id] = altro.id
-            salva(p.copy(stato = StatoPagamento.scartato, decisione = decisione(io())))
-            salva(altro.pagato(corpo.pagato ?: DatiPagato(), documento(p)).copy(ricevuta = p.provenienza!!.fonte))
+    private fun decidi(p: Pagamento, esito: Esito, etag: String?, cambia: Pagamento.() -> Pagamento): Pagamento {
+        versione(etag, p.etag)
+        if (p.eliminatoIl != null) throw Rifiuto(409, "stato_non_compatibile")
+        return salva(p.cambia().copy(decisione = decisione(io()))).also { esiti[p.id] = esito }
+    }
+
+    private fun conferma(p: Pagamento, etag: String?, corpo: ConfermaPagamento): Pagamento {
+        val scelto = corpo.abbinaA
+        val abbina = corpo.esito == ConfermaPagamento.Esito.abbina
+        if (abbina != (scelto != null) || corpo.pagato != null && corpo.esito == ConfermaPagamento.Esito.da_pagare) throw Rifiuto(400, "dati_non_validi")
+        val esito = when (corpo.esito) {
+            ConfermaPagamento.Esito.da_pagare -> Esito.DA_PAGARE
+            ConfermaPagamento.Esito.pagato -> Esito.PAGATO
+            ConfermaPagamento.Esito.abbina -> Esito.ABBINA
         }
+        if (giaDeciso(p, esito)) {
+            if (abbinati[p.id] != scelto) throw Rifiuto(409, "gia_deciso")
+            return scelto?.let(pagamenti::getValue) ?: p
+        }
+        if (scelto == null) {
+            return decidi(p, esito, etag) {
+                if (esito == Esito.PAGATO) pagato(corpo.pagato ?: DatiPagato(), documento(p)) else copy(stato = StatoPagamento.da_pagare)
+            }
+        }
+        versione(etag, p.etag)
+        val altro = pagamenti[scelto]?.takeIf { abbinabile(p, it) } ?: throw Rifiuto(409, "stato_non_compatibile")
+        val pagato = altro.pagato(corpo.pagato ?: DatiPagato(), documento(p)).copy(ricevuta = p.provenienza!!.fonte)
+        decidi(p, esito, etag) { copy(stato = StatoPagamento.scartato) }
+        abbinati[p.id] = scelto
+        conAbbinamento += scelto
+        return salva(pagato)
+    }
+
+    /** Annulla la decisione e l'abbinamento, da qualunque dei due pagamenti si cominci. */
+    private fun riproponi(p: Pagamento): Pagamento {
+        abbinati.remove(p.id)?.let { salva(sciolto(pagamenti.getValue(it), p)) }
+        val ricevuta = abbinati.entries.find { it.value == p.id }?.key?.let(pagamenti::getValue) ?: return riapri(p)
+        abbinati -= ricevuta.id
+        if (ricevuta.eliminatoIl == null) riapri(ricevuta)
+        return riapri(sciolto(p, ricevuta))
+    }
+
+    private fun riapri(p: Pagamento): Pagamento {
+        esiti -= p.id
+        return salva(p.copy(stato = StatoPagamento.proposto, decisione = null, pagatoDa = null, pagatoIl = null))
+    }
+
+    /** Senza ciò che era venuto da [proposta], e solo quello: ciò che una persona ha poi cambiato resta. */
+    private fun sciolto(p: Pagamento, proposta: Pagamento): Pagamento {
+        val senza = p.copy(ricevuta = p.ricevuta?.takeIf { it.contenutoId != proposta.provenienza?.fonte?.contenutoId })
+        return if (conAbbinamento.remove(p.id)) senza.copy(stato = StatoPagamento.da_pagare, pagatoDa = null, pagatoIl = null) else senza
     }
 
     /** La data di una ricevuta: è quando si è pagato. */
@@ -383,9 +439,16 @@ class VociFinte(private val backend: BackendFinto) {
     /** È una ricevuta, o il documento dice che è già saldato. */
     private fun giaPagato(p: Pagamento) = p.id in saldati || contenutoDi(p)?.tipoDocumento == TipoDocumento.ricevuta
 
-    private fun abbinabile(p: Pagamento, a: Pagamento) = p.stato == StatoPagamento.proposto && giaPagato(p) && p.fornitore != null &&
-        a.stato == StatoPagamento.da_pagare && a.eliminatoIl == null && a.importoCentesimi == p.importoCentesimi && a.valuta == p.valuta &&
-        normale(a.fornitore) == normale(p.fornitore)
+    /** Solo una ricevuta, con un pagamento aperto che non ne ha ancora una e che non nasce dallo stesso documento. */
+    private fun abbinabile(p: Pagamento, a: Pagamento) = p.stato == StatoPagamento.proposto && p.eliminatoIl == null && giaPagato(p) &&
+        p.provenienza != null && p.fornitore != null && a.id != p.id &&
+        a.stato == StatoPagamento.da_pagare && a.eliminatoIl == null && a.ricevuta == null &&
+        a.provenienza?.fonte?.contenutoId != p.provenienza?.fonte?.contenutoId &&
+        a.importoCentesimi == p.importoCentesimi && a.valuta == p.valuta && normale(a.fornitore) == normale(p.fornitore)
+
+    /** Se sono più di uno, quello che scade prima. */
+    private fun abbinabileA(p: Pagamento) =
+        pagamenti.values.filter { abbinabile(p, it) }.minWithOrNull(compareBy({ it.scadenza ?: LocalDate.MAX }, { it.id }))?.id
 
     private fun Pagamento.pagato(dati: DatiPagato, data: LocalDate? = null): Pagamento {
         if (dati.pagatoIl?.let { it > oggi } == true) throw Rifiuto(400, "dati_non_validi")
@@ -422,6 +485,7 @@ class VociFinte(private val backend: BackendFinto) {
             personeIds = m.personeIds ?: p.personeIds,
         )
         if (m.pagatoDa != null || m.pagatoIl != null) {
+            conAbbinamento -= p.id
             dopo = dopo.pagato(DatiPagato(m.pagatoDa ?: p.pagatoDa?.membroId, m.pagatoIl ?: p.pagatoIl))
         }
         convalida(dopo, p)
@@ -436,7 +500,7 @@ class VociFinte(private val backend: BackendFinto) {
     }
 
     private fun scelti(url: HttpUrl) = pagamenti.values.map(::completo).filter { p ->
-        p.eliminatoIl == null && nonNascosta(p.stato == StatoPagamento.proposto, p.provenienza) &&
+        p.eliminatoIl == null &&
             url.queryParameter("membroId").let { it == null || it in p.personeIds } &&
             url.queryParameter("areaId").let { it == null || it == p.areaId } &&
             url.queryParameter("fornitore").let { it == null || normale(it) == normale(p.fornitore) }
@@ -475,17 +539,19 @@ class VociFinte(private val backend: BackendFinto) {
         val mese = url.queryParameter("mese")?.toInt()
         val dal = LocalDate.of(anno, mese ?: 1, 1)
         val fine = if (mese == null) LocalDate.of(anno, 12, 31) else YearMonth.of(anno, mese).atEndOfMonth()
-        val al = if (oggi in dal..fine) oggi else fine
         fun indietro(giorno: LocalDate) = if (mese == null) giorno.minusYears(1) else giorno.minusMonths(1)
         val primaDal = indietro(dal)
-        val primaAl = if (al == fine) dal.minusDays(1).let { if (mese == null) LocalDate.of(anno - 1, 12, 31) else it } else indietro(al)
+        val primaAl = if (oggi !in dal..fine) dal.minusDays(1).let { if (mese == null) LocalDate.of(anno - 1, 12, 31) else it } else indietro(oggi)
         val (euro, altri) = scelti(url).filter { it.stato == StatoPagamento.pagato }.partition { it.valuta == "EUR" }
-        val ora = euro.filter { it.pagatoIl!! in dal..al }
+        val ora = euro.filter { it.pagatoIl!! in dal..fine }
         val prima = euro.filter { it.pagatoIl!! in primaDal..primaAl }
         fun List<Pagamento>.totale() = sumOf { it.importoCentesimi }
-        val proposte = scelti(url).filter { it.stato == StatoPagamento.proposto && it.valuta == "EUR" && giaPagato(it) }
+        val proposte = scelti(url).filter { p ->
+            // Senza la data della ricevuta varrebbero oggi.
+            p.stato == StatoPagamento.proposto && p.valuta == "EUR" && giaPagato(p) && (documento(p) ?: oggi) in dal..fine
+        }
         return Riepilogo(
-            TotalePeriodo(dal, al, ora.totale(), ora.size),
+            TotalePeriodo(dal, fine, ora.totale(), ora.size),
             TotalePeriodo(primaDal, primaAl, prima.totale(), prima.size),
             (ora + prima).map { it.areaId }.distinct().map { a ->
                 RiepilogoPerAreaInner(a, ora.filter { it.areaId == a }.totale(), prima.filter { it.areaId == a }.totale())
@@ -496,7 +562,7 @@ class VociFinte(private val backend: BackendFinto) {
             }.sortedByDescending { it.totaleCentesimi }.take(50),
             ora.groupBy { it.pagatoIl!!.monthValue }.toSortedMap().map { (m, suoi) -> RiepilogoPerMeseInner(m, suoi.totale()) },
             RiepilogoProposte(proposte.size, proposte.totale()),
-            altri.count { it.pagatoIl!! in dal..al },
+            altri.count { it.pagatoIl!! in dal..fine },
         )
     }
 
@@ -511,14 +577,17 @@ class VociFinte(private val backend: BackendFinto) {
         }.map(::completo),
     )
 
-    internal fun eliminaCon(contenutoId: String) {
-        val suoi = eventi.values.filter { it.stato == StatoEvento.confermato && it.eliminatoIl == null && it.provenienza?.fonte?.contenutoId == contenutoId }
+    /** Le proposte spariscono sempre con il loro contenuto, ciò che è confermato solo se si chiede (F-ELI-04). */
+    internal fun eliminaCon(contenutoId: String, ancheConfermati: Boolean) {
+        fun segue(voceDa: Provenienza?, eliminatoIl: OffsetDateTime?, proposto: Boolean, scartato: Boolean) =
+            eliminatoIl == null && voceDa?.fonte?.contenutoId == contenutoId && (proposto || ancheConfermati && !scartato)
+        val suoi = eventi.values.filter { segue(it.provenienza, it.eliminatoIl, it.stato == StatoEvento.proposto, it.stato == StatoEvento.scartato) }
         val suoiPagamenti = pagamenti.values.filter {
-            it.stato in setOf(StatoPagamento.da_pagare, StatoPagamento.pagato) && it.eliminatoIl == null && it.provenienza?.fonte?.contenutoId == contenutoId
+            segue(it.provenienza, it.eliminatoIl, it.stato == StatoPagamento.proposto, it.stato == StatoPagamento.scartato)
         }
         suoi.forEach { salva(it.copy(eliminatoIl = adesso())) }
         suoiPagamenti.forEach { salva(it.copy(eliminatoIl = adesso())) }
-        conContenuto[contenutoId] = (suoi.map { it.id } + suoiPagamenti.map { it.id }).toSet()
+        conContenuto[contenutoId] = conContenuto[contenutoId].orEmpty() + suoi.map { it.id } + suoiPagamenti.map { it.id }
     }
 
     internal fun ripristinaCon(contenutoId: String) = conContenuto.remove(contenutoId).orEmpty().forEach { id ->
@@ -528,8 +597,8 @@ class VociFinte(private val backend: BackendFinto) {
 
     // Comuni
 
-    /** Le proposte spariscono con il loro contenuto. */
-    private fun nonNascosta(proposta: Boolean, da: Provenienza?) = !proposta || da == null || fonte(da.fonte.contenutoId).disponibile
+    /** Falso se il contenuto da cui nasce è nel cestino: una proposta da sola non può tornare. */
+    private fun origineAttiva(da: Provenienza?) = da == null || fonte(da.fonte.contenutoId).disponibile
 
     private fun fonte(id: String): Fonte {
         val c = backend.contenuti.tutti.find { it.id == id && it.eliminatoIl == null } ?: return Fonte(id, null, null, null, false)
@@ -543,7 +612,8 @@ class VociFinte(private val backend: BackendFinto) {
         provenienza = p.provenienza?.let { it.copy(fonte = fonte(it.fonte.contenutoId)) },
         ricevuta = p.ricevuta?.let { fonte(it.contenutoId) },
         abbinatoA = abbinati[p.id],
-        abbinabileA = pagamenti.values.find { abbinabile(p, it) }?.id,
+        abbinabileA = abbinabileA(p),
+        propostoPagato = giaPagato(p).takeIf { p.stato == StatoPagamento.proposto },
     )
 
     private fun normale(fornitore: String?) = fornitore?.trim()?.lowercase()?.replace(Regex("\\s+"), " ")

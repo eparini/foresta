@@ -69,6 +69,7 @@ import app.foresta.famiglia.proposte.Proposte
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.proposte.VersoProposte
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -101,7 +102,7 @@ class EventoModello(private val foresta: Foresta, private val operazioni: Operaz
     }
 }
 
-/** @param giorno quello della ricorrenza toccata. Nullo se si arriva da un'altra parte. */
+/** @param giorno quello della ricorrenza toccata. Nullo se si arriva da un'altra parte. Vale finché resta una ricorrenza dell'evento. */
 @Composable
 fun DettaglioEvento(
     modello: EventoModello,
@@ -129,7 +130,7 @@ fun DettaglioEvento(
                 proposte,
                 listOf(Proposta.DiEvento(evento)),
                 lettura.dati?.io?.membroId,
-                VersoProposte(modifica = { modifica() }, apri = {}, fonte = null),
+                VersoProposte(modifica = { modifica() }, apri = null, fonte = null),
             )
         }
     }
@@ -172,7 +173,7 @@ fun EventoContenuto(
         if (eliminato) SchedaElenco { Riga(stringResource(R.string.evento_eliminato)) }
         if (!eliminato && scartato) SchedaElenco { Riga(stringResource(R.string.scartato), dettaglio = stringResource(R.string.scartato_spiegazione)) }
         if (!eliminato) proposta()
-        Quando(evento, giorno ?: evento.giorno)
+        Quando(evento, giorno?.takeIf(evento::ricorre) ?: evento.giorno)
         val aree = nomiAree(famiglia, evento.areeIds)
         val avvisati = famiglia.membri.filter { it.haAccount }.map { it.nome }
         SchedaDati(
@@ -186,6 +187,20 @@ fun EventoContenuto(
         )
         evento.provenienza?.let { Arrivo(it, contenuto) }
         if (evento.ripetizione != null && !eliminato) Text(stringResource(R.string.elimina_ricorrenze), style = Stili.dettaglio, color = Colori.muschio)
+    }
+}
+
+/**
+ * Vero se una ricorrenza comincia [il] giorno. Si conta sempre dalla prima, come fa il server: il 31 gennaio di ogni
+ * mese diventa 28 febbraio e poi torna 31 marzo.
+ */
+internal fun Evento.ricorre(il: LocalDate): Boolean {
+    val ripetizione = ripetizione ?: return il == giorno
+    if (il < giorno || ripetizione.finoAl?.let { il > it } == true) return false
+    return il == when (ripetizione.ogni) {
+        Ripetizione.Ogni.settimana -> giorno.plusWeeks(ChronoUnit.DAYS.between(giorno, il) / 7)
+        Ripetizione.Ogni.mese -> giorno.plusMonths(ChronoUnit.MONTHS.between(YearMonth.from(giorno), YearMonth.from(il)))
+        Ripetizione.Ogni.anno -> giorno.plusYears((il.year - giorno.year).toLong())
     }
 }
 

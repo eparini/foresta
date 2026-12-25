@@ -6,7 +6,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -58,6 +61,7 @@ import app.foresta.famiglia.comuni.importoLetto
 import app.foresta.famiglia.comuni.nomeStato
 import app.foresta.famiglia.comuni.nomiPersone
 import app.foresta.famiglia.comuni.oggiARoma
+import app.foresta.famiglia.comuni.oggiCheCambia
 import app.foresta.famiglia.comuni.oraDetta
 import app.foresta.famiglia.comuni.scadenzaDetta
 import app.foresta.famiglia.comuni.statoLetto
@@ -78,6 +82,7 @@ enum class Vista { MESE, AGENDA }
  * Che cosa si sta guardando.
  *
  * @property scelto il giorno toccato: il suo mese è quello che si vede.
+ * @property da oggi a Roma.
  * @property mesi quanti ne mostra l'agenda, da [da].
  */
 data class ScelteCalendario(
@@ -106,7 +111,7 @@ private const val MESI_MASSIMI = 12
 class CalendarioModello(
     private val foresta: Foresta,
     private val salvato: SavedStateHandle,
-    private val oggi: () -> LocalDate = ::oggiARoma,
+    oggi: () -> LocalDate = ::oggiARoma,
 ) : ViewModel() {
     private val _scelte = MutableStateFlow(
         ScelteCalendario(
@@ -129,13 +134,21 @@ class CalendarioModello(
         foresta.voci.calendario(mio, dal, al, s.tipo, s.filtro)
     }
 
-    fun vista(vista: Vista) = cambia { copy(vista = vista, da = oggi(), mesi = MESI_AGENDA) }
+    fun vista(vista: Vista) = cambia { copy(vista = vista, mesi = MESI_AGENDA) }
     fun tipo(tipo: TipoVoce?) = cambia { copy(tipo = tipo) }
     fun filtra(filtro: FiltroVoci) = cambia { copy(filtro = filtro) }
     fun giorno(giorno: LocalDate) = cambia { copy(scelto = giorno) }
 
     /** Il mese di oggi si apre su oggi, gli altri sul primo. */
-    fun mese(mese: YearMonth) = giorno(oggi().takeIf { YearMonth.from(it) == mese } ?: mese.atDay(1))
+    fun mese(mese: YearMonth) = giorno(_scelte.value.da.takeIf { YearMonth.from(it) == mese } ?: mese.atDay(1))
+
+    /** È passata la mezzanotte: l'elenco comincia da [oggi], e chi guardava oggi continua a guardarlo. */
+    fun giornoNuovo(oggi: LocalDate) {
+        val prima = _scelte.value
+        if (oggi == prima.da) return
+        cambia { copy(da = oggi, scelto = if (scelto == prima.da) oggi else scelto) }
+        if (prima.giorni == _scelte.value.giorni) voci.aggiorna() // Una scadenza di ieri adesso è in ritardo.
+    }
 
     fun altri() {
         if (!_scelte.value.puoAllungare) return
@@ -175,13 +188,17 @@ class AzioniCalendario(
 fun Calendario(modello: CalendarioModello, lettura: Lettura, vai: VersoCalendario) {
     val scelte by modello.scelte.collectAsStateWithLifecycle()
     val voci by statoLetto(modello.voci)
-    CalendarioContenuto(
-        lettura,
-        scelte,
-        voci,
-        AzioniCalendario(modello::vista, modello::tipo, modello::filtra, modello::giorno, modello::mese, modello::altri, modello.voci::aggiorna),
-        vai,
-    )
+    val oggi = oggiCheCambia()
+    LaunchedEffect(modello, oggi) { modello.giornoNuovo(oggi) }
+    CompositionLocalProvider(LocalOggi provides remember(oggi) { { oggi } }) {
+        CalendarioContenuto(
+            lettura,
+            scelte,
+            voci,
+            AzioniCalendario(modello::vista, modello::tipo, modello::filtra, modello::giorno, modello::mese, modello::altri, modello.voci::aggiorna),
+            vai,
+        )
+    }
 }
 
 private val MeseAnno = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)
@@ -313,9 +330,9 @@ private val GiornoCorto = DateTimeFormatter.ofPattern("EEE", Locale.ITALIAN)
 @Composable
 fun RigaVoce(voce: VoceCalendario, dettaglio: String, quando: String, apri: () -> Unit, inizio: @Composable () -> Unit) {
     val oggi = LocalOggi.current()
-    val importo = voce.importoCentesimi
-    val valore = importo?.let { importo(it, voce.valuta) } ?: voce.ora?.let(::oraDetta)
-    val letto = importo?.let { importoLetto(it, voce.valuta) } ?: voce.ora?.let { stringResource(R.string.alle_ore, oraDetta(it)) }
+    val (importo, valuta) = voce.importoCentesimi to voce.valuta
+    val valore = importo?.let { importo(it, valuta) } ?: voce.ora?.let(::oraDetta)
+    val letto = importo?.let { importoLetto(it, valuta) } ?: voce.ora?.let { stringResource(R.string.alle_ore, oraDetta(it)) }
     Riga(
         voce.titolo,
         Modifier.semantics { role = Role.Button },

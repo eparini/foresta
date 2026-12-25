@@ -23,6 +23,7 @@ import app.foresta.famiglia.calendario.erroriDi
 import app.foresta.famiglia.calendario.giorniOccupati
 import app.foresta.famiglia.calendario.modificaDi
 import app.foresta.famiglia.calendario.moduloDi
+import app.foresta.famiglia.calendario.ricorre
 import app.foresta.famiglia.comuni.Eliminato
 import app.foresta.famiglia.comuni.oggiARoma
 import app.foresta.famiglia.comuni.oraDa
@@ -161,7 +162,47 @@ class TempoEDenaroTest {
         assertEquals(LocalDate.of(2026, 12, 25), oggiARoma(notte))
     }
 
+    @Test
+    fun `F-CAL-01 passata la mezzanotte chi guardava oggi guarda il giorno nuovo, chi ne aveva scelto un altro no`() {
+        val modello = calendario()
+        val lette = banco.richieste("GET", "calendario")
+        modello.giornoNuovo(oggi)
+        banco.gira()
+        assertEquals("lo stesso giorno", lette, banco.richieste("GET", "calendario"))
+        modello.giornoNuovo(oggi.plusDays(1))
+        assertEquals(oggi.plusDays(1) to oggi.plusDays(1), modello.scelte.value.run { da to scelto })
+        modello.titoli()
+        assertEquals("cambia chi è in ritardo", lette + 1, banco.richieste("GET", "calendario"))
+        modello.giorno(LocalDate.of(2026, 12, 3))
+        modello.giornoNuovo(oggi.plusDays(2))
+        assertEquals(LocalDate.of(2026, 12, 3), modello.scelte.value.scelto)
+        modello.titoli()
+        modello.vista(Vista.AGENDA)
+        assertEquals(oggi.plusDays(2), modello.scelte.value.giorni.first)
+    }
+
     // Evento
+
+    @Test
+    fun `F-CAL-04 un giorno è una ricorrenza solo se l'evento ci torna`() {
+        val fine = LocalDate.of(2027, 1, 31)
+        fun evento(ogni: Ripetizione.Ogni?, finoAl: LocalDate? = null) =
+            voci.aggiungiEvento("Rata", fine) { copy(ripetizione = ogni?.let { Ripetizione(it, finoAl) }) }
+        fun giorno(testo: String) = LocalDate.parse(testo)
+        assertEquals(listOf(true, false), listOf("2027-01-31", "2027-02-07").map { evento(null).ricorre(giorno(it)) })
+        val settimana = evento(Ripetizione.Ogni.settimana, giorno("2027-02-14"))
+        assertEquals(
+            listOf(false, true, true, false, true, false),
+            listOf("2027-01-24", "2027-01-31", "2027-02-07", "2027-02-08", "2027-02-14", "2027-02-21").map { settimana.ricorre(giorno(it)) },
+        )
+        val mese = evento(Ripetizione.Ogni.mese)
+        assertEquals(
+            listOf(true, true, false, true),
+            listOf("2027-02-28", "2027-03-31", "2027-03-28", "2027-04-30").map { mese.ricorre(giorno(it)) },
+        )
+        val anno = evento(Ripetizione.Ogni.anno)
+        assertEquals(listOf(true, false, false), listOf("2030-01-31", "2030-02-28", "2026-01-31").map { anno.ricorre(giorno(it)) })
+    }
 
     private fun modulo(id: String?, salvato: SavedStateHandle = SavedStateHandle()) =
         ModificaEventoModello(banco.foresta, banco.operazioni, salvato, id, oggi).also { m -> banco.finche("modulo") { m.stato.value.modulo != null } }
@@ -286,7 +327,8 @@ class TempoEDenaroTest {
 
     // Pagamenti
 
-    private fun pagamenti(filtro: FiltroVoci = FiltroVoci()) = PagamentiModello(banco.foresta, SavedStateHandle(), filtro) { oggi }.also {
+    private fun pagamenti(filtro: FiltroVoci = FiltroVoci(), salvato: SavedStateHandle = SavedStateHandle()) =
+        PagamentiModello(banco.foresta, salvato, filtro) { oggi }.also {
         it.dati.davanti(true)
         banco.fino(it.dati)
     }
@@ -329,6 +371,48 @@ class TempoEDenaroTest {
         assertEquals(25_000L, modello.letti<DatiPagamenti.Spese>().riepilogo.periodo.totaleCentesimi)
         modello.mese(YearMonth.of(2025, 6))
         assertEquals(listOf("Bollo 2025"), modello.letti<DatiPagamenti.Pagati>().pagina.voci.map { it.causale })
+    }
+
+    @Test
+    fun `F-PAG-08 le spese di una persona o di un'area sono solo le sue`() {
+        val giorno = LocalDate.of(2026, 12, 3)
+        pagato("Bollo", 10_000, giorno, "area-auto")
+        voci.cambiaPagamento(pagato("Mensa", 2_000, giorno, "area-scuola").id) { copy(personeIds = setOf(sara.id)) }
+        voci.cambiaPagamento(pagato("Revisione", 300, giorno, "area-auto").id) { copy(personeIds = setOf(sara.id)) }
+        val modello = pagamenti()
+        modello.vista(VistaPagamenti.SPESE)
+        fun totale(filtro: FiltroVoci): Pair<Long, Set<String>> {
+            modello.filtra(filtro)
+            return modello.letti<DatiPagamenti.Spese>().riepilogo.run { periodo.totaleCentesimi to perArea.map { it.areaId }.toSet() }
+        }
+        assertEquals(12_300L to setOf("area-auto", "area-scuola"), totale(FiltroVoci()))
+        assertEquals(2_300L to setOf("area-auto", "area-scuola"), totale(FiltroVoci(membroId = sara.id)))
+        assertEquals(10_300L to setOf("area-auto"), totale(FiltroVoci(areaId = "area-auto")))
+        assertEquals(300L to setOf("area-auto"), totale(FiltroVoci(sara.id, "area-auto")))
+    }
+
+    @Test
+    fun `F-PAG-10 il filtro scelto resta se Android chiude l'app, anche se si era partiti da una sezione`() {
+        voci.aggiungiPagamento("Luce", 100, oggi, area = "area-casa")
+        voci.aggiungiPagamento("Bollo", 200, oggi, area = "area-auto")
+        val salvato = SavedStateHandle()
+        val sezione = FiltroVoci(areaId = "area-casa")
+        pagamenti(sezione, salvato).filtra(FiltroVoci(areaId = "area-auto"))
+        @Suppress("RestrictedApi")
+        fun riaperta(da: SavedStateHandle) = SavedStateHandle.createHandle(da.savedStateProvider().saveState(), null)
+        val dopo = riaperta(salvato)
+        assertEquals(listOf("Bollo"), pagamenti(sezione, dopo).letti<DatiPagamenti.DaPagare>().pagina.voci.map { it.causale })
+        // Anche se si era tolto del tutto.
+        pagamenti(sezione, dopo).filtra(FiltroVoci())
+        assertEquals(300L, pagamenti(sezione, riaperta(dopo)).letti<DatiPagamenti.DaPagare>().pagina.totaleCentesimi)
+    }
+
+    @Test
+    fun `un pagamento nuovo non nasce in un'area archiviata`() {
+        banco.backend.cambiaAreaAltrove("area-auto") { copy(archiviata = true) }
+        kotlinx.coroutines.runBlocking { banco.foresta.aggiorna() }
+        fun area(id: String) = ModificaPagamentoModello(banco.foresta, banco.operazioni, SavedStateHandle(), null, FiltroVoci(areaId = id)) { oggi }.stato.value.modulo!!.area
+        assertEquals("area-casa" to null, area("area-casa") to area("area-auto"))
     }
 
     @Test

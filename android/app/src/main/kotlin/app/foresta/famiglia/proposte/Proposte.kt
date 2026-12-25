@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Categoria
@@ -24,6 +25,7 @@ import app.foresta.design.componenti.RigaEsito
 import app.foresta.design.componenti.SchedaAzione
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
+import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.StatoAzione
@@ -38,11 +40,12 @@ import app.foresta.famiglia.comuni.statoDi
  * Dove portano le proposte.
  *
  * @property modifica la proposta resta da confermare anche dopo averla corretta.
+ * @property apri nullo dove è già aperta.
  * @property fonte il contenuto da cui arriva, alla pagina giusta. Nullo dove è già aperto.
  */
 class VersoProposte(
     val modifica: (Proposta) -> Unit,
-    val apri: (Proposta) -> Unit,
+    val apri: ((Proposta) -> Unit)?,
     val fonte: ((contenutoId: String, pagina: Int?) -> Unit)?,
 )
 
@@ -56,12 +59,19 @@ class VersoProposte(
 fun Proposte(modello: ProposteModello, proposte: List<Proposta>, io: String?, vai: VersoProposte) {
     val azione by statoDi(modello)
     val stato by modello.stato.collectAsStateWithLifecycle()
-    ProposteContenuto(proposte, stato, azione, io, modello::decidi, modello::annulla, modello::dimentica, vai)
+    val altro by modello.altro.stato.collectAsStateWithLifecycle()
+    val prima = stato.daMostrare(proposte).firstOrNull()
+    LifecycleResumeEffect(modello, prima?.versione, prima?.ricevutaDi) {
+        modello.guarda(prima)
+        onPauseOrDispose { modello.distogli() }
+    }
+    ProposteContenuto(proposte, stato, azione, io, modello::decidi, modello::annulla, modello::dimentica, vai, altro)
 }
 
 /** Ciò che resta da decidere, senza quelle appena decise che l'elenco riporta ancora. */
 fun StatoProposte.daMostrare(proposte: List<Proposta>) = proposte.filter { it.daDecidere && it.versione !in decise }
 
+/** @param altro il pagamento a cui la prima proposta si può collegare. */
 @Composable
 fun ProposteContenuto(
     proposte: List<Proposta>,
@@ -72,6 +82,7 @@ fun ProposteContenuto(
     annulla: () -> Unit,
     dimentica: () -> Unit,
     vai: VersoProposte,
+    altro: Letto<Pagamento> = Letto(),
 ) {
     val restano = stato.daMostrare(proposte)
     val prima = restano.firstOrNull()
@@ -79,29 +90,33 @@ fun ProposteContenuto(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (val esito = stato.esito) {
             is EsitoProposta.Mia -> RigaEsito(testoEsito(esito), { if (!azione.inCorso) annulla() })
-            is EsitoProposta.GiaDecisa -> GiaDecisa(esito.proposta, io, dimentica) { vai.apri(esito.proposta) }
+            is EsitoProposta.GiaDecisa -> GiaDecisa(esito.proposta, io, dimentica, vai.apri?.let { apri -> { apri(esito.proposta) } })
             null -> Unit
         }
-        if (prima != null) PannelloProposta(prima, azione, { decidi(prima, it) }, vai)
+        if (prima != null) PannelloProposta(prima, azione, { decidi(prima, it) }, vai, altro)
         Avviso(azione.avviso)
         if (restano.size > 1) Nota(pluralStringResource(R.plurals.altre_proposte, restano.size - 1, restano.size - 1))
     }
 }
 
 @Composable
-fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -> Unit, vai: VersoProposte) {
+fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -> Unit, vai: VersoProposte, altro: Letto<Pagamento> = Letto()) {
     val oggi = LocalOggi.current()
+    // Di un pagamento letto prima, se la ricevuta adesso è di un altro, non si dice nulla.
+    val collegabile = altro.daPagare?.takeIf { it.id == proposta.ricevutaDi }
+    val nonCePiu = altro.sparito || altro.dati != null && altro.daPagare == null
+    val collega = proposta.ricevutaDi != null && !nonCePiu
     @Composable
     fun scelta(testo: Int, scelta: Scelta) = Azione(stringResource(testo)) { decidi(scelta) }
     val (titolo, scelte) = when (proposta) {
-        is Proposta.DiEvento -> titoloEvento(proposta.evento) to listOf(scelta(R.string.conferma, Scelta.CALENDARIO))
+        is Proposta.DiEvento -> titoloEvento(proposta.evento) to listOf(scelta(R.string.aggiungi_al_calendario, Scelta.CALENDARIO))
         is Proposta.DiPagamento -> {
             val pagamento = proposta.pagamento
             val daPagare = scelta(R.string.da_pagare, Scelta.DA_PAGARE)
             val pagato = scelta(R.string.gia_pagato, Scelta.PAGATO)
             val scelte = when {
-                pagamento.abbinabileA != null -> listOf(scelta(R.string.abbina, Scelta.ABBINA), daPagare, pagato)
-                pagamento.propostoPagato == true -> listOf(pagato, daPagare)
+                collega -> listOf(scelta(R.string.abbina, Scelta.ABBINA), pagato, daPagare)
+                pagamento.propostoPagato == true || proposta.ricevutaDi != null -> listOf(pagato, daPagare)
                 else -> listOf(daPagare, pagato)
             }
             titoloPagamento(pagamento) to scelte
@@ -120,7 +135,14 @@ fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -
             val scadenza = scadenzaDetta(p.scadenza, p.scadenza?.isBefore(oggi) == true, oggi)
             if (p.causale != null && p.fornitore != null) "${p.fornitore}. $scadenza" else scadenza
         },
-        stringResource(R.string.abbina_spiegazione).takeIf { (proposta as? Proposta.DiPagamento)?.pagamento?.abbinabileA != null },
+        when {
+            proposta.ricevutaDi == null -> null
+            collegabile != null ->
+                stringResource(R.string.abbina_spiegazione, collegabile.nome, scadenzaDetta(collegabile.scadenza, collegabile.inRitardo, oggi))
+            nonCePiu -> stringResource(R.string.abbina_sparito)
+            altro.errore != null -> stringResource(R.string.abbina_non_letto)
+            else -> stringResource(R.string.abbina_in_lettura)
+        },
         dataIncerta(proposta),
     )
     PannelloDecisione(
@@ -129,6 +151,7 @@ fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -
         scelte.first(),
         alternative = scelte.drop(1) + altre,
         abilitato = !azione.inCorso,
+        pronta = !collega || collegabile != null,
         nota = note.joinToString("\n").ifEmpty { null },
     )
 }
@@ -181,7 +204,7 @@ private fun testoEsito(esito: EsitoProposta.Mia): String = stringResource(
 
 /** Non è un errore: la decisione di uno vale per tutti (F-HOM-05). */
 @Composable
-private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri: () -> Unit) {
+private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri: (() -> Unit)?) {
     val (decisione, scartata) = when (proposta) {
         is Proposta.DiEvento -> proposta.evento.decisione to (proposta.evento.stato == StatoEvento.scartato)
         is Proposta.DiPagamento -> proposta.pagamento.decisione to (proposta.pagamento.stato == StatoPagamento.scartato)
@@ -203,7 +226,7 @@ private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri:
             chi.membroId == io -> stringResource(testo.second)
             else -> stringResource(testo.first, chi.nome)
         },
-        if (scartata) Azione(stringResource(R.string.chiudi), chiudi) else Azione(stringResource(R.string.apri), apri),
+        if (scartata || apri == null) Azione(stringResource(R.string.chiudi), chiudi) else Azione(stringResource(R.string.apri), apri),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }

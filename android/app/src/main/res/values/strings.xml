@@ -576,8 +576,11 @@
     <string name="gia_pagato">Già pagato</string>
     <string name="scarta">Scarta</string>
     <string name="abbina">Collega</string>
-    <string name="abbina_spiegazione">Sembra la ricevuta di un pagamento ancora da pagare. Se la colleghi, lo segno come pagato.</string>
-    <string name="conferma">Conferma</string>
+    <string name="abbina_spiegazione">Sembra la ricevuta di «%1$s». %2$s. Se la colleghi, lo segno come pagato.</string>
+    <string name="abbina_in_lettura">Sembra la ricevuta di un pagamento ancora da pagare. Controllo quale…</string>
+    <string name="abbina_non_letto">Sembra la ricevuta di un pagamento ancora da pagare, ma non riesco a leggere quale. Puoi segnarla come già pagata senza collegarla.</string>
+    <string name="abbina_sparito">Il pagamento di cui sembrava la ricevuta non è più da pagare. Puoi segnarla come già pagata senza collegarla.</string>
+    <string name="aggiungi_al_calendario">Aggiungi al calendario</string>
     <string name="vedi_fonte">Vedi da dove arriva</string>
     <string name="trovato_nella_nota">Trovato nella nota «%1$s»</string>
     <string name="trovato_in">Trovato in «%1$s»</string>

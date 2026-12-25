@@ -3,10 +3,19 @@ package app.foresta.famiglia.comuni
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.foresta.contratto.models.Pagamento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.famiglia.R
@@ -17,6 +26,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Eventi e scadenze valgono a Roma, anche se il telefono è altrove (SPEC 4.6). */
 val ROMA: ZoneId = ZoneId.of("Europe/Rome")
@@ -25,6 +35,26 @@ fun oggiARoma(orologio: Clock = Clock.systemUTC()): LocalDate = LocalDate.now(or
 
 /** Oggi per calendario e pagamenti. Le prove lo fissano. */
 val LocalOggi = staticCompositionLocalOf<() -> LocalDate> { { oggiARoma() } }
+
+/** Come [LocalOggi], anche se la mezzanotte di Roma passa con la schermata davanti. */
+@Composable
+fun oggiCheCambia(): LocalDate {
+    val adesso by rememberUpdatedState(LocalOggi.current)
+    var oggi by remember { mutableStateOf(adesso()) }
+    val vita = LocalLifecycleOwner.current
+    LaunchedEffect(vita) {
+        vita.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Non si calcola quando sarà mezzanotte: l'orologio del telefono può cambiare.
+            while (true) {
+                oggi = adesso()
+                delay(OGNI_MINUTO)
+            }
+        }
+    }
+    return oggi
+}
+
+private const val OGNI_MINUTO = 60_000L
 
 /** "giovedì 14 gennaio", con l'anno se non è quello di [oggi]. */
 fun giornoIntero(giorno: LocalDate, oggi: LocalDate): String =

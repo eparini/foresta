@@ -22,15 +22,19 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.comuni.giornoIntero
 import app.foresta.famiglia.comuni.oggiARoma
 import java.io.File
 import java.time.Clock
+import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -126,6 +130,106 @@ class PercorsoTempoEDenaroTest {
         tocca("Annulla")
         cerca(riga("Saggio di danza"))
         assertNull(voci.evento(creato.id).eliminatoIl)
+    }
+
+    /** Un giorno del mese in corso che non è [tranne]. */
+    private fun altroGiorno(tranne: LocalDate) = tranne.withDayOfMonth(if (tranne.dayOfMonth == 15) 16 else 15)
+    private fun inGrande(giorno: LocalDate) = hasContentDescription(giornoIntero(giorno, oggi), substring = true) and hasContentDescription("alle", substring = true)
+
+    @Test
+    fun unEventoSpostatoMostraIlGiornoNuovo() { // F-CAL-02
+        backend.conFamiglia(giulia)
+        val evento = voci.aggiungiEvento("Dentista", oggi, "15:00")
+        apri()
+        tocca("Calendario")
+        tocca("Dentista")
+        aspetta(inGrande(oggi))
+        // Dal modulo.
+        tocca("Modifica")
+        tocca("Giorno")
+        val nuovo = altroGiorno(oggi)
+        aspetta(hasText("Scegli"))
+        compose.onNode(hasText(giornoIntero(nuovo, oggi), substring = true, ignoreCase = true) and hasClickAction()).performClick()
+        tocca("Scegli")
+        tocca("Salva")
+        aspetta(inGrande(nuovo))
+        assertEquals(nuovo, voci.evento(evento.id).giorno)
+        assertEquals(0, quanti(inGrande(oggi)))
+        tocca("Indietro")
+
+        // Un altro membro lo rimette a oggi: l'elenco non lo sa ancora.
+        tocca(giornoIntero(nuovo, oggi))
+        cerca(riga("Dentista"))
+        voci.cambiaEvento(evento.id) { copy(giorno = oggi) }
+        tocca("Dentista")
+        aspetta(inGrande(oggi))
+        assertEquals(0, quanti(inGrande(nuovo)))
+    }
+
+    @Test
+    fun nelDettaglioLaDecisioneDiUnAltroSiChiude() { // F-HOM-05
+        backend.conFamiglia(giulia)
+        val nota = backend.contenuti.aggiungi("Nota", Categoria.nota)
+        val evento = voci.aggiungiEvento("Dentista", oggi, da = nota, stato = StatoEvento.confermato)
+        val pagamento = voci.aggiungiPagamento("Bolletta", 8_430, oggi, da = nota, stato = StatoPagamento.da_pagare)
+        apri()
+        tocca("Calendario")
+        cerca(riga("Dentista"))
+        val diGiulia = voci.decisione(Autore(giulia.id, "Giulia"))
+        fun chiude(titolo: String, detto: String, decide: () -> Unit) {
+            tocca(titolo)
+            aspetta(hasText("Scarta"))
+            decide()
+            tocca("Scarta")
+            aspetta(hasText(detto))
+            assertEquals(0, quanti(hasText("Apri")))
+            tocca("Chiudi")
+            sparisce(hasText(detto))
+            tocca("Indietro")
+        }
+        // Un altro membro la rimette tra le proposte dopo che si è letto l'elenco, e poi decide per primo.
+        voci.cambiaEvento(evento.id) { copy(stato = StatoEvento.proposto) }
+        chiude("Dentista", "Giulia l’ha già aggiunto al calendario") {
+            voci.cambiaEvento(evento.id) { copy(stato = StatoEvento.confermato, decisione = diGiulia) }
+        }
+        tocca("Archivio")
+        tocca("Pagamenti e spese")
+        cerca(riga("Bolletta"))
+        voci.cambiaPagamento(pagamento.id) { copy(stato = StatoPagamento.proposto) }
+        chiude("Bolletta", "Giulia l’ha già messo tra i pagamenti da fare") {
+            voci.cambiaPagamento(pagamento.id) { copy(stato = StatoPagamento.da_pagare, decisione = diGiulia) }
+        }
+    }
+
+    @Test
+    fun dallaSezioneSiVedonoSoloISuoiPagamenti() { // F-SEZ-02, F-PAG-10
+        backend.conFamiglia(giulia)
+        voci.aggiungiPagamento("Luce", 8_430, oggi, area = "area-bollette")
+        voci.aggiungiPagamento("Bollo", 21_460, oggi, area = "area-auto")
+        apri()
+        tocca("Archivio")
+        tocca("Bollette")
+        tocca("Pagamenti")
+        aspetta(hasText("Solo Bollette"))
+        cerca(riga("Luce"))
+        assertEquals(0, quanti(riga("Bollo")))
+    }
+
+    @Test
+    fun ilPagamentoNuovoParteDaCioCheSiGuarda() { // F-PAG-04
+        backend.conFamiglia(giulia)
+        apri()
+        tocca("Archivio")
+        tocca("Pagamenti e spese")
+        tocca("Filtra")
+        tocca("Giulia")
+        tocca("Bollette")
+        tocca("Nuovo pagamento")
+        scrivi("Per che cosa", "Luce")
+        scrivi("Importo", "84,30")
+        tocca("Salva")
+        cerca(riga("Luce"))
+        assertEquals(setOf(giulia.id) to "area-bollette", voci.tuttiPagamenti.single().run { personeIds to areaId })
     }
 
     @Test

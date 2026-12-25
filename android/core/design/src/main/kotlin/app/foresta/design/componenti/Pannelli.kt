@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -37,6 +38,7 @@ class Azione(val testo: String, val premi: () -> Unit)
  *
  * @param nota ciò che conviene controllare prima di decidere.
  * @param abilitato falso mentre la scelta, o un'altra azione, è in corso.
+ * @param pronta falso se per [azione] manca ancora qualcosa: le alternative restano.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -48,6 +50,7 @@ fun PannelloDecisione(
     alternative: List<Azione> = emptyList(),
     abilitato: Boolean = true,
     nota: String? = null,
+    pronta: Boolean = true,
 ) {
     Column(
         modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.bosco).padding(16.dp),
@@ -59,7 +62,9 @@ fun PannelloDecisione(
             if (nota != null) Text(nota, style = Stili.dettaglio, color = Colori.carta)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE, abilitato)
+            // Con il testo grande sta su una riga sua: accanto a un altro andrebbe a capo a ogni parola.
+            val largo = if (LocalDensity.current.fontScale >= SCALA_A_CAPO) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            Pulsante(azione.testo, azione.premi, largo, StilePulsante.AZIONE, abilitato && pronta)
             alternative.forEach { Pulsante(it.testo, it.premi, stile = StilePulsante.SU_SCURO, abilitato = abilitato) }
         }
     }

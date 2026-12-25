@@ -170,7 +170,7 @@ class PagamentiModello(
     }
 }
 
-class VersoPagamenti(val pagamento: (String) -> Unit, val nuovo: () -> Unit, val proposte: VersoProposte)
+class VersoPagamenti(val pagamento: (String) -> Unit, val nuovo: (FiltroVoci) -> Unit, val proposte: VersoProposte)
 
 class AzioniPagamenti(
     val vista: (VistaPagamenti) -> Unit,
@@ -227,7 +227,7 @@ fun PagamentiContenuto(
         when (val dati = letto.dati) {
             null -> blocco("attesa") { DatiMancanti(letto.errore, letto.inCorso, fai.riprova) }
             is DatiPagamenti.DaPagare -> {
-                daPagare(dati.pagina, famiglia, fai, vai, letto.inCorso)
+                daPagare(dati.pagina, famiglia, scelte.filtro, fai, vai, letto.inCorso)
                 blocco("proposte") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (dati.proposte.isNotEmpty()) TitoloSezione(stringResource(R.string.da_confermare))
@@ -245,7 +245,14 @@ fun PagamentiContenuto(
     }
 }
 
-private fun LazyListScope.daPagare(pagina: PaginaPagamenti, famiglia: Famiglia, fai: AzioniPagamenti, vai: VersoPagamenti, inCorso: Boolean) {
+private fun LazyListScope.daPagare(
+    pagina: PaginaPagamenti,
+    famiglia: Famiglia,
+    filtro: FiltroVoci,
+    fai: AzioniPagamenti,
+    vai: VersoPagamenti,
+    inCorso: Boolean,
+) {
     blocco("totale") {
         val oggi = LocalOggi.current()
         // Sono in ordine di scadenza, e senza scadenza vanno in fondo.
@@ -254,7 +261,7 @@ private fun LazyListScope.daPagare(pagina: PaginaPagamenti, famiglia: Famiglia, 
             ?: quanti(pagina.numero)
         Column(Modifier.fillMaxWidth()) {
             Totale(pagina.totaleCentesimi, quanti, pagina.altreValute)
-            AzioneSottolineata(Azione(stringResource(R.string.nuovo_pagamento), vai.nuovo), Modifier.align(Alignment.End))
+            AzioneSottolineata(Azione(stringResource(R.string.nuovo_pagamento)) { vai.nuovo(filtro) }, Modifier.align(Alignment.End))
         }
     }
     if (pagina.voci.isEmpty()) blocco("vuoto") { StatoVuoto(stringResource(R.string.niente_da_pagare)) }

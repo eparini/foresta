@@ -41,7 +41,9 @@ import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.SezioneContenuto
 import app.foresta.famiglia.archivio.inArrivo
 import app.foresta.famiglia.calendario.AzioniCalendario
+import app.foresta.famiglia.calendario.Calendario
 import app.foresta.famiglia.calendario.CalendarioContenuto
+import app.foresta.famiglia.calendario.CalendarioModello
 import app.foresta.famiglia.calendario.EventoContenuto
 import app.foresta.famiglia.calendario.ModificaEvento
 import app.foresta.famiglia.calendario.ModificaEventoModello
@@ -65,6 +67,7 @@ import app.foresta.famiglia.pagamenti.ModificaPagamento
 import app.foresta.famiglia.pagamenti.ModificaPagamentoModello
 import app.foresta.famiglia.pagamenti.PagamentiContenuto
 import app.foresta.famiglia.pagamenti.PagamentoContenuto
+import app.foresta.famiglia.pagamenti.RigaPagamento
 import app.foresta.famiglia.pagamenti.SceltePagamenti
 import app.foresta.famiglia.pagamenti.VersoPagamenti
 import app.foresta.famiglia.pagamenti.VersoPagamento
@@ -193,6 +196,40 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CAL-01 un evento lungo già cominciato c'è ancora, nel mese che si guarda`() {
+        val lungo = evento("Mercatini", LocalDate.of(2026, 11, 28), fine = LocalDate.of(2027, 1, 6))
+        calendario(mese, Letto(listOf(lungo)))
+        c("Mercatini, sabato 28 novembre, Tutta la famiglia, fino a mercoledì 6 gennaio 2027")
+        listOf("martedì 1 dicembre, con voci", "giovedì 31 dicembre, con voci").forEach(::c)
+    }
+
+    @Test
+    fun `F-CAL-01 nell'agenda un evento già cominciato sta nel primo mese`() {
+        calendario(mese.copy(vista = Vista.AGENDA), Letto(listOf(evento("Mercatini", LocalDate.of(2026, 11, 28), fine = LocalDate.of(2027, 1, 6)))))
+        c("Dicembre 2026")
+        nonC("Novembre 2026")
+    }
+
+    @Test
+    fun `F-CAL-01 con l'app aperta oltre mezzanotte si comincia dal giorno nuovo`() {
+        var adesso = oggi
+        val foresta = finto.foresta(DepositoFinto("refresh"))
+        val modello = CalendarioModello(foresta, SavedStateHandle()) { adesso }
+        compose.setContent {
+            CompositionLocalProvider(LocalOggi provides { adesso }) {
+                Calendario(modello, lettura, VersoCalendario({ _, _ -> }, {}, { fatto += "$it" }))
+            }
+        }
+        c("Da oggi")
+        adesso = oggi.plusDays(1)
+        compose.mainClock.advanceTimeBy(61_000)
+        compose.waitForIdle()
+        c("Da oggi")
+        premi("Nuovo evento")
+        assertEquals(listOf("2026-12-24"), fatto)
+    }
+
+    @Test
     fun `F-CAL-01 agenda vuota`() {
         calendario(mese.copy(vista = Vista.AGENDA), Letto(emptyList()))
         c("Niente nei prossimi 3 mesi")
@@ -263,6 +300,13 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CAL-02 un evento spostato mostra il giorno nuovo, non quello da cui si è arrivati`() {
+        evento(voci.evento(dentista().id), oggi)
+        c("giovedì 14 gennaio 2027, alle 15.00, Tra 22 giorni")
+        nonC("23 dicembre")
+    }
+
+    @Test
     fun `F-ELI-01 un evento eliminato si ripristina`() {
         val e = dentista()
         voci.cambiaEvento(e.id) { copy(eliminatoIl = voci.decisione(Autore(sara.id, "Sara")).il) }
@@ -299,10 +343,10 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     private fun pagamenti(vista: VistaPagamenti, dati: DatiPagamenti?, errore: ErroreForesta? = null) = verifica {
         val verso = VersoProposte({}, {}, { _, _ -> })
         PagamentiContenuto(
-            lettura, SceltePagamenti(vista, YearMonth.of(2026, 12)), Letto(dati, errore = errore),
+            lettura, SceltePagamenti(vista, YearMonth.of(2026, 12), FiltroVoci(giulia.id, "area-casa")), Letto(dati, errore = errore),
             AzioniPagamenti({ fatto += "$it" }, { fatto += "$it" }, { fatto += "$it" }, {}, { fatto += "altri" }, { fatto += "riprova" }),
             {},
-            VersoPagamenti({ fatto += it }, { fatto += "nuovo" }, verso),
+            VersoPagamenti({ fatto += it }, { fatto += "nuovo ${it.membroId} ${it.areaId}" }, verso),
         ) { ProposteContenuto(it, StatoProposte(), fermo, null, { _, s -> fatto += "$s" }, {}, {}, verso) }
     }
 
@@ -319,7 +363,7 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         c("Bolletta della luce, Scade lunedì 28, 84 euro e 30")
         premi("Già pagato")
         premi("Nuovo pagamento")
-        assertEquals(listOf("PAGATO", "nuovo"), fatto)
+        assertEquals(listOf("PAGATO", "nuovo ${giulia.id} area-casa"), fatto)
         compose.fotografa("pagamenti-$scala")
     }
 
@@ -332,6 +376,21 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         nonC("Da confermare")
         premi("Mostra altri")
         assertEquals(listOf("altri"), fatto)
+    }
+
+    @Test
+    fun `F-PAG-10 con altre pagine il totale non dice entro quando`() {
+        pagamenti(VistaPagamenti.DA_PAGARE, DatiPagamenti.DaPagare(pagina(luce, mensa, cursore = "30"), emptyList()))
+        c("2 pagamenti")
+        nonC("entro")
+    }
+
+    @Test
+    fun `F-PAG-05 una proposta collegata non si dice scartata nemmeno in elenco`() {
+        val p = voci.aggiungiPagamento("Luce", 8_430, da = nota, stato = StatoPagamento.scartato).copy(abbinatoA = "ALTRO")
+        verifica { RigaPagamento(p, famiglia) {} }
+        c("Collegato a un altro pagamento")
+        nonC("Scartato")
     }
 
     @Test
