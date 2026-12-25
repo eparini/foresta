@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Cosmos;
+using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.AI;
 
 namespace Foresta.Api.Tests;
@@ -380,6 +382,12 @@ internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile 
 {
     public int Scritti { get; private set; }
 
+    /// <summary>
+    /// Scritture che l'emulatore di Cosmos DB, quando il computer è carico, ha interrotto da solo per il tempo: nei suoi
+    /// log è l'errore 57014 di PostgreSQL, qui arriva 500 con sottostato 0. In memoria non succede mai.
+    /// </summary>
+    public int Annullate { get; private set; }
+
     /// <summary>Contenuti inventati che hanno ogni parola cercata.</summary>
     public IReadOnlyList<string> InPiu { get; set; } = [];
 
@@ -394,7 +402,16 @@ internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile 
             throw new IOException(deposito.Messaggio);
         }
 
-        await vero.Salva(famigliaId, frammenti, annulla);
+        try
+        {
+            await vero.Salva(famigliaId, frammenti, annulla);
+        }
+        catch (CosmosException e) when (e is { StatusCode: HttpStatusCode.InternalServerError, SubStatusCode: 0 })
+        {
+            Annullate++;
+            throw;
+        }
+
         Scritti += frammenti.Count;
     }
 
