@@ -201,7 +201,8 @@ public class ProposteTest
         {
             await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
             scena.Ambiente.Deposito.ScrittureRimaste = 0;
-        });
+        }
+        );
         await Assert.ThrowsAnyAsync<Exception>(() => Allinea(scena, id, [Festa()]));
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         Assert.Equal(["Proposto Festa della scuola"], await Eventi(scena, id));

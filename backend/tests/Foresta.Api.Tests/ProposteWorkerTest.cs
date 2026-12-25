@@ -192,7 +192,8 @@ public class ProposteWorkerTest
         {
             await scena.Anna.Ok(HttpMethod.Delete, $"{Contenuti}/{id}");
             scena.Ambiente.Deposito.ScrittureRimaste = 0;
-        });
+        }
+        );
         await Assert.ThrowsAnyAsync<Exception>(() => Elabora(scena, id));
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         var pagamento = ServizioProposte.IdDi<Pagamento>(id, 0);
@@ -221,7 +222,8 @@ public class ProposteWorkerTest
         {
             scena.Ambiente.Deposito.ScrittureRimaste = 0;
             return Task.CompletedTask;
-        });
+        }
+        );
         await Assert.ThrowsAnyAsync<Exception>(() => Elabora(scena, id));
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         Assert.Equal(StatoContenuto.InElaborazione, (await scena.Leggi(id)).Stato);
