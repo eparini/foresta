@@ -23,6 +23,8 @@ import app.foresta.famiglia.liste.ListeModello
 import app.foresta.famiglia.liste.coseDette
 import java.time.Duration
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
@@ -331,8 +333,12 @@ class ListeModelloTest {
     @Test
     fun `F-CHA-05 ciò che la chat fa senza chiedere si vede subito, anche se il collegamento cade`() {
         apri()
-        val _ = proposta { modificaLista("Pane") }
+        backend.chat.cancello = CountDownLatch(1)
+        val risposta = thread { val _ = proposta { modificaLista("Pane") } }
         banco.finche("eseguita") { viste == listOf("Pane") }
+        assertTrue("la risposta non è ancora finita", risposta.isAlive)
+        backend.chat.cancello.countDown()
+        risposta.join()
         backend.chat.cadeDopo = 2 // Cade prima della scheda, che si ritrova nel messaggio finito.
         val _ = proposta { modificaLista("Uova") }
         banco.finche("ritrovata") { viste == listOf("Pane", "Uova") }
@@ -365,8 +371,10 @@ class ListeModelloTest {
         val scheda = proposta { creaEvento(NuovoEvento("Cena inventata", LocalDate.of(2027, 1, 9)), daConfermare = true) }
         val prima = letture()
         runBlocking { banco.foresta.conversazioni.conferma(banco.foresta.turno, scheda) }
-        Thread.sleep(200)
-        banco.gira()
+        repeat(30) {
+            banco.gira()
+            Thread.sleep(10)
+        }
         assertEquals(prima, letture())
     }
 
