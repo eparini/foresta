@@ -10,20 +10,20 @@ namespace Foresta.Application;
 public sealed class Collegati(IDeposito deposito, IRicercaAgenda ricerca, TimeProvider orologio)
 {
     /// <summary>Da scrivere nella stessa transazione che elimina, ripristina o cancella il contenuto.</summary>
-    internal async Task<Scrittura> Segna(string famigliaId, string contenutoId, bool ancheConfermati, CancellationToken annulla)
+    /// <param name="ancheConfermati">Nullo se qui nessuno lo sceglie: vale ancora la scelta di un'eliminazione rimasta a metà.</param>
+    internal async Task<Scrittura> Segna(string famigliaId, string contenutoId, bool? ancheConfermati, CancellationToken annulla)
     {
         var id = CollegatiDaAllineare.IdDi(contenutoId);
+        var attuale = await deposito.Leggi<CollegatiDaAllineare>(famigliaId, id, annulla);
         var segno = new CollegatiDaAllineare
         {
             Id = id,
             FamigliaId = famigliaId,
             ContenutoId = contenutoId,
             CreatoIl = orologio.GetUtcNow(),
-            AncheConfermati = ancheConfermati,
+            AncheConfermati = ancheConfermati ?? attuale?.Valore is { Fatto: false, AncheConfermati: true },
         };
-        return await deposito.Leggi<CollegatiDaAllineare>(famigliaId, id, annulla) is { } attuale
-            ? new Scrittura.Sostituisci(segno, attuale.Etag)
-            : new Scrittura.Crea(segno);
+        return attuale is null ? new Scrittura.Crea(segno) : new Scrittura.Sostituisci(segno, attuale.Etag);
     }
 
     /// <summary>Fa ciò che resta da fare, se resta qualcosa.</summary>
@@ -116,7 +116,7 @@ public sealed class Collegati(IDeposito deposito, IRicercaAgenda ricerca, TimePr
                     : voce;
                 await Salva(letta, nuova);
             }
-            else if (voce.ContenutoId == contenutoId && (!voce.Confermata || voce.EliminatoCon == contenutoId))
+            else if (voce.ContenutoId == contenutoId && (!voce.Confermata || ancheConfermati || voce.EliminatoCon == contenutoId))
             {
                 // Una proposta ancora visibile si nasconde prima di cancellarla: chi la conferma in questo istante
                 // cambia il documento, e allora si ricomincia.

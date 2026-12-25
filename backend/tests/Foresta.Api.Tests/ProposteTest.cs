@@ -299,6 +299,33 @@ public class ProposteTest
         }
     }
 
+    [Fact] // F-ELI-04, F-ELI-05
+    public async Task Svuotare_il_cestino_rispetta_la_scelta_di_un_eliminazione_rimasta_a_meta()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa()], []);
+        await Decidi(scena, id, 0, "conferma");
+        foreach (var ripristina in new[] { true, false })
+        {
+            scena.Ambiente.Deposito.ScrittureRimaste = 1;
+            await scena.Anna.Invia(HttpMethod.Delete, $"/v1/contenuti/{id}?eliminaCollegati=true");
+            if (ripristina)
+            {
+                // Tornato dal cestino, vale solo la scelta dell'eliminazione successiva.
+                scena.Ambiente.Deposito.ScrittureRimaste = 1;
+                await scena.Anna.Invia(HttpMethod.Post, $"/v1/contenuti/{id}/ripristina");
+                scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+                await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+                Assert.Equal(["Confermato Festa della scuola"], await Eventi(scena, id));
+                await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/ripristina");
+            }
+        }
+
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        await scena.Anna.Ok(HttpMethod.Delete, "/v1/cestino");
+        Assert.Null(await Letta<Evento>(scena, Id<Evento>(id)));
+    }
+
     [Fact] // F-ELI-02: vince l'ultimo che ha cambiato il contenuto.
     public async Task Un_ripristino_durante_l_eliminazione_non_lascia_proposte_nascoste()
     {

@@ -87,7 +87,7 @@ public sealed class ServizioCestino(
                 return false;
             }
 
-            await Sostituisci(letto, Cancellazione(letto.Valore, orologio.GetUtcNow()), annulla, await collegati.Segna(famigliaId, contenutoId, false, annulla));
+            await Sostituisci(letto, Cancellazione(letto.Valore, orologio.GetUtcNow()), annulla, await collegati.Segna(famigliaId, contenutoId, null, annulla));
             return true;
         });
         if (cancellato)
