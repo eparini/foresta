@@ -31,16 +31,32 @@ internal static class Audio
         intestazione[5] = (byte)(continua ? 1 : 0);
         BinaryPrimitives.WriteInt64LittleEndian(intestazione.AsSpan(6), posizione);
         intestazione[26] = (byte)pacchetti.Length;
-        file.Write(intestazione);
-        file.Write([.. pacchetti.Select(p => (byte)p.Length)]);
-        file.Write([.. pacchetti.SelectMany(p => p)]);
+        byte[] pagina = [.. intestazione, .. pacchetti.Select(p => (byte)p.Length), .. pacchetti.SelectMany(p => p)];
+        BinaryPrimitives.WriteUInt32LittleEndian(pagina.AsSpan(22), Controllo(pagina));
+        file.Write(pagina);
+    }
+
+    /// <summary>Bit per bit, come lo descrive RFC 3533: è lento, ma non è lo stesso codice di chi legge.</summary>
+    private static uint Controllo(byte[] pagina)
+    {
+        var resto = 0u;
+        foreach (var valore in pagina)
+        {
+            resto ^= (uint)valore << 24;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                resto = (resto & 0x8000_0000) != 0 ? (resto << 1) ^ 0x04C1_1DB7 : resto << 1;
+            }
+        }
+
+        return resto;
     }
 
     public static byte[] Testo(params string[] battute) => battute.Length == 0 ? [] : Encoding.UTF8.GetBytes($"TESTO-SIMULATO:{string.Join('\n', battute)}");
 
     /// <summary>AAC a 44,1 kHz, un canale, in un M4A: i pacchetti stanno a due a due, l'ultimo gruppo può averne uno.</summary>
-    /// <param name="descrizione">Al posto di `mp4a`, per un altro codec.</param>
-    public static byte[] M4a(byte[][] pacchetti, string descrizione = "mp4a", byte[]? configurazione = null, uint? misuraFinta = null, bool stessoPosto = false)
+    /// <param name="descrizione">Al posto di `mp4a`, per un altro codec. `alac` ha 4096 campioni a pacchetto.</param>
+    public static byte[] M4a(byte[][] pacchetti, string descrizione = "mp4a", byte[]? configurazione = null, uint? misuraFinta = null, bool stessoPosto = false, bool dueTracce = false)
     {
         const int Testa = 24;
         byte[] dati = [.. pacchetti.Take(stessoPosto ? 2 : int.MaxValue).SelectMany(p => p)];
@@ -54,7 +70,7 @@ internal static class Audio
         }
 
         var esds = Riquadro("esds", [0, 0, 0, 0, 3, 0x80, 0x80, 25, 0, 1, 0, 4, 17, 0x40, .. new byte[12], 5, 2, .. configurazione ?? [0x12, 0x08]]);
-        var voce = Riquadro(descrizione, [.. new byte[28], .. esds]);
+        var voce = Riquadro(descrizione, [.. new byte[28], .. descrizione == "alac" ? Riquadro("alac", Numeri(0, 4096, 0x0010_280A, 0x0E01_00FF, 0, 0, 44_100)) : esds]);
         var pieno = pacchetti.Length / 2;
         var tabella = Riquadro("stbl",
         [
@@ -70,10 +86,11 @@ internal static class Audio
             .. Riquadro("hdlr", [.. Numeri(0, 0), .. "soun"u8, .. new byte[12]]),
             .. Riquadro("minf", tabella),
         ]);
-        return [.. Riquadro("ftyp", [.. "M4A "u8, .. new byte[12]]), .. Riquadro("mdat", dati), .. Riquadro("moov", [.. Riquadro("mvhd", new byte[100]), .. Riquadro("trak", media)])];
+        var traccia = Riquadro("trak", media);
+        return [.. Riquadro("ftyp", [.. "M4A "u8, .. new byte[12]]), .. Riquadro("mdat", dati), .. Riquadro("moov", [.. Riquadro("mvhd", new byte[100]), .. traccia, .. dueTracce ? traccia : []])];
     }
 
-    private static byte[] Riquadro(string tipo, byte[] dentro) => [.. Numeri((uint)dentro.Length + 8), .. Encoding.ASCII.GetBytes(tipo), .. dentro];
+    public static byte[] Riquadro(string tipo, byte[] dentro) => [.. Numeri((uint)dentro.Length + 8), .. Encoding.ASCII.GetBytes(tipo), .. dentro];
 
     private static byte[] Numeri(params uint[] numeri)
     {

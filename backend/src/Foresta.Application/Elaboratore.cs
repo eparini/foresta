@@ -372,13 +372,15 @@ public sealed class Elaboratore(
         {
             File = c.File! with { DurataSecondi = (int)Math.Round(audio.Durata.TotalSeconds) },
         });
-        if (audio.Durata > impostazioni.DurataAudio + MargineAudio)
+        if (audio.Massima > impostazioni.DurataAudio + MargineAudio)
         {
             throw new FileNonLeggibile(ErroreElaborazione.AudioTroppoLungo);
         }
 
+        // Se il servizio dice un'altra durata si conta la più lunga.
+        var misurato = trascrizione.Stima(audio.Durata);
         var trascritto = await Spendi(
-            contenuto, spesa, trascrizione.Stima(audio.Durata), () => trascrizione.Trascrivi(audio.Mime, audio.Dati, annulla), t => t.Costo, annulla);
+            contenuto, spesa, trascrizione.Stima(audio.Massima), () => trascrizione.Trascrivi(audio.Mime, audio.Dati, annulla), t => Math.Max(t.Costo, misurato), annulla);
         var (pagine, secondi) = Battute.Da(trascritto);
         return await testi.Salva(contenuto, new TestoEstratto { VersioneFile = versione, Pagine = pagine, Secondi = secondi }, annulla);
     }

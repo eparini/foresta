@@ -4,13 +4,34 @@ using Foresta.Domain;
 
 namespace Foresta.Worker.Lettura;
 
+/// <param name="Dati">Solo se l'audio è stato spostato in un altro formato, sempre AAC.</param>
+/// <param name="Massima">Quanto può durare al più: è la durata, dove si misura.</param>
+internal sealed record AudioMisurato(byte[]? Dati, TimeSpan Durata, TimeSpan Massima);
+
 /// <summary>
 /// Durata di un audio e, per gli M4A, il cambio di contenitore. Conta i pacchetti e non si fida di ciò che il file
-/// dichiara, perché la durata decide se inviarlo e quanto prenotare. Non decodifica nulla: è solo codice gestito, che
-/// scorre il file una volta, quindi non serve il processo separato di <see cref="LetturaIsolata"/>.
+/// dichiara, perché la durata decide se inviarlo e quanto prenotare. Dove non può contare stima di più, mai di meno, e
+/// ciò che non sa misurare è illeggibile. Gira nel processo figlio di <see cref="LetturaIsolata"/>, come ogni lettura.
 /// </summary>
-public sealed class LettoreAudio : ILetturaAudio
+internal static class LettoreAudio
 {
+    /// <summary>[A] Byte estranei in tutto il file, per esempio un'etichetta in fondo: oltre, si rifiuta.</summary>
+    private const int MassimoEstranei = 64 * 1024;
+
+    /// <summary>[A] Un'etichetta iniziale può avere dentro una copertina.</summary>
+    private const int MassimaEtichetta = 10 * 1024 * 1024;
+
+    /// <summary>[A] Riquadri di un M4A o di un WAV allo stesso livello.</summary>
+    private const int MassimoRiquadri = 4096;
+
+    /// <summary>[A] Pacchetti di un M4A: oltre dieci ore. Spostandoli, ognuno prende 7 byte in più.</summary>
+    private const int MassimoPacchetti = 2_000_000;
+
+    /// <summary>Di quanto un M4A può crescere diventando AAC.</summary>
+    public const int MassimaCrescita = MassimoPacchetti * Intestazione;
+
+    private const int Intestazione = 7;
+
     private static readonly int[] FrequenzeAac = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350];
 
     /// <summary>Byte di ogni blocco di 20 millisecondi, compreso il primo. 0: il blocco non esiste.</summary>
@@ -20,21 +41,19 @@ public sealed class LettoreAudio : ILetturaAudio
     private static readonly int[] KbitMp3Primo = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
     private static readonly int[] KbitMp3Secondo = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 
-    public async Task<AudioLetto> Leggi(string mime, Stream file, CancellationToken annulla)
+    /// <exception cref="FileNonLeggibile" />
+    public static AudioMisurato Leggi(string mime, ReadOnlySpan<byte> dati)
     {
-        using var memoria = new MemoryStream();
-        await file.CopyToAsync(memoria, annulla);
-        var dati = memoria.GetBuffer().AsMemory(0, (int)memoria.Length);
         try
         {
             var letto = mime switch
             {
-                "audio/ogg" => new AudioLetto(mime, dati, Ogg(dati.Span)),
+                "audio/ogg" => Ogg(dati),
                 "audio/mp4" => M4a(dati),
-                "audio/mpeg" => new AudioLetto(mime, dati, Mp3(dati.Span)),
-                "audio/aac" => new AudioLetto(mime, dati, Aac(dati.Span)),
-                "audio/wav" => new AudioLetto(mime, dati, Wav(dati.Span)),
-                "audio/amr" => new AudioLetto(mime, dati, Amr(dati.Span)),
+                "audio/mpeg" => Blocchi(dati, BloccoMp3, 1000),
+                "audio/aac" => Blocchi(dati, BloccoAac, 57),
+                "audio/wav" => Misurato(Wav(dati)),
+                "audio/amr" => Misurato(Amr(dati)),
                 _ => throw Illeggibile(),
             };
             return letto.Durata > TimeSpan.Zero ? letto : throw Illeggibile();
@@ -46,60 +65,141 @@ public sealed class LettoreAudio : ILetturaAudio
         }
     }
 
+    private static AudioMisurato Misurato(double secondi) => new(null, TimeSpan.FromSeconds(secondi), TimeSpan.FromSeconds(secondi));
+
     private static FileNonLeggibile Illeggibile() => new(ErroreElaborazione.FileIlleggibile);
 
     private static uint Grande(ReadOnlySpan<byte> dati, int da) => BinaryPrimitives.ReadUInt32BigEndian(dati[da..]);
 
     private static uint Piccolo(ReadOnlySpan<byte> dati, int da) => BinaryPrimitives.ReadUInt32LittleEndian(dati[da..]);
 
-    /// <summary>In Opus ogni pacchetto dice quanto dura (RFC 6716, 3.1). Per Vorbis e Speex c'è solo la posizione dell'ultima pagina.</summary>
-    private static TimeSpan Ogg(ReadOnlySpan<byte> dati)
+    /// <summary>
+    /// Il codec è quello del primo pacchetto. In Opus ogni pacchetto dice quanto dura (RFC 6716, 3.1) e in Speex durano
+    /// tutti uguale. In Vorbis si sa solo tra quanto e quanto: la posizione dichiarata deve starci, e si conta il massimo.
+    /// </summary>
+    private static AudioMisurato Ogg(ReadOnlySpan<byte> dati)
     {
-        var (opus, posizione, frequenza) = (TimeSpan.Zero, 0L, 0u);
-        for (var pagina = 0; pagina + 27 <= dati.Length && dati[pagina..].StartsWith("OggS"u8);)
+        var (contati, posizione, pacchetti, estranei, firme) = (TimeSpan.Zero, 0L, 0L, 0, 0);
+        var primo = ReadOnlySpan<byte>.Empty;
+        var nuovo = true;
+        for (var pagina = 0; pagina < dati.Length;)
         {
-            var segmenti = dati[pagina + 26];
-            var inizio = pagina + 27 + segmenti;
-            if (inizio > dati.Length)
+            if (PaginaOgg(dati[pagina..], ref firme) is not { } lunga)
             {
-                break;
+                // Senza una pagina intera e con il controllo giusto nessuno può suonare ciò che c'è qui.
+                var prossima = dati[(pagina + 1)..].IndexOf("OggS"u8);
+                var saltati = prossima < 0 ? dati.Length - pagina : prossima + 1;
+                (pagina, estranei) = (pagina + saltati, estranei + saltati);
+                if (estranei > MassimoEstranei || primo.IsEmpty)
+                {
+                    throw Illeggibile();
+                }
+
+                nuovo = true;
+                continue;
+            }
+
+            var segmenti = dati[pagina + 26];
+            var da = pagina + 27 + segmenti;
+            if (primo.IsEmpty)
+            {
+                primo = dati[da..(pagina + lunga)];
+            }
+            else if (Piccolo(dati, pagina + 14) != Piccolo(dati, 14))
+            {
+                // Più flussi insieme, o uno dopo l'altro: una registrazione non li ha.
+                throw Illeggibile();
             }
 
             posizione = Math.Max(posizione, BinaryPrimitives.ReadInt64LittleEndian(dati[(pagina + 6)..]));
-            var nuovo = (dati[pagina + 5] & 1) == 0;
-            var da = inizio;
-            foreach (var lungo in dati[(pagina + 27)..inizio])
+            nuovo |= (dati[pagina + 5] & 1) == 0;
+            foreach (var lungo in dati[(pagina + 27)..(pagina + 27 + segmenti)])
             {
-                if (nuovo && lungo > 0 && da < dati.Length)
+                if (nuovo)
                 {
-                    var pacchetto = dati[da..Math.Min(da + lungo, dati.Length)];
-                    if (pacchetto.StartsWith("\u0001vorbis"u8))
-                    {
-                        frequenza = Piccolo(pacchetto, 12);
-                    }
-                    else if (pacchetto.StartsWith("Speex   "u8))
-                    {
-                        frequenza = Piccolo(pacchetto, 36);
-                    }
-                    else if (frequenza == 0 && !pacchetto.StartsWith("Opus"u8))
-                    {
-                        opus += Opus(pacchetto);
-                    }
+                    var pacchetto = dati.Slice(da, lungo);
+                    contati += pacchetto.StartsWith("Opus"u8) ? TimeSpan.Zero : Opus(pacchetto);
+                    pacchetti += lungo == 0 || (pacchetto[0] & 1) == 0 ? 1 : 0;
                 }
 
                 nuovo = lungo < 255;
                 da += lungo;
             }
 
-            pagina = da;
+            pagina += lunga;
         }
 
-        // Senza intestazione non si sa che cosa siano i pacchetti.
-        return frequenza > 0 ? TimeSpan.FromSeconds((double)posizione / frequenza) : dati.IndexOf("OpusHead"u8) is >= 0 and < 1024 ? opus : throw Illeggibile();
+        return primo.StartsWith("OpusHead"u8) ? Misurato(contati.TotalSeconds)
+            : primo.StartsWith("Speex   "u8) ? Misurato(pacchetti * Speex(primo))
+            : primo.StartsWith("\u0001vorbis"u8) ? Vorbis(primo, pacchetti, posizione)
+            : throw Illeggibile();
+    }
+
+    /// <summary>Byte della pagina, nullo se non è intera e giusta (RFC 3533, 6).</summary>
+    private static int? PaginaOgg(ReadOnlySpan<byte> dati, ref int firme)
+    {
+        if (dati.Length < 27 || !dati.StartsWith("OggS"u8) || dati[4] != 0 || dati.Length < 27 + dati[26])
+        {
+            return null;
+        }
+
+        var lunga = 27 + dati[26];
+        foreach (var lungo in dati[27..lunga])
+        {
+            lunga += lungo;
+        }
+
+        if (lunga > dati.Length)
+        {
+            return null;
+        }
+
+        var controllo = 0u;
+        for (var i = 0; i < lunga; i++)
+        {
+            controllo = (controllo << 8) ^ ControlloOgg[(controllo >> 24) ^ (i is >= 22 and < 26 ? 0u : dati[i])];
+        }
+
+        // Ogni firma falsa fa rileggere fino a 64 KB.
+        return controllo == Piccolo(dati, 22) ? lunga : ++firme > 100 ? throw Illeggibile() : null;
+    }
+
+    private static readonly uint[] ControlloOgg =
+        [.. Enumerable.Range(0, 256).Select(i => Enumerable.Range(0, 8).Aggregate((uint)i << 24, (r, _) => (r << 1) ^ ((r >> 31) * 0x04C1_1DB7)))];
+
+    /// <summary>Secondi di un pacchetto: blocchi da 20 millisecondi, o di più se la frequenza dichiarata è più bassa di quella del suo modo.</summary>
+    private static double Speex(ReadOnlySpan<byte> primo)
+    {
+        var (frequenza, modo, blocchi) = (Piccolo(primo, 36), Piccolo(primo, 40), Piccolo(primo, 64));
+        return modo <= 2 && frequenza is >= 6_000 and <= 48_000 && blocchi is >= 1 and <= 100
+            ? blocchi * Math.Max(0.02, (160 << (int)modo) / (double)frequenza)
+            : throw Illeggibile();
+    }
+
+    /// <summary>Un pacchetto dà mezzo blocco, e i blocchi hanno due misure scritte all'inizio (Vorbis I, 4.2.2 e 4.3.8).</summary>
+    private static AudioMisurato Vorbis(ReadOnlySpan<byte> primo, long pacchetti, long posizione)
+    {
+        var (frequenza, corto, largo) = (Piccolo(primo, 12), primo[28] & 15, primo[28] >> 4);
+        if (frequenza is < 6_000 or > 192_000 || corto < 6 || largo > 13 || corto > largo)
+        {
+            throw Illeggibile();
+        }
+
+        // Il primo pacchetto non dà suono, e in fondo se ne può tagliare un pezzo.
+        var (minimo, massimo) = ((pacchetti - 1) * (1L << (corto - 1)), pacchetti * (1L << (largo - 1)));
+        return pacchetti > 1 && posizione >= minimo - (1L << largo) && posizione <= massimo
+            ? new AudioMisurato(null, TimeSpan.FromSeconds((double)posizione / frequenza), TimeSpan.FromSeconds((double)massimo / frequenza))
+            : throw Illeggibile();
     }
 
     private static TimeSpan Opus(ReadOnlySpan<byte> pacchetto)
     {
+        var massimo = TimeSpan.FromMilliseconds(120);
+        if (pacchetto.IsEmpty)
+        {
+            return massimo;
+        }
+
         var tipo = pacchetto[0] >> 3;
         var millisecondi = tipo switch
         {
@@ -109,28 +209,32 @@ public sealed class LettoreAudio : ILetturaAudio
         };
         var quanti = (pacchetto[0] & 3) switch { 0 => 1, 3 => pacchetto.Length > 1 ? pacchetto[1] & 0x3F : 0, _ => 2 };
 
-        // Un pacchetto non può superare 120 millisecondi.
-        return TimeSpan.FromMilliseconds(Math.Min(quanti * millisecondi, 120));
+        // Un pacchetto non può superare 120 millisecondi. Se è sbagliato, nel dubbio vale il massimo.
+        return quanti == 0 || quanti * millisecondi > 120 ? massimo : TimeSpan.FromMilliseconds(quanti * millisecondi);
     }
 
-    private static TimeSpan Wav(ReadOnlySpan<byte> dati)
+    /// <summary>I byte al secondo dichiarati non contano: si ricavano dal formato, e di un formato non previsto non si sa la durata.</summary>
+    private static double Wav(ReadOnlySpan<byte> dati)
     {
-        var alSecondo = 0L;
-        for (var da = 12; da + 8 <= dati.Length;)
+        if (!dati.StartsWith("RIFF"u8) || !dati[8..].StartsWith("WAVE"u8))
+        {
+            throw Illeggibile();
+        }
+
+        var alByte = 0.0;
+        var da = 12;
+        for (var riquadri = 0; da + 8 <= dati.Length && riquadri < MassimoRiquadri; riquadri++)
         {
             var lungo = Piccolo(dati, da + 4);
             var corpo = da + 8;
             if (dati[da..].StartsWith("fmt "u8))
             {
-                var (formato, canali, frequenza, dichiarati, bit) = (Piccolo(dati, corpo) & 0xFFFF, Piccolo(dati, corpo) >> 16, Piccolo(dati, corpo + 4), Piccolo(dati, corpo + 8), Piccolo(dati, corpo + 12) >> 16);
-
-                // PCM, virgola mobile, A-law e mu-law: si calcola. Per i formati compressi vale ciò che c'è scritto.
-                alSecondo = formato is 1 or 3 or 6 or 7 or 0xFFFE ? canali * (long)frequenza * bit / 8 : dichiarati;
+                alByte = alByte == 0 ? SecondiPerByte(dati.Slice(corpo, checked((int)lungo))) : throw Illeggibile();
             }
             else if (dati[da..].StartsWith("data"u8))
             {
                 // Chi registra senza tornare indietro lascia una lunghezza finta: conta ciò che c'è.
-                return alSecondo > 0 ? TimeSpan.FromSeconds((double)(dati.Length - corpo) / alSecondo) : throw Illeggibile();
+                return (dati.Length - corpo) * alByte;
             }
 
             da = checked((int)(corpo + lungo + (lungo & 1)));
@@ -139,7 +243,33 @@ public sealed class LettoreAudio : ILetturaAudio
         throw Illeggibile();
     }
 
-    private static TimeSpan Amr(ReadOnlySpan<byte> dati)
+    private static double SecondiPerByte(ReadOnlySpan<byte> formato)
+    {
+        var (codice, canali, frequenza) = ((int)(Piccolo(formato, 0) & 0xFFFF), (int)(Piccolo(formato, 0) >> 16), Piccolo(formato, 4));
+        var (blocco, bit) = ((int)(Piccolo(formato, 12) & 0xFFFF), (int)(Piccolo(formato, 12) >> 16));
+        if (canali is < 1 or > 8 || frequenza is < 6_000 or > 192_000 || blocco == 0)
+        {
+            throw Illeggibile();
+        }
+
+        // Esteso: il codice vero è più avanti.
+        codice = codice == 0xFFFE ? (int)(Piccolo(formato, 24) & 0xFFFF) : codice;
+        var campioni = codice switch
+        {
+            // PCM, virgola mobile, A-law e mu-law.
+            1 or 3 when bit is 8 or 16 or 24 or 32 or 64 && blocco == canali * bit / 8 => 1,
+            6 or 7 when bit == 8 && blocco == canali => 1,
+
+            // ADPCM di Microsoft e IMA, GSM 6.10: in ogni blocco un numero fisso di campioni.
+            2 when blocco > 7 * canali => (((blocco / canali) - 7) * 2) + 2,
+            17 when blocco > 4 * canali => (((blocco / canali) - 4) * 2) + 1,
+            49 when blocco == 65 && canali == 1 => 320,
+            _ => throw Illeggibile(),
+        };
+        return (double)campioni / blocco / frequenza;
+    }
+
+    private static double Amr(ReadOnlySpan<byte> dati)
     {
         var larga = dati.StartsWith("#!AMR-WB\n"u8);
         if (!larga && !dati.StartsWith("#!AMR\n"u8))
@@ -147,34 +277,51 @@ public sealed class LettoreAudio : ILetturaAudio
             throw Illeggibile();
         }
 
+        // I blocchi non hanno una firma: dopo uno sbagliato non si sa più che cosa segua.
         var (blocchi, da) = (0L, larga ? 9 : 6);
-        while (da < dati.Length && (larga ? BlocchiAmrLarga : BlocchiAmr)[(dati[da] >> 3) & 15] is > 0 and var lungo)
+        while (da < dati.Length)
         {
             blocchi++;
-            da += lungo;
+            da += (larga ? BlocchiAmrLarga : BlocchiAmr)[(dati[da] >> 3) & 15] is > 0 and var lungo ? lungo : throw Illeggibile();
         }
 
-        return TimeSpan.FromMilliseconds(blocchi * 20);
+        return blocchi * 0.02;
     }
 
-    private static TimeSpan Mp3(ReadOnlySpan<byte> dati)
+    private delegate (int Tipo, int Byte, double Secondi)? Blocco(ReadOnlySpan<byte> dati);
+
+    /// <summary>MP3 e AAC: blocchi uno dopo l'altro, ognuno con la sua firma e la sua lunghezza.</summary>
+    /// <param name="alSecondo">I meno byte che un secondo può occupare: così si contano quelli che non si riconoscono.</param>
+    private static AudioMisurato Blocchi(ReadOnlySpan<byte> dati, Blocco leggi, double alSecondo)
     {
-        var secondi = 0.0;
-        for (var da = DopoId3(dati); da + 4 <= dati.Length;)
+        const int Firma = 7;
+        var (secondi, estranei) = (0.0, 0);
+        int? tipo = null;
+        for (var da = DopoId3(dati); da < dati.Length;)
         {
-            // Una firma di pochi bit può capitare ovunque: vale se subito dopo ce n'è un'altra uguale.
-            if (BloccoMp3(dati[da..]) is not { } blocco
-                || (da + blocco.Byte + 4 <= dati.Length && (BloccoMp3(dati[(da + blocco.Byte)..]) is not { } dopo || dopo.Tipo != blocco.Tipo)))
+            // Una firma di pochi bit può capitare ovunque: vale se subito dopo ce n'è un'altra uguale, o se è come quella di prima.
+            var blocco = da + Firma <= dati.Length ? leggi(dati[da..]) : null;
+            var dopo = da + (blocco?.Byte ?? 0);
+            var seguito = blocco is not null && (dopo + Firma > dati.Length || leggi(dati[dopo..])?.Tipo == blocco.Value.Tipo);
+            if (blocco is { } vero && (seguito || vero.Tipo == tipo))
             {
-                da++;
-                continue;
+                (secondi, tipo) = (secondi + vero.Secondi, vero.Tipo);
+                if (seguito)
+                {
+                    da = dopo;
+                    continue;
+                }
             }
 
-            secondi += blocco.Secondi;
-            da += blocco.Byte;
+            // Se dopo un blocco non ne segue uno, può essere falso e averne altri dentro: si cerca anche lì.
+            da++;
+            if (++estranei > MassimoEstranei)
+            {
+                throw Illeggibile();
+            }
         }
 
-        return TimeSpan.FromSeconds(secondi);
+        return new AudioMisurato(null, TimeSpan.FromSeconds(secondi), TimeSpan.FromSeconds(secondi + (secondi > 0 ? estranei / alSecondo : 0)));
     }
 
     private static (int Tipo, int Byte, double Secondi)? BloccoMp3(ReadOnlySpan<byte> dati)
@@ -198,25 +345,6 @@ public sealed class LettoreAudio : ILetturaAudio
         return ((versione * 4) + passo, lungo, (double)campioni / frequenza);
     }
 
-    private static TimeSpan Aac(ReadOnlySpan<byte> dati)
-    {
-        var secondi = 0.0;
-        for (var da = DopoId3(dati); da + 7 <= dati.Length;)
-        {
-            if (BloccoAac(dati[da..]) is not { } blocco
-                || (da + blocco.Byte + 7 <= dati.Length && (BloccoAac(dati[(da + blocco.Byte)..]) is not { } dopo || dopo.Tipo != blocco.Tipo)))
-            {
-                da++;
-                continue;
-            }
-
-            secondi += blocco.Secondi;
-            da += blocco.Byte;
-        }
-
-        return TimeSpan.FromSeconds(secondi);
-    }
-
     private static (int Tipo, int Byte, double Secondi)? BloccoAac(ReadOnlySpan<byte> dati)
     {
         var frequenza = (dati[2] >> 2) & 15;
@@ -231,7 +359,11 @@ public sealed class LettoreAudio : ILetturaAudio
         var da = 0;
         while (da + 10 <= dati.Length && dati[da..].StartsWith("ID3"u8))
         {
-            da += 10 + ((dati[da + 6] & 127) << 21 | (dati[da + 7] & 127) << 14 | (dati[da + 8] & 127) << 7 | (dati[da + 9] & 127));
+            da = checked(da + 10 + ((dati[da + 6] & 127) << 21 | (dati[da + 7] & 127) << 14 | (dati[da + 8] & 127) << 7 | (dati[da + 9] & 127)));
+            if (da > MassimaEtichetta)
+            {
+                throw Illeggibile();
+            }
         }
 
         return da;
@@ -239,47 +371,50 @@ public sealed class LettoreAudio : ILetturaAudio
 
     /// <summary>
     /// L'M4A non è tra i formati del servizio, l'AAC sì: sono gli stessi pacchetti in un altro contenitore, quindi si
-    /// spostano senza decodificarli. Se dentro c'è altro si invia com'è, e giudica il servizio.
+    /// spostano senza decodificarli. L'ALAC, senza perdita, si invia com'è, e giudica il servizio.
     /// </summary>
-    private static AudioLetto M4a(ReadOnlyMemory<byte> memoria)
+    private static AudioMisurato M4a(ReadOnlySpan<byte> dati)
     {
-        var dati = memoria.Span;
-        var film = Riquadri(dati, 0..dati.Length).FirstOrDefault(r => r.Tipo == "moov").Dentro;
+        var (film, tracce) = (Riquadri(dati, 0..dati.Length).FirstOrDefault(r => r.Tipo == "moov").Dentro, new List<(Range Tabella, List<(int Da, int Byte)> Pacchetti)>());
         foreach (var (_, traccia) in Riquadri(dati, film).Where(r => r.Tipo == "trak"))
         {
             var media = Dentro(dati, traccia, "mdia");
             var chi = Dentro(dati, media, "hdlr");
-            if (chi.Equals(default) || !dati[chi][8..].StartsWith("soun"u8))
+            if (!chi.Equals(default) && dati[chi][8..].StartsWith("soun"u8))
             {
-                continue;
+                var tabella = Dentro(dati, Dentro(dati, media, "minf"), "stbl");
+                tracce.Add((tabella, Pacchetti(dati, tabella)));
             }
-
-            var tabella = Dentro(dati, Dentro(dati, media, "minf"), "stbl");
-            if (Pacchetti(dati, tabella) is { Count: > 0 } pacchetti && Configurazione(dati, Dentro(dati, tabella, "stsd")) is { } aac)
-            {
-                var durata = TimeSpan.FromSeconds(1024.0 * pacchetti.Count / FrequenzeAac[aac.Frequenza]);
-                return new AudioLetto("audio/aac", InAdts(dati, pacchetti, aac), durata);
-            }
-
-            // Altri codec: la durata è quella scritta accanto a ogni pacchetto.
-            var (tempi, scala) = (Dentro(dati, tabella, "stts"), Dentro(dati, media, "mdhd"));
-            if (tempi.Equals(default) || scala.Equals(default))
-            {
-                break;
-            }
-
-            var alSecondo = Grande(dati, scala.Start.Value + (dati[scala.Start] == 0 ? 12 : 20));
-            var totale = 0.0;
-            for (var i = 0; i < Grande(dati, tempi.Start.Value + 4) && tempi.Start.Value + 16 + (i * 8) <= tempi.End.Value; i++)
-            {
-                totale += (double)Grande(dati, tempi.Start.Value + 8 + (i * 8)) * Grande(dati, tempi.Start.Value + 12 + (i * 8));
-            }
-
-            return new AudioLetto("audio/mp4", memoria, alSecondo > 0 ? TimeSpan.FromSeconds(totale / alSecondo) : TimeSpan.Zero);
         }
 
-        throw Illeggibile();
+        // Con più tracce non si sa quale suonerebbe.
+        if (tracce is not [(var sola, { Count: > 0 } pacchetti)])
+        {
+            throw Illeggibile();
+        }
+
+        var descrizioni = Dentro(dati, sola, "stsd");
+        if (Configurazione(dati, descrizioni) is { } aac)
+        {
+            return Misurato(1024.0 * pacchetti.Count / FrequenzeAac[aac.Frequenza]) with { Dati = InAdts(dati, pacchetti, aac) };
+        }
+
+        // Campioni di un pacchetto intero e frequenza stanno nella configurazione.
+        var alac = Dentro(dati, Dentro(dati, Voce(dati, descrizioni, "alac"), 28), "alac");
+        if (alac.Equals(default))
+        {
+            throw Illeggibile();
+        }
+
+        var (campioni, frequenza) = (Grande(dati, alac.Start.Value + 4), Grande(dati, alac.Start.Value + 24));
+        return campioni is >= 1024 and <= 16_384 && frequenza is >= 6_000 and <= 192_000 ? Misurato((double)campioni * pacchetti.Count / frequenza) : throw Illeggibile();
     }
+
+    private static Range Voce(ReadOnlySpan<byte> dati, Range descrizioni, string tipo) => Dentro(dati, Dentro(dati, descrizioni, 8), tipo);
+
+    /// <summary>Ciò che resta dopo i primi byte.</summary>
+    private static Range Dentro(ReadOnlySpan<byte> dati, Range padre, int dopo) =>
+        padre.Equals(default) || padre.Start.Value + dopo > Math.Min(padre.End.Value, dati.Length) ? default : (padre.Start.Value + dopo)..padre.End.Value;
 
     private static Range Dentro(ReadOnlySpan<byte> dati, Range padre, string tipo) => Riquadri(dati, padre).FirstOrDefault(r => r.Tipo == tipo).Dentro;
 
@@ -303,6 +438,11 @@ public sealed class LettoreAudio : ILetturaAudio
                 break;
             }
 
+            if (trovati.Count == MassimoRiquadri)
+            {
+                throw Illeggibile();
+            }
+
             trovati.Add((System.Text.Encoding.Latin1.GetString(dati.Slice((int)da + 4, 4)), inizio..(int)termine));
             da = termine;
         }
@@ -310,14 +450,14 @@ public sealed class LettoreAudio : ILetturaAudio
         return trovati;
     }
 
-    /// <summary>Dove sta ogni pacchetto. Nullo se non ci stanno tutti nel file: ripetendoli diventerebbe enorme.</summary>
-    private static List<(int Da, int Byte)>? Pacchetti(ReadOnlySpan<byte> dati, Range tabella)
+    /// <summary>Dove sta ogni pacchetto. Devono starci tutti nel file: ripetendoli diventerebbe enorme.</summary>
+    private static List<(int Da, int Byte)> Pacchetti(ReadOnlySpan<byte> dati, Range tabella)
     {
         var (misure, gruppi, larghi) = (Dentro(dati, tabella, "stsz"), Dentro(dati, tabella, "stsc"), Dentro(dati, tabella, "co64"));
         var posizioni = larghi.Equals(default) ? Dentro(dati, tabella, "stco") : larghi;
         if (misure.Equals(default) || gruppi.Equals(default) || posizioni.Equals(default))
         {
-            return null;
+            throw Illeggibile();
         }
 
         var (uguali, quanti) = (Grande(dati, misure.Start.Value + 4), Grande(dati, misure.Start.Value + 8));
@@ -339,9 +479,9 @@ public sealed class LettoreAudio : ILetturaAudio
             {
                 var lungo = uguali > 0 ? uguali : Grande(dati, misure.Start.Value + 12 + (trovati.Count * 4));
                 totale += Math.Max(lungo, 1);
-                if (totale > dati.Length || da + lungo > dati.Length)
+                if (totale > dati.Length || da + lungo > dati.Length || trovati.Count == MassimoPacchetti)
                 {
-                    return null;
+                    throw Illeggibile();
                 }
 
                 trovati.Add(((int)da, (int)lungo));
@@ -355,13 +495,7 @@ public sealed class LettoreAudio : ILetturaAudio
     /// <summary>Da `esds` (ISO 14496-1): i primi bit della configurazione dicono profilo, frequenza e canali.</summary>
     private static (int Profilo, int Frequenza, int Canali)? Configurazione(ReadOnlySpan<byte> dati, Range descrizioni)
     {
-        var (_, voce) = Riquadri(dati, (descrizioni.Start.Value + 8)..Math.Max(descrizioni.End.Value, descrizioni.Start.Value + 8)).FirstOrDefault(r => r.Tipo == "mp4a");
-        if (voce.Equals(default))
-        {
-            return null;
-        }
-
-        var esds = Dentro(dati, (voce.Start.Value + 28)..Math.Max(voce.End.Value, voce.Start.Value + 28), "esds");
+        var esds = Dentro(dati, Dentro(dati, Voce(dati, descrizioni, "mp4a"), 28), "esds");
         if (esds.Equals(default))
         {
             return null;
@@ -412,7 +546,6 @@ public sealed class LettoreAudio : ILetturaAudio
 
     private static byte[] InAdts(ReadOnlySpan<byte> dati, List<(int Da, int Byte)> pacchetti, (int Profilo, int Frequenza, int Canali) aac)
     {
-        const int Intestazione = 7;
         var uscita = new byte[pacchetti.Sum(p => (long)p.Byte + Intestazione)];
         var a = 0;
         foreach (var (da, quanti) in pacchetti)

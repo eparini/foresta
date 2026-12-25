@@ -13,7 +13,7 @@ public static class RegistrazioneWorker
         return servizi
             .AddSingleton(limiti)
             .AddSingleton<ILetturaLocale>(lettura)
-            .AddSingleton<ILetturaAudio>(new LettoreAudio())
+            .AddSingleton<ILetturaAudio>(lettura)
             .AddSingleton<IAnteprime>(lettura)
             .AddSingleton<IConversioneImmagini>(lettura)
             .AddSingleton<Etichette>()

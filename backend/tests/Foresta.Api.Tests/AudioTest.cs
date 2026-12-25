@@ -142,6 +142,20 @@ public class AudioTest
         Assert.Equal((3660, false, true), await DatiFile(scena, lungo));
         await SenzaTrascrizione(scena.Anna, lungo);
 
+        // Un Vorbis dice solo un minuto, ma i suoi pacchetti possono durarne più di 60.
+        using var dubbio = new MemoryStream();
+        Audio.Pagina(dubbio, 0, [[1, .. "vorbis"u8, 0, 0, 0, 0, 1, 0x40, 0x1F, 0, 0, .. new byte[12], 0xD6, 1]]);
+        for (var i = 0; i < 73; i++)
+        {
+            Audio.Pagina(dubbio, 60 * 8_000, [.. Enumerable.Repeat(new byte[2], 100)]);
+        }
+
+        var incerto = await Aggiungi(scena, dubbio.ToArray());
+        esito = await Elabora(scena, incerto);
+        Assert.Equal((TipoEsito.NonLeggibile, 0, 0, 0), (esito.Tipo, esito.Costo, esito.CostoPossibile, scena.Ambiente.Trascrizione.Chiamate));
+        Assert.Equal("audio_troppo_lungo", (string)(await Vedi(scena, incerto))["elaborazione"]!["errore"]!);
+        Assert.Equal((60, false, true), await DatiFile(scena, incerto));
+
         // Si ascolta lo stesso.
         await scena.Anna.Ok(HttpMethod.Get, $"{Contenuti}/{lungo}/file");
 
@@ -164,6 +178,19 @@ public class AudioTest
 
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
         Assert.Equal((TipoEsito.Concluso, 1), ((await Elabora(scena, id)).Tipo, scena.Ambiente.Trascrizione.Chiamate));
+    }
+
+    [Fact] // SPEC 11: se il servizio dice un'altra durata, si conta la più lunga
+    public async Task Si_conta_la_durata_piu_lunga_tra_la_propria_e_quella_del_servizio()
+    {
+        await using var scena = await Prepara();
+        scena.Ambiente.Modello.Durante = () => throw new ServizioNonDisponibile();
+        foreach (var (minuti, battuta, contati) in new[] { (50, "0|Ciao", 3000), (1, "597|Ciao", 600) })
+        {
+            var id = await Vocale(scena, TimeSpan.FromMinutes(minuti), battuta);
+            var esito = await Elabora(scena, id);
+            Assert.Equal(scena.Ambiente.Trascrizione.Stima(TimeSpan.FromSeconds(contati)), esito.Costo);
+        }
     }
 
     [Fact] // SPEC 8.1, 8.4

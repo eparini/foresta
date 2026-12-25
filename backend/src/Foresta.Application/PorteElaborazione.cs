@@ -148,7 +148,8 @@ public interface IDescrizioneImmagini
 
 /// <param name="Mime">Può essere un altro formato, che il servizio di trascrizione legge.</param>
 /// <param name="Durata">Misurata sul file, prima di spendere.</param>
-public sealed record AudioLetto(string Mime, ReadOnlyMemory<byte> Dati, TimeSpan Durata);
+/// <param name="Massima">Quanto può durare al più: su questa si decide se inviarlo e quanto prenotare.</param>
+public sealed record AudioLetto(string Mime, ReadOnlyMemory<byte> Dati, TimeSpan Durata, TimeSpan Massima);
 
 /// <summary>Misura un audio, senza servizi esterni.</summary>
 public interface ILetturaAudio
