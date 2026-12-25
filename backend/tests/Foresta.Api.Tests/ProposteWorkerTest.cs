@@ -183,6 +183,35 @@ public class ProposteWorkerTest
         Assert.Null(await scena.Ambiente.Deposito.Leggi<Pagamento>(scena.FamigliaId, ServizioProposte.IdDi<Pagamento>(id, 0), Annulla));
     }
 
+    [Fact] // F-ELI-02: il worker legge il contenuto attivo, qualcuno lo elimina, il worker salva le proposte e muore.
+    public async Task Le_proposte_salvate_da_un_worker_morto_dopo_l_eliminazione_le_nasconde_il_job()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro\nAssemblea il 20/01/2027");
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Pagamento), async () =>
+        {
+            await scena.Anna.Ok(HttpMethod.Delete, $"{Contenuti}/{id}");
+            scena.Ambiente.Deposito.ScrittureRimaste = 0;
+        });
+        await Assert.ThrowsAnyAsync<Exception>(() => Elabora(scena, id));
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        var pagamento = ServizioProposte.IdDi<Pagamento>(id, 0);
+        Assert.Null((await scena.Ambiente.Deposito.Leggi<Pagamento>(scena.FamigliaId, pagamento, Annulla))!.Valore.EliminatoIl);
+
+        // Il messaggio ripetuto si scarta senza guardare le proposte.
+        Assert.Equal(TipoEsito.Superato, (await Elabora(scena, id)).Tipo);
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(20));
+        Assert.Empty((await scena.Job()).Falliti);
+        Assert.NotNull((await scena.Ambiente.Deposito.Leggi<Pagamento>(scena.FamigliaId, pagamento, Annulla))!.Valore.EliminatoIl);
+        Assert.Empty((await scena.Anna.Ok(HttpMethod.Get, "/v1/pagamenti?stato=proposto"))["voci"]!.AsArray());
+
+        // Ripristinato, l'elaborazione riparte e le proposte tornano.
+        await scena.Anna.Ok(HttpMethod.Post, $"{Contenuti}/{id}/ripristina");
+        Assert.Equal(TipoEsito.Concluso, (await Elabora(scena, id)).Tipo);
+        Assert.Equal(["proposto evento 2027-01-20 -", "proposto 8430 -"], await Collegati(scena, id));
+        Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
+    }
+
     [Fact] // F-PAG-02: contenuti catalogati prima della fase 3
     public async Task Il_job_crea_i_pagamenti_dei_contenuti_di_prima_senza_il_modello()
     {

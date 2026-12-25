@@ -392,7 +392,7 @@ public sealed class Elaboratore(
         {
             if (await deposito.Leggi<Contenuto>(lavoro.FamigliaId, lavoro.ContenutoId, CancellationToken.None) is { Valore: var c } && c.PresoDa(presa))
             {
-                await proposte.Allinea(esito?.Applica(c) ?? c, esito?.Estratto ?? Estratto.Vuoto, CancellationToken.None);
+                await proposte.Anticipa(esito?.Applica(c) ?? c, esito?.Estratto ?? Estratto.Vuoto, CancellationToken.None);
             }
         }
         catch (Exception)

@@ -192,6 +192,23 @@ public class ProposteTest
         Assert.Null(await Letta<Evento>(scena, Id<Evento>(nelCestino)));
     }
 
+    [Fact] // F-ELI-02
+    public async Task Ripetere_dopo_l_eliminazione_nasconde_cio_che_era_rimasto()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await scena.Pronto("Avviso", ["x"]);
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Evento), async () =>
+        {
+            await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+            scena.Ambiente.Deposito.ScrittureRimaste = 0;
+        });
+        await Assert.ThrowsAnyAsync<Exception>(() => Allinea(scena, id, [Festa()]));
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        Assert.Equal(["Proposto Festa della scuola"], await Eventi(scena, id));
+        await Allinea(scena, id, [Festa()]);
+        Assert.Empty(await Eventi(scena, id));
+    }
+
     [Fact] // F-ELI-02, F-ELI-05
     public async Task Svuotare_il_cestino_toglie_le_proposte_e_lascia_i_confermati_senza_riferimento()
     {

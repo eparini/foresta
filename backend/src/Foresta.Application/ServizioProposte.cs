@@ -77,8 +77,8 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     }
 
     /// <summary>
-    /// Porta le proposte a corrispondere al contenuto com'è adesso, con le correzioni delle persone. Non fa nulla se
-    /// corrispondono già, o se il contenuto è nel cestino: allora si riprende quando viene ripristinato.
+    /// Porta le proposte a corrispondere al contenuto com'è adesso, con le correzioni delle persone. Se il contenuto è
+    /// nel cestino le nasconde, e il segno resta: si riprende quando viene ripristinato.
     /// </summary>
     public Task Allinea(string famigliaId, string contenutoId, CancellationToken annulla)
     {
@@ -95,13 +95,16 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
 
             ripetuta = true;
             var contenuto = (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla))?.Valore;
-            if (contenuto is null)
-            {
-                await deposito.Elimina<EstrazioneContenuto>(famigliaId, segno.Valore.Id, annulla);
-            }
-
             if (contenuto is not { EliminatoIl: null })
             {
+                // Chi le stava salvando può essersi interrotto dopo che l'eliminazione aveva già finito.
+                await collegati.Allinea(famigliaId, contenutoId, annulla);
+                return false;
+            }
+
+            if (contenuto.Stato == StatoContenuto.InElaborazione)
+            {
+                // Lo fa l'elaborazione quando finisce: il contenuto non ha ancora ciò che ha trovato.
                 return false;
             }
 
@@ -111,7 +114,18 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
         });
     }
 
-    internal Task<EsitoProposte> Allinea(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
+    /// <summary>
+    /// Le proposte prima che il contenuto sia salvato (SPEC 8.1, passo 7). Il segno si scrive per primo: se il worker
+    /// si interrompe e intanto il contenuto è finito nel cestino, il messaggio ripetuto si scarta e resta solo il job.
+    /// </summary>
+    internal async Task Anticipa(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
+    {
+        await Ripetizioni.SuConflitto(async () =>
+            await deposito.Scrivi(contenuto.FamigliaId, [await Segna(contenuto.FamigliaId, contenuto.Id, estratto, annulla)], annulla));
+        await Allinea(contenuto, estratto, annulla);
+    }
+
+    private Task<EsitoProposte> Allinea(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
     {
         var (eventi, pagamenti) = estratto.Proposte(contenuto);
         return Allinea(contenuto.FamigliaId, contenuto.Id, eventi, pagamenti, annulla);
@@ -193,11 +207,11 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     private async Task<(int Create, int Aggiornate, int Ritirate)> Allinea<T>(
         string famigliaId, string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, CancellationToken annulla) where T : VoceAgenda
     {
-        var (salvate, esito) = await Ripetizioni.SuConflitto(async () =>
+        var (salvate, esito) = await Ripetizioni.SuConflitto<(List<T>?, (int, int, int))>(async () =>
         {
             if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { Valore.EliminatoIl: null })
             {
-                return ([], (0, 0, 0));
+                return (null, (0, 0, 0));
             }
 
             var esistenti = (await ricerca.Di<T>(famigliaId, contenutoId, annulla))
@@ -237,15 +251,16 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
             return (scritture.Select(s => s.Voce).ToList(), (create, scritture.Count - create - ritirate, ritirate));
         });
 
-        if (salvate.Count > 0)
+        if (salvate is not { Count: 0 })
         {
-            // Mentre si salvava, il contenuto può essere stato eliminato o un membro rimosso.
+            // Mentre si salvava, il contenuto può essere stato eliminato o un membro rimosso. Se era già eliminato, un
+            // tentativo precedente può essersi interrotto proprio qui.
             if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, CancellationToken.None) is not { Valore.EliminatoIl: null })
             {
                 await collegati.Allinea(famigliaId, contenutoId, CancellationToken.None);
             }
 
-            foreach (var voce in salvate.Where(v => v.PersoneIds.Count > 0))
+            foreach (var voce in (salvate ?? []).Where(v => v.PersoneIds.Count > 0))
             {
                 await etichette.Ricontrolla(new Documento<T>(voce, ""), CancellationToken.None);
             }
