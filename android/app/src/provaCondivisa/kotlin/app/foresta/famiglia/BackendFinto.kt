@@ -429,7 +429,7 @@ class BackendFinto : AutoCloseable {
         val id = percorso.getOrNull(1)
         return when ("${r.method} ${listOfNotNull(percorso[0], id?.let { "id" }, percorso.getOrNull(2)).joinToString("/")}") {
             "GET contenuti" -> json(PaginaContenuti.serializer(), contenuti.elenca(r.url))
-            "GET contenuti/id" -> json(Contenuto.serializer(), contenuti.leggi(id!!))
+            "GET contenuti/id" -> json(Contenuto.serializer(), contenuti.leggi(id!!).copy(collegati = voci.collegati(id)))
             "PATCH contenuti/id" -> json(
                 Contenuto.serializer(),
                 contenuti.modifica(id!!, r.headers["If-Match"], leggi(ModificaContenuto.serializer(), r)),
