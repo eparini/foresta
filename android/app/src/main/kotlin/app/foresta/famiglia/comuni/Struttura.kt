@@ -177,7 +177,7 @@ fun DatiNonAggiornati(lettura: Lettura) {
 fun NonAggiornati(errore: ErroreForesta?, lettiAlle: Instant?) {
     if (errore == null || lettiAlle == null) return
     val testo = if (errore is ErroreForesta.ReteAssente) R.string.offline else R.string.non_aggiornati
-    RigaOffline(stringResource(testo, orario(lettiAlle)))
+    RigaOffline(stringResource(testo, momento(lettiAlle)))
 }
 
 /** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */

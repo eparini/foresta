@@ -9,8 +9,8 @@
     <string name="salva">Salva</string>
     <string name="nome">Nome</string>
     <string name="colore">Colore</string>
-    <string name="offline">Sei offline. Dati aggiornati alle %1$s</string>
-    <string name="non_aggiornati">Non riesco ad aggiornare. Dati delle %1$s</string>
+    <string name="offline">Sei offline. Dati aggiornati %1$s</string>
+    <string name="non_aggiornati">Non riesco ad aggiornare. Dati letti %1$s</string>
     <string name="oggi">oggi</string>
     <string name="domani">domani</string>
     <string name="il_giorno">il %1$s</string>
@@ -99,6 +99,40 @@
     <!-- Home -->
     <string name="home_saluto">Ciao, %1$s</string>
     <string name="home_solo">In %1$s per ora ci sei solo tu.</string>
+    <string name="briefing_vecchio">Questo briefing è di %1$s</string>
+    <string name="niente_da_segnalare">Oggi non c’è niente da segnalare</string>
+    <plurals name="altre_proposte">
+        <item quantity="one">Dopo questa c’è %1$d altra proposta</item>
+        <item quantity="other">Dopo questa ci sono altre %1$d proposte</item>
+    </plurals>
+    <string name="scade">Scade %1$s</string>
+    <string name="scadeva">Scadeva %1$s</string>
+    <string name="fino_a">fino a %1$s</string>
+    <string name="alle">alle %1$s</string>
+    <string name="tutta_la_famiglia">tutta la famiglia</string>
+    <plurals name="ha_aggiunto">
+        <item quantity="one">%1$s ha aggiunto %2$d contenuto</item>
+        <item quantity="other">%1$s ha aggiunto %2$d contenuti</item>
+    </plurals>
+
+    <!-- Notifiche -->
+    <string name="nuovi_contenuti">Nuovi contenuti</string>
+    <string name="gruppo_vuoto">Questi contenuti non ci sono più</string>
+    <string name="notifiche">Notifiche</string>
+    <string name="notifiche_attive">Attive</string>
+    <string name="notifiche_spente">Spente</string>
+    <string name="notifiche_chiedi">Ti avviso io?</string>
+    <string name="notifiche_chiedi_testo">Quando qualcuno aggiunge un contenuto, e prima di eventi e scadenze</string>
+    <string name="notifiche_attiva">Attiva</string>
+    <string name="non_ora">Non ora</string>
+    <string name="canale_nuovi_testo">Quando qualcuno della famiglia aggiunge qualcosa</string>
+    <string name="canale_promemoria">Promemoria</string>
+    <string name="canale_promemoria_testo">Prima di eventi e scadenze</string>
+    <plurals name="notifica_tocca">
+        <item quantity="one">Tocca per vederlo</item>
+        <item quantity="other">Tocca per vederli</item>
+    </plurals>
+    <string name="notifica_apri">Apri Foresta per vedere di che cosa si tratta</string>
 
     <!-- Impostazioni -->
     <string name="impostazioni">Impostazioni</string>
@@ -341,8 +375,6 @@
     <string name="scrivi_nota">Scrivi nota</string>
     <string name="incolla">Incolla</string>
     <string name="appena_aggiunti">Appena aggiunti</string>
-    <string name="home_vuota">Quello che aggiungete comparirà qui</string>
-    <string name="vedi_archivio">Vedi tutto l’archivio</string>
     <plurals name="altri_da_verificare">
         <item quantity="one">%1$d altro da verificare</item>
         <item quantity="other">Altri %1$d da verificare</item>

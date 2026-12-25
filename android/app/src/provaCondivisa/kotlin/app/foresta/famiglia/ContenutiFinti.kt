@@ -163,6 +163,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             (c.eliminatoIl != null) == cestino && visibile(c) &&
                 url.queryParameter("categoria").let { it == null || it == c.categoria.value } &&
                 url.queryParameter("tipoDocumento").let { it == null || it == c.tipoDocumento?.value } &&
+                url.queryParameter("notificaId").let { it == null || c.id in backend.giornata.gruppo(it) } &&
                 url.queryParameter("lottoId").let { it == null || it == c.lottoId } &&
                 url.queryParameter("membroId").let { it == null || it in c.personeIds } &&
                 url.queryParameter("areaId").let { it == null || it in c.areeIds } &&

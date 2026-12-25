@@ -104,6 +104,17 @@ import app.foresta.famiglia.nucleo.StatoAggiungi
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Briefing
+import app.foresta.contratto.models.DecisioneDaPrendere
+import app.foresta.contratto.models.Novita
+import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCalendario
+import app.foresta.famiglia.nucleo.InvitoNotifiche
+import app.foresta.famiglia.nucleo.StatoBriefing
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.hasContentDescription
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -173,32 +184,121 @@ class SchermateContenutiTest(private val scala: Float) {
     private fun c(testo: String) = compose.onNodeWithText(testo, substring = true).assertExists()
     private fun nonC(testo: String) = compose.onNodeWithText(testo, substring = true).assertDoesNotExist()
 
+    /** Scritto, o letto da TalkBack. */
+    private fun detto(testo: String) = hasText(testo, substring = true) or hasContentDescription(testo, substring = true)
+    private val natale = LocalDate.of(2026, 12, 25)
+
+    /** Un briefing con tutto: le decisioni sono dei contenuti dati. */
+    private fun briefing(vararg daVerificare: Contenuto, cambia: Briefing.() -> Briefing = { this }) = StatoBriefing(
+        Briefing(
+            natale, OffsetDateTime.now(ZoneOffset.UTC), null, daVerificare.map { DecisioneDaPrendere(contenuto = it.sintesi()) }, 0,
+            listOf(evento), listOf(bolletta), listOf(Novita(Autore(giulia.id, "Giulia"), 3, setOf("area-casa"), null, natale)),
+        ).cambia(),
+        Instant.parse("2026-12-25T09:00:00Z"),
+    )
+    private val evento = VoceCalendario(
+        TipoVoce.evento, ulid('V'), "Pranzo dai nonni", natale, "12:30", null, null, false, null, null, false, emptySet(), emptySet(),
+    )
+    private val bolletta = VoceCalendario(
+        TipoVoce.pagamento, ulid('W'), "Bolletta della luce", natale.plusDays(3), null, null, null, false, 8_430, StatoPagamento.da_pagare,
+        false, emptySet(), setOf("area-casa"),
+    )
+    private val senzaVoci: Briefing.() -> Briefing = { copy(agenda = emptyList(), pagamenti = emptyList(), novita = emptyList()) }
+
     @Composable
-    private fun CasaCon(incerti: StatoElenco, arrivi: StatoElenco, risposto: ContenutoSintesi? = null, azione: StatoAzione = fermo) =
-        HomeContenuto(lettura, incerti, arrivi, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {})
+    private fun CasaCon(
+        stato: StatoBriefing,
+        risposto: ContenutoSintesi? = null,
+        azione: StatoAzione = fermo,
+        invito: InvitoNotifiche? = null,
+        proposta: (@Composable (DecisioneDaPrendere) -> Unit)? = null,
+    ) = HomeContenuto(
+        lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {}, natale, invito, proposta,
+    )
 
     @Test
-    fun `F-CAT-03 Home con la domanda e gli ultimi arrivi`() {
-        verifica { CasaCon(StatoElenco(FiltroContenuti(), listOf(incerto.sintesi())), pieno) }
+    fun `F-HOM-02 Home con la domanda, l'agenda, i pagamenti e le novità`() {
+        verifica { CasaCon(briefing(incerto)) }
+        compose.fotografa("H-Briefing-$scala")
+        val ordine = listOf("Per chi è questa circolare?", "Pranzo dai nonni", "Bolletta della luce", "Giulia ha aggiunto 3 contenuti")
+            .map { compose.onNode(detto(it)).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(ordine.sorted(), ordine)
+        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28 dicembre, 84 euro e 30")).assert(hasClickAction())
+        compose.onNode(hasContentDescription("Pranzo dai nonni, oggi, tutta la famiglia, alle 12.30")).assert(hasClickAction())
+        nonC("niente da segnalare")
+        c("Ciao, Ema")
+        c("Chiedi a Foresta")
+    }
+
+    @Test
+    fun `F-HOM-02 una decisione alla volta, le altre in coda`() {
+        val altro = finto.contenuti.aggiungi("Modulo", domande = listOf(DomandaFinta("areeIds", "Di quale area?")))
+        verifica { CasaCon(briefing(incerto, altro) { copy(altreDecisioni = 2) }) }
         c("Per chi è questa circolare?")
-        c("Per tutta la famiglia")
-        c("Pagella")
+        nonC("Di quale area?")
+    }
+
+    @Test
+    fun `F-HOM-06 senza nulla lo dice in una riga`() {
+        verifica { CasaCon(briefing(cambia = senzaVoci)) }
+        compose.fotografa("H-Niente-$scala")
+        c("Oggi non c’è niente da segnalare")
+    }
+
+    @Test
+    fun `F-HOM-04 un briefing di ieri lo dice, e non mostra ciò che è passato`() {
+        verifica {
+            CasaCon(briefing { copy(giorno = natale.minusDays(1), introduzione = "Ieri era ieri", agenda = listOf(evento.copy(giorno = natale.minusDays(1), titolo = "Passato"), evento)) }.copy(errore = rete))
+        }
+        compose.fotografa("H-Vecchio-$scala")
+        c("Questo briefing è di ieri")
+        c("Sei offline")
+        compose.onNode(detto("Pranzo dai nonni, oggi")).assertExists()
+        compose.onNode(detto("Passato")).assertDoesNotExist()
+        nonC("Ieri era ieri")
+    }
+
+    @Test
+    fun `F-HOM-01 l'introduzione del modello è solo testo`() {
+        verifica { CasaCon(briefing { copy(introduzione = "Giornata\npiena: https://esempio.invalid  **tocca**") }) }
+        val frase = compose.onNodeWithText("Giornata piena: https://esempio.invalid **tocca**")
+        frase.assert(hasClickAction().not())
+        val stili = frase.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertTrue(stili.getLinkAnnotations(0, stili.length).isEmpty())
+    }
+
+    @Test
+    fun `F-HOM-05 le proposte hanno un punto solo dove mostrarsi`() {
+        val proposta = finto.voci.aggiungiEvento("Recita", natale, da = incerto)
+        val stato = briefing { copy(decisioni = listOf(DecisioneDaPrendere(evento = proposta))) }
+        verifica { CasaCon(stato) { Text("Proposta: ${it.evento?.titolo}") } }
+        c("Proposta: Recita")
+    }
+
+    @Test
+    fun `F-NOT-05 le notifiche si chiedono dal briefing, senza decisioni in sospeso`() {
+        var scelte = ""
+        val invito = InvitoNotifiche({ scelte += "attiva " }, { scelte += "no" })
+        var stato by mutableStateOf(briefing())
+        verifica { CasaCon(stato, invito = invito) }
+        compose.fotografa("H-Notifiche-$scala")
+        compose.onNodeWithText("Attiva").performClick()
+        compose.onNodeWithText("Non ora").performClick()
+        assertEquals("attiva no", scelte)
+        stato = briefing(incerto)
+        compose.waitForIdle()
+        nonC("Non ora")
     }
 
     @Test
     fun `Home dopo una risposta, con un avviso`() =
-        verifica { CasaCon(vuoto, pieno, incerto.sintesi(), StatoAzione(avviso = R.string.errore_versione)) }
+        verifica { CasaCon(briefing(cambia = senzaVoci), incerto.sintesi(), StatoAzione(avviso = R.string.errore_versione)) }
 
     @Test
     fun `Home senza rete dice la causa e si riprova`() {
-        verifica { CasaCon(StatoElenco(FiltroContenuti(), errore = rete), StatoElenco(FiltroContenuti(), errore = rete)) }
+        verifica { CasaCon(StatoBriefing(errore = rete)) }
         compose.onNodeWithText("Riprova").assert(hasClickAction())
-    }
-
-    @Test
-    fun `Home senza rete tiene le voci di prima`() {
-        verifica { CasaCon(vuoto, pieno.copy(errore = rete, lettiAlle = Instant.parse("2026-12-24T09:00:00Z"))) }
-        c("Pagella")
+        c("Chiedi a Foresta")
     }
 
     private fun archivio(elenco: StatoElenco): @Composable () -> Unit =

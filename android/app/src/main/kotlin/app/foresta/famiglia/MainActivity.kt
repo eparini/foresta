@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun guarda(intento: Intent) {
-        if (intento.action == Verso.AZIONE_AGGIUNGI) dipendenze.verso.value = Verso.Aggiungi
+        when (intento.action) {
+            Verso.AZIONE_AGGIUNGI -> dipendenze.verso.value = Verso.Aggiungi
+            Verso.Notifica.AZIONE_NOTIFICA -> Verso.Notifica.da(intento)?.let { dipendenze.verso.value = it }
+        }
     }
 }

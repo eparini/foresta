@@ -61,6 +61,7 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniContenuto
+import app.foresta.famiglia.nucleo.StatoBriefing
 import app.foresta.famiglia.nucleo.VersoHome
 import java.io.IOException
 import java.time.Instant
@@ -106,8 +107,8 @@ class SchermateTest(private val scala: Float) {
     private fun verifica(schermata: @Composable () -> Unit) = compose.verifica(scala, schermata)
 
     @Composable
-    private fun Casa(daVerificare: StatoElenco = StatoElenco(null), arrivi: StatoElenco = StatoElenco(null, emptyList())) = HomeContenuto(
-        Lettura(dati), daVerificare, arrivi, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {},
+    private fun Casa(stato: StatoBriefing = StatoBriefing()) = HomeContenuto(
+        Lettura(dati), stato, null, fermo, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {}, LocalDate.of(2026, 12, 25),
     )
 
     private fun scheda(m: Membro, chi: Dati = dati): @Composable () -> Unit = {
@@ -172,7 +173,17 @@ class SchermateTest(private val scala: Float) {
         compose.onNodeWithText("Amministratore").assertIsDisplayed()
         compose.onNodeWithText("Usa l’app").assertIsDisplayed()
         assertEquals(2, compose.onAllNodes(hasText("Invito in attesa", substring = true)).fetchSemanticsNodes().size)
-        listOf("Notifiche", "Esporta tutto").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        compose.onNodeWithText("Esporta tutto").assertDoesNotExist()
+        compose.onNodeWithText("Attive").assertExists()
+    }
+
+    @Test
+    fun `F-NOT-05 le notifiche si regolano nella pagina di Android`() {
+        var aperte = 0
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, notificheAccese = false, apriNotifiche = { aperte++ }) }
+        compose.onNodeWithText("Spente").assertExists()
+        compose.onNodeWithText("Notifiche").performClick()
+        assertEquals(1, aperte)
     }
 
     @Test

@@ -60,6 +60,7 @@ class PercorsoVisoreTest {
     fun dalDettaglioAlVisoreEIndietro() { // F-SEZ-04
         backend.contenuti.aggiungi("Circolare della scuola")
         apri()
+        tocca(hasText("Archivio"))
         tocca(hasText("Circolare della scuola"))
         tocca(hasText("Apri il PDF"))
         aspetta(hasText("Pagina 1 di 3"))
@@ -90,6 +91,7 @@ class PercorsoVisoreTest {
     fun chiEsceNonLasciaIlFile() { // F-SEZ-04
         backend.contenuti.aggiungi("Circolare della scuola")
         val dipendenze = apri()
+        tocca(hasText("Archivio"))
         tocca(hasText("Circolare della scuola"))
         tocca(hasText("Apri il PDF"))
         aspetta(hasText("Pagina 1 di 3"))

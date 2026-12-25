@@ -175,7 +175,6 @@ class PercorsoArchivioTest {
         archivio()
         apri()
         aspetta("Per chi è?")
-        aspetta("Ricetta del pediatra")
         fotografa("A-Home")
         tocca("Giulia")
         aspetta("Risposta salvata")
@@ -304,6 +303,7 @@ class PercorsoArchivioTest {
             domande = listOf(DomandaFinta("importoCentesimi", "Sono 45 euro?")),
         ) { copy(datiEstratti = datiEstratti.copy(importoCentesimi = 4_500, valuta = "EUR")) }.id
         apri()
+        tocca("Archivio")
         tocca("Ricevuta della palestra")
         aspetta("Cosa ho letto")
         tocca("Correggi")
@@ -426,6 +426,7 @@ class PercorsoArchivioTest {
     fun ilTestoDiUnFileIllegibileSiRiprova() { // F-CAT-06
         archivio()
         apri()
+        tocca("Archivio")
         tocca("Foto scontrino")
         aspetta("Non l’ho letto")
         fotografa("A-Errore")

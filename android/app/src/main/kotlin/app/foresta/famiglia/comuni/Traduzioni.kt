@@ -1,12 +1,15 @@
 package app.foresta.famiglia.comuni
 
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.IconaArea
 import app.foresta.design.ColorePersona
 import app.foresta.design.IconaVoce
 import app.foresta.famiglia.R
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -46,6 +49,32 @@ fun scadenza(istante: OffsetDateTime, oggi: LocalDate = LocalDate.now()): String
         0L -> stringResource(R.string.oggi)
         1L -> stringResource(R.string.domani)
         else -> stringResource(R.string.il_giorno, giornoBreve(giorno, oggi))
+    }
+}
+
+/** Le date della famiglia sono a Roma, dovunque sia il telefono. */
+fun oggiARoma(orologio: Clock): LocalDate = LocalDate.now(orologio.withZone(ZoneId.of("Europe/Rome")))
+
+/** "oggi", "domani", "ieri", "lunedì 28", "lunedì 4 gennaio": mese e anno solo se servono (DESIGN 7). */
+@Composable
+fun giornoVicino(giorno: LocalDate, oggi: LocalDate): String = giornoVicino(LocalResources.current, giorno, oggi)
+
+fun giornoVicino(testi: Resources, giorno: LocalDate, oggi: LocalDate): String = when (ChronoUnit.DAYS.between(oggi, giorno)) {
+    0L -> testi.getString(R.string.oggi)
+    1L -> testi.getString(R.string.domani)
+    -1L -> testi.getString(R.string.ieri)
+    else -> giorno.format(DateTimeFormatter.ofPattern("EEEE", Locale.ITALIAN)) + " " + giornoBreve(giorno, oggi)
+}
+
+/** "alle 14.20", "ieri alle 14.20", "il 18 dicembre alle 14.20". */
+@Composable
+fun momento(istante: Instant, oggi: LocalDate = LocalDate.now()): String {
+    val ora = stringResource(R.string.alle, orario(istante))
+    val giorno = istante.atZone(ZoneId.systemDefault()).toLocalDate()
+    return when (ChronoUnit.DAYS.between(giorno, oggi)) {
+        0L -> ora
+        1L -> stringResource(R.string.ieri) + " " + ora
+        else -> stringResource(R.string.il_giorno, data(giorno, oggi)) + " " + ora
     }
 }
 

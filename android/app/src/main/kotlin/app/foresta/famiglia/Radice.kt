@@ -42,6 +42,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.foresta.contratto.models.InvitoRicevuto
+import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
@@ -67,6 +68,10 @@ import app.foresta.famiglia.aree.Area
 import app.foresta.famiglia.aree.AreaModello
 import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeModello
+import app.foresta.famiglia.chat.Chat
+import app.foresta.famiglia.chat.ChatModello
+import app.foresta.famiglia.chat.Cronologia
+import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.comuni.AnnullaEliminazione
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.Barra
@@ -82,10 +87,6 @@ import app.foresta.famiglia.contenuti.Correggi
 import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
-import app.foresta.famiglia.chat.Chat
-import app.foresta.famiglia.chat.ChatModello
-import app.foresta.famiglia.chat.Cronologia
-import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
@@ -98,8 +99,11 @@ import app.foresta.famiglia.membri.Membro
 import app.foresta.famiglia.membri.MembroModello
 import app.foresta.famiglia.membri.NuovoMembro
 import app.foresta.famiglia.membri.NuovoMembroModello
+import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.nucleo.Aggiungi
 import app.foresta.famiglia.nucleo.AggiungiModello
+import app.foresta.famiglia.nucleo.BriefingModello
+import app.foresta.famiglia.nucleo.Gruppo
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
@@ -267,6 +271,10 @@ internal data class RottaSezione(
     }
 }
 
+/** I contenuti di una notifica (F-NOT-03). */
+@Serializable
+internal data class RottaGruppo(val notificaId: String)
+
 /** [pagina] da 1, se si arriva da una fonte che la dice (F-CHA-02). */
 @Serializable
 internal data class RottaContenuto(val id: String, val pagina: Int? = null)
@@ -310,6 +318,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
     fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
     fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
+    // TODO fase-3/app-tempo-denaro
+    fun apriVoce(tipo: TipoVoce, id: String) = Unit
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
     val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
@@ -322,6 +332,12 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         when (dove) {
             is Verso.Aggiungi -> apri(RottaAggiungi)
             is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id, dove.pagina)
+            is Verso.Notifica -> if (dove.membroId == foresta.lettura.value.dati?.io?.membroId) when (val meta = dove.meta) {
+                Meta.Home -> navigazione.popBackStack<RottaHome>(inclusive = false)
+                is Meta.Contenuto -> apriContenuto(meta.id)
+                is Meta.Gruppo -> apri(RottaGruppo(meta.notificaId))
+                is Meta.Voce -> apriVoce(meta.tipo, meta.id)
+            }
         }
     }
 
@@ -334,21 +350,21 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         ) {
             composable<RottaHome> {
                 Home(
+                    viewModel { BriefingModello(foresta) },
                     viewModel { VerificaModello(foresta, dipendenze.operazioni) },
-                    viewModel(key = "incerti") { ElencoModello(foresta, filtroDi(Raccolta.DaVerificare), pagina = 10) },
-                    viewModel(key = "ultimi") { ElencoModello(foresta, FiltroContenuti(), pagina = 10) },
                     lettura,
                     VersoHome(
                         impostazioni = { apri(RottaImpostazioni) },
                         aggiungiMembro = { apri(RottaNuovoMembro()) },
-                        aggiungi = { apri(RottaAggiungi) },
                         contenuto = ::apriContenuto,
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
+                        voce = { apriVoce(it.tipo, it.id) },
                         archivio = { apri(RottaArchivio) },
                         chiedi = { apri(RottaChat()) },
                         parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
+                    dipendenze.orologioLocale,
                 )
             }
             composable<RottaArchivio> {
@@ -377,6 +393,10 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     aggiungi = { apri(RottaAggiungi) },
                     modifica = { apri(rotta.membroId?.let(::RottaMembro) ?: RottaArea(rotta.areaId)) },
                 )
+            }
+            composable<RottaGruppo> { voce ->
+                val filtro = FiltroContenuti(notificaId = voce.toRoute<RottaGruppo>().notificaId)
+                Gruppo(viewModel { ElencoModello(foresta, filtro) }, lettura, indietro, ::apriContenuto)
             }
             composable<RottaRicerca> {
                 Ricerca(

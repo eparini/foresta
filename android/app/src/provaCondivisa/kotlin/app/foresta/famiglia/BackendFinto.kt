@@ -3,6 +3,7 @@ package app.foresta.famiglia
 import android.content.Context
 import app.foresta.contratto.models.AccessoGoogle as CorpoGoogle
 import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.Caricamento
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
@@ -18,6 +19,7 @@ import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.ModificaArea
 import app.foresta.contratto.models.ModificaContenuto
 import app.foresta.contratto.models.ModificaMembro
+import app.foresta.contratto.models.Notifica
 import app.foresta.contratto.models.NuovaArea
 import app.foresta.contratto.models.NuovaFamiglia
 import app.foresta.contratto.models.NuovoContenuto
@@ -31,6 +33,7 @@ import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.Cifra
+import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoToken
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
@@ -79,6 +82,7 @@ class BackendFinto : AutoCloseable {
     val caricamenti = CaricamentiFinti(this)
     val chat = ChatFinta(this)
     val voci = VociFinte(this)
+    val giornata = GiornataFinta(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
@@ -217,7 +221,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -225,6 +229,7 @@ class BackendFinto : AutoCloseable {
             pause += it
             durantePausa()
         },
+        copia = copia,
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -315,6 +320,7 @@ class BackendFinto : AutoCloseable {
         if (r.headers["Authorization"] != sessione?.accesso?.let { "Bearer $it" }) return problema(401, "sessione_non_valida")
         if (chiamata == "POST auth/esci") {
             sessione = null
+            giornata.dispositivi.clear()
             return VUOTA
         }
         if (chiamata == "GET io") return json(Io.serializer(), io)
@@ -334,12 +340,18 @@ class BackendFinto : AutoCloseable {
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
         if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
+        if (percorso[0] == "dispositivi") {
+            if (r.method == "PUT") giornata.registra(percorso[1], r) else giornata.dispositivi.remove(percorso[1])
+            return VUOTA
+        }
         if (percorso[0] == "inviti") return rispostaInvito(percorso[1], percorso[2])
         val nucleo = famiglia ?: return problema(404, "non_trovato")
         if (percorso[0] == "contenuti" || percorso[0] == "cestino") return suiContenuti(r, percorso)
         val id = percorso.getOrNull(2)
         return when ("${r.method} ${percorso.take(2).joinToString("/")}") {
             "GET famiglia" -> json(Famiglia.serializer(), nucleo)
+            "GET notifiche/${percorso.getOrNull(1)}" -> json(Notifica.serializer(), giornata.notifica(percorso[1]))
+            "GET briefing" -> json(Briefing.serializer(), giornata.briefing())
             "GET archivio/conteggi" -> json(Conteggi.serializer(), conteggi ?: contenuti.conta())
             "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
             "DELETE famiglia/membri" -> {
