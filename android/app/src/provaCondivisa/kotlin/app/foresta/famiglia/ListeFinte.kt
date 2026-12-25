@@ -34,12 +34,12 @@ class ListeFinte(private val backend: BackendFinto) {
     private val liste = linkedMapOf<String, ListaFinta>()
     private var spunte = 0
 
-    /** La risposta a una prossima scrittura, che non viene eseguita. @property lista nulla se vale per tutte. */
-    class Respinta(val stato: Int, val codice: String, val riprovaDopo: Int?, val lista: String?)
+    /** La risposta a una prossima scrittura, che non viene eseguita, o [lettura]. @property lista nulla se vale per tutte. */
+    class Respinta(val stato: Int, val codice: String, val riprovaDopo: Int?, val lista: String?, val lettura: Boolean)
     val respinte = ConcurrentLinkedQueue<Respinta>()
 
-    fun respingi(volte: Int, stato: Int, codice: String, riprovaDopo: Int? = null, lista: String? = null) =
-        repeat(volte) { respinte += Respinta(stato, codice, riprovaDopo, lista) }
+    fun respingi(volte: Int, stato: Int, codice: String, riprovaDopo: Int? = null, lista: String? = null, letture: Boolean = false) =
+        repeat(volte) { respinte += Respinta(stato, codice, riprovaDopo, lista, letture) }
 
     init {
         daCapo()
@@ -137,13 +137,11 @@ class ListeFinte(private val backend: BackendFinto) {
     }
 
     internal fun esegui(r: RecordedRequest, percorso: List<String>): MockResponse {
-        if (r.method != "GET") {
-            respinte.find { it.lista == null || it.lista == percorso.getOrNull(1) }?.let {
-                respinte.remove(it)
-                return MockResponse.Builder().code(it.stato).addHeader("Content-Type", "application/problem+json")
-                    .apply { if (it.riprovaDopo != null) addHeader("Retry-After", it.riprovaDopo) }
-                    .body("""{"title":"Errore","status":${it.stato},"codice":"${it.codice}"}""").build()
-            }
+        respinte.find { it.lettura == (r.method == "GET") && (it.lista == null || it.lista == percorso.getOrNull(1)) }?.let {
+            respinte.remove(it)
+            return MockResponse.Builder().code(it.stato).addHeader("Content-Type", "application/problem+json")
+                .apply { if (it.riprovaDopo != null) addHeader("Retry-After", it.riprovaDopo) }
+                .body("""{"title":"Errore","status":${it.stato},"codice":"${it.codice}"}""").build()
         }
         val io = Autore(backend.io.membroId!!, backend.famiglia!!.membri.first { it.id == backend.io.membroId }.nome)
         val id = percorso.getOrNull(1)
