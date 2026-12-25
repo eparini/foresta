@@ -273,6 +273,11 @@ public class ChatAgendaTest
 
         // Per "tutti" conta la scadenza, anche di ciò che è già pagato.
         Assert.Equal("1,00 €", (string)(await Esito(scena, Somma("tutti", dal: "2025-01-01", al: "2025-01-31")))["totale"]!);
+        Assert.Equal("2,00 €", (string)(await Esito(scena, Somma("tutti", dal: "2025-05-01", al: "2025-05-31")))["totale"]!);
+
+        // Se non ce l'ha, il giorno in cui si è pagato.
+        await Paga(scena, "Contanti", 400, "2025-05-09");
+        Assert.Equal("6,00 €", (string)(await Esito(scena, Somma("tutti", dal: "2025-05-01", al: "2025-05-31")))["totale"]!);
     }
 
     [Fact] // SPEC 8.5: mai un totale parziale
