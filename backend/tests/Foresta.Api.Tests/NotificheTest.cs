@@ -655,6 +655,49 @@ public class NotificheTest
         }
     }
 
+    [Theory] // Un messaggio nascosto a lungo terrebbe acceso il worker
+    [InlineData(10, false)]
+    [InlineData(40, false)]
+    [InlineData(40, true)] // Il worker muore dopo aver salvato e prima di eliminare il messaggio
+    public async Task Un_attesa_lunga_non_resta_in_coda_e_la_riprende_il_job(int minuti, bool interrotto)
+    {
+        await using var scena = await Prepara();
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        await Telefono(bruno);
+        var id = await DaInviare(scena, brunoId);
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        await scena.Ambiente.Coda.Accoda(new LavoroNotifica(scena.FamigliaId, id), TimeSpan.Zero, Annulla);
+        scena.Ambiente.Invio.Cambia = (_, _) => throw new ServizioNonDisponibile { Motivo = "fcm_503", Attesa = TimeSpan.FromMinutes(minuti) };
+        if (interrotto)
+        {
+            Assert.Equal(TipoConsegna.DaRiprovare, (await Consegna(scena, id)).Tipo);
+            Assert.Equal(1, await scena.Ambiente.InCoda());
+        }
+
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        Assert.Equal(minuti == 10 ? 1 : 0, await scena.Ambiente.InCoda());
+
+        // Con un margine: l'orologio delle prove va avanti anche da solo.
+        scena.Ambiente.Invio.Cambia = null;
+        Avanza(scena, minuti - 5);
+        Assert.Equal(0, await Riaccodata());
+        Avanza(scena, 6);
+        Assert.Equal(minuti == 10 ? 0 : 1, await Riaccodata());
+        if (minuti == 40)
+        {
+            await NucleoPieno.Consuma(scena.Ambiente);
+            Assert.NotNull((await scena.Ambiente.Deposito.Leggi<Notifica>(scena.FamigliaId, id, Annulla))!.Valore.ConclusaIl);
+            Assert.Equal(0, await Riaccodata());
+        }
+
+        async Task<int> Riaccodata()
+        {
+            var prima = scena.Ambiente.Coda.Notifiche.Count;
+            await scena.Ambiente.Services.GetRequiredService<Annunci>().Recupera(Annulla);
+            return scena.Ambiente.Coda.Notifiche.Skip(prima).Count(n => n.Lavoro.NotificaId == id);
+        }
+    }
+
     [Fact] // SPEC 10: Retry-After
     public async Task L_attesa_chiesta_dal_servizio_si_rispetta_finche_la_notifica_vale()
     {

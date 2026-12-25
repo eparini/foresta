@@ -33,6 +33,9 @@ public sealed class Consegna(
     /// <summary>[A] Dopo tanto un messaggio che nessuno ha trattato si considera perso.</summary>
     internal static readonly TimeSpan MessaggioPerso = TimeSpan.FromMinutes(15);
 
+    /// <summary>Quando deve pensarci il job: a un'attesa breve pensa il messaggio, finché non si perde.</summary>
+    internal static DateTimeOffset RiaccodaDal(DateTimeOffset adesso, TimeSpan fra) => adesso + fra + (Rinvii.InCoda(fra) ? MessaggioPerso : TimeSpan.Zero);
+
     /// <summary>[A]</summary>
     private const int Tentativi = 5;
 
@@ -128,7 +131,7 @@ public sealed class Consegna(
             return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
         }
 
-        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, NonPrimaDi = Adesso + attesa, RiaccodaDal = Adesso + attesa + MessaggioPerso });
+        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, NonPrimaDi = Adesso + attesa, RiaccodaDal = RiaccodaDal(Adesso, attesa) });
         return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
 
         async Task<EsitoInvio?> Avvisa(Telefono telefono, CancellationToken ferma)
@@ -207,7 +210,7 @@ public sealed class Consegna(
 
                 if (await NeArrivanoAltri(notifica, adesso, annulla))
                 {
-                    var prorogata = notifica with { ApertaFinoAl = adesso + Notifica.Proroga, RiaccodaDal = adesso + Notifica.Proroga + MessaggioPerso };
+                    var prorogata = notifica with { ApertaFinoAl = adesso + Notifica.Proroga, RiaccodaDal = RiaccodaDal(adesso, Notifica.Proroga) };
                     await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(prorogata, letta.Etag)], annulla);
                     return (null, new EsitoConsegna(TipoConsegna.InAttesa, Notifica.Proroga));
                 }
@@ -220,7 +223,7 @@ public sealed class Consegna(
                 };
             }
 
-            var presaInCarico = notifica with { Presa = presa, PresaFinoAl = adesso + DurataPresa, RiaccodaDal = adesso + DurataPresa + MessaggioPerso };
+            var presaInCarico = notifica with { Presa = presa, PresaFinoAl = adesso + DurataPresa, RiaccodaDal = RiaccodaDal(adesso, DurataPresa) };
             var etag = await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(presaInCarico, letta.Etag)], annulla);
             return (new Documento<Notifica>(presaInCarico, etag[0]), null);
         });

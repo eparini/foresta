@@ -97,7 +97,7 @@ public sealed class Annunci(IDeposito deposito, IRicercaNotifiche ricerca, ICoda
             ContenutiIds = [contenuto.Id],
             PrimoIl = contenuto.CreatoIl,
             ApertaFinoAl = adesso + Notifica.Raccolta,
-            RiaccodaDal = adesso + Notifica.Raccolta + Consegna.MessaggioPerso,
+            RiaccodaDal = Consegna.RiaccodaDal(adesso, Notifica.Raccolta),
         };
         var segno = new GruppoAperto { Id = GruppoAperto.IdDi(contenuto.CreatoDa), FamigliaId = famigliaId, NotificaId = nuova.Id };
         await deposito.Scrivi(

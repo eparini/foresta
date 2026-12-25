@@ -178,7 +178,7 @@ public sealed class Indicizzatore(
 
                 // Finiti i tentativi ravvicinati si continua con il job, sempre più di rado ma senza arrendersi.
                 var pausa = Math.Min(PrimaPausa.Ticks << Math.Clamp(falliti - impostazioni.Tentativi, 0, 10), MassimaPausa.Ticks);
-                return (presto is null ? i : InAttesa(i)) with { Falliti = falliti, RiprovaDopo = orologio.GetUtcNow() + (presto ?? TimeSpan.FromTicks(pausa)) };
+                return (presto is { } fra && Rinvii.InCoda(fra) ? InAttesa(i) : i) with { Falliti = falliti, RiprovaDopo = orologio.GetUtcNow() + (presto ?? TimeSpan.FromTicks(pausa)) };
             });
             return new EsitoIndice(presto is null ? TipoIndice.Rinviato : TipoIndice.DaRiprovare, presto, Causa(e, servizio?.Motivo));
         }

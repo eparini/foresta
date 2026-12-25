@@ -112,6 +112,7 @@ public sealed record LavoroNotifica(string FamigliaId, string NotificaId);
 /// <summary>La stessa coda dell'elaborazione.</summary>
 public interface ICodaNotifiche
 {
+    /// <param name="fra">Al massimo <see cref="Rinvii.Massimo"/>.</param>
     Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla);
 }
 

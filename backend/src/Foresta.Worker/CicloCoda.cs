@@ -140,7 +140,7 @@ public sealed class CicloCoda(
 
         if (esito.Tipo is TipoEsito.DaRiprovare or TipoEsito.InCarico)
         {
-            await coda.Rimanda(messaggio, esito.Fra!.Value, CancellationToken.None);
+            await Rimanda(messaggio, esito.Fra!.Value, esito.Tipo == TipoEsito.InCarico);
             return true;
         }
 
@@ -165,10 +165,17 @@ public sealed class CicloCoda(
         }
 
         await (esito.Tipo == TipoEsito.Fallito ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
-            : indice?.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+            : indice?.Fra is { } fra ? Rimanda(messaggio, fra)
             : coda.Elimina(messaggio, CancellationToken.None));
         return true;
     }
+
+    /// <summary>Quando riprendere è già salvato: oltre <see cref="Rinvii.Massimo"/> ci pensa il job, e il worker si può spegnere.</summary>
+    /// <param name="inCarico">Un altro ci sta lavorando: il messaggio resta, o il worker si spegnerebbe a metà.</param>
+    private Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, bool inCarico = false) =>
+        Rinvii.InCoda(fra) ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+            : inCarico ? coda.Rimanda(messaggio, Rinvii.Massimo, CancellationToken.None)
+            : coda.Elimina(messaggio, CancellationToken.None);
 
     /// <summary>F-ESP-02: per un nucleo eliminato non si spende e non si scrive più nulla.</summary>
     private async Task<bool> NucleoEliminato(MessaggioLavoro messaggio, string famigliaId, CancellationToken annulla)
@@ -252,7 +259,7 @@ public sealed class CicloCoda(
             },
             "Esportazione {EsportazioneId}: {Esito} {Causa}, {File} file, {Mancanti} mancanti, {Byte} byte in {Millisecondi} ms",
             lavoro.EsportazioneId, esito.Tipo, esito.Causa, esito.File, esito.Mancanti, esito.Byte, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds);
-        await (esito.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+        await (esito.Fra is { } fra ? Rimanda(messaggio, fra, esito.Tipo == TipoEsitoEsportazione.InCarico)
             : esito.Tipo == TipoEsitoEsportazione.Fallita ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));
     }
@@ -285,7 +292,7 @@ public sealed class CicloCoda(
                 _ => LogLevel.Debug,
             },
             "Notifica {NotificaId}: {Esito} {Causa}, {Inviati} telefoni avvisati", lavoro.NotificaId, esito.Tipo, esito.Causa, esito.Inviati);
-        await (esito.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+        await (esito.Fra is { } fra ? Rimanda(messaggio, fra)
             : esito.Tipo == TipoConsegna.Fallita ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));
     }

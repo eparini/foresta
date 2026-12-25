@@ -154,8 +154,8 @@ public sealed class Elaboratore(
             var causa = Causa(e, servizio?.Motivo);
             if (tentativi < impostazioni.Tentativi)
             {
-                await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: true, null, Adesso));
                 var attesa = TimeSpan.FromTicks(Math.Max(impostazioni.Attesa(tentativi).Ticks, Math.Min(servizio?.Attesa?.Ticks ?? 0, MassimaAttesa.Ticks)));
+                await Aggiorna(lavoro, presa, c => c.Rilascia(contaTentativo: true, null, Adesso, Rinvii.InCoda(attesa) ? null : Adesso + attesa));
                 return new EsitoLavoro(TipoEsito.DaRiprovare, attesa, causa);
             }
 
@@ -185,6 +185,7 @@ public sealed class Elaboratore(
                 case { } c when c.InCarico(adesso):
                     return (null, new EsitoLavoro(TipoEsito.InCarico, c.Elaborazione.PresaFinoAl!.Value - adesso));
                 case { Elaborazione.RinviataAl: { } rinviata } when rinviata > adesso:
+                case { Elaborazione.RiprendeDal: { } riprende } when riprende > adesso:
                     return (null, new EsitoLavoro(TipoEsito.Rinviato));
                 case { } c when c.Elaborazione.TentativiInvio >= impostazioni.Tentativi:
                     // Ogni volta il processo è morto senza poterlo dire: è probabile che sia colpa del file.

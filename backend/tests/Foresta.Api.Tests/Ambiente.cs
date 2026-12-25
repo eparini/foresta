@@ -188,6 +188,11 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
 
+    /// <summary>I messaggi in coda, anche nascosti: finché ce n'è uno il worker resta acceso. Serve <see cref="CodaPropria"/>.</summary>
+    internal async Task<int> InCoda() => Services.GetRequiredService<ICodaLavori>() is CodaInMemoria coda
+        ? coda.Messaggi
+        : (await Services.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>().GetQueueClient(CodaPropria!).GetPropertiesAsync()).Value.ApproximateMessagesCount;
+
     internal InvioFinto Invio => (InvioFinto)Services.GetRequiredService<IInvioNotifiche>();
 
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
