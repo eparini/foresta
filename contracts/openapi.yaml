@@ -2231,7 +2231,7 @@ components:
           items: { $ref: '#/components/schemas/VoceCalendario' }
     VoceCalendario:
       type: object
-      required: [tipo, id, titolo, giorno, ora, giornoFine, oraFine, siRipete, importoCentesimi, statoPagamento, inRitardo, personeIds, areeIds]
+      required: [tipo, id, titolo, giorno, ora, giornoFine, oraFine, siRipete, importoCentesimi, valuta, statoPagamento, inRitardo, personeIds, areeIds]
       properties:
         tipo: { $ref: '#/components/schemas/TipoVoce' }
         id:
@@ -2244,6 +2244,7 @@ components:
         oraFine: { type: string, nullable: true }
         siRipete: { type: boolean }
         importoCentesimi: { type: integer, format: int64, nullable: true }
+        valuta: { type: string, nullable: true, example: EUR, description: Presente insieme all'importo }
         statoPagamento:
           type: string
           nullable: true
@@ -2325,7 +2326,7 @@ components:
         pagatoIl: { type: string, format: date, description: Non nel futuro }
     Pagamento:
       type: object
-      required: [id, stato, fornitore, causale, importoCentesimi, valuta, scadenza, inRitardo, periodoDa, periodoA, areaId, personeIds, provenienza, ricevuta, abbinabileA, pagatoDa, pagatoIl, creatoDa, decisione, eliminatoIl, etag]
+      required: [id, stato, fornitore, causale, importoCentesimi, valuta, scadenza, inRitardo, periodoDa, periodoA, areaId, personeIds, provenienza, ricevuta, abbinabileA, abbinatoA, pagatoDa, pagatoIl, creatoDa, decisione, eliminatoIl, etag]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         stato: { $ref: '#/components/schemas/StatoPagamento' }
@@ -2354,6 +2355,11 @@ components:
           type: string
           nullable: true
           description: 'Solo per una proposta che è una ricevuta o risulta saldata: il pagamento da pagare con lo stesso fornitore e importo (F-PAG-05)'
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        abbinatoA:
+          type: string
+          nullable: true
+          description: 'Solo per una proposta `scartato` perché abbinata: il pagamento a cui è stata collegata. Nullo se è stata scartata'
           allOf: [{ $ref: '#/components/schemas/Ulid' }]
         pagatoDa:
           type: object
