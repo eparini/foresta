@@ -624,8 +624,31 @@ public class AzioniTest
             await Task.WhenAll(Enumerable.Range(0, 8).Select(i => i < 2 ? i : caso.Next(2)).ToList()
                 .Select(v => scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{(v == 0 ? "conferma" : "annulla")}")));
             var (stato, inVigore) = await Verita(scena, azione);
-            Assert.Equal((giro, stato == StatoAzione.Eseguita), (giro, inVigore));
+            Assert.Equal((giro, inVigore ? StatoAzione.Eseguita : StatoAzione.Annullata), (giro, stato));
         }
+    }
+
+    [Fact] // F-CHA-05
+    public async Task Una_correzione_superata_resta_eseguita_ma_una_gia_tolta_si_puo_annullare()
+    {
+        await using var scena = await Prepara();
+        var id = await Documento(scena, "Volantino vecchio", ["Girasole inventato"]);
+        var superata = await DaConfermare(scena, Correggi(id, "Della chat"));
+        await Conferma(scena, superata);
+        await scena.Correggi(id, new { titolo = "Di Anna" });
+        await Superata(scena, superata, "annulla");
+        await Superata(scena, superata, "annulla");
+
+        // Si interrompe dopo aver tolto la correzione, poi una persona scrive un altro titolo.
+        var altra = await DaConfermare(scena, Correggi(id, "Ancora della chat"));
+        await Conferma(scena, altra);
+        scena.Ambiente.Deposito.ScrittureRimaste = 2;
+        Assert.False((await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(altra)}/annulla")).IsSuccessStatusCode);
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        Assert.Equal("Di Anna", (await scena.Leggi(id)).Titolo);
+        await scena.Correggi(id, new { titolo = "Di nuovo di Anna" });
+        Assert.Equal("annullata", (string)(await Annulla_(scena, altra))["stato"]!);
+        Assert.Equal("Di nuovo di Anna", (await scena.Leggi(id)).Titolo);
     }
 
     [Theory] // F-CHA-05: una scheda non resta mai bloccata
@@ -731,7 +754,8 @@ public class AzioniTest
         await using var scena = await Prepara();
         await scena.Anna.Ok(HttpMethod.Get, "/v1/liste");
         scena.Ambiente.Deposito.Conteso = typeof(Domain.Lista);
-        var azione = await Azione(scena, Lista(aggiungi: "Latte"));
+        var eventi = await Fai(scena, await Apri(scena.Anna), Lista(aggiungi: "Latte"));
+        var azione = Assert.Single(eventi, e => e.Nome == "azione").Dati["azione"]!;
         Assert.Contains("troppe scritture", (string)Esiti(scena)[^1]["errore"]!);
         Assert.Equal("da_confermare", (string)azione["stato"]!);
         scena.Ambiente.Deposito.Conteso = null;
