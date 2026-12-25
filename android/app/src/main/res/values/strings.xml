@@ -343,6 +343,7 @@
     <string name="gestisci">Gestisci</string>
     <string name="modifica">Modifica</string>
     <string name="note">Note</string>
+    <string name="filtro_novita">Aggiunti da %1$s, da %2$s</string>
     <string name="ultimi_arrivi">Ultimi arrivi</string>
     <string name="archivio_vuoto">Qui non c’è ancora nulla</string>
     <string name="aggiungi_primo">Aggiungi il primo</string>

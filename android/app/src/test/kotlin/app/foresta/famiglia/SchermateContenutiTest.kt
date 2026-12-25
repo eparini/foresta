@@ -1,17 +1,22 @@
 package app.foresta.famiglia
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -69,6 +74,7 @@ import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.archivio.Archivio
 import app.foresta.famiglia.archivio.ArchivioContenuto
+import app.foresta.famiglia.archivio.ArchivioNovitaContenuto
 import app.foresta.famiglia.archivio.FiltriRicerca
 import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.Ricerca
@@ -88,9 +94,11 @@ import app.foresta.famiglia.caricamento.StatoCondividi
 import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Nota
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pillola
 import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.Cestino
 import app.foresta.famiglia.contenuti.CestinoContenuto
 import app.foresta.famiglia.contenuti.Correggi
@@ -99,7 +107,9 @@ import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioContenuto
 import app.foresta.famiglia.contenuti.ErroriCorreggi
+import app.foresta.famiglia.contenuti.NotaModello
 import app.foresta.famiglia.contenuti.PannelloVerifica
+import app.foresta.famiglia.contenuti.ScriviNota
 import app.foresta.famiglia.contenuti.ScriviNotaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.StatoNota
@@ -330,6 +340,37 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-SEZ-01 Archivio`() {
         verifica(archivio(pieno))
         listOf("Giulia", "Casa", "Note", "Pagella").forEach { assertTrue(it, compose.onAllNodes(hasText(it, substring = true)).fetchSemanticsNodes().isNotEmpty()) }
+    }
+
+    @Test
+    fun `F-HOM-02 le novità di chi non è più in famiglia`() {
+        val filtro = FiltroContenuti(autoreId = ulid('Z'), aggiuntiDal = natale.minusDays(1))
+        verifica { ArchivioNovitaContenuto(lettura, pieno.copy(filtro = filtro), natale, {}, {}, {}, {}) }
+        c("Aggiunti da qualcuno, da ieri")
+        nonC(ulid('Z'))
+    }
+
+    @Test
+    fun `F-ACQ-05 gli appunti si leggono solo quando la finestra è attiva`() {
+        RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("", "Codice inventato"))
+        var attiva by mutableStateOf(false)
+        val finestra = object : WindowInfo {
+            override val isWindowFocused get() = attiva
+        }
+        val foresta = finto.foresta(DepositoFinto())
+        val operazioni = Operazioni(foresta)
+        val modello = NotaModello(foresta, operazioni, Bozze(BozzeFinte(), operazioni.ambito))
+        compose.mostra(scala) {
+            CompositionLocalProvider(LocalWindowInfo provides finestra) { ScriviNota(modello, lettura, incolla = true) {} }
+        }
+        compose.waitUntil(LIMITE) { modello.stato.value.pronta }
+        compose.waitForIdle()
+        assertEquals("", modello.testo.text.toString())
+        nonC("Negli appunti non")
+        compose.runOnIdle { attiva = true }
+        compose.waitForIdle()
+        assertEquals("Codice inventato", modello.testo.text.toString())
     }
 
     @Test

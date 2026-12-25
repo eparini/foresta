@@ -32,6 +32,8 @@ import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.notifiche.Meta
 import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -123,6 +125,27 @@ class PercorsoHomeTest {
         tocca("Bolletta della luce")
         sparisce("Chiedi a Foresta")
         aspetta("Bolletta della luce")
+    }
+
+    @Test
+    fun leNovitaDiUnaPersonaSiFiltranoESiToglieIlFiltro() { // F-HOM-02
+        val prima = OffsetDateTime.now(ZoneOffset.UTC).minusDays(3)
+        backend.contenuti.aggiungi("Circolare gita", autore = sara)
+        backend.contenuti.aggiungi("Certificato", autore = sara)
+        backend.contenuti.aggiungi("Vecchia ricetta", autore = sara, quando = prima)
+        backend.contenuti.aggiungi("Mio appunto")
+        backend.giornata.novita = listOf(Novita(Autore(sara.id, "Sara"), 2, emptySet(), null, oggiInventato()))
+        apri()
+        tocca("Sara ha aggiunto 2 contenuti")
+        aspetta("Aggiunti da Sara, da oggi")
+        aspetta("Circolare gita")
+        aspetta("Certificato")
+        listOf("Vecchia ricetta", "Mio appunto", sara.id).forEach { assertEquals(it, 0, quanti(detto(it))) }
+        fotografa("H-Novita")
+        tocca("Togli i filtri")
+        sparisce("Aggiunti da Sara")
+        aspetta("Persone")
+        compose.waitUntil(LIMITE) { backend.richieste.last { it.url.encodedPath == "/v1/contenuti" }.url.queryParameter("autoreId") == null }
     }
 
     @Test

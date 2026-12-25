@@ -59,6 +59,7 @@ import app.foresta.famiglia.accesso.Invito
 import app.foresta.famiglia.accesso.InvitoModello
 import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.archivio.Archivio
+import app.foresta.famiglia.archivio.ArchivioNovita
 import app.foresta.famiglia.archivio.InArrivoModello
 import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.Ricerca
@@ -256,6 +257,10 @@ internal data class RottaArea(val id: String? = null)
 @Serializable
 internal data object RottaArchivio
 
+/** L'Archivio con le sole novità di una persona (F-HOM-02). @property dal `YYYY-MM-DD`. */
+@Serializable
+internal data class RottaNovita(val autoreId: String, val dal: String)
+
 @Serializable
 internal data object RottaRicerca
 
@@ -368,7 +373,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
                         voce = { apriVoce(it.tipo, it.id, it.giorno) },
                         proposte = versoProposte(::apri, ::apriContenuto),
-                        archivio = { apri(RottaArchivio) },
+                        novita = { apri(RottaNovita(it.autore.membroId, it.dal.toString())) },
                         chiedi = { apri(RottaChat()) },
                         parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
@@ -388,6 +393,16 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         aggiungi = { apri(RottaAggiungi) },
                         pagamenti = { apri(RottaPagamenti()) },
                     ),
+                )
+            }
+            composable<RottaNovita> { voce ->
+                val (autoreId, dal) = voce.toRoute<RottaNovita>()
+                val filtro = FiltroContenuti(autoreId = autoreId, aggiuntiDal = LocalDate.parse(dal))
+                ArchivioNovita(
+                    viewModel { ElencoModello(foresta, filtro) },
+                    lettura,
+                    togli = { navigazione.scheda(RottaArchivio) },
+                    ::apriContenuto,
                 )
             }
             composable<RottaSezione> { voce ->
@@ -556,7 +571,7 @@ private fun ConBarra(
     val scheda = when {
         attuale == null || attuale.hasRoute<RottaHome>() -> Scheda.HOME
         attuale.hasRoute<RottaCalendario>() -> Scheda.CALENDARIO
-        attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
+        attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaNovita>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
         else -> null
     }
     val conBarra = scheda != null || attuale?.hasRoute<RottaAggiungi>() == true

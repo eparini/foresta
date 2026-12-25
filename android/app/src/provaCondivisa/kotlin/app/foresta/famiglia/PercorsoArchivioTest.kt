@@ -243,13 +243,10 @@ class PercorsoArchivioTest {
         assertEquals(Origine.scritta, creata.origine)
         assertEquals(setOf(giulia.id), creata.personeIds)
 
-        // Android dà gli appunti solo alla finestra attiva, e una sua finestra può passarci davanti per un momento.
-        val appunti = compose.activity.getSystemService(ClipboardManager::class.java)
-        compose.waitUntil(LIMITE) {
-            compose.runOnUiThread {
-                appunti.setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
-                compose.activity.hasWindowFocus() && appunti.primaryClip != null
-            }
+        // Una volta sola: ogni copia fa comparire una finestra di Android, e l'app aspetta che se ne vada.
+        compose.runOnUiThread {
+            compose.activity.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
         }
         tocca("Incolla")
         aspetta(hasText("Codice del cancello: inventato", substring = true))

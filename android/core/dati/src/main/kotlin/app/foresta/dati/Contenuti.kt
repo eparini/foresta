@@ -40,6 +40,9 @@ data class FiltroContenuti(
     val cestino: Boolean = false,
     /** Solo quelli di una notifica ricevuta (F-NOT-03). */
     val notificaId: String? = null,
+    val autoreId: String? = null,
+    /** Il giorno in cui sono stati aggiunti, a Roma. [dal] guarda invece la data del documento. */
+    val aggiuntiDal: LocalDate? = null,
 )
 
 /**
@@ -82,6 +85,8 @@ class Contenuti internal constructor(
             al = filtro.al,
             cestino = filtro.cestino,
             notificaId = filtro.notificaId,
+            autoreId = filtro.autoreId,
+            aggiuntiDal = filtro.aggiuntiDal,
             cursore = cursore,
             limite = limite,
         )

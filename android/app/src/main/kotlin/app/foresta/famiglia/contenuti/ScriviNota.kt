@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -251,8 +252,10 @@ fun ScriviNota(modello: NotaModello, lettura: Lettura, incolla: Boolean, indietr
         if (stato.pronta) snapshotFlow { modello.testo.text.toString() }.drop(1).collectLatest { delay(500); modello.conserva() }
     }
     var daIncollare by rememberSaveable { mutableStateOf(incolla) }
-    LaunchedEffect(stato.pronta) {
-        if (stato.pronta && daIncollare) {
+    // Android dà gli appunti solo alla finestra attiva: prima sembrerebbero vuoti.
+    val attiva = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(stato.pronta, attiva) {
+        if (stato.pronta && attiva && daIncollare) {
             daIncollare = false
             modello.incolla(appunti(contesto))
         }

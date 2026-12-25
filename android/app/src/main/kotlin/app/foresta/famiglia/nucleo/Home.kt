@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.ContenutoSintesi
 import app.foresta.contratto.models.Famiglia
+import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.VoceCalendario
 import app.foresta.dati.BriefingLetto
 import app.foresta.dati.Lettura
@@ -99,7 +100,8 @@ class VersoHome(
     /** Un evento o un pagamento. */
     val voce: (VoceCalendario) -> Unit,
     val proposte: VersoProposte,
-    val archivio: () -> Unit,
+    /** Quando i contenuti aggiunti sono più di uno. */
+    val novita: (Novita) -> Unit,
     val chiedi: () -> Unit,
     /** Nullo se il telefono non sa ascoltare. */
     val parla: (() -> Unit)?,
@@ -242,8 +244,7 @@ private fun LazyListScope.voci(briefing: Briefing, famiglia: Famiglia, oggi: Loc
     val righe = (briefing.agendaDa(oggi) + briefing.pagamenti).map<VoceCalendario, @Composable () -> Unit> { voce ->
         { RigaVoce(voce, famiglia, oggi) { vai.voce(voce) } }
     } + briefing.novita.map { novita ->
-        // Il contratto non ha un elenco per autore: più contenuti si vedono in archivio, dove sono i primi.
-        { RigaNovita(novita, famiglia) { novita.contenutoId?.let(vai.contenuto) ?: vai.archivio() } }
+        { RigaNovita(novita, famiglia) { novita.contenutoId?.let(vai.contenuto) ?: vai.novita(novita) } }
     }
     if (righe.isNotEmpty()) {
         blocco("voci") {
