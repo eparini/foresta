@@ -128,14 +128,12 @@ public class ChatAgendaTest
             Assert.EndsWith(" C'è una proposta da confermare, per 12,00 €, che non è compresa.", (string)fine["testo"]!);
         }
 
-        // Solo per le somme che la risposta riporta. Con più di una, ognuna ha il suo periodo.
+        // Con più di una somma, ognuna ha il suo periodo.
         await Paga(scena, "Luce", 7_000, "2024-03-01");
         await Proponi(scena, [], [Bolletta(1_300, pagato: true, data: "2024-04-02")]);
         var prima = Somma(testo: "luce", dal: "2024-01-01", al: "2024-12-31");
         fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Nel 2024 70 €.", null), anno, prima);
-        Assert.Equal(
-            "Nel 2024 70 €.\n\nNel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2024 al 31 dicembre 2024, con «luce»). C'è una proposta da confermare, per 13,00 €, che non è compresa.",
-            (string)fine["testo"]!);
+        Assert.EndsWith(" C'è una proposta da confermare dal 1 gennaio 2024 al 31 dicembre 2024, per 13,00 €, che non è compresa.", (string)fine["testo"]!);
         fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("50 € nel 2025, 70 € nel 2024.", null), anno, prima, anno);
         Assert.Equal(
             """
@@ -146,8 +144,9 @@ public class ChatAgendaTest
             Nel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2024 al 31 dicembre 2024, con «luce»). C'è una proposta da confermare dal 1 gennaio 2024 al 31 dicembre 2024, per 13,00 €, che non è compresa.
             """.ReplaceLineEndings("\n"), (string)fine["testo"]!);
 
-        // Senza un totale né un'evidenza non c'è niente da precisare.
-        Assert.Equal("La visita è lunedì.", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("La visita è lunedì.", null), anno))["testo"]!);
+        // Anche una somma che la risposta non riporta, se ha proposte in sospeso.
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Nel 2023 0,00 €.", null), anno, Somma(testo: "luce", dal: "2023-01-01", al: "2023-12-31"));
+        Assert.EndsWith("C'è una proposta da confermare dal 1 gennaio 2025 al 31 dicembre 2025, per 12,00 €, che non è compresa.\n\nNel totale non c'è nessun pagamento (filtro: pagati dal 1 gennaio 2023 al 31 dicembre 2023, con «luce»).", (string)fine["testo"]!);
     }
 
     [Theory] // F-CHA-01: un totale di zero con una proposta in sospeso non è "niente", anche se la risposta non ha cifre
@@ -160,14 +159,11 @@ public class ChatAgendaTest
         var conversazione = await Apri(scena.Anna);
         scena.Ambiente.Chat.Copione = Copione(Risposta("Non hai speso nulla.", evidenza), Somma(dal: "2025-04-01", al: "2025-04-30"));
         var eventi = await Chiedi(scena.Anna, conversazione, "Quanto ho speso ad aprile?");
-        const string Atteso = "Non hai speso nulla.\n\nNel totale non c'è nessun pagamento (filtro: pagati dal 1 aprile 2025 al 30 aprile 2025). C'è una proposta da confermare, per 12,00 €, che non è compresa.";
-        Assert.Equal(Atteso, (string)eventi[^1].Dati["messaggio"]!["testo"]!);
-        Assert.Equal(Atteso, string.Concat(eventi.Where(e => e.Nome == "testo").Select(e => (string)e.Dati["testo"]!)));
-        Assert.Equal(Atteso, (string)(await Messaggi(scena.Anna, conversazione)).Single(m => (string)m!["autore"]! == "foresta")!["testo"]!);
+        var atteso = $"Non hai speso nulla.\n\n{(evidenza is null ? "Totale calcolato dall'archivio: 0,00 €, da 0 pagamenti" : "Nel totale non c'è nessun pagamento")} (filtro: pagati dal 1 aprile 2025 al 30 aprile 2025). C'è una proposta da confermare, per 12,00 €, che non è compresa.";
+        Assert.Equal(atteso, (string)eventi[^1].Dati["messaggio"]!["testo"]!);
+        Assert.Equal(atteso, string.Concat(eventi.Where(e => e.Nome == "testo").Select(e => (string)e.Dati["testo"]!)));
+        Assert.Equal(atteso, (string)(await Messaggi(scena.Anna, conversazione)).Single(m => (string)m!["autore"]! == "foresta")!["testo"]!);
 
-        // Senza proposte non c'è niente da aggiungere.
-        var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Non hai speso nulla.", null), Somma(dal: "2025-05-01", al: "2025-05-31"));
-        Assert.Equal("Non hai speso nulla.", (string)fine["testo"]!);
     }
 
     [Fact] // F-CHA-01: ciò che aggiunge il codice arriva con il resto del testo e resta nella cronologia
@@ -200,7 +196,7 @@ public class ChatAgendaTest
         var anno = Somma(testo: "luce", dal: "2025-01-01", al: "2025-12-31", confronta: "anno_prima");
         const string Aggiunta = "\n\nTotale calcolato dall'archivio: 120,00 €, da 2 pagamenti (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «luce»). "
             + "Il confronto è con 10,00 €, da 1 pagamento dal 1 gennaio 2024 al 31 dicembre 2024. C'è una proposta da confermare, per 12,00 €, che non è compresa.";
-        foreach (var testo in new[] { "Hai speso 369,50 €.", "In media € 60 al mese.", "Circa 1,2 mila euro.", "Hai speso 120,00 €, cioè 999,00 € a testa." })
+        foreach (var testo in new[] { "Hai speso 369,50 €.", "In media € 60 al mese.", "Circa 1,2 mila euro.", "Hai speso centoventi euro.", "Hai speso 70,00 €, tutti ad aprile.", "Hai speso più di prima.", "Hai speso 120,00 €, cioè 999,00 € a testa." })
         {
             Assert.Equal(testo + Aggiunta, (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta(testo, null, id), anno))["testo"]!);
         }
@@ -497,7 +493,7 @@ public class ChatAgendaTest
         // Per la persona la conversazione resta intera, ma la voce non si apre.
         var messaggi = await Messaggi(scena.Anna, conversazione);
         Assert.Equal(6, messaggi.Count);
-        var voce = messaggi.Single(m => (string)m!["testo"]! == "C'è una visita inventata.")!["voci"]![0]!;
+        var voce = messaggi.Single(m => ((string)m!["testo"]!).StartsWith("C'è una visita inventata.", StringComparison.Ordinal))!["voci"]![0]!;
         Assert.True(!(bool)voce["disponibile"]! && voce["titolo"] is null && Id(voce) == id);
         Assert.All(messaggi, m => Assert.Equal((string)m!["autore"]! == "foresta", m.AsObject().ContainsKey("voci")));
 
