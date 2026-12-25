@@ -27,6 +27,7 @@ import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.DepositoBozze
+import app.foresta.dati.ErroreForesta
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
@@ -168,6 +169,10 @@ class PercorsoHomeTest {
         aspetta("Cena dai nonni")
         aspetta("Sei offline")
         fotografa("H-Offline")
+        // Fallisce anche la lettura della famiglia, che qui è troppo recente per ripartire da sola: chi resta
+        // sulla Home non deve muoversi per rileggerla.
+        dopo.operazioni.ambito.launch { dopo.foresta.aggiorna() }
+        compose.waitUntil(LIMITE) { dopo.foresta.lettura.value.errore is ErroreForesta.ReteAssente }
         backend.offline = false
         sparisce("Sei offline") // Da sola, entro qualche secondo.
         dopo.operazioni.ambito.launch { dopo.foresta.esci(dopo.foresta.turno) }

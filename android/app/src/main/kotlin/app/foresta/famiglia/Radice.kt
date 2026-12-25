@@ -43,6 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.foresta.contratto.models.InvitoRicevuto
 import app.foresta.contratto.models.TipoVoce
+import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.FiltroVoci
 import app.foresta.dati.Foresta
@@ -93,6 +94,7 @@ import app.foresta.famiglia.contenuti.DettaglioModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
+import app.foresta.famiglia.contenuti.Riletture
 import app.foresta.famiglia.contenuti.ScriviNota
 import app.foresta.famiglia.contenuti.Uso
 import app.foresta.famiglia.contenuti.VerificaModello
@@ -115,6 +117,8 @@ import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
 import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -176,8 +180,25 @@ class RadiceModello(
         operazioni.ambito.launch { esciDaForesta(mio, foresta, google) }
     }
 
-    fun aggiornaSeVecchi() {
-        viewModelScope.launch { foresta.aggiorna(seVecchi = true) }
+    fun aggiornaSeVecchi(): Job = viewModelScope.launch { foresta.aggiorna(seVecchi = true) }
+
+    private var riprove: Job? = null
+
+    /** Finché l'app è davanti e manca la rete si riprova da soli: senza, "Sei offline" resterebbe fino alla prossima schermata. */
+    fun davanti(davanti: Boolean) {
+        riprove?.cancel()
+        if (!davanti) return
+        riprove = viewModelScope.launch {
+            while (true) {
+                foresta.lettura.first { it.errore is ErroreForesta.ReteAssente }
+                var attesa = Riletture.ATTESA_MINIMA
+                while (foresta.lettura.value.errore is ErroreForesta.ReteAssente) {
+                    delay(attesa)
+                    attesa = minOf(attesa * 2, Riletture.ATTESA_MASSIMA)
+                    aggiornaSeVecchi().join() // Se intanto si esce dall'app, la lettura in corso arriva in fondo.
+                }
+            }
+        }
     }
 }
 
@@ -205,7 +226,7 @@ fun Radice(dipendenze: Dipendenze) {
         is StatoRadice.SenzaInvito -> Passo("attesa") {
             Attesa(viewModel { InvitoModello(foresta, operazioni, google) }, s.email)
         }
-        is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice::aggiornaSeVecchi) }
+        is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice) }
     }
     val avvisi by operazioni.avvisi.collectAsStateWithLifecycle()
     avvisi.firstOrNull()?.let { avviso -> FinestraAvviso(avviso) { operazioni.letto(avviso) } }
@@ -313,13 +334,17 @@ internal data object RottaCronologia
 private const val DURATA = 200
 
 @Composable
-private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
+private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
     val foresta = dipendenze.foresta
     val navigazione = rememberNavController()
     val voce by navigazione.currentBackStackEntryAsState()
     LifecycleResumeEffect(voce?.id) {
-        aggiorna()
+        radice.aggiornaSeVecchi()
         onPauseOrDispose {}
+    }
+    LifecycleResumeEffect(radice) {
+        radice.davanti(true)
+        onPauseOrDispose { radice.davanti(false) }
     }
     val lettura by foresta.lettura.collectAsStateWithLifecycle()
     val contesto = LocalContext.current

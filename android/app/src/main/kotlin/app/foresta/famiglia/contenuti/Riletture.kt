@@ -55,7 +55,7 @@ class Riletture(private val ambito: CoroutineScope, private val leggi: () -> Uni
         }
     }
 
-    private companion object {
+    internal companion object {
         const val ATTESA_MINIMA = 3_000L
         const val ATTESA_MASSIMA = 30_000L
     }
