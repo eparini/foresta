@@ -403,7 +403,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "titolo": "…",
   "testo": "…",
   "vettore": [],
-  "modelloVettore": "text-embedding-3-small",
+  "modelloVettore": "text-embedding-3-large",
   "personeIds": [],
   "areeIds": ["area-bollette"],
   "tipoDocumento": "bolletta",
@@ -414,7 +414,7 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 }
 ```
 
-- Vettore di 1536 dimensioni, `float32`, distanza coseno, indice `quantizedFlat` [V].
+- Vettore di 1536 dimensioni (ridotto: `text-embedding-3-large` ne darebbe 3072), `float32`, distanza coseno, indice `quantizedFlat` [V].
 - Escludere `/vettore/*` dall'indice normale.
 - Indice full-text su `/testo` e `/titolo` in italiano (`it-IT`) [V: stato del supporto e funzionalità da abilitare]. Se non disponibile, usare solo la ricerca vettoriale più un filtro testuale.
 - La policy dei vettori non si modifica dopo la creazione del contenitore: un nuovo modello richiede `frammenti-v2` e una rielaborazione dai `testo.json`.
@@ -606,7 +606,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 
 - Tutto il codice usa `IChatClient` e `IEmbeddingGenerator`. Nessun tipo specifico di un fornitore fuori da `Foresta.Infrastructure`.
 - Ruoli configurabili separatamente: `Chat`, `Estrazione`, `Visione`, `Embedding`.
-- Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
+- Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-large`, ridotto a 1536 dimensioni, per i vettori (in zona dati UE, disponibile a Italia settentrionale). Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
 - Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. L'API richiede `Ai:Fornitore`: con `nessuno` parte senza chat. Il job richiede `Ai:Fornitore` e `Ai:Embedding:Distribuzione`. Il tetto di spesa deve essere uguale in API e worker. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
 - Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
 - La trascrizione conta nel tetto di spesa, in base alla durata. Gli audio archiviati prima della fase 4 si trascrivono solo se una persona lo chiede.
@@ -736,7 +736,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
 - File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
-- Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
+- Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (2 € [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
 - **Scanner (F-ACQ-07):** ML Kit Document Scanner elabora le pagine sul telefono e non le invia, ma trasmette a Google metriche d'uso e di funzionamento. Accettato dal committente il 24 dicembre 2026. L'app lo dice alla persona prima del primo uso.
 - Se l'app verrà distribuita fuori dalla famiglia servono informativa, valutazione d'impatto, contratti con i fornitori e regole per i dati sanitari e dei minori.

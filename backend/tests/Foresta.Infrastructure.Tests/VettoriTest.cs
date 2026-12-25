@@ -17,7 +17,7 @@ public sealed class VettoriTest
     private static Risposta Vettori(int token, params float[][] vettori) => new(200, new JsonObject
     {
         ["object"] = "list",
-        ["model"] = "text-embedding-3-small",
+        ["model"] = "text-embedding-3-large",
         ["data"] = new JsonArray([.. vettori.Select((v, i) => new JsonObject
         {
             ["object"] = "embedding",
