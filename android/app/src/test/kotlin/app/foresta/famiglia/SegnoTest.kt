@@ -6,9 +6,11 @@ import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Intent
 import android.media.MediaRecorder
 import android.os.PowerManager
+import android.view.WindowManager.LayoutParams
 import app.foresta.famiglia.registrazione.MicrofonoDelTelefono
 import app.foresta.famiglia.registrazione.ServizioRegistrazione
 import java.io.File
@@ -80,9 +82,9 @@ class SegnoTest {
         assertFalse(app.nate)
         schermata.start()
         assertTrue(app.nate)
-        assertFalse(segno.nascosto())
+        assertFalse(app.dipendenze.registrazioneNascosta())
         schermata.stop()
-        assertTrue(segno.nascosto())
+        assertTrue(app.dipendenze.registrazioneNascosta())
     }
 
     @Test
@@ -136,6 +138,13 @@ class SegnoTest {
         canale(NotificationManager.IMPORTANCE_NONE)
         gestore.getNotificationChannel(ServizioRegistrazione.CANALE).importance = NotificationManager.IMPORTANCE_NONE
         assertTrue(segno.nascosto())
+    }
+
+    /** Le schermate evitano la tastiera da sole: se Android spostasse anche la finestra, l'intestazione uscirebbe. */
+    @Test
+    fun `la tastiera non sposta la finestra`() {
+        val modo = app.packageManager.getActivityInfo(ComponentName(app, MainActivity::class.java), 0).softInputMode
+        assertEquals(LayoutParams.SOFT_INPUT_ADJUST_RESIZE, modo and LayoutParams.SOFT_INPUT_MASK_ADJUST)
     }
 
     /** Lancia una [RuntimeException] qualunque, come fa Android quando il servizio audio muore. */

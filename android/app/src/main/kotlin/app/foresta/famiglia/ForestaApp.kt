@@ -128,7 +128,7 @@ class Dipendenze(
     microfono: Microfono = MicrofonoDelTelefono(contesto),
     servizioRegistrazione: () -> Unit = { ServizioRegistrazione.avvia(contesto) },
     /** Il segno nasce con l'app, prima di queste dipendenze. */
-    registrazioneNascosta: () -> Boolean = { (contesto.applicationContext as ForestaApp).segno.nascosto() },
+    val registrazioneNascosta: () -> Boolean = { (contesto.applicationContext as ForestaApp).segno.nascosto() },
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
