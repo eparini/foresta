@@ -33,6 +33,10 @@ info:
     - Errori in formato Problem Details (RFC 9457), con `codice` stabile per l'app.
     - `503 scritture_in_corso`, possibile su ogni scrittura: troppe persone o dispositivi scrivono insieme.
       Nulla è stato salvato e la richiesta va ripetuta uguale dopo `Retry-After`. Non vuol dire che la risorsa è cambiata o eliminata.
+    - `401 famiglia_eliminata`, possibile su ogni chiamata e su `/auth/rinnova`: la sessione era valida e
+      l'ha chiusa l'eliminazione del nucleo. L'app cancella tutti i dati locali di quel nucleo. Ogni altro
+      `401`, anche per un membro rimosso, resta `sessione_non_valida`. Il server lo ricorda fino alla
+      scadenza naturale della sessione, senza altri dati del nucleo.
     - I campi e i valori di enumerazione sconosciuti vanno tollerati dal client.
 servers:
   - url: http://localhost:8080/v1
@@ -181,7 +185,7 @@ paths:
         `400 dati_non_validi`. Dalla risposta `202` nessuno accede più ai dati, compresi file ed
         esportazioni; le sessioni di tutti i membri sono revocate e gli inviti non valgono più.
         File e dati vengono cancellati in background. Non si può annullare.
-        Se la risposta va persa, ripetere la richiesta dà `401`: il nucleo è già eliminato.
+        Se la risposta va persa, ripetere la richiesta dà `401 famiglia_eliminata`.
       requestBody:
         required: true
         content:
@@ -2021,6 +2025,7 @@ components:
         - token_google_non_valido
         - email_non_verificata
         - sessione_non_valida
+        - famiglia_eliminata
         - solo_amministratore
         - creazione_non_abilitata
         - non_trovato

@@ -189,7 +189,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ELI-05** Il cestino si può svuotare subito, con conferma.
 - **F-ELI-04** Se il contenuto ha eventi o pagamenti confermati, l'app chiede se eliminare anche quelli.
 - **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e indici CSV di contenuti, eventi, pagamenti e liste [A]. Restano fuori cestino, proposte non confermate e conversazioni con la chat, che sono private [A]. Il file si scarica per 2 giorni.
-- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma: un avviso, poi il nome della famiglia da scrivere [A]. Tutti perdono subito l'accesso; non si annulla.
+- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma: un avviso, poi il nome della famiglia da scrivere [A]. Tutti perdono subito l'accesso; non si annulla. Quando il telefono lo viene a sapere cancella tutti i dati locali del nucleo, anche ciò che era in attesa di invio, e lo dice nella schermata di accesso [A].
 
 ### 4.12 Impostazioni
 
@@ -204,7 +204,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 ### 4.13 Sicurezza dell'app
 
-- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A].
+- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A]. Se il telefono non ha un blocco schermo l'app si apre senza sblocco, come il pannello Condividi, e Impostazioni lo segnala e porta alle impostazioni di Android per metterlo [A].
 - **F-SIC-02** Lo sblocco viene richiesto di nuovo dopo 5 minuti in background [A].
 - **F-SIC-03** L'anteprima nelle app recenti è oscurata.
 - **F-SIC-04** Una condivisione da altre app può essere accodata senza sblocco, ma non mostra dati esistenti.

@@ -101,6 +101,10 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Uscita dall'account con modifiche in attesa: la conferma avvisa che si perdono (F-LIS-05)
 - [ ] Voci aggiunte in aereo, sessione scaduta, rientro con lo stesso account: le voci arrivano all'altro telefono (F-LIS-05)
 - [ ] Lo stesso, ma prima entra un'altra persona: non vede né voci né avvisi; quando rientra la prima, le voci partono (F-LIS-05)
+- [ ] Nota vocale con voce vera oltre il minuto: domanda in chat, si tocca la fonte e l'ascolto parte dal punto giusto (F-CHA-03, F-ACQ-06)
+- [ ] Due telefoni sulla stessa lista: uno spunta mentre l'altro corregge la stessa voce, restano entrambe le modifiche (F-LIS-05)
+- [ ] Uscire in aereo con una nota vocale e una voce di lista in sospeso, poi rientrare: la nota parte, per la voce c'è stato l'avviso (F-LIS-05)
+- [ ] Evento settimanale già cominciato: chiederlo in chat, testo e riga mostrano la stessa prossima data (F-CAL-04, F-CHA-02)
 
 ## Fase 5
 
