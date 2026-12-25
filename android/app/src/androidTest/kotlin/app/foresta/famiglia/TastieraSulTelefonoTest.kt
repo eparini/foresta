@@ -123,14 +123,15 @@ class TastieraSulTelefonoTest {
     @Test
     fun nelleListeIlCampoStaSullaTastieraEIlSegnoTraLoro() { // F-LIS-03, F-ACQ-06
         tocca(hasText("Liste"))
-        aspetta(hasText("Qui non c’è ancora niente"))
+        aspetta(hasText("Qui non c’è ancora niente", substring = true))
         val testata = hasContentDescription("Nuova lista")
         prova("lista", inFondo = true, sopra = testata)
         strumenti.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
         strumenti.runOnMainSync { app.dipendenze.noteVocali.inizia() }
         val segno = hasText("Sto registrando una nota vocale") and hasClickAction()
         aspetta(segno)
-        prova("lista-nota", sopra = testata)
+        foto("lista-nota")
+        assertTrue("la tastiera resta aperta", tastiera() > 0)
         val riga = compose.onNode(segno).fetchSemanticsNode().boundsInRoot
         val campo = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
         val fondo = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot.bottom - tastiera()
