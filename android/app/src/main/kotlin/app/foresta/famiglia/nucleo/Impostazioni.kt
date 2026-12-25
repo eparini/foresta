@@ -57,6 +57,9 @@ class ImpostazioniModello(
     val inSospeso: StateFlow<Int> = caricamenti.file.map { tutti -> tutti.count { it.stato != StatoCaricamento.CARICATO } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
+    /** Le modifiche alle liste non ancora partite: uscendo si perdono. */
+    val listeInAttesa: StateFlow<Int> = foresta.liste.stato.map { it.inAttesa }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
 
@@ -72,6 +75,7 @@ fun Impostazioni(
     apriCestino: () -> Unit,
 ) {
     val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
+    val listeInAttesa by modello.listeInAttesa.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     var accese by remember { mutableStateOf(true) }
     LifecycleResumeEffect(contesto) {
@@ -79,7 +83,7 @@ fun Impostazioni(
         onPauseOrDispose {}
     }
     ImpostazioniContenuto(
-        lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche,
+        lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche, listeInAttesa,
     )
 }
 
@@ -101,6 +105,7 @@ fun ImpostazioniContenuto(
     inSospeso: Int = 0,
     notificheAccese: Boolean = true,
     apriNotifiche: () -> Unit = {},
+    listeInAttesa: Int = 0,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -161,6 +166,7 @@ fun ImpostazioniContenuto(
             listOfNotNull(
                 stringResource(R.string.esci_testo),
                 if (inSospeso > 0) pluralStringResource(R.plurals.esci_in_sospeso, inSospeso, inSospeso) else null,
+                if (listeInAttesa > 0) pluralStringResource(R.plurals.esci_liste, listeInAttesa, listeInAttesa) else null,
             ).joinToString("\n\n"),
             stringResource(R.string.esci),
             true, // Uscire è l'unica azione di questa schermata.

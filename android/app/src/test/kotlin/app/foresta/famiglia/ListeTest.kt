@@ -195,10 +195,11 @@ class ListeTest {
         val (latte) = backend.liste.aggiungi(SPESA, lei, "Latte")
         allinea()
         backend.modifiche = CountDownLatch(1)
+        val prima = backend.inAttesa
         runBlocking {
             foresta.liste.modifica(mio, SPESA, latte, testo = "Latte intero")
             val invio = async(Dispatchers.IO) { foresta.liste.invia(mio) }
-            while (backend.inAttesa == 0) Thread.sleep(5)
+            while (backend.inAttesa == prima) Thread.sleep(5)
             spunta("Latte intero")
             assertEquals(2, inAttesa)
             // Sara corregge tra il primo invio e il secondo: se il secondo ripetesse il testo, la sua correzione sparirebbe.
@@ -219,9 +220,10 @@ class ListeTest {
         allinea()
         senzaRete { aggiungi("Latte"); aggiungi("Cerotti", id = FARMACIA) }
         backend.modifiche = CountDownLatch(1)
+        val prima = backend.inAttesa
         runBlocking {
             val invio = launch(Dispatchers.IO) { foresta.liste.invia(mio) }
-            while (backend.inAttesa == 0) Thread.sleep(5)
+            while (backend.inAttesa == prima) Thread.sleep(5)
             invio.cancelAndJoin()
         }
         processoNuovo()
@@ -398,9 +400,10 @@ class ListeTest {
         senzaRete { aggiungi("Regalo per Marco") }
         val vecchio = mio
         backend.modifiche = CountDownLatch(1)
+        val prima = backend.inAttesa
         runBlocking {
             val invio = async(Dispatchers.IO) { runCatching { foresta.liste.invia(vecchio) } }
-            while (backend.inAttesa == 0) Thread.sleep(5)
+            while (backend.inAttesa == prima) Thread.sleep(5)
             foresta.esci(vecchio)
             invio.cancelAndJoin()
         }

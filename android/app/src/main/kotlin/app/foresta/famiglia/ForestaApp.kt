@@ -33,6 +33,7 @@ import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.liste.pianificaListe
 import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.notifiche.NotificheFamiglia
 import app.foresta.famiglia.notifiche.Postino
@@ -46,6 +47,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Dove andare appena si apre l'app, se lo si è chiesto da fuori. */
@@ -113,6 +116,7 @@ class Dipendenze(
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
     postino: Postino = PostinoFirebase(contesto),
+    pianificaListe: () -> Unit = { pianificaListe(contesto) },
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -143,6 +147,17 @@ class Dipendenze(
         operazioni.ambito.launch {
             combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi(persona = notifiche.aperture.value > 0) }
         }
+        // F-LIS-05: le modifiche alle liste rimaste sul telefono, o appena fatte senza rete, partono anche ad app chiusa.
+        operazioni.ambito.launch {
+            combine(foresta.statoSessione, foresta.utente, ::Pair).collect {
+                try {
+                    foresta.liste.apri(foresta.turno)
+                } catch (_: ErroreForesta.SessioneFinita) {
+                    // È appena uscito.
+                }
+            }
+        }
+        operazioni.ambito.launch { foresta.liste.stato.map { it.inAttesa > 0 }.distinctUntilChanged().collect { if (it) pianificaListe() } }
         notifiche.osserva(operazioni.ambito)
         ricezione.osserva(operazioni.ambito, notifiche.aperture)
     }
