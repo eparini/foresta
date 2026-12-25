@@ -305,7 +305,12 @@ for programma in "${PROGRAMMI[@]}"; do
     docker push --quiet "$registro/$nome:$etichetta" >/dev/null || fermo "pubblicazione rifiutata: entra con 'docker login ghcr.io' (infra/PREREQUISITI.md)"
     impronta=$(impronta_pubblica "$nome" "$etichetta")
   fi
-  if [ -z "$impronta" ]; then private+=("$nome"); else immagini[$programma]="$registro/$nome@$impronta"; fi
+  if [ -z "$impronta" ]; then
+    private+=("$nome")
+  else
+    immagini[$programma]="$registro/$nome@$impronta"
+    dico "$nome: pubblicata"
+  fi
 done
 if [ ${#private[@]} -gt 0 ]; then
   avviso "GitHub crea i pacchetti privati, e Azure non può scaricarli. Rendili pubblici una volta sola:"

@@ -90,7 +90,7 @@ caso "rilanciato, tiene la chiave e non ripubblica"
 : > "$FINTO/chiamate"
 lancia 0 SI deploy.sh
 uguale "$(cat "$FINTO/segreti/chiave-sessioni")" "$chiave" "chiave delle sessioni"
-uguale "$(chiamate '^docker build')" 0 "compilazioni"
+uguale "$(chiamate '^docker build ')" 0 "compilazioni"
 uguale "$(chiamate 'keyvault secret set')" 0 "segreti riscritti"
 uguale "$(chiamate 'foresta-budget')" 0 "budget rifatto"
 
@@ -147,7 +147,7 @@ lancia 1 SI deploy.sh
 contiene 'Change visibility'
 rm "$FINTO/privato"
 lancia 0 SI deploy.sh
-uguale "$(chiamate '^docker build')" 3 "compilazioni"
+uguale "$(chiamate '^docker build ')" 3 "compilazioni"
 
 caso "un segreto nell'immagine ferma la pubblicazione"
 nuovo
