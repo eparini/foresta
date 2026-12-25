@@ -108,8 +108,7 @@ class EliminazioneTest {
         dipendenze.scansioniFerme.tieni(ferma, MotivoFerma.SPAZIO)
         foresta.liste.apri(mio)
         val _ = foresta.liste.crea(mio, "Spesa")
-        val utenteId = foresta.utente.value!!.utenteId
-        TipoBozza.entries.forEach { scrivi(it.di(utenteId), "inventata") }
+        TipoBozza.entries.forEach { scrivi(it.di(foresta), "inventata") }
         finche("copia") { copia.scritte.isNotEmpty() }
     }
 
@@ -244,13 +243,12 @@ class EliminazioneTest {
         assertTrue(code().isNotEmpty())
         assertEquals(1, foresta.daCancellare.value.size)
         cifraListe.guasta = false
-        bozze.scritte["nota-altra"] = "di un'altra famiglia"
-        val nuova = TipoBozza.NOTA.di(backend.io.utenteId)
+        val nuova = TipoBozza.NOTA.di(backend.io.utenteId, BackendFinto.ulid('Z'))
         bozze.scritte[nuova] = "scritta dopo, in un'altra famiglia"
         riavvia()
         finche("cancellato") { foresta.daCancellare.value.isEmpty() }
         assertEquals(emptyList<File>(), code())
-        assertEquals(setOf("nota-altra", nuova), bozze.scritte.keys.toSet())
+        assertEquals(setOf(nuova), bozze.scritte.keys.toSet())
     }
 
     @Test
@@ -295,17 +293,79 @@ class EliminazioneTest {
     fun `F-ESP-02 le schermate che si chiudono dopo non riscrivono le bozze`() {
         entra()
         riempi()
-        val utenteId = foresta.utente.value!!.utenteId
+        val nome = TipoBozza.CHAT.di(foresta)
         backend.eliminaAltrove()
         runBlocking { foresta.aggiorna() }
         nonRestaNulla()
-        scrivi(TipoBozza.CHAT.di(utenteId), "tardiva")
+        scrivi(nome, "tardiva")
         assertEquals(emptyMap<String, String>(), bozze.scritte.toMap())
-        backend.conFamiglia()
+        val altrove = TipoBozza.CHAT.di(backend.io.utenteId, BackendFinto.ulid('Z'))
+        scrivi(altrove, "nuova")
+        assertEquals("in un'altra famiglia si scrive", mapOf(altrove to "nuova"), bozze.scritte.toMap())
+    }
+
+    /** Esce dalla sessione di adesso, scaduta, ed entra come un'altra persona. */
+    private fun cambia(utente: Char, famiglia: Char) {
+        val era = backend.famiglia!!
+        backend.revocaSessione()
+        runBlocking { foresta.aggiorna() }
+        backend.io = backend.io.copy(utenteId = BackendFinto.ulid(utente))
+        backend.famiglia = era.copy(id = BackendFinto.ulid(famiglia))
         runBlocking { foresta.accedi("token-inventato") }
-        gira()
-        scrivi(TipoBozza.CHAT.di(utenteId), "nuova")
-        assertEquals("chi rientra scrive di nuovo", mapOf(TipoBozza.CHAT.di(utenteId) to "nuova"), bozze.scritte.toMap())
+        entra()
+    }
+
+    @Test
+    fun `F-ESP-02 due account nella stessa famiglia e uno in un'altra, sullo stesso telefono`() {
+        entra()
+        cambia('V', 'Z')
+        riempi()
+        val altraFamiglia = bozze.scritte.toMap()
+        assertEquals(TipoBozza.entries.size, altraFamiglia.size)
+        cambia('W', 'F')
+        riempi()
+        val vecchiaDiW = "nota-" + BackendFinto.ulid('W')
+        val vecchiaDiV = "nota-" + BackendFinto.ulid('V')
+        val vecchiaDiU = "chat-testo-" + BackendFinto.ulid('U')
+        cambia('U', 'F')
+        riempi()
+        assertEquals(TipoBozza.entries.size * 3, bozze.scritte.size)
+        listOf(vecchiaDiU, vecchiaDiV, vecchiaDiW).forEach { bozze.scrivi(it, "senza famiglia") }
+        backend.eliminaAltrove()
+        runBlocking { foresta.aggiorna() }
+        finche("cancellato") { foresta.daCancellare.value.isEmpty() }
+        // Di chi era dentro si sa; di un altro, senza la famiglia nel nome, no.
+        assertEquals(altraFamiglia.keys + vecchiaDiV + vecchiaDiW, bozze.scritte.keys.toSet())
+        assertTrue(suDisco("scansioni").single().name.startsWith("${BackendFinto.ulid('V')}.${BackendFinto.ulid('Z')}."))
+    }
+
+    @Test
+    fun `F-ESP-02 una bozza vecchia passa al suo autore, o sparisce dopo trenta giorni`() {
+        val (mia, altrui, recente) = listOf('U', 'V', 'W').map { "nota-" + BackendFinto.ulid(it) }
+        listOf(mia, altrui, recente).forEach { bozze.scrivi(it, "da finire") }
+        entra()
+        val nome = TipoBozza.NOTA.di(foresta)
+        assertEquals("da finire", runBlocking { dipendenze.bozze.leggi(nome) })
+        scrivi(nome, "finita")
+        assertEquals(setOf(nome, altrui, recente), bozze.scritte.keys.toSet())
+        listOf(nome, altrui).forEach { bozze.quando[it] = System.currentTimeMillis() - 31L * 24 * 3_600_000 }
+        riavvia()
+        finche("scaduta") { altrui !in bozze.scritte.keys }
+        assertEquals("con la famiglia nel nome non scadono", setOf(nome, recente), bozze.scritte.keys.toSet())
+    }
+
+    @Test
+    fun `F-ESP-02 F-HOM-04 le copie di chi è dentro in un'altra famiglia restano`() {
+        entra()
+        finche("copia") { copia.scritte.isNotEmpty() }
+        val prima = copia.scritte.keys.toSet()
+        dipendenze.operazioni.ambito.cancel()
+        File(temporanea.root, "nuclei").mkdirs()
+        File(temporanea.root, "nuclei/eliminati").writeText("${BackendFinto.ulid('Z')} ${BackendFinto.ulid('V')}")
+        nuove() // Senza chiamare `avvia`: la cancellazione può arrivare prima.
+        finche("cancellato") { foresta.daCancellare.value.isEmpty() }
+        assertEquals(prima, copia.scritte.keys.toSet())
+        assertEquals(StatoSessione.Aperta, stato)
     }
 
     private fun elimina(nome: String) = runBlocking { foresta.eliminaFamiglia(foresta.turno, nome) }

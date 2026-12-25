@@ -270,13 +270,8 @@ class Foresta(
      * Le modifiche alle liste e le copie lette. Si può ripetere.
      *
      * @param altro il resto: vero se non è rimasto nulla.
-     * @param bozze quelle della persona, una volta sola.
      */
-    suspend fun cancella(nucleo: NucleoEliminato, bozze: suspend (utenteId: String) -> Unit, altro: suspend () -> Boolean) {
-        nucleo.utenteId?.let {
-            bozze(it)
-            withContext(Dispatchers.IO) { eliminati.senzaBozze(nucleo.famigliaId) }
-        }
+    suspend fun cancella(nucleo: NucleoEliminato, altro: suspend () -> Boolean) {
         val restoFatto = altro()
         withContext(Dispatchers.IO) {
             if (turno.refresh == null) {

@@ -72,7 +72,7 @@ class FileAperti(private val contesto: Context) {
                 try {
                     copia(foresta, mio, dati, uscita, progresso)
                 } catch (e: Throwable) {
-                    runCatching { uscita.close() }
+                    val _ = runCatching { uscita.close() }
                     throw e
                 }
                 sulTelefono { uscita.close() }

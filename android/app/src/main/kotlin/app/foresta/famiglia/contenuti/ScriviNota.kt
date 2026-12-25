@@ -108,7 +108,7 @@ class NotaModello(
     val testo = TextFieldState()
     private val _stato = MutableStateFlow(StatoNota())
     val stato: StateFlow<StatoNota> = _stato.asStateFlow()
-    private val nome = TipoBozza.NOTA.di(foresta.lettura.value.dati?.io?.utenteId.orEmpty())
+    private val nome = TipoBozza.NOTA.di(foresta)
     private var incollata = false
     private var spedita: Spedizione? = null
 
