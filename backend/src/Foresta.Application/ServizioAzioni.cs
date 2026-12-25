@@ -21,6 +21,9 @@ public sealed class ServizioAzioni(
     /// <summary>Dopo averlo cambiato non si lascia il risultato in disaccordo con lo stato: più tentativi del solito.</summary>
     private const int Tentativi = 40;
 
+    /// <summary>Quante volte si riprende l'effetto dopo che i servizi hanno esaurito i propri tentativi: circa due secondi in tutto.</summary>
+    private const int Riprese = 8;
+
     /// <summary>
     /// La salva da confermare, insieme alla risposta da cui nasce: se la conversazione è stata eliminata, o la risposta
     /// data per persa, non nasce nulla.
@@ -102,6 +105,7 @@ public sealed class ServizioAzioni(
     {
         var letta = await Trova(chi, azioneId, annulla);
         StatoAzione? applicato = null;
+        var contese = 0;
         for (var tentativo = 1; ; tentativo++)
         {
             if (applicato is null && await GiaEseguita(chi, letta.Valore, annulla)
@@ -111,7 +115,7 @@ public sealed class ServizioAzioni(
             }
 
             var azione = letta.Valore;
-            if (azione.InCorso is null && azione.Stato == verso && (applicato ?? verso) == verso)
+            if (azione.InCorso is null && azione.Stato == verso && (applicato ?? verso) == verso && (contese == 0 || applicato is not null))
             {
                 return azione;
             }
@@ -124,6 +128,11 @@ public sealed class ServizioAzioni(
                     try
                     {
                         await Applica(chi, azione, verso, CancellationToken.None);
+                        (letta, applicato) = (segnata, verso);
+                    }
+                    catch (ConflittoScrittura) when (++contese < Riprese)
+                    {
+                        // L'effetto può essere a metà e `InCorso` è scritto: si rilegge e si rifà, come farebbe la richiesta seguente.
                     }
                     catch (RegolaViolata)
                     {
@@ -131,8 +140,6 @@ public sealed class ServizioAzioni(
                         await Segna(segnata, azione);
                         throw;
                     }
-
-                    (letta, applicato) = (segnata, verso);
                 }
             }
 

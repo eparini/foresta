@@ -629,6 +629,44 @@ public class AzioniTest
         }
     }
 
+    [Theory] // F-CHA-05, F-CHA-06: chi perde più volte di fila la gara sul risultato riprende, e se si arrende basta ripetere
+    [MemberData(nameof(Tipi))]
+    public async Task Un_risultato_conteso_si_riprende_e_dopo_il_503_basta_ripetere(string tipo)
+    {
+        await using var scena = await Prepara();
+        var risultato = tipo switch
+        {
+            "crea_evento" => typeof(Domain.Evento),
+            "crea_pagamento" => typeof(Domain.Pagamento),
+            "modifica_lista" or "lista_nuova" => typeof(Domain.Lista),
+            _ => typeof(Contenuto),
+        };
+        foreach (var verso in new[] { "conferma", "annulla" })
+        {
+            foreach (var contese in new[] { 12, int.MaxValue })
+            {
+                var azione = await Nuova(scena, tipo, $"Contesa {verso} {contese}");
+                if (verso == "annulla")
+                {
+                    await Conferma(scena, azione);
+                }
+
+                (scena.Ambiente.Deposito.Conteso, scena.Ambiente.Deposito.Contese) = (risultato, contese);
+                var risposta = await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{verso}");
+                Assert.Equal((contese, contese == int.MaxValue ? 503 : 200), (contese, (int)risposta.StatusCode));
+                Assert.True(contese == int.MaxValue || scena.Ambiente.Deposito.Contese == 0);
+                scena.Ambiente.Deposito.Conteso = null;
+                if (contese == int.MaxValue)
+                {
+                    Assert.Equal("scritture_in_corso", (string)JsonNode.Parse(await risposta.Content.ReadAsStringAsync(Annulla))!["codice"]!);
+                    await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{verso}");
+                }
+
+                Assert.Equal(verso == "conferma" ? (StatoAzione.Eseguita, true) : (StatoAzione.Annullata, false), await Verita(scena, azione));
+            }
+        }
+    }
+
     [Theory] // F-CHA-05, F-CHA-06: qualunque vinca, la scheda dice il vero
     [MemberData(nameof(Tipi))]
     public async Task Otto_richieste_insieme_lasciano_stato_e_risultato_d_accordo(string tipo)
