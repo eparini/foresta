@@ -12,13 +12,13 @@ public sealed record SommaLetta(DatiLetti Dati, Totale Totale, string Filtro, st
 
 /// <summary>
 /// Ciò che il codice aggiunge a una risposta con un totale (F-CHA-01): quanti pagamenti conta e con quale filtro, le
-/// proposte non comprese e, se il modello ha scritto un importo che nessuno gli ha dato, il totale del database.
-/// Percentuali e importi in lettere non si riconoscono.
+/// proposte non comprese e, se il modello non riporta nessun totale o scrive un importo che nessuno gli ha dato, il
+/// totale del database. Percentuali e importi in lettere non si riconoscono.
 /// </summary>
 public static partial class NoteSomme
 {
     /// <param name="noti">Centesimi restituiti dagli strumenti o scritti nelle fonti citate.</param>
-    /// <returns>Vuoto se la risposta non riporta nessuna di queste somme e nessuna è zero con delle proposte in sospeso.</returns>
+    /// <returns>Vuoto se non si è sommato nulla.</returns>
     public static string Per(string testo, string? evidenza, IReadOnlyList<SommaLetta> somme, IReadOnlySet<long> noti, DateOnly oggi)
     {
         if (somme.Count == 0)
@@ -27,12 +27,16 @@ public static partial class NoteSomme
         }
 
         var scritti = new TestoCercabile(testo, oggi).Importi;
-        var estraneo = Estraneo(testo, scritti, noti);
-        var riportati = scritti.Concat(evidenza is null ? [] : new TestoCercabile(evidenza, oggi).Importi).Select(i => i.Centesimi).ToHashSet();
+        IReadOnlyList<ImportoTrovato> mostrati = evidenza is null ? scritti : [.. scritti, .. new TestoCercabile(evidenza, oggi).Importi];
+        static bool Riporta(SommaLetta s, IReadOnlyList<ImportoTrovato> importi) => importi.Any(i => s.Dati.Importi.Contains(i.Centesimi));
 
-        // "Non hai speso nulla" non ha cifre, ma con delle proposte in sospeso è dove tacere inganna di più.
-        var usate = somme.Where(s => estraneo || s.Dati.Importi.Any(riportati.Contains) || (s.Totale.Centesimi == 0 && s.Proposte.Numero + s.Proposte.AltreValute > 0)).DistinctBy(s => (s.Filtro, s.PeriodoPrima)).ToList();
-        return string.Join("\n\n", usate.Select(s => $"{(estraneo ? Totale(s) : Contati(s))}{Proposte(s.Proposte, usate.Count > 1 ? s.Periodo : "")}"));
+        // Un importo scritto può essere vero e non rispondere, come quello di un solo pagamento.
+        var daDire = Estraneo(testo, scritti, noti) || !somme.Any(s => Riporta(s, scritti.Count > 0 ? scritti : mostrati));
+
+        // Con delle proposte in sospeso tacere inganna: meglio una nota di troppo.
+        var usate = somme.Where(s => daDire || Riporta(s, mostrati) || s.Proposte.Numero + s.Proposte.AltreValute > 0)
+            .DistinctBy(s => (s.Filtro, s.PeriodoPrima)).ToList();
+        return string.Join("\n\n", usate.Select(s => $"{(daDire ? Totale(s) : Contati(s))}{Proposte(s.Proposte, usate.Count > 1 ? s.Periodo : "")}"));
     }
 
     private static string Contati(SommaLetta s) =>
