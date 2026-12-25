@@ -172,9 +172,10 @@ public class AudioTest
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
         Assert.Equal((TipoEsito.Concluso, 1), ((await Elabora(scena, id)).Tipo, scena.Ambiente.Trascrizione.Chiamate));
 
-        // Un Vorbis che dice un minuto e può durarne cinquanta: si prenotano i cinquanta.
-        var dubbio = await Aggiungi(scena, Vorbis(TimeSpan.FromMinutes(1), pagine: 58));
+        // Un Vorbis che dice un minuto e può durarne più di cinquanta: si prenotano tutti.
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
+        await scena.Anna.Accedi();
+        var dubbio = await Aggiungi(scena, Vorbis(TimeSpan.FromMinutes(1), pagine: 60));
         await budget.Spendi(scena.FamigliaId, tetto - stima + 1, () => Task.FromResult(tetto - stima + 1), c => c, Annulla);
         Assert.Equal((TipoEsito.Rinviato, 1), ((await Elabora(scena, dubbio)).Tipo, scena.Ambiente.Trascrizione.Chiamate));
         Assert.Equal((60, false, true), await DatiFile(scena, dubbio));

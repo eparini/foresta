@@ -128,7 +128,7 @@ public sealed partial class DettoAVoce
         {
             // "Cinquanta centesimi": se prima c'è "euro" sono di quell'importo.
             var suoi = parole[..Prima(parole, qui).Start.Value] is [.., "euro"] or [.., "euro", "e"];
-            return !suoi && vicino is (>= 1 and <= 99 and var pochi, null) ? [pochi] : [];
+            return !suoi && vicino is ( >= 1 and <= 99 and var pochi, null) ? [pochi] : [];
         }
 
         if (vicino is not var (euro, centesimi))
@@ -195,7 +195,7 @@ public sealed partial class DettoAVoce
 
         return intero is not null ? (null, intero, false)
             : divisioni.Count == 0 ? default
-            : precede is not null && Segni.Contains(precede) && divisioni[^1] is ((var euro, null), (>= 10 and <= 99 and var centesimi, null)) ? (null, (euro, (int)centesimi), false)
+            : precede is not null && Segni.Contains(precede) && divisioni[^1] is ((var euro, null), ( >= 10 and <= 99 and var centesimi, null)) ? (null, (euro, (int)centesimi), false)
             : (null, divisioni[0].Secondo, false);
     }
 
