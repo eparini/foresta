@@ -217,7 +217,7 @@ public class PagamentiTest(Ambiente ambiente)
     public async Task Fornitori_senza_lettere_restano_distinti()
     {
         var scena = await Scena.NuovoNucleo(ambiente);
-        string[] nomi = ["½", "²", "🍕", "🍔", "\u0301", "Bar 1½", "Bar 1²", "#"];
+        string[] nomi = ["½", "²", "🍕", "🍔", "\u0301", "Bar 1½", "Bar 1²", "#", "\u0300"];
         foreach (var (n, nome) in nomi.Index())
         {
             await scena.Anna.Crea(Pagamenti, new { fornitore = nome, importoCentesimi = n + 1, areaId = "area-casa", pagato = new { } });
@@ -225,7 +225,7 @@ public class PagamentiTest(Ambiente ambiente)
 
         await scena.Anna.Crea(Pagamenti, new { fornitore = "BAR  1½", importoCentesimi = 100, areaId = "area-casa", pagato = new { } });
         var riepilogo = await Leggi(scena.Anna, $"{Pagamenti}/riepilogo?anno={Oggi.Year}");
-        Assert.Equal(["1", "2", "3", "4", "5", "7", "8", "106"], riepilogo["perFornitore"]!.AsArray().Select(f => (int)f!["totaleCentesimi"]!).Order().Select(c => $"{c}"));
+        Assert.Equal(["1", "2", "3", "4", "5", "7", "8", "9", "106"], riepilogo["perFornitore"]!.AsArray().Select(f => (int)f!["totaleCentesimi"]!).Order().Select(c => $"{c}"));
         foreach (var (n, nome) in nomi.Index().Where(x => x.Item != "Bar 1½"))
         {
             var trovati = (await Leggi(scena.Anna, $"{Pagamenti}?stato=pagato&fornitore={Uri.EscapeDataString(nome)}"))["voci"]!.AsArray();
