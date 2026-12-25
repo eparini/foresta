@@ -1,0 +1,424 @@
+package app.foresta.famiglia
+
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.work.ListenableWorker.Result
+import androidx.work.testing.TestListenableWorkerBuilder
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.ModificaVoce
+import app.foresta.contratto.models.ModificheVoci
+import app.foresta.dati.FormatoJson
+import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
+import app.foresta.famiglia.ListeFinte.Companion.SPESA
+import app.foresta.famiglia.caricamento.FabbricaLavori
+import app.foresta.famiglia.chat.EsitoVoce
+import app.foresta.famiglia.liste.Dettate
+import app.foresta.famiglia.liste.LavoroListe
+import app.foresta.famiglia.liste.ListeModello
+import app.foresta.famiglia.liste.coseDette
+import java.time.Duration
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(RobolectricTestRunner::class)
+class ListeModelloTest {
+    @get:Rule
+    val banco = Banco()
+    private val sara = membro('S', "Sara", Colore.sole)
+    private val lei = Autore(sara.id, "Sara")
+    private val backend get() = banco.backend
+    private lateinit var modello: ListeModello
+    private val stato get() = modello.stato.value
+    private var chiuse = 0
+    private val viste get() = stato.aperta?.voci.orEmpty().map { if (it.spuntata) "[${it.testo}]" else it.testo }
+
+    @Before
+    fun entra() {
+        banco.entra(sara)
+        modello = nuovo()
+    }
+
+    @After
+    fun chiudi() = modello.viewModelScope.cancel()
+
+    private fun nuovo(iniziale: String? = null) = ListeModello(banco.foresta, banco.operazioni, SavedStateHandle(), iniziale)
+    private fun apri() {
+        modello.davanti(true)
+        banco.finche("prima lettura") { stato.aperta != null }
+    }
+    private fun passa(millis: Long) = shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofMillis(millis))
+    private fun letture() = backend.richieste.count { it.method == "GET" && "/liste" in it.url.encodedPath }
+    private fun scrivi(testo: String) {
+        modello.testo.setTextAndPlaceCursorAtEnd(testo)
+        assertTrue(modello.aggiungi(stato.aperta!!))
+    }
+    private fun voce(testo: String) = stato.aperta!!.voci.single { it.testo == testo }
+
+    @Test
+    fun `F-LIS-04 con la lista aperta si rilegge ogni quattro secondi, in secondo piano mai`() {
+        apri()
+        backend.liste.aggiungi(SPESA, lei, "Latte")
+        val prima = letture()
+        passa(3_900)
+        assertEquals(prima, letture())
+        passa(200)
+        banco.finche("la voce di Sara") { viste == listOf("Latte") }
+        repeat(3) {
+            // Anche "non è cambiata" aggiorna l'ora: solo allora comincia l'attesa.
+            val fatte = letture()
+            val alle = stato.dati.lettoAlle
+            passa(4_000)
+            banco.finche("un altro giro") { stato.dati.lettoAlle != alle }
+            assertEquals(fatte + 1, letture())
+        }
+        modello.davanti(false)
+        val ferme = letture()
+        repeat(5) {
+            passa(10_000)
+            Thread.sleep(100)
+        }
+        assertEquals(ferme, letture())
+    }
+
+    @Test
+    fun `F-LIS-05 lasciando la schermata ciò che aspetta parte subito`() {
+        apri()
+        backend.offline = true
+        scrivi("Latte")
+        banco.finche("non riesce") { stato.errore != null }
+        backend.offline = false
+        modello.davanti(false)
+        banco.finche("arrivata") { backend.liste.voci() == listOf("Latte") }
+    }
+
+    @Test
+    fun `F-LIS-05 senza rete l'attesa cresce, e al ritorno si riallinea`() {
+        apri()
+        backend.offline = true
+        val attese = mutableListOf<Long>()
+        passa(4_000)
+        banco.finche("errore") { stato.errore != null }
+        repeat(4) {
+            Thread.sleep(150)
+            banco.gira()
+            val prima = backend.cadute
+            var secondi = 0L
+            while (backend.cadute == prima) {
+                passa(1_000)
+                secondi++
+                Thread.sleep(60)
+            }
+            attese += secondi
+        }
+        assertTrue("$attese", attese.zipWithNext().all { (a, b) -> b > a || b >= 29 } && attese.last() in 29..33)
+        backend.offline = false
+        passa(31_000)
+        banco.finche("riallineata") { stato.errore == null }
+    }
+
+    @Test
+    fun `F-LIS-03 più voci di seguito partono subito, nell'ordine in cui sono scritte`() {
+        apri()
+        backend.offline = true
+        val cose = List(20) { "Cosa $it" }
+        cose.forEach(::scrivi)
+        banco.finche("si vedono senza aspettare il server") { viste.size == cose.size }
+        assertEquals(cose, viste)
+        backend.offline = false
+        modello.rileggi()
+        assertEquals("", modello.testo.text.toString())
+        banco.finche("arrivate") { stato.dati.inAttesa == 0 }
+        assertEquals(cose, backend.liste.voci())
+        modello.testo.setTextAndPlaceCursorAtEnd("   ")
+        assertEquals(false, modello.aggiungi(stato.aperta!!))
+    }
+
+    @Test
+    fun `F-LIS-07 si manda solo ciò che si è cambiato`() {
+        backend.liste.aggiungi(SPESA, lei, "Latte")
+        apri()
+        val prima = voce("Latte")
+        backend.liste.altrove(SPESA, lei, ModificaVoce(prima.id, testo = "Latte intero"))
+        modello.correggi(stato.aperta!!, prima, "Latte", " 2 litri ") { chiuse++ }
+        banco.finche("arrivata") { backend.liste.voci() == listOf("Latte intero ×2 litri") && stato.dati.inAttesa == 0 }
+        val mandata = backend.richieste.last { it.url.encodedPath.endsWith("/modifiche") }.body!!.utf8()
+        assertEquals(ModificaVoce(prima.id, quantita = "2 litri"), FormatoJson.decodeFromString(ModificheVoci.serializer(), mandata).modifiche.single())
+        assertEquals(listOf("Latte intero ×2 litri"), backend.liste.voci())
+        val dopo = backend.richieste.count { it.method == "POST" }
+        modello.correggi(stato.aperta!!, prima, "Latte", "") { chiuse++ }
+        banco.gira()
+        assertEquals("la finestra si chiude", 2, chiuse)
+        assertEquals("senza cambiamenti non parte niente", dopo, backend.richieste.count { it.method == "POST" })
+    }
+
+    @Test
+    fun `F-ELI-01 togli le spuntate si annulla anche dopo aver cambiato schermata`() {
+        val (latte, pane) = backend.liste.aggiungi(SPESA, lei, "Latte", "Pane", "Uova")
+        backend.liste.altrove(SPESA, lei, ModificaVoce(latte, spuntata = true), ModificaVoce(pane, spuntata = true))
+        apri()
+        modello.togliSpuntate(stato.aperta!!)
+        banco.finche("sparite") { viste == listOf("Uova") }
+        banco.finche("tolte") { backend.liste.voci() == listOf("Uova") }
+        modello.davanti(false)
+        banco.operazioni.eliminato.value!!.annulla!!()
+        banco.finche("tornate") { backend.liste.voci() == listOf("Uova", "[Pane]", "[Latte]") }
+        assertEquals(listOf("Uova", "[Pane]", "[Latte]"), viste)
+    }
+
+    @Test
+    fun `una lista nuova si apre, si rinomina, si elimina e si annulla`() {
+        apri()
+        modello.crea("Ferramenta") { chiuse++ }
+        banco.finche("aperta") { stato.aperta?.nome == "Ferramenta" }
+        scrivi("Viti")
+        val lista = stato.aperta!!
+        modello.rinomina(lista, "Fai da te") { chiuse++ }
+        banco.finche("rinominata") { backend.liste.tutte.any { it.nome == "Fai da te" } && stato.dati.inAttesa == 0 }
+        val eliminata = stato.aperta!!
+        modello.eliminaLista(eliminata)
+        banco.finche("un'altra") { stato.aperta?.id == SPESA }
+        banco.operazioni.eliminato.value!!.annulla!!()
+        banco.finche("di nuovo aperta") { stato.aperta?.nome == "Fai da te" && stato.dati.inAttesa == 0 }
+        assertEquals(listOf("Viti"), backend.liste.voci(lista.id))
+    }
+
+    @Test
+    fun `la lista che si guarda eliminata da un altro si dice, e se ne mostra un'altra`() {
+        modello = nuovo(iniziale = FARMACIA)
+        apri()
+        assertEquals("Farmacia", stato.aperta?.nome)
+        backend.liste.eliminaAltrove(FARMACIA)
+        passa(4_000)
+        banco.finche("detto") { stato.dati.scarti.singleOrNull()?.lista == "Farmacia" }
+        assertEquals("Spesa", stato.aperta?.nome)
+        modello.letto(stato.dati.scarti.single())
+        banco.finche("letto") { stato.dati.scarti.isEmpty() }
+    }
+
+    @Test
+    fun `F-LIS-08 oltre i limiti si dice subito, e ciò che è scritto resta`() {
+        backend.liste.aggiungi(SPESA, lei, *Array(300) { "Cosa $it" })
+        repeat(28) { backend.liste.creaAltrove("Lista $it") }
+        apri()
+        modello.testo.setTextAndPlaceCursorAtEnd("Latte")
+        assertEquals(false, modello.aggiungi(stato.aperta!!))
+        assertEquals("Latte", modello.testo.text.toString())
+        banco.gira()
+        assertEquals(R.string.lista_piena, stato.avviso)
+        modello.crea("Un'altra") { chiuse++ }
+        banco.gira()
+        assertEquals(R.string.troppe_liste, stato.avviso)
+        assertEquals("la finestra resta", 0, chiuse)
+        assertEquals(0, stato.dati.inAttesa)
+    }
+
+    @Test
+    fun `F-LIS-03 ciò che si detta si rivede prima di aggiungerlo`() {
+        apri()
+        modello.ascolta(stato.aperta!!)
+        modello.sentito(EsitoVoce.Sentito("latte, pane e uova"))
+        banco.gira()
+        assertEquals(Dettate(SPESA, "Spesa", listOf("Latte", "Pane", "Uova")), stato.dettate)
+        assertEquals(emptyList<String>(), viste)
+        modello.dettate(listOf("Latte intero", "", "Uova"))
+        banco.finche("arrivate") { backend.liste.voci() == listOf("Latte intero", "Uova") }
+        assertNull(stato.dettate)
+        modello.sentito(EsitoVoce.SenzaRete)
+        banco.gira()
+        assertEquals(R.string.liste_voce_senza_rete, stato.avviso)
+    }
+
+    @Test
+    fun `le cose dette si separano, i numeri con la virgola no`() {
+        assertEquals(listOf("Latte", "Pane", "Uova"), coseDette("latte, pane e uova"))
+        assertEquals(listOf("Latte", "Pane", "Uova"), coseDette("Latte, pane, e uova."))
+        assertEquals(listOf("Acqua 1,5 litri", "Erba cipollina"), coseDette("acqua 1,5 litri ed erba cipollina"))
+        assertEquals(listOf("Pere", "Mele"), coseDette("pere\nmele"))
+        assertEquals(emptyList<String>(), coseDette(" , "))
+    }
+
+    @Test
+    fun `F-LIS-05 il lavoro in background manda ciò che aspetta, e riprova se non riesce`() {
+        val lavoro = {
+            runBlocking {
+                TestListenableWorkerBuilder<LavoroListe>(RuntimeEnvironment.getApplication())
+                    .setWorkerFactory(FabbricaLavori { banco.dipendenze }).build().doWork()
+            }
+        }
+        backend.offline = true
+        runBlocking { banco.foresta.liste.crea(banco.foresta.turno, "Ferramenta") }
+        assertEquals(Result.retry(), lavoro())
+        backend.offline = false
+        assertEquals(Result.success(), lavoro())
+        assertTrue(backend.liste.tutte.any { it.nome == "Ferramenta" })
+        runBlocking { banco.foresta.esci(banco.foresta.turno) }
+        assertEquals("non c'è più nessuno", Result.success(), lavoro())
+    }
+
+    @Test
+    fun `F-LIS-05 finché il server chiede di aspettare non è un errore, poi parte da sola`() {
+        apri()
+        backend.liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 1)
+        scrivi("Latte")
+        banco.finche("rimandata") { stato.rimandate }
+        assertNull(stato.errore)
+        assertEquals(1, stato.dati.inAttesa)
+        assertEquals(listOf("Latte"), viste)
+        Thread.sleep(1_000)
+        passa(4_000)
+        banco.finche("arrivata") { !stato.rimandate && backend.liste.voci() == listOf("Latte") }
+        assertNull(stato.errore)
+    }
+
+    @Test
+    fun `F-LIS-05 anche il lavoro in background riprova se il server chiede di aspettare`() {
+        backend.liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 1)
+        runBlocking { banco.foresta.liste.crea(banco.foresta.turno, "Ferramenta") }
+        val lavoro = TestListenableWorkerBuilder<LavoroListe>(RuntimeEnvironment.getApplication()).setWorkerFactory(FabbricaLavori { banco.dipendenze })
+        assertEquals(Result.retry(), runBlocking { lavoro.build().doWork() })
+        Thread.sleep(1_000)
+        assertEquals(Result.success(), runBlocking { lavoro.build().doWork() })
+        assertTrue(backend.liste.tutte.any { it.nome == "Ferramenta" })
+    }
+
+    @Test
+    fun `F-LIS-05 scaduta la sessione, al rientro le modifiche si ritrovano senza aprire le liste`() {
+        val foresta = banco.foresta
+        backend.offline = true
+        runBlocking { foresta.liste.crea(foresta.turno, "Ferramenta") }
+        backend.offline = false
+        backend.revocaSessione()
+        runBlocking { foresta.aggiorna() }
+        assertEquals(0, foresta.liste.stato.value.inAttesa)
+        banco.gira()
+        runBlocking { foresta.accedi("token-inventato"); foresta.aggiorna() }
+        banco.finche("ritrovata") { foresta.liste.stato.value.inAttesa == 1 }
+    }
+
+    /** Sara elimina la lista che si sta guardando, e un'altra ne prende il posto. */
+    private fun sparisce(id: String) {
+        backend.liste.eliminaAltrove(id)
+        passa(4_000)
+        banco.finche("sparita") { stato.aperta?.id != id }
+    }
+
+    @Test
+    fun `nessun comando passa alla lista che prende il posto di quella eliminata`() {
+        val (cerotti) = backend.liste.aggiungi(FARMACIA, lei, "Cerotti", "Garze")
+        backend.liste.altrove(FARMACIA, lei, ModificaVoce(cerotti, spuntata = true))
+        backend.liste.aggiungi(SPESA, lei, "Latte")
+        modello = nuovo(iniziale = FARMACIA)
+        apri()
+        val farmacia = stato.aperta!!
+        val garze = voce("Garze")
+        sparisce(FARMACIA)
+        assertEquals("Spesa", stato.aperta?.nome)
+        val prima = backend.liste.lista()
+        modello.testo.setTextAndPlaceCursorAtEnd("Aspirina")
+        assertEquals(false, modello.aggiungi(farmacia))
+        assertEquals("Aspirina", modello.testo.text.toString())
+        modello.eliminaLista(farmacia)
+        modello.rinomina(farmacia, "Medicine") { chiuse++ }
+        modello.correggi(farmacia, garze, "Garze sterili", "2") { chiuse++ }
+        modello.aggiungiComeNuova(farmacia, "Garze sterili", "2") { chiuse++ }
+        modello.spunta(farmacia, garze, true)
+        modello.elimina(farmacia, garze)
+        modello.togliSpuntate(farmacia)
+        banco.finche("tutto mandato") { stato.dati.inAttesa == 0 }
+        passa(4_000)
+        banco.finche("letto") { stato.dati.inAttesa == 0 }
+        assertEquals(prima.etag to prima.voci, backend.liste.lista().let { it.etag to it.voci })
+        assertEquals(listOf("Spesa"), backend.liste.tutte.map { it.nome })
+        assertEquals(0, chiuse)
+    }
+
+    @Test
+    fun `F-LIS-03 ciò che si è dettato resta per la sua lista, e se sparisce si chiede dove`() {
+        modello = nuovo(iniziale = FARMACIA)
+        apri()
+        modello.ascolta(stato.aperta!!)
+        sparisce(FARMACIA)
+        modello.sentito(EsitoVoce.Sentito("cerotti e garze"))
+        banco.gira()
+        assertEquals("Farmacia", stato.dettate?.nome)
+        modello.dettate(listOf("Cerotti", "Garze")) { chiuse++ }
+        banco.gira()
+        assertEquals(Dettate(SPESA, "Spesa", listOf("Cerotti", "Garze")), stato.dettate)
+        assertEquals(R.string.dettate_altra_lista, stato.avviso)
+        assertEquals(emptyList<String>(), backend.liste.voci())
+        modello.dettate(listOf("Cerotti", "Garze")) { chiuse++ }
+        banco.finche("aggiunte") { backend.liste.voci() == listOf("Cerotti", "Garze") }
+        assertEquals(1, chiuse)
+        assertNull(stato.dettate)
+    }
+
+    @Test
+    fun `F-LIS-08 con la lista piena le voci dettate restano`() {
+        val cose = backend.liste.aggiungi(SPESA, lei, *Array(299) { "Cosa $it" })
+        apri()
+        modello.ascolta(stato.aperta!!)
+        modello.sentito(EsitoVoce.Sentito("latte e pane"))
+        modello.dettate(listOf("Latte", "Pane")) { chiuse++ }
+        banco.gira()
+        assertEquals(listOf("Latte", "Pane"), stato.dettate?.voci)
+        assertEquals(R.string.lista_piena, stato.avviso)
+        assertEquals(0, chiuse)
+        backend.liste.altrove(SPESA, lei, ModificaVoce(cose.first(), eliminata = true))
+        passa(4_000)
+        banco.finche("c'è posto") { stato.aperta!!.voci.size == 298 }
+        modello.dettate(listOf("Latte", "Pane")) { chiuse++ }
+        banco.finche("aggiunte") { stato.dettate == null }
+        assertEquals(1, chiuse)
+    }
+
+    @Test
+    fun `F-LIS-07 una voce eliminata mentre la si corregge può diventare una voce nuova`() {
+        val (latte) = backend.liste.aggiungi(SPESA, lei, "Latte")
+        apri()
+        val prima = voce("Latte")
+        backend.liste.altrove(SPESA, lei, ModificaVoce(latte, eliminata = true))
+        passa(4_000)
+        banco.finche("eliminata") { viste.isEmpty() }
+        modello.correggi(stato.aperta!!, prima, "Latte intero", "2 litri") { chiuse++ }
+        banco.gira()
+        assertEquals("la finestra resta", 0, chiuse)
+        modello.aggiungiComeNuova(stato.aperta!!, "Latte intero", "2 litri") { chiuse++ }
+        modello.aggiungiComeNuova(stato.aperta!!, "Latte intero", "2 litri") { chiuse++ }
+        banco.finche("nuova") { backend.liste.voci() == listOf("Latte intero ×2 litri") && stato.dati.inAttesa == 0 }
+        assertEquals("due tocchi, una voce", 1, chiuse)
+    }
+
+    @Test
+    fun `F-LIS-05 ciò che il telefono non riesce a salvare si dice subito, e resta scritto`() {
+        val cifra = CifraFinta()
+        banco.entra(sara, cifraListe = cifra)
+        modello = nuovo()
+        apri()
+        cifra.guasta = true
+        modello.testo.setTextAndPlaceCursorAtEnd("Latte")
+        assertTrue(modello.aggiungi(stato.aperta!!))
+        banco.finche("detto") { stato.avviso == R.string.lista_non_salvata }
+        assertEquals("Latte", modello.testo.text.toString())
+        assertEquals(emptyList<String>(), viste)
+        modello.crea("Ferramenta") { chiuse++ }
+        banco.finche("detto di nuovo") { stato.avviso == R.string.lista_non_salvata }
+        assertEquals("la finestra resta", 0, chiuse)
+        cifra.guasta = false
+        modello.crea("Ferramenta") { chiuse++ }
+        banco.finche("creata") { chiuse == 1 }
+    }
+}

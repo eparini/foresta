@@ -2,10 +2,12 @@ package app.foresta.famiglia
 
 import android.app.Application
 import app.foresta.contratto.models.Membro
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.Foresta
 import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.oggiARoma
+import java.nio.file.Files
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
@@ -22,9 +24,9 @@ class Banco : ExternalResource() {
     val operazioni get() = dipendenze.operazioni
     private val contesto: Application get() = RuntimeEnvironment.getApplication()
 
-    fun entra(vararg membri: Membro) {
+    fun entra(vararg membri: Membro, cifraListe: CifraFinta = CifraFinta()) {
         backend.conFamiglia(*membri)
-        foresta = backend.foresta(DepositoFinto("refresh"))
+        foresta = backend.foresta(DepositoFinto("refresh"), modificheListe = ArchivioListe(Files.createTempDirectory("liste").toFile(), cifraListe))
         runBlocking {
             foresta.avvia()
             foresta.aggiorna()

@@ -16,8 +16,11 @@ interface Cifra {
 }
 
 /** Per le voci di [Caricamenti]: cambiare chiave farebbe perdere quelle già scritte. */
-fun cifraCaricamenti(): Cifra =
-    CifraConRiserva(Cifrario("foresta.caricamenti", sostituibile = false), Cifrario("foresta.caricamenti.riserva", sostituibile = false))
+fun cifraCaricamenti(): Cifra = cifraConRiserva("foresta.caricamenti")
+
+/** Per ciò che non si può riscaricare: le chiavi guaste non si eliminano. */
+internal fun cifraConRiserva(alias: String): Cifra =
+    CifraConRiserva(Cifrario(alias, sostituibile = false), Cifrario("$alias.riserva", sostituibile = false))
 
 /**
  * Se con [prima] non si riesce a cifrare nemmeno riprovando, si usa [riserva]: così una chiave guasta non

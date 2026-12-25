@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -25,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -100,6 +102,8 @@ import app.foresta.famiglia.contenuti.Riletture
 import app.foresta.famiglia.contenuti.ScriviNota
 import app.foresta.famiglia.contenuti.Uso
 import app.foresta.famiglia.contenuti.VerificaModello
+import app.foresta.famiglia.liste.Liste
+import app.foresta.famiglia.liste.ListeModello
 import app.foresta.famiglia.membri.InvitoMandato
 import app.foresta.famiglia.membri.InvitoMandatoModello
 import app.foresta.famiglia.membri.Membro
@@ -115,6 +119,7 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.nucleo.inSospeso
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.registrazione.Registra
 import app.foresta.famiglia.registrazione.RigaSegno
@@ -285,6 +290,10 @@ internal data class RottaArea(val id: String? = null)
 @Serializable
 internal data object RottaArchivio
 
+/** @property id la lista da aprire, se si arriva da altrove. Può essere anche `lista-spesa`. */
+@Serializable
+internal data class RottaListe(val id: String? = null)
+
 /** L'Archivio con le sole novità di una persona (F-HOM-02). @property dal `YYYY-MM-DD`. */
 @Serializable
 internal data class RottaNovita(val autoreId: String, val dal: String)
@@ -430,6 +439,14 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                         aggiungi = { apri(RottaAggiungi) },
                         pagamenti = { apri(RottaPagamenti()) },
                     ),
+                )
+            }
+            composable<RottaListe> { voce ->
+                Liste(
+                    viewModel { ListeModello(foresta, dipendenze.operazioni, createSavedStateHandle(), voce.toRoute<RottaListe>().id) },
+                    dipendenze.voce,
+                    dipendenze.avvisoVoce,
+                    lettura.dati?.io?.utenteId.orEmpty(),
                 )
             }
             composable<RottaNovita> { voce ->
@@ -590,6 +607,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     indietro,
                     collega = { apri(RottaNuovoMembro(id)) },
                     apriInvito = { apri(RottaInvito(it)) },
+                    inSospeso = remember { inSospeso(dipendenze.caricamenti, foresta, dipendenze.noteVocali.daSalvare) },
                 )
             }
             composable<RottaInvito> { voce ->
@@ -629,9 +647,12 @@ private fun ConBarra(
         attuale == null || attuale.hasRoute<RottaHome>() -> Scheda.HOME
         attuale.hasRoute<RottaCalendario>() -> Scheda.CALENDARIO
         attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaNovita>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
+        attuale.hasRoute<RottaListe>() -> Scheda.LISTE
         else -> null
     }
-    val conBarra = scheda != null || attuale?.hasRoute<RottaAggiungi>() == true
+    // Aggiungendo una voce dopo l'altra lo spazio sopra la tastiera serve alla lista: resta solo il segno.
+    val scrive = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val conBarra = scheda != null && !scrive || attuale?.hasRoute<RottaAggiungi>() == true
     val nota = dipendenze.noteVocali.nota
     val segno by remember(nota) { nota.map { it.segno }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
     val registra = segno.takeIf { attuale?.hasRoute<RottaRegistra>() != true }
@@ -660,6 +681,7 @@ private fun ConBarra(
                                 Scheda.HOME -> navigazione.popBackStack<RottaHome>(inclusive = false)
                                 Scheda.CALENDARIO -> navigazione.scheda(RottaCalendario)
                                 Scheda.ARCHIVIO -> navigazione.scheda(RottaArchivio)
+                                Scheda.LISTE -> navigazione.scheda(RottaListe())
                             }
                         },
                         aggiungi = { navigazione.navigate(RottaAggiungi) { launchSingleTop = true } },

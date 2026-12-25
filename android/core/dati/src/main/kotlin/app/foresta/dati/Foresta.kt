@@ -66,6 +66,7 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
  *
  * @param copia dove resta ciò che serve ad aprire l'app senza rete (F-HOM-04). Nullo se non deve restare.
+ * @param modificheListe dove aspettano le modifiche alle liste (F-LIS-05). Nullo se non devono restare.
  * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
 class Foresta(
@@ -75,6 +76,7 @@ class Foresta(
     client: OkHttpClient = OkHttpClient(),
     pausa: suspend (Long) -> Unit = { delay(it) },
     copia: DepositoBozze? = null,
+    modificheListe: ArchivioListe? = null,
 ) {
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
@@ -90,9 +92,9 @@ class Foresta(
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
     private val copia = Copia(copia) { turno }
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) {
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
         _lettura.value = Lettura()
-        this.copia.cancella()
+        dimenticaCopia(uscito)
     }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
@@ -106,6 +108,7 @@ class Foresta(
     val giornata = Giornata(this, this.copia, orologio)
     val avvisi = Avvisi(this)
     val voci = Voci(this)
+    val liste = Liste(this, this.copia, modificheListe, orologio)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -131,7 +134,10 @@ class Foresta(
     suspend fun avvia() = withContext(Dispatchers.IO) {
         sessione.leggiDeposito()
         val mio = turno
-        if (statoSessione.value is StatoSessione.Assente) copia.cancella()
+        if (statoSessione.value is StatoSessione.Assente) {
+            copia.cancella()
+            liste.controlla()
+        }
         if (mio.utente == null || lettura.value.dati != null) return@withContext
         val salvata = copia.leggi(mio, Copia.CASA, CasaSalvata.serializer()) ?: return@withContext
         val dati = salvata.dati.run { Dati(io, famiglia, conteggi, salvata.istante) }
@@ -396,11 +402,16 @@ class Foresta(
         pubblica(mio) { Lettura(letti) }
         withContext(Dispatchers.IO) {
             if (letti.famiglia == null) {
-                if (turno === mio) copia.cancella()
+                if (turno === mio) dimenticaCopia(uscito = null)
             } else {
                 copia.scrivi(mio, Copia.CASA, CasaSalvata.serializer(), CasaSalvata(letti.io, letti.famiglia, letti.conteggi), letti.lettiAlle)
             }
         }
+    }
+
+    private fun dimenticaCopia(uscito: Utente?) {
+        liste.dimentica(uscito)
+        copia.cancella()
     }
 
     private suspend fun leggiConteggi(mio: Turno): Conteggi? = try {

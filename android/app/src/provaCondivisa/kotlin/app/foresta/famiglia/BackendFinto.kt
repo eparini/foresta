@@ -33,6 +33,7 @@ import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.Trascrizione
 import app.foresta.contratto.models.UrlLettura
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.Cifra
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoToken
@@ -89,6 +90,7 @@ class BackendFinto : AutoCloseable {
     val chat = ChatFinta(this)
     val voci = VociFinte(this)
     val giornata = GiornataFinta(this)
+    val liste = ListeFinte(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
@@ -267,7 +269,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC()) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -276,6 +278,7 @@ class BackendFinto : AutoCloseable {
             durantePausa()
         },
         copia = copia,
+        modificheListe = modificheListe,
         orologio = orologio,
     )
 
@@ -389,6 +392,7 @@ class BackendFinto : AutoCloseable {
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
         if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
+        if (percorso[0] == "liste" && famiglia != null && io.membroId != null) return liste.esegui(r, percorso)
         if (percorso[0] == "dispositivi") {
             if (r.method == "PUT") giornata.registra(percorso[1], r) else giornata.dispositivi.remove(percorso[1])
             return VUOTA

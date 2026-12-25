@@ -508,13 +508,13 @@ private fun CampoDomanda(testo: TextFieldState, abilitato: Boolean, invia: () ->
 
 /** Prima della prima volta: la voce può uscire dal telefono, e non verso Foresta. */
 @Composable
-fun FinestraVoce(continua: () -> Unit, chiudi: () -> Unit) = AlertDialog(
+fun FinestraVoce(continua: () -> Unit, chiudi: () -> Unit, @StringRes testo: Int = R.string.voce_avviso_testo) = AlertDialog(
     onDismissRequest = chiudi,
     confirmButton = { Pulsante(stringResource(R.string.continua), continua, stile = StilePulsante.AZIONE) },
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(stringResource(R.string.voce_avviso), Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
     text = {
-        Text(stringResource(R.string.voce_avviso_testo), Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco)
+        Text(stringResource(testo), Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco)
     },
     shape = Forme.scheda,
     containerColor = Colori.carta,

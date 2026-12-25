@@ -16,9 +16,13 @@ import kotlinx.coroutines.launch
 
 data class AvvisoGenerale(@param:StringRes val testo: Int, @param:StringRes val titolo: Int? = null)
 
-/** Ciò che si può ripristinare subito con "Annulla". */
-data class Eliminato(val tipo: Tipo, val id: String) {
-    enum class Tipo { CONTENUTO, EVENTO, PAGAMENTO }
+/**
+ * Ciò che si può ripristinare subito con "Annulla".
+ *
+ * @property annulla per ciò che torna anche senza rete. Nullo se basta l'identificativo.
+ */
+data class Eliminato(val tipo: Tipo, val id: String, val annulla: (() -> Unit)? = null) {
+    enum class Tipo { CONTENUTO, EVENTO, PAGAMENTO, LISTA, VOCE, SPUNTATE }
 }
 
 /**

@@ -475,6 +475,17 @@
         <item quantity="many">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
         <item quantity="other">%1$d file non sono ancora partiti: restano su questo telefono e partono quando rientri. Dopo 30 giorni si eliminano.</item>
     </plurals>
+    <!-- Per chi toglie sé stesso: da un'altra famiglia, o senza, non ripartono. -->
+    <plurals name="rimuovi_te_in_sospeso">
+        <item quantity="one">%1$d file non è ancora partito: resta su questo telefono e parte solo se torni in questa famiglia. Altrimenti dopo 30 giorni si elimina.</item>
+        <item quantity="many">%1$d file non sono ancora partiti: restano su questo telefono e partono solo se torni in questa famiglia. Altrimenti dopo 30 giorni si eliminano.</item>
+        <item quantity="other">%1$d file non sono ancora partiti: restano su questo telefono e partono solo se torni in questa famiglia. Altrimenti dopo 30 giorni si eliminano.</item>
+    </plurals>
+    <plurals name="rimuovi_te_da_salvare">
+        <item quantity="one">%1$d nota vocale o scansione non è salvata: resta su questo telefono e la ritrovi solo tu, se torni in questa famiglia. Altrimenti dopo 30 giorni si elimina.</item>
+        <item quantity="many">%1$d note vocali o scansioni non sono salvate: restano su questo telefono e le ritrovi solo tu, se torni in questa famiglia. Altrimenti dopo 30 giorni si eliminano.</item>
+        <item quantity="other">%1$d note vocali o scansioni non sono salvate: restano su questo telefono e le ritrovi solo tu, se torni in questa famiglia. Altrimenti dopo 30 giorni si eliminano.</item>
+    </plurals>
     <plurals name="esci_da_salvare">
         <item quantity="one">%1$d nota vocale o scansione non è salvata: resta su questo telefono e la ritrovi solo tu, rientrando in questa famiglia. Dopo 30 giorni si elimina.</item>
         <item quantity="many">%1$d note vocali o scansioni non sono salvate: restano su questo telefono e le ritrovi solo tu, rientrando in questa famiglia. Dopo 30 giorni si eliminano.</item>
@@ -531,6 +542,7 @@
     <string name="chat_cerco">Cerco tra i contenuti…</string>
     <string name="chat_cerco_eventi">Guardo il calendario…</string>
     <string name="chat_cerco_pagamenti">Guardo i pagamenti…</string>
+    <string name="chat_cerco_liste">Guardo le liste…</string>
     <string name="chat_leggo">Leggo un contenuto…</string>
     <string name="chat_scrivo">Scrivo la risposta…</string>
     <string name="chat_riprendo">Aspetto la risposta…</string>
@@ -775,7 +787,6 @@
     </plurals>
 
     <!-- Fase 4: voce -->
-    <string name="chat_cerco_liste">Guardo le liste…</string>
     <string name="chat_preparo">Preparo una scheda per te…</string>
     <string name="azione_conferma">Conferma</string>
     <string name="lascia_stare">No, lascia stare</string>
@@ -832,6 +843,7 @@
     <string name="registra_senza_spazio">Non c’è abbastanza spazio sul telefono per registrare. Fai posto e riprova</string>
     <string name="registra_vuota">Non ho sentito nulla, quindi non c’è niente da salvare. Riprova</string>
     <string name="registra_occupato">In pausa: il microfono serve a una telefonata o a un’altra app. Quando ha finito, tocca per riprendere</string>
+    <string name="registra_dettatura">In pausa: mentre detti il microfono serve lì. Tocca per riprendere</string>
     <string name="registra_nascosta">In pausa: eri in un’altra app, e senza la notifica lì non continuo. Tocca per riprendere</string>
     <string name="registra_avviso">Ti mostro quando registro?</string>
     <string name="registra_avviso_testo">Mentre registri, una notifica ti ricorda che il microfono è acceso e ti fa tornare qui. Se non può comparire, quando passi a un’altra app mi metto in pausa.</string>
@@ -877,4 +889,85 @@
     <string name="da_trascrivere_testo">Lo faccio solo se me lo chiedi. Poi lo trovi cercando le parole che ci sono</string>
     <string name="causa_audio_lungo">Dura più di 60 minuti: non lo trascrivo, ma puoi ascoltarlo</string>
     <string name="lettura_trascrivo">Lo sto trascrivendo</string>
+    <!-- Fase 4: liste -->
+    <string name="liste">Liste</string>
+    <string name="liste_nessuna">Non c’è nessuna lista</string>
+    <string name="lista_nuova">Nuova lista</string>
+    <string name="lista_crea">Crea</string>
+    <string name="lista_modifica">Modifica lista</string>
+    <string name="lista_nome">Nome</string>
+    <string name="lista_elimina">Elimina lista</string>
+    <string name="lista_elimina_titolo">Eliminare «%1$s»?</string>
+    <string name="lista_elimina_testo">Sparisce per tutta la famiglia, con ciò che contiene. Subito dopo puoi annullare.</string>
+    <string name="lista_eliminata">Lista eliminata</string>
+    <string name="lista_vuota">Qui non c’è ancora niente. Scrivi sotto la prima cosa da prendere</string>
+    <string name="lista_aggiungi">Aggiungi alla lista</string>
+    <string name="lista_aggiungi_scritta">Aggiungi</string>
+    <string name="lista_parla">Parla</string>
+    <string name="lista_preso_tutto">Preso tutto</string>
+    <plurals name="lista_mancano">
+        <item quantity="one">Manca %1$d cosa</item>
+        <item quantity="many">Mancano %1$d cose</item>
+        <item quantity="other">Mancano %1$d cose</item>
+    </plurals>
+    <string name="lista_togli_spuntate">Togli le spuntate</string>
+    <string name="spuntate_tolte">Tolte le voci spuntate</string>
+    <string name="lista_non_salvata">Il telefono non riesce a salvarlo, quindi non ho cambiato niente. Libera un po’ di spazio o riavvialo, poi riprova</string>
+    <string name="liste_perse">Alcune modifiche alle liste non ancora inviate sono andate perse. Controlla le liste e rifalle</string>
+    <string name="liste_illeggibili">Alcune modifiche alle liste non ancora inviate adesso non si aprono. Sono ancora sul telefono e ci riprovo da solo: finché non si aprono non puoi cambiare le liste</string>
+    <string name="liste_illeggibili_elimina">Eliminare queste modifiche?</string>
+    <string name="liste_illeggibili_elimina_testo">Elimino dal telefono tutte le modifiche alle liste che non si aprono, anche di altre persone che lo usano. Non sono ancora in Foresta: andranno rifatte.</string>
+    <string name="lista_piena">La lista è piena: togli qualcosa prima di aggiungere</string>
+    <string name="troppe_liste">Avete già 30 liste: eliminane una prima di crearne un’altra</string>
+    <plurals name="liste_in_attesa">
+        <item quantity="one">%1$d modifica parte appena torna la connessione</item>
+        <item quantity="many">%1$d modifiche partono appena torna la connessione</item>
+        <item quantity="other">%1$d modifiche partono appena torna la connessione</item>
+    </plurals>
+    <plurals name="liste_rimandate">
+        <item quantity="one">%1$d modifica in attesa: parte da sola tra poco</item>
+        <item quantity="many">%1$d modifiche in attesa: partono da sole tra poco</item>
+        <item quantity="other">%1$d modifiche in attesa: partono da sole tra poco</item>
+    </plurals>
+    <string name="voce_modifica">Modifica %1$s</string>
+    <string name="voce_modifica_titolo">Modifica voce</string>
+    <string name="voce_testo">Voce</string>
+    <string name="voce_quantita">Quantità</string>
+    <string name="voce_quantita_esempio">2 litri</string>
+    <string name="voce_sparita">Qualcuno ha appena eliminato questa voce. Se serve ancora, aggiungila come nuova</string>
+    <string name="voce_come_nuova">Aggiungi come nuova</string>
+    <string name="voce_elimina">Elimina voce</string>
+    <string name="voce_eliminata">Voce eliminata</string>
+    <string name="voce_presa">Preso: %1$s</string>
+    <string name="voce_da_prendere">Da prendere: %1$s</string>
+    <string name="voce_stato_presa">Già preso</string>
+    <string name="voce_stato_da_prendere">Da prendere</string>
+    <string name="troppo_lungo">Al massimo %1$s caratteri</string>
+    <string name="liste_voce_invito">Di’ che cosa aggiungere</string>
+    <string name="liste_voce_avviso_testo">Ad ascoltare è il riconoscimento vocale di questo telefono, di solito quello di Google, che può mandare la tua voce ai suoi server. Foresta non riceve l’audio, solo il testo: lo controlli prima di aggiungerlo alla lista.</string>
+    <string name="liste_voce_non_capita">Non ho capito. Riprova, oppure scrivi che cosa aggiungere</string>
+    <string name="liste_voce_senza_rete">Per ascoltarti serve la connessione. Puoi scrivere che cosa aggiungere</string>
+    <string name="liste_voce_non_riuscita">Il riconoscimento vocale non ha funzionato. Puoi scrivere che cosa aggiungere</string>
+    <string name="dettate_titolo">Aggiungo queste?</string>
+    <string name="dettate_per">Nella lista «%1$s»</string>
+    <string name="dettate_altra_lista">La lista per cui hai parlato non c’è più: guarda dove le aggiungo</string>
+    <string name="dettate_voce">Voce %1$d</string>
+    <string name="dettate_togli">Togli %1$s</string>
+    <plurals name="dettate_aggiungi">
+        <item quantity="one">Aggiungi %1$d voce</item>
+        <item quantity="many">Aggiungi %1$d voci</item>
+        <item quantity="other">Aggiungi %1$d voci</item>
+    </plurals>
+    <string name="scarto_eliminata_titolo">La lista non c’è più</string>
+    <string name="scarto_titolo">Non tutto è arrivato</string>
+    <string name="scarto_eliminata">«%1$s» è stata eliminata da qualcun altro.</string>
+    <string name="scarto_piena">«%1$s» ha già %2$s voci, il massimo.</string>
+    <string name="scarto_troppe">Non ho potuto aggiungere «%1$s»: le liste sono al massimo %2$d.</string>
+    <string name="scarto_non_accettata">Una modifica a «%1$s» non è stata accettata.</string>
+    <string name="scarto_voci">Non ho aggiunto: %1$s</string>
+    <plurals name="esci_liste">
+        <item quantity="one">%1$d modifica alle liste non è ancora partita: se esci va persa.</item>
+        <item quantity="many">%1$d modifiche alle liste non sono ancora partite: se esci vanno perse.</item>
+        <item quantity="other">%1$d modifiche alle liste non sono ancora partite: se esci vanno perse.</item>
+    </plurals>
 </resources>
