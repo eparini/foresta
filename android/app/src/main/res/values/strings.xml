@@ -532,6 +532,9 @@
     <string name="chat_altra_in_corso">In questa conversazione sto già rispondendo a un’altra domanda. Riprova tra poco</string>
     <string name="chat_fonte_sparita">Contenuto non disponibile</string>
     <string name="chat_fonte_sparita_testo">È nel cestino o è stato eliminato</string>
+    <string name="chat_evento_sparito">Evento non disponibile</string>
+    <string name="chat_pagamento_sparito">Pagamento non disponibile</string>
+    <string name="chat_voce_sparita_testo">È stato eliminato o scartato</string>
     <string name="chat_non_riuscita">Non riesco a rispondere</string>
     <string name="chat_non_partita">Non ho preso la domanda</string>
     <string name="chat_non_partita_testo">Era rimasta sul telefono. Vuoi mandarla adesso?</string>
@@ -627,6 +630,7 @@
     <string name="tutte_le_persone">Tutte</string>
     <string name="tutte_le_aree">Tutte</string>
     <string name="evento">Evento</string>
+    <string name="pagamento">Pagamento</string>
     <string name="promemoria">Promemoria</string>
     <string name="nuovo_evento">Nuovo evento</string>
     <string name="modifica_evento">Modifica evento</string>

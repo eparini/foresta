@@ -9,6 +9,7 @@ import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.NuovoMessaggio
 import app.foresta.contratto.models.PaginaConversazioni
 import app.foresta.contratto.models.StatoMessaggio
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.chat.RiconoscimentoVocale
 import android.content.Intent
@@ -31,9 +32,10 @@ class RispostaFinta(
     val fonti: List<Fonte> = emptyList(),
     val strumenti: List<String> = listOf("cerca_contenuti", "leggi_contenuto"),
     val errore: String? = null,
+    val voci: List<VoceCitata> = emptyList(),
 )
 
-/** La chat del contratto 1.1.0, in memoria. Si usa con il blocco di [BackendFinto]. */
+/** La chat del contratto 1.2.0, in memoria. Si usa con il blocco di [BackendFinto]. */
 class ChatFinta(private val backend: BackendFinto) {
     class Tenuta(val conversazione: Conversazione, val autoreId: String?, val messaggi: MutableList<Messaggio> = mutableListOf())
 
@@ -69,8 +71,13 @@ class ChatFinta(private val backend: BackendFinto) {
     fun domanda(testo: String) =
         Messaggio(backend.nuovoId(), AutoreMessaggio.persona, StatoMessaggio.completo, testo, null, emptyList(), adesso())
 
-    fun risposta(testo: String, evidenza: String? = null, fonti: List<Fonte> = emptyList(), stato: StatoMessaggio = StatoMessaggio.completo) =
-        Messaggio(backend.nuovoId(), AutoreMessaggio.foresta, stato, testo, evidenza, fonti, adesso())
+    fun risposta(
+        testo: String,
+        evidenza: String? = null,
+        fonti: List<Fonte> = emptyList(),
+        stato: StatoMessaggio = StatoMessaggio.completo,
+        voci: List<VoceCitata> = emptyList(),
+    ) = Messaggio(backend.nuovoId(), AutoreMessaggio.foresta, stato, testo, evidenza, fonti, adesso(), voci)
 
     internal fun esegui(r: RecordedRequest, percorso: List<String>): MockResponse {
         val chiave = r.headers["Idempotency-Key"]
@@ -102,13 +109,16 @@ class ChatFinta(private val backend: BackendFinto) {
         val ultima = tenuta.messaggi.lastOrNull()
         val messaggi = if (inCorsoPer > 0 && ultima?.autore == AutoreMessaggio.foresta) {
             inCorsoPer--
-            tenuta.messaggi.dropLast(1) + ultima.copy(stato = StatoMessaggio.in_corso, testo = "", evidenza = null, fonti = emptyList(), codiceErrore = null)
+            tenuta.messaggi.dropLast(1) + ultima.copy(stato = StatoMessaggio.in_corso, testo = "", evidenza = null, fonti = emptyList(), voci = emptyList(), codiceErrore = null)
         } else {
             tenuta.messaggi
         }
         val (pagina, cursore) = messaggi.asReversed().pagina(r)
-        return json(ConversazioneConMessaggi.serializer(), ConversazioneConMessaggi(tenuta.conversazione, pagina, cursore))
+        return json(ConversazioneConMessaggi.serializer(), ConversazioneConMessaggi(tenuta.conversazione, pagina.map(::attuale), cursore))
     }
+
+    /** Titolo e disponibilità sono quelli di adesso. */
+    private fun attuale(m: Messaggio) = m.copy(voci = m.voci?.map { backend.voci.citata(it.tipo, it.id) })
 
     private fun <T> List<T>.pagina(r: RecordedRequest): Pair<List<T>, String?> {
         val da = r.url.queryParameter("cursore")?.toInt() ?: 0
@@ -131,7 +141,7 @@ class ChatFinta(private val backend: BackendFinto) {
         val r = risponde(testo)
         // Il server salva il testo ripulito: senza caratteri invisibili e con gli accenti uniti.
         val domanda = domanda(Normalizer.normalize(testo.replace("\u200B", ""), Normalizer.Form.NFC))
-        val risposta = risposta(r.pezzi.joinToString(""), r.evidenza, r.fonti, if (r.errore == null) StatoMessaggio.completo else StatoMessaggio.errore)
+        val risposta = risposta(r.pezzi.joinToString(""), r.evidenza, r.fonti, if (r.errore == null) StatoMessaggio.completo else StatoMessaggio.errore, r.voci)
             .copy(codiceErrore = r.errore?.let(CodiceErrore::valueOf))
         tenuta.messaggi += listOf(domanda, risposta)
         tutte[tutte.indexOf(tenuta)] = Tenuta(

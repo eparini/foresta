@@ -98,6 +98,12 @@ class ChatModelloTest {
         }
     }
 
+    /** Il server lo sa dopo, in sottofondo: se arrivasse a rientro già fatto, chiuderebbe la sessione nuova. */
+    private fun esci() {
+        runBlocking { foresta.esci(foresta.turno) }
+        finche("uscita") { !backend.sessioneAperta }
+    }
+
     private fun ChatModello.chiedi(domanda: String) {
         testo.setTextAndPlaceCursorAtEnd(domanda)
         invia()
@@ -327,7 +333,7 @@ class ChatModelloTest {
         backend.chat.cancello = CountDownLatch(1)
         prima.chiedi("Quando?")
         finche("inizio") { prima.stato.value.arrivo?.rispostaId != null }
-        runBlocking { foresta.esci(foresta.turno) }
+        esci()
         backend.chat.cancello.countDown()
         finche("interrotta") { prima.stato.value.arrivo?.errore is ErroreForesta.SessioneFinita }
         assertFalse(prima.stato.value.arrivo!!.ferma)
@@ -343,7 +349,7 @@ class ChatModelloTest {
         senzaRisposta {
             prima.chiedi("Quando?")
             finche("presa") { backend.chat.domande.size == 1 }
-            runBlocking { foresta.esci(foresta.turno) }
+            esci()
         }
         finche("interrotta") { prima.stato.value.arrivo?.errore is ErroreForesta.SessioneFinita }
         assertFalse(prima.stato.value.arrivo!!.ferma)
@@ -720,7 +726,7 @@ class ChatModelloTest {
         magazzino.clear()
         val dopo = entra()
         assertEquals("Riservata", dopo.testo.text.toString())
-        runBlocking { foresta.esci(foresta.turno) }
+        esci()
         dopo.davanti(false)
         magazzino.clear()
         finche("tolto") { deposito.scritte.isEmpty() }

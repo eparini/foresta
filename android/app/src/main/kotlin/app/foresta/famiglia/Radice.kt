@@ -470,6 +470,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     indietro,
                     cronologia = { apri(RottaCronologia) },
                     fonte = ::apriContenuto,
+                    apriVoce = { apri(rottaDi(it)) },
                 )
             }
             composable<RottaCronologia> {
