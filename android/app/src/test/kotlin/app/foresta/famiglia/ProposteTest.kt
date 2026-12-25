@@ -7,6 +7,7 @@ import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.calendario.EventoModello
 import app.foresta.famiglia.proposte.EsitoProposta
 import app.foresta.famiglia.proposte.Proposta
 import app.foresta.famiglia.proposte.ProposteModello
@@ -161,5 +162,20 @@ class ProposteTest {
         lente.countDown()
         banco.fino(modello)
         assertNull(esito)
+    }
+
+    @Test
+    fun `una proposta scartata non torna se il suo contenuto è nel cestino`() {
+        banco.entra(sara)
+        val nota = nota()
+        val evento = voci.aggiungiEvento("Recita", oggi, da = nota, stato = StatoEvento.scartato)
+        banco.backend.contenuti.elimina(nota.id)
+        val modello = EventoModello(banco.foresta, banco.operazioni, evento.id)
+        modello.evento.davanti(true)
+        banco.fino(modello.evento)
+        modello.riproponi()
+        banco.fino(modello)
+        assertEquals(R.string.errore_stato, modello.azione.value.avviso)
+        assertEquals(StatoEvento.scartato, voci.evento(evento.id).stato)
     }
 }

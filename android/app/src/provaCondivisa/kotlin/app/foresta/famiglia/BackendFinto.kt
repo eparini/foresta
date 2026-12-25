@@ -436,7 +436,7 @@ class BackendFinto : AutoCloseable {
             )
             "DELETE contenuti/id" -> VUOTA.also {
                 contenuti.elimina(id!!)
-                if (r.url.queryParameter("eliminaCollegati") == "true") voci.eliminaCon(id)
+                voci.eliminaCon(id, r.url.queryParameter("eliminaCollegati") == "true")
             }
             "GET contenuti/id/file" -> json(
                 UrlLettura.serializer(),
