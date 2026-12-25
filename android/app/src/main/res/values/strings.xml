@@ -50,6 +50,7 @@
     <string name="accesso_in_corso">Sto accedendo…</string>
     <string name="accesso_invitato">Ti hanno invitato? Usa l’email a cui è arrivato l’invito.</string>
     <string name="accesso_scaduto">La sessione è finita. Accedi di nuovo</string>
+    <string name="accesso_famiglia_eliminata">La famiglia è stata eliminata, con tutto ciò che c’era. I suoi dati si cancellano anche da questo telefono.</string>
     <string name="accesso_non_completato">Accesso non completato. Riprova</string>
     <string name="accesso_nessun_account">Su questo telefono non c’è un account Google da usare. Aggiungilo dalle impostazioni del telefono</string>
     <string name="accesso_non_disponibile">Google Play Services manca o va aggiornato</string>
@@ -450,6 +451,15 @@
     <string name="riprova">Riprova</string>
     <string name="togli_file">Togli</string>
     <string name="sblocca_titolo">Sblocca per aprire</string>
+    <string name="sblocca">Sblocca</string>
+    <string name="sblocca_testo">Foresta è bloccata. Usa impronta, volto o PIN del telefono.</string>
+    <string name="sblocca_pin">Usa il PIN del telefono</string>
+    <string name="sblocca_troppi">Troppi tentativi. Aspetta un po’, o usa il PIN del telefono</string>
+    <string name="sblocca_errore">Il telefono non è riuscito a riconoscerti. Riprova, o usa il PIN del telefono</string>
+    <string name="blocco">Blocco con impronta o PIN</string>
+    <string name="blocco_attivo">Attivo</string>
+    <string name="blocco_spento">Spento</string>
+    <string name="blocco_spento_testo">Questo telefono non ha un blocco schermo: chi lo prende può aprire Foresta. Mettilo dalle impostazioni di Android</string>
     <string name="scelti_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Sceglili dopo.</string>
     <string name="scansiona">Scansiona un documento</string>
     <string name="scansiona_pagine">Una o più pagine</string>
@@ -976,4 +986,48 @@
         <item quantity="many">%1$d modifiche alle liste non sono ancora partite: se esci vanno perse.</item>
         <item quantity="other">%1$d modifiche alle liste non sono ancora partite: se esci vanno perse.</item>
     </plurals>
+
+    <!-- Esportazione (F-ESP-01) -->
+    <string name="esporta">Esporta tutto</string>
+    <string name="esporta_cosa">Foresta prepara un file ZIP con tutto ciò che c’è nella famiglia: documenti, foto e note in cartelle per area, più gli elenchi di contenuti, eventi, pagamenti e liste.</string>
+    <string name="esporta_fuori">Restano fuori il cestino, le proposte da confermare e le conversazioni con la chat, che sono private.</string>
+    <string name="esporta_attenzione">Il file non è protetto: chi lo ha può leggere tutto. Tienilo in un posto sicuro.</string>
+    <string name="esporta_prepara">Prepara il file</string>
+    <string name="esporta_di_nuovo">Prepara di nuovo</string>
+    <string name="esporta_in_preparazione">Lo sto preparando</string>
+    <string name="esporta_in_preparazione_testo">Chiesto %1$s. Può volerci qualche minuto: puoi uscire da qui e tornare più tardi.</string>
+    <string name="esporta_pronta">Il file è pronto</string>
+    <string name="esporta_creata">Chiesto %1$s.</string>
+    <string name="esporta_pesa">Pesa %1$s.</string>
+    <string name="esporta_scade">Scade %1$s.</string>
+    <plurals name="esporta_mancanti">
+        <item quantity="one">%1$d file non si è potuto leggere e manca dallo ZIP: l’elenco dei contenuti dice quale.</item>
+        <item quantity="many">%1$d file non si sono potuti leggere e mancano dallo ZIP: l’elenco dei contenuti dice quali.</item>
+        <item quantity="other">%1$d file non si sono potuti leggere e mancano dallo ZIP: l’elenco dei contenuti dice quali.</item>
+    </plurals>
+    <string name="esporta_scarica">Scarica</string>
+    <string name="esporta_condividi">Condividi</string>
+    <string name="esporta_scarico">Lo sto scaricando.</string>
+    <string name="esporta_resta">Resta in questa schermata finché non finisce.</string>
+    <string name="esporta_salvata">Il file è salvato dove hai scelto.</string>
+    <string name="esporta_errore">Non sono riuscito a preparare il file</string>
+    <string name="esporta_errore_testo">Nella famiglia non è cambiato nulla. Puoi riprovare.</string>
+    <string name="esporta_scaduta">Il file è scaduto</string>
+    <string name="esporta_scaduta_testo">Si poteva scaricare per 2 giorni e adesso è cancellato. Puoi prepararne un altro.</string>
+    <string name="esporta_non_ce_piu">Il file non c’è più. Preparane un altro</string>
+    <string name="esporta_non_scaricata">Non riesco a scaricare il file. Riprova</string>
+
+    <!-- Eliminazione della famiglia (F-ESP-02) -->
+    <string name="elimina_famiglia">Elimina la famiglia</string>
+    <string name="elimina_famiglia_in_corso">La sto eliminando…</string>
+    <string name="elimina_famiglia_titolo">Vuoi eliminare %1$s?</string>
+    <string name="elimina_famiglia_testo">Si cancella tutto, per tutti: documenti, foto, note, eventi, pagamenti, liste e conversazioni. Tutti perdono subito l’accesso e non si può annullare. Le copie di sicurezza si cancellano entro 30 giorni.</string>
+    <string name="elimina_famiglia_prima">Se vuoi conservare qualcosa, prima usa Esporta tutto.</string>
+    <string name="elimina_famiglia_sospeso">Su questo telefono c’è anche qualcosa che non è ancora partito: va perso.</string>
+    <string name="elimina_famiglia_continua">Continua</string>
+    <string name="elimina_famiglia_nome_titolo">Scrivi il nome della famiglia</string>
+    <string name="elimina_famiglia_nome_testo">Per confermare scrivi %1$s.</string>
+    <string name="elimina_famiglia_nome">Nome della famiglia</string>
+    <string name="elimina_famiglia_per_sempre">Elimina per sempre</string>
+    <string name="elimina_famiglia_nome_cambiato">Il nome della famiglia non corrisponde più. Riapri questa schermata e riprova</string>
 </resources>

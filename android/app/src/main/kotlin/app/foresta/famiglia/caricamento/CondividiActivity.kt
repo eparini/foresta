@@ -1,12 +1,8 @@
 package app.foresta.famiglia.caricamento
 
-import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color
-import android.hardware.biometrics.BiometricManager.Authenticators
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
-import android.os.CancellationSignal
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -28,7 +24,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.ConDipendenze
 import app.foresta.famiglia.MainActivity
-import app.foresta.famiglia.R
+import app.foresta.famiglia.blocco.oscuraRecenti
 import kotlinx.coroutines.delay
 
 /** F-ACQ-11. Sta sopra l'app di origine: chiudendola si torna lì. */
@@ -45,6 +41,7 @@ class CondividiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        oscuraRecenti()
         setContent {
             TemaForesta {
                 val stato by modello.stato.collectAsStateWithLifecycle()
@@ -60,7 +57,8 @@ class CondividiActivity : ComponentActivity() {
                     apriForesta = ::apriForesta,
                     azioni = AzioniCarico(
                         apri = { file ->
-                            dopoLoSblocco {
+                            // F-ACQ-10: vale anche per l'app, che si apre subito dopo.
+                            dipendenze.blocco.sblocca {
                                 modello.apre(file)
                                 apriForesta()
                             }
@@ -102,22 +100,6 @@ class CondividiActivity : ComponentActivity() {
     private fun apriForesta() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
-    }
-
-    /** F-ACQ-10, F-SIC-01: impronta, volto o PIN del telefono. Chi non ha un blocco schermo non ha nulla da sbloccare. */
-    private fun dopoLoSblocco(azione: () -> Unit) {
-        if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) return azione()
-        BiometricPrompt.Builder(this)
-            .setTitle(getString(R.string.sblocca_titolo))
-            .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
-            .build()
-            .authenticate(
-                CancellationSignal(),
-                mainExecutor,
-                object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = azione()
-                },
-            )
     }
 
     companion object {

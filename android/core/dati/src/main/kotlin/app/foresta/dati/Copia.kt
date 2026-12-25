@@ -39,11 +39,15 @@ internal class Copia(private val deposito: DepositoBozze?, private val corrente:
         synchronized(serratura) { if (corrente() === mio) deposito?.scrivi(nome, testo) }
     }
 
-    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING, LISTE).forEach { deposito?.cancella(it) } }
+    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING, LISTE, ESPORTAZIONE).forEach { deposito?.cancella(it) } }
+
+    /** Le copie sono solo di chi è dentro: senza nessuno la chiave non serve più. */
+    fun eliminaChiave() = synchronized(serratura) { deposito?.eliminaChiave() }
 
     companion object {
         const val CASA = "casa"
         const val BRIEFING = "briefing"
         const val LISTE = "liste"
+        const val ESPORTAZIONE = "esportazione"
     }
 }

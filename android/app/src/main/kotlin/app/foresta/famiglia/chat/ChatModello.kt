@@ -25,6 +25,7 @@ import app.foresta.dati.radice
 import app.foresta.dati.stessaDomanda
 import app.foresta.famiglia.R
 import app.foresta.famiglia.contenuti.Bozze
+import app.foresta.famiglia.contenuti.TipoBozza
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -161,8 +162,8 @@ class ChatModello(
     /** Quello di chi è entrato: il modello non gli sopravvive. */
     private val mio = foresta.turno
     private val utenteId = foresta.lettura.value.dati?.io?.utenteId.orEmpty()
-    private val nome = "chat-$utenteId"
-    private val nomeTesto = bozzaTesto(utenteId)
+    private val nome = TipoBozza.CHAT.di(utenteId)
+    private val nomeTesto = TipoBozza.TESTO_CHAT.di(utenteId)
 
     /** L'ultima è quella più recente. */
     private var tutte = emptyList<Sospesa>()
@@ -660,9 +661,6 @@ class ChatModello(
         /** Android può aver chiuso l'app mentre si parlava: ciò che era scritto si ritrova prima di ciò che si è detto. */
         private fun insieme(prima: CharSequence, dopo: CharSequence) =
             listOf(prima.trim(), dopo.trim()).filter { it.isNotEmpty() }.joinToString(" ").take(MASSIMO)
-
-        /** Il nome della bozza con ciò che è scritto nel campo. */
-        fun bozzaTesto(utenteId: String) = "chat-testo-$utenteId"
 
         private fun nuovaChiave() = UUID.randomUUID().toString()
     }

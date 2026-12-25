@@ -3,6 +3,7 @@ package app.foresta.famiglia
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.work.Configuration
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.ArchivioListe
@@ -20,6 +21,9 @@ import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
 import app.foresta.famiglia.audio.ApriAudio
 import app.foresta.famiglia.audio.AudioSulTelefono
+import app.foresta.famiglia.blocco.Blocco
+import app.foresta.famiglia.blocco.Sblocco
+import app.foresta.famiglia.blocco.SbloccoDelTelefono
 import app.foresta.famiglia.caricamento.AvvisoScanner
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
@@ -30,13 +34,13 @@ import app.foresta.famiglia.caricamento.avviaMlKit
 import app.foresta.famiglia.caricamento.connesso
 import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.chat.AvvisoVoce
-import app.foresta.famiglia.chat.ChatModello
 import app.foresta.famiglia.chat.RiconoscimentoVocale
 import app.foresta.famiglia.chat.VoceConNota
 import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.contenuti.TipoBozza
 import app.foresta.famiglia.liste.pianificaListe
 import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.notifiche.NotificheFamiglia
@@ -135,7 +139,10 @@ class Dipendenze(
     /** Il segno nasce con l'app, prima di queste dipendenze. */
     val registrazioneNascosta: () -> Boolean = { (contesto.applicationContext as ForestaApp).segno.nascosto() },
     pianificaListe: () -> Unit = { pianificaListe(contesto) },
+    sblocco: Sblocco = SbloccoDelTelefono(contesto),
+    daAcceso: () -> Long = SystemClock::elapsedRealtime,
 ) {
+    val blocco = Blocco(sblocco, daAcceso)
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
     val file = FileAperti(contesto)
@@ -155,7 +162,10 @@ class Dipendenze(
     val verso = MutableStateFlow<Verso?>(null)
 
     init {
-        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(ChatModello.bozzaTesto(it), null) } }
+        operazioni.ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) blocco.chiudi() } }
+        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(TipoBozza.TESTO_CHAT.di(it), null) } }
+        operazioni.ambito.launch { foresta.statoSessione.collect { if (it == StatoSessione.Aperta) bozze.riapri() } }
+        operazioni.ambito.launch { cancellaNucleiEliminati() }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }
@@ -183,6 +193,23 @@ class Dipendenze(
         operazioni.ambito.launch { foresta.liste.stato.map { it.inAttesa > 0 || it.bloccate }.distinctUntilChanged().collect { if (it) pianificaListe() } }
         notifiche.osserva(operazioni.ambito)
         ricezione.osserva(operazioni.ambito, notifiche.aperture)
+    }
+
+    /**
+     * F-ESP-02. Ognuno una volta per avvio: ciò che adesso non si apre, o si sta ancora scrivendo, si riprova
+     * al prossimo. File aperti, scansioni non consegnate e notifiche spariscono già con la sessione.
+     */
+    private suspend fun cancellaNucleiEliminati() {
+        val fatti = mutableSetOf<String>()
+        foresta.daCancellare.collect { nuclei ->
+            nuclei.filter { fatti.add(it.famigliaId) }.forEach { nucleo ->
+                foresta.cancella(nucleo, bozze::elimina) {
+                    val file = caricamenti.eliminaNucleo(nucleo.famigliaId)
+                    val ferme = scansioniFerme.eliminaNucleo(nucleo.famigliaId)
+                    file && ferme
+                }
+            }
+        }
     }
 
     suspend fun riprovaCaricamenti() = try {
@@ -220,6 +247,7 @@ open class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
                 DepositoCifrato(this),
                 copia = BozzeCifrate(this, "copia"),
                 modificheListe = ArchivioListe(File(noBackupFilesDir, "liste")),
+                eliminati = File(noBackupFilesDir, "nuclei"),
             ),
             CredentialManagerGoogle(this),
             BozzeCifrate(this),

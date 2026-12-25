@@ -13,6 +13,9 @@ import javax.crypto.spec.GCMParameterSpec
 interface Cifra {
     fun cifra(testo: String): ByteArray
     fun decifra(dati: ByteArray): String
+
+    /** Solo se non c'è più nulla da decifrare: la prossima scrittura ne crea un'altra. */
+    fun eliminaChiave() {}
 }
 
 /** Per le voci di [Caricamenti]: cambiare chiave farebbe perdere quelle già scritte. */
@@ -47,6 +50,11 @@ class CifraConRiserva(private val prima: Cifra, private val riserva: Cifra) : Ci
         } catch (altra: Exception) {
             throw if (altra is AEADBadTagException) e else altra
         }
+    }
+
+    override fun eliminaChiave() {
+        prima.eliminaChiave()
+        riserva.eliminaChiave()
     }
 }
 
@@ -94,10 +102,12 @@ internal class Cifrario(private val alias: String, private val sostituibile: Boo
 
     private fun archivio() = KeyStore.getInstance(ARCHIVIO).apply { load(null) }
 
-    fun eliminaChiave() = try {
-        archivio().deleteEntry(alias)
-    } catch (_: Exception) {
-        // Non c'è altro da tentare: chi chiama prova comunque a crearne una nuova.
+    override fun eliminaChiave() {
+        try {
+            archivio().deleteEntry(alias)
+        } catch (_: Exception) {
+            // Non c'è altro da tentare: chi scrive prova comunque a crearne una nuova.
+        }
     }
 
     private fun esistente() = archivio().getKey(alias, null) as? SecretKey

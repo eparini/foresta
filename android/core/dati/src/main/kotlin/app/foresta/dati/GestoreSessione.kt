@@ -2,6 +2,8 @@ package app.foresta.dati
 
 import app.foresta.contratto.apis.AccessoApi
 import app.foresta.contratto.models.AccessoGoogle
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Problema
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Sessione
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,8 @@ import retrofit2.create
 sealed interface StatoSessione {
     /** Il deposito non è ancora stato letto. */
     data object DaLeggere : StatoSessione
-    data class Assente(val scaduta: Boolean) : StatoSessione
+    /** @property famigliaEliminata si dice a chi accede dopo (F-ESP-02). */
+    data class Assente(val scaduta: Boolean, val famigliaEliminata: Boolean = false) : StatoSessione
     data object Aperta : StatoSessione
 }
 
@@ -40,6 +43,7 @@ internal class GestoreSessione(
     client: OkHttpClient,
     retrofit: (Call.Factory) -> Retrofit,
     private val deposito: DepositoToken,
+    private val eliminati: NucleiEliminati,
     /** Riceve chi ha scelto di uscire. Nullo se la sessione è scaduta, o se è entrato qualcuno. */
     private val alCambio: (uscito: Utente?) -> Unit,
 ) : Interceptor, Authenticator {
@@ -93,9 +97,15 @@ internal class GestoreSessione(
     /** Bloccante. */
     fun leggiDeposito() = synchronized(serratura) {
         if (_stato.value == StatoSessione.DaLeggere) {
-            val salvato = colDeposito { leggi() }
-            if (salvato != null) inizia(Turno(apiDi, salvato), utenteSalvato())
-            _stato.value = if (salvato == null) StatoSessione.Assente(scaduta = false) else StatoSessione.Aperta
+            var salvato = colDeposito { leggi() }
+            val utente = if (salvato == null) null else utenteSalvato()
+            // L'app si è fermata tra il segno e la fine della sessione.
+            if (utente != null && eliminati.restano.value.any { it.famigliaId == utente.famigliaId }) {
+                colDeposito { cancella() }
+                salvato = null
+            }
+            if (salvato != null) inizia(Turno(apiDi, salvato), utente)
+            _stato.value = if (salvato == null) StatoSessione.Assente(scaduta = false, eliminati.daDire) else StatoSessione.Aperta
         }
     }
 
@@ -106,20 +116,27 @@ internal class GestoreSessione(
             alCambio(null)
             colDeposito { cancella() } // Chi c'era prima non deve passare per chi entra.
             conserva(sessione.refreshToken)
+            eliminati.detto()
             _stato.value = StatoSessione.Aperta
         }
     }
 
     /**
      * @param quale se non è più quello corrente non succede nulla.
+     * @param eliminato il suo nucleo non c'è più: i dati si cancellano a partire da [NucleiEliminati].
      * @return il turno chiuso, per [congeda]. Nullo se non c'era niente da chiudere.
      */
-    fun chiudi(scaduta: Boolean, quale: Turno): Turno? = synchronized(serratura) {
+    fun chiudi(scaduta: Boolean, quale: Turno, eliminato: Boolean = false): Turno? = synchronized(serratura) {
         val chiuso = corrente
         if (quale !== chiuso) return null
+        if (eliminato) {
+            chiuso.eliminato = true
+            eliminati.segna(chiuso.utente) // Prima di tutto: se l'app si ferma qui, si riprende da questo.
+        }
         inizia(Turno(apiDi))
         colDeposito { cancella() }
-        _stato.value = StatoSessione.Assente(scaduta)
+        if (eliminato) colDeposito { eliminaChiave() }
+        _stato.value = StatoSessione.Assente(scaduta, eliminato)
         alCambio(chiuso.utente.takeIf { !scaduta })
         chiuso.takeIf { it.refresh != null }
     }
@@ -150,6 +167,10 @@ internal class GestoreSessione(
     override fun authenticate(route: Route?, response: Response): Request? {
         val mio = response.request.tag(Turno::class.java) ?: return null
         val rifiutato = response.request.header(AUTORIZZAZIONE)?.removePrefix(PREFISSO)
+        if (famigliaEliminata(response.peekBody(BYTE_PROBLEMA).string())) {
+            chiudi(scaduta = false, mio, eliminato = true)
+            throw SessioneFinitaIO()
+        }
         // Rifiutato anche appena rinnovato: insistere non serve.
         if (response.priorResponse != null && mio.accesso == rifiutato) {
             chiudi(scaduta = true, mio)
@@ -184,11 +205,19 @@ internal class GestoreSessione(
             }
             // 400: il token salvato non ha nemmeno la forma giusta.
             risposta.code() == 401 || risposta.code() == 400 -> {
-                chiudi(scaduta = true, mio)
+                val eliminato = famigliaEliminata(risposta.errorBody()?.string().orEmpty())
+                chiudi(scaduta = !eliminato, mio, eliminato)
                 throw SessioneFinitaIO()
             }
             else -> throw RinnovoNonRiuscitoIO(risposta.code())
         }
+    }
+
+    /** Ogni altro 401, anche di un membro rimosso, lascia sul telefono ciò che aspetta (F-ACQ-15). */
+    private fun famigliaEliminata(problema: String) = try {
+        FormatoJson.decodeFromString(Problema.serializer(), problema).codice == CodiceErrore.famiglia_eliminata
+    } catch (_: IllegalArgumentException) {
+        false
     }
 
     private fun richiediCorrente(mio: Turno) {
@@ -210,5 +239,6 @@ internal class GestoreSessione(
     private companion object {
         const val AUTORIZZAZIONE = "Authorization"
         const val PREFISSO = "Bearer "
+        const val BYTE_PROBLEMA = 64L * 1024
     }
 }

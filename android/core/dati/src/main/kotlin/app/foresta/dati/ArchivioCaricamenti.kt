@@ -182,6 +182,11 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
         File(cartella, id).deleteRecursively()
     }
 
+    /** Oltre a [voci], una copia che sta entrando o una voce che adesso non si legge. Può essere di chiunque. */
+    fun altreOltre(voci: Set<String>) = cartella.listFiles().orEmpty().any { it.isDirectory && it.name !in voci }
+
+    fun eliminaChiave() = cifra.eliminaChiave()
+
     /** Dopo aver eliminato l'ultima voce dell'invio. */
     fun eliminaConferma(lottoId: String) {
         if (nonLette.isEmpty()) conferma(lottoId).delete()

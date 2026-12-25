@@ -9,6 +9,9 @@ interface DepositoBozze {
     fun leggi(nome: String): String?
     fun scrivi(nome: String, testo: String)
     fun cancella(nome: String)
+
+    /** Solo se non c'è più nulla da leggere: la prossima scrittura ne crea un'altra. */
+    fun eliminaChiave() {}
 }
 
 /** Cifrate, e in una cartella che Android non copia nei backup né su un altro telefono (SPEC 11). */
@@ -46,4 +49,8 @@ class BozzeCifrate(contesto: Context, nome: String = "bozze") : DepositoBozze {
     }
 
     override fun cancella(nome: String) = file(nome).delete()
+
+    override fun eliminaChiave() {
+        if (cartella.list().isNullOrEmpty()) cifrario.eliminaChiave()
+    }
 }

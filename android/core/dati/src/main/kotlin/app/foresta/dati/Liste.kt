@@ -140,6 +140,12 @@ class Liste internal constructor(
         }
     }
 
+    /** Il nucleo non c'è più. Bloccante. @return falso se adesso non si aprono: allora ne può restare qualcuna. */
+    internal fun eliminaNucleo(famigliaId: String): Boolean = synchronized(disco) {
+        (ritrova() && cambiaCode { filter { it.utente.famigliaId != famigliaId } })
+            .also { if (it && code?.isEmpty() == true) archivio?.eliminaChiave() }
+    }
+
     /** Elimina le modifiche di chi non rientra da trenta giorni, e segna da quando manca chi non c'è. Bloccante. */
     internal fun controlla(): Unit = synchronized(disco) { val _ = ritrova() && cambiaCode { this } }
 

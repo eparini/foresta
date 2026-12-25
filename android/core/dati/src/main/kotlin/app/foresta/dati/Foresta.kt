@@ -5,6 +5,7 @@ import app.foresta.contratto.apis.ServizioApi
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conteggi
+import app.foresta.contratto.models.EliminazioneFamiglia
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Invito
 import app.foresta.contratto.models.Io
@@ -18,6 +19,7 @@ import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.OrdineAree
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
+import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Duration
@@ -66,6 +68,7 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
  *
  * @param copia dove resta ciò che serve ad aprire l'app senza rete (F-HOM-04). Nullo se non deve restare.
+ * @param eliminati la cartella dove si segna quali nuclei cancellare (F-ESP-02). Nullo se vale solo in memoria.
  * @param modificheListe dove aspettano le modifiche alle liste (F-LIS-05). Nullo se non devono restare.
  * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
@@ -77,7 +80,9 @@ class Foresta(
     pausa: suspend (Long) -> Unit = { delay(it) },
     copia: DepositoBozze? = null,
     modificheListe: ArchivioListe? = null,
+    eliminati: File? = null,
 ) {
+    private val eliminati = NucleiEliminati(eliminati)
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
 
@@ -92,7 +97,7 @@ class Foresta(
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
     private val copia = Copia(copia) { turno }
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito, this.eliminati) { uscito ->
         _lettura.value = Lettura()
         dimenticaCopia(uscito)
     }
@@ -109,6 +114,8 @@ class Foresta(
     val avvisi = Avvisi(this)
     val voci = Voci(this)
     val liste = Liste(this, this.copia, modificheListe, orologio)
+
+    val esportazioni = Esportazioni(this, this.copia, client, orologio)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -237,6 +244,45 @@ class Foresta(
         chiamaERileggi(mio) { famiglie.rimuoviMembro(id) }
         // La risposta può arrivare quando è già entrato qualcun altro: la sua sessione non si tocca.
         chiudi(mio) ?: throw ErroreForesta.SessioneFinita()
+    }
+
+    /**
+     * F-ESP-02. Non si annulla. Se riesce, o se era già successo, la sessione è finita e [daCancellare] dice che
+     * cosa resta sul telefono.
+     */
+    suspend fun eliminaFamiglia(mio: Turno, nomeConferma: String): Unit = aTurno(mio) {
+        try {
+            crea(mio) { famiglie.eliminaFamiglia(EliminazioneFamiglia(nomeConferma)) }
+        } catch (e: ErroreForesta.SessioneFinita) {
+            // Con la prima risposta persa, ripetere dà `famiglia_eliminata`.
+            if (mio.eliminato) return@aTurno
+            throw e
+        }
+        withContext(NonCancellable + Dispatchers.IO) { val _ = sessione.chiudi(scaduta = false, mio, eliminato = true) }
+    }
+
+    /** I nuclei di cui cancellare tutto ciò che è rimasto qui. Resta anche dopo un riavvio, finché non si è finito. */
+    val daCancellare: StateFlow<List<NucleoEliminato>> get() = eliminati.restano
+
+    /**
+     * Le modifiche alle liste e le copie lette. Si può ripetere.
+     *
+     * @param altro il resto: vero se non è rimasto nulla.
+     * @param bozze quelle della persona, una volta sola.
+     */
+    suspend fun cancella(nucleo: NucleoEliminato, bozze: suspend (utenteId: String) -> Unit, altro: suspend () -> Boolean) {
+        nucleo.utenteId?.let {
+            bozze(it)
+            withContext(Dispatchers.IO) { eliminati.senzaBozze(nucleo.famigliaId) }
+        }
+        val restoFatto = altro()
+        withContext(Dispatchers.IO) {
+            if (turno.refresh == null) {
+                copia.cancella()
+                copia.eliminaChiave()
+            }
+            if (liste.eliminaNucleo(nucleo.famigliaId) && restoFatto) eliminati.finito(nucleo.famigliaId)
+        }
     }
 
     suspend fun creaInvito(mio: Turno, chiave: String, corpo: NuovoInvito): Invito = cambia(mio) {
