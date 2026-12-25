@@ -37,6 +37,7 @@ class Azione(val testo: String, val premi: () -> Unit)
  *
  * @param nota ciò che conviene controllare prima di decidere.
  * @param abilitato falso mentre la scelta, o un'altra azione, è in corso.
+ * @param pronta falso se per [azione] manca ancora qualcosa: le alternative restano.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -48,6 +49,7 @@ fun PannelloDecisione(
     alternative: List<Azione> = emptyList(),
     abilitato: Boolean = true,
     nota: String? = null,
+    pronta: Boolean = true,
 ) {
     Column(
         modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.bosco).padding(16.dp),
@@ -59,7 +61,7 @@ fun PannelloDecisione(
             if (nota != null) Text(nota, style = Stili.dettaglio, color = Colori.carta)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE, abilitato)
+            Pulsante(azione.testo, azione.premi, Modifier.weight(1f), StilePulsante.AZIONE, abilitato && pronta)
             alternative.forEach { Pulsante(it.testo, it.premi, stile = StilePulsante.SU_SCURO, abilitato = abilitato) }
         }
     }

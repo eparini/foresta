@@ -1,5 +1,6 @@
 package app.foresta.famiglia.proposte
 
+import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.ConfermaPagamento
 import app.foresta.contratto.models.DecisioneDaPrendere
@@ -13,6 +14,8 @@ import app.foresta.dati.Foresta
 import app.foresta.dati.Turno
 import app.foresta.dati.giaDeciso
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Letto
+import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.Operazioni
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,9 +44,12 @@ sealed interface Proposta {
         override val daDecidere get() = pagamento.stato == StatoPagamento.proposto && pagamento.eliminatoIl == null
     }
 
-    /** Se cambia, è un'altra proposta: chi l'aveva davanti deve riguardarla. */
+    /** Se cambia, è un'altra proposta: chi l'aveva davanti deve riguardarla. Non dice nulla di [ricevutaDi]. */
     val versione get() = id + etag
 }
+
+/** Il pagamento a cui si può collegare. Il server lo sceglie a ogni lettura: può cambiare anche se la proposta è la stessa. */
+val Proposta.ricevutaDi: String? get() = (this as? Proposta.DiPagamento)?.pagamento?.abbinabileA
 
 /** Nullo se la decisione riguarda un contenuto, che si verifica altrove. */
 fun DecisioneDaPrendere.proposta(): Proposta? = evento?.let(Proposta::DiEvento) ?: pagamento?.let(Proposta::DiPagamento)
@@ -62,6 +68,9 @@ sealed interface EsitoProposta {
 /** @property decise versioni che non vanno più mostrate, anche se l'elenco non è ancora stato riletto. */
 data class StatoProposte(val esito: EsitoProposta? = null, val decise: Set<String> = emptySet())
 
+/** Il pagamento letto, se la ricevuta gli si può ancora collegare. */
+val Letto<Pagamento>.daPagare get() = dati?.takeIf { !sparito && it.stato == StatoPagamento.da_pagare && it.eliminatoIl == null }
+
 /**
  * Conferma, scarto e "Annulla", uguali ovunque si vedano le proposte. L'elenco lo legge chi le mostra, e lo
  * rilegge quando `foresta.voci.cambiamenti` avvisa.
@@ -70,7 +79,36 @@ class ProposteModello(private val foresta: Foresta, operazioni: Operazioni) : Mo
     private val _stato = MutableStateFlow(StatoProposte())
     val stato: StateFlow<StatoProposte> = _stato.asStateFlow()
 
-    fun decidi(proposta: Proposta, scelta: Scelta) = esegui { mio ->
+    /** Quello di chi ha aperto la schermata, che non gli sopravvive. */
+    private val mio = foresta.turno
+    private var davanti: Proposta? = null
+
+    /** F-PAG-05. Il pagamento che "Collega" segnerebbe come pagato: chi decide deve sapere quale. */
+    val altro = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+        foresta.voci.pagamento(mio, davanti!!.ricevutaDi!!)
+    }
+
+    /** La [proposta] che si vede adesso. Se il server ha scelto un altro pagamento per la stessa ricevuta, lo si dice. */
+    fun guarda(proposta: Proposta?) {
+        val prima = davanti
+        val cambiato = prima?.ricevutaDi != proposta?.ricevutaDi
+        altro.davanti(false)
+        davanti = proposta
+        if (cambiato) altro.daCapo()
+        if (cambiato && prima?.versione == proposta?.versione && azione.value.avviso == null) avvisa(R.string.proposta_cambiata)
+        altro.davanti(proposta?.ricevutaDi != null)
+    }
+
+    /** Nessuno la guarda più, per ora: non serve tenerla aggiornata. */
+    fun distogli() = altro.davanti(false)
+
+    fun decidi(proposta: Proposta, scelta: Scelta) {
+        // Si collega solo al pagamento che si è letto.
+        if (scelta == Scelta.ABBINA && altro.stato.value.daPagare?.id != proposta.ricevutaDi) return
+        invia(proposta, scelta)
+    }
+
+    private fun invia(proposta: Proposta, scelta: Scelta) = esegui { mio ->
         _stato.update { it.copy(esito = null) }
         val esito = try {
             EsitoProposta.Mia(invia(mio, proposta, scelta), scelta)

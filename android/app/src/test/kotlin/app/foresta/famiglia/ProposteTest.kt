@@ -6,12 +6,15 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.dati.ErroreForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.calendario.EventoModello
 import app.foresta.famiglia.proposte.EsitoProposta
 import app.foresta.famiglia.proposte.Proposta
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.proposte.Scelta
+import app.foresta.famiglia.proposte.daPagare
+import app.foresta.famiglia.proposte.ricevutaDi
 import app.foresta.famiglia.proposte.daMostrare
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -44,6 +47,11 @@ class ProposteTest {
             da = banco.backend.contenuti.aggiungi("Ricevuta") { copy(tipoDocumento = TipoDocumento.ricevuta, dataDocumento = oggi.minusDays(2)) },
         ),
     )
+
+    private fun guarda(proposta: Proposta) {
+        modello.guarda(proposta)
+        banco.fino(modello.altro)
+    }
 
     private fun decidi(proposta: Proposta, scelta: Scelta) {
         modello.decidi(proposta, scelta)
@@ -82,6 +90,7 @@ class ProposteTest {
         assertNull(fattura().pagamento.abbinabileA)
         val ricevuta = ricevuta()
         assertEquals(bolletta.id, ricevuta.pagamento.abbinabileA)
+        guarda(ricevuta)
         decidi(ricevuta, Scelta.ABBINA)
         assertEquals(StatoPagamento.pagato, voci.pagamento(bolletta.id).stato)
         assertEquals(oggi.minusDays(2), voci.pagamento(bolletta.id).pagatoIl)
@@ -97,10 +106,71 @@ class ProposteTest {
     }
 
     @Test
+    fun `F-PAG-05 se il primo di due pagamenti uguali lo paga un altro, si collega al secondo solo dopo averlo letto`() {
+        banco.entra(sara)
+        val seconda = voci.aggiungiPagamento("Rata di gennaio", 12_000, oggi.plusDays(30), "Idraulico inventato")
+        val prima = voci.aggiungiPagamento("Rata di dicembre", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val vista = ricevuta()
+        assertEquals("quello che scade prima", prima.id, vista.ricevutaDi)
+        guarda(vista)
+        assertEquals("Rata di dicembre", modello.altro.stato.value.daPagare!!.causale)
+
+        voci.cambiaPagamento(prima.id) { copy(stato = StatoPagamento.pagato, pagatoIl = oggi, pagatoDa = Autore(sara.id, "Sara")) }
+        val riletta = Proposta.DiPagamento(voci.pagamento(vista.id))
+        assertEquals("la proposta non è cambiata", vista.etag, riletta.etag)
+        assertEquals(seconda.id, riletta.ricevutaDi)
+        val lente = CountDownLatch(1)
+        banco.backend.letture = lente
+        modello.guarda(riletta)
+        assertEquals(R.string.proposta_cambiata, modello.azione.value.avviso)
+        decidi(riletta, Scelta.ABBINA)
+        assertEquals("non ancora letto", 0, banco.richieste("POST", "pagamenti/${vista.id}/conferma"))
+        lente.countDown()
+        banco.fino(modello.altro)
+        assertEquals("Rata di gennaio", modello.altro.stato.value.daPagare!!.causale)
+        decidi(riletta, Scelta.ABBINA)
+        assertEquals(StatoPagamento.pagato, voci.pagamento(seconda.id).stato)
+        assertNull(voci.pagamento(prima.id).ricevuta)
+    }
+
+    @Test
+    fun `F-PAG-05 se il pagamento non si legge o non c'è più, la ricevuta si segna pagata senza collegarla`() {
+        banco.entra(sara)
+        val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val ricevuta = ricevuta()
+        banco.backend.offline = true
+        guarda(ricevuta)
+        assertTrue(modello.altro.stato.value.errore is ErroreForesta.ReteAssente)
+        banco.backend.offline = false
+        decidi(ricevuta, Scelta.ABBINA)
+        assertEquals(StatoPagamento.proposto, voci.pagamento(ricevuta.id).stato)
+
+        val sparito = Proposta.DiPagamento(ricevuta.pagamento.copy(abbinabileA = "01JZZZZZZZZZZZZZZZZZZZZZZZ"))
+        guarda(sparito)
+        assertTrue(modello.altro.stato.value.sparito)
+        decidi(sparito, Scelta.PAGATO)
+        assertEquals(StatoPagamento.pagato, voci.pagamento(ricevuta.id).stato)
+        assertEquals(StatoPagamento.da_pagare, voci.pagamento(bolletta.id).stato)
+    }
+
+    @Test
+    fun `F-PAG-05 un pagamento già pagato non si può più collegare, anche se la proposta lo dice ancora`() {
+        banco.entra(sara)
+        val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val ricevuta = ricevuta()
+        voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato) }
+        guarda(ricevuta)
+        assertNull(modello.altro.stato.value.daPagare)
+        decidi(ricevuta, Scelta.ABBINA)
+        assertEquals(0, banco.richieste("POST", "pagamenti/${ricevuta.id}/conferma"))
+    }
+
+    @Test
     fun `F-PAG-05 si abbina al pagamento che si è visto, non a uno uguale arrivato dopo`() {
         banco.entra(sara)
         val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
         val ricevuta = ricevuta()
+        guarda(ricevuta)
         val gemella = voci.aggiungiPagamento("Altra bolletta", 12_000, oggi, "Idraulico inventato")
         voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato) }
         decidi(ricevuta, Scelta.ABBINA)
@@ -121,6 +191,21 @@ class ProposteTest {
         modello.annulla()
         assertTrue(!modello.azione.value.inCorso)
         assertEquals(StatoEvento.scartato, voci.evento(proposta.id).stato)
+    }
+
+    @Test
+    fun `una proposta scartata non torna se il suo contenuto è nel cestino`() {
+        banco.entra(sara)
+        val nota = nota()
+        val evento = voci.aggiungiEvento("Recita", oggi, da = nota, stato = StatoEvento.scartato)
+        banco.backend.contenuti.elimina(nota.id)
+        val modello = EventoModello(banco.foresta, banco.operazioni, evento.id)
+        modello.evento.davanti(true)
+        banco.fino(modello.evento)
+        modello.riproponi()
+        banco.fino(modello)
+        assertEquals(R.string.errore_stato, modello.azione.value.avviso)
+        assertEquals(StatoEvento.scartato, voci.evento(evento.id).stato)
     }
 
     @Test
@@ -162,20 +247,5 @@ class ProposteTest {
         lente.countDown()
         banco.fino(modello)
         assertNull(esito)
-    }
-
-    @Test
-    fun `una proposta scartata non torna se il suo contenuto è nel cestino`() {
-        banco.entra(sara)
-        val nota = nota()
-        val evento = voci.aggiungiEvento("Recita", oggi, da = nota, stato = StatoEvento.scartato)
-        banco.backend.contenuti.elimina(nota.id)
-        val modello = EventoModello(banco.foresta, banco.operazioni, evento.id)
-        modello.evento.davanti(true)
-        banco.fino(modello.evento)
-        modello.riproponi()
-        banco.fino(modello)
-        assertEquals(R.string.errore_stato, modello.azione.value.avviso)
-        assertEquals(StatoEvento.scartato, voci.evento(evento.id).stato)
     }
 }
