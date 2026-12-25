@@ -53,6 +53,9 @@ public class LettoreAudioTest
 
         // Una firma isolata in mezzo ai dati non è un blocco.
         Assert.Equal(Math.Round(100 * secondi, 3), await Secondi("audio/mpeg", [0xFF, 0xFB, 0x90, 0, .. new byte[500], .. Ripeti(blocco, 100)]));
+
+        // Nemmeno se subito dopo ce n'è una con un'altra frequenza.
+        Assert.Equal(Math.Round(100 * secondi, 3), await Secondi("audio/mpeg", [0xFF, 0xFB, 0x94, 0, .. new byte[380], .. Ripeti(blocco, 100)]));
     }
 
     [Fact]
@@ -91,7 +94,7 @@ public class LettoreAudioTest
     [Fact] // SPEC 8.2
     public async Task Un_m4a_diventa_aac_con_gli_stessi_pacchetti()
     {
-        byte[][] pacchetti = [[1, 2, 3], [4, 5], [6, 7, 8, 9], [10], [11, 12]];
+        byte[][] pacchetti = [[1, 2, 3], [4, 5], [6, 7, 8, 9], [10], [11, 12, .. new byte[300]]];
         var letto = await Leggi("audio/mp4", Audio.M4a(pacchetti));
         Assert.Equal(("audio/aac", Math.Round(5 * 1024.0 / 44_100, 3)), (letto.Mime, Math.Round(letto.Durata.TotalSeconds, 3)));
 
@@ -127,6 +130,10 @@ public class LettoreAudioTest
         // Quattro miliardi di pacchetti in pochi byte: non si moltiplicano.
         var bomba = Audio.M4a([[1, 2, 3], [4, 5]], misuraFinta: 1);
         Assert.True((await Leggi("audio/mp4", bomba)).Dati.Length <= bomba.Length);
+
+        // Tanti gruppi che puntano allo stesso posto: gli stessi byte non si copiano più volte.
+        var ripetuti = Audio.M4a([.. Enumerable.Range(0, 400).Select(_ => new byte[200])], stessoPosto: true);
+        Assert.Equal("audio/mp4", (await Leggi("audio/mp4", ripetuti)).Mime);
 
         foreach (var mime in new[] { "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav", "audio/amr" })
         {

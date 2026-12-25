@@ -105,7 +105,9 @@ public class AudioTest
                 new { titolo = "Visita", inizio = $"{anno}-02-01", interaGiornata = true, citazione = "il primo febbraio" },
                 new { titolo = "Mai detta", inizio = $"{anno}-03-09", interaGiornata = true, citazione = "il primo febbraio" },
             }));
-            risposta["dubbi"] = new JsonArray();
+
+            // 999,00 non l'ha detto nessuno: non si propone.
+            risposta["dubbi"] = new JsonArray(new JsonObject { ["campo"] = "importoCentesimi", ["domanda"] = "Quale?", ["opzioni"] = new JsonArray("28430", "99900") });
             return risposta.ToJsonString();
         };
         string[] battute = ["Sono duecento ottantaquattro euro e trenta,", "da pagare entro il quindici gennaio.", "La visita è il primo febbraio."];

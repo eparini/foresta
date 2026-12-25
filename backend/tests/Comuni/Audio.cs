@@ -40,17 +40,17 @@ internal static class Audio
 
     /// <summary>AAC a 44,1 kHz, un canale, in un M4A: i pacchetti stanno a due a due, l'ultimo gruppo può averne uno.</summary>
     /// <param name="descrizione">Al posto di `mp4a`, per un altro codec.</param>
-    public static byte[] M4a(byte[][] pacchetti, string descrizione = "mp4a", byte[]? configurazione = null, uint? misuraFinta = null)
+    public static byte[] M4a(byte[][] pacchetti, string descrizione = "mp4a", byte[]? configurazione = null, uint? misuraFinta = null, bool stessoPosto = false)
     {
         const int Testa = 24;
-        byte[] dati = [.. pacchetti.SelectMany(p => p)];
+        byte[] dati = [.. pacchetti.Take(stessoPosto ? 2 : int.MaxValue).SelectMany(p => p)];
         var gruppi = pacchetti.Chunk(2).ToList();
         var posizione = (uint)(Testa + 8);
         List<uint> posizioni = [];
         foreach (var gruppo in gruppi)
         {
             posizioni.Add(posizione);
-            posizione += (uint)gruppo.Sum(p => p.Length);
+            posizione += stessoPosto ? 0 : (uint)gruppo.Sum(p => p.Length);
         }
 
         var esds = Riquadro("esds", [0, 0, 0, 0, 3, 0x80, 0x80, 25, 0, 1, 0, 4, 17, 0x40, .. new byte[12], 5, 2, .. configurazione ?? [0x12, 0x08]]);
