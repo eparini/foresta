@@ -55,7 +55,7 @@ jobs:
   # Le prove dell'API su Cosmos DB e Azurite: in memoria alcuni errori non si vedono.
   emulatori:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
