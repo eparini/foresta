@@ -59,7 +59,10 @@ class RegistrazioneSulTelefonoTest {
         }
         app.startActivity(Intent(app, MainActivity::class.java).setAction(Verso.AZIONE_AGGIUNGI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         tocca(hasText("Registra"))
-        finche("ascolta") { note.nota.value?.fase == Fase.ASCOLTA }
+        finche("ascolta") {
+            compose.waitForIdle() // Gli effetti delle schermate avanzano solo da qui.
+            note.nota.value?.fase == Fase.ASCOLTA
+        }
     }
 
     @After
