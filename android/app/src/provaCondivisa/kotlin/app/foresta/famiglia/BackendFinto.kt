@@ -31,6 +31,7 @@ import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
+import app.foresta.contratto.models.Trascrizione
 import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.Cifra
 import app.foresta.dati.DepositoBozze
@@ -48,11 +49,14 @@ import java.net.URI
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import javax.crypto.AEADBadTagException
 import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import mockwebserver3.Dispatcher
@@ -62,6 +66,7 @@ import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okio.Buffer
 
 /**
  * Il server del contratto, in memoria e con dati inventati. Copia le regole di
@@ -90,6 +95,21 @@ class BackendFinto : AutoCloseable {
 
     /** Ciò che risponde l'archivio dei file. */
     var file: () -> MockResponse = { MockResponse.Builder().body("contenuto inventato").build() }
+
+    /** Audio che si leggono a pezzi, per contenuto. */
+    val suoni = ConcurrentHashMap<String, ByteArray>()
+
+    /** Le trascrizioni pronte, per contenuto. */
+    val trascrizioni = ConcurrentHashMap<String, Trascrizione>()
+
+    /** Gli indirizzi firmati già dati scadono, come dopo cinque minuti. */
+    @Volatile
+    var scaduti = 0
+
+    /** Quanti indirizzi firmati ha dato. */
+    @Volatile
+    var indirizzi = 0
+        private set
 
     /** Le connessioni cadono, come senza rete. */
     @Volatile
@@ -218,7 +238,13 @@ class BackendFinto : AutoCloseable {
         return risposta
     }
 
+    private val ambiti = CopyOnWriteArrayList<CoroutineScope>()
+
+    /** I lavori in sottofondo di [app] finiscono con la prova: sopravvivendo guasterebbero la successiva. */
+    fun segui(app: Dipendenze): Dipendenze = app.also { ambiti += it.operazioni.ambito }
+
     override fun close() {
+        ambiti.forEach { it.cancel() }
         letture.countDown()
         modifiche.countDown()
         archivio.countDown()
@@ -306,7 +332,8 @@ class BackendFinto : AutoCloseable {
         }
         if (r.url.encodedPath.startsWith("/file/")) {
             // L'archivio dei file non è l'API: il token non gli deve arrivare.
-            return if (r.headers["Authorization"] == null) file() else MockResponse.Builder().code(400).build()
+            if (r.headers["Authorization"] != null) return MockResponse.Builder().code(400).build()
+            return suoni[r.url.pathSegments[1]]?.let { suono(it, r) } ?: file()
         }
         val percorso = r.url.encodedPath.removePrefix("/v1/").split('/')
         val chiamata = "${r.method} ${percorso.joinToString("/")}"
@@ -448,6 +475,13 @@ class BackendFinto : AutoCloseable {
         else -> problema(404, "non_trovato")
     }
 
+    private fun suono(dati: ByteArray, r: RecordedRequest): MockResponse {
+        if (r.url.queryParameter("firma")!!.toInt() <= scaduti) return MockResponse.Builder().code(403).build()
+        val (da, a) = Regex("bytes=(\\d+)-(\\d+)").matchEntire(r.headers["Range"].orEmpty())!!.destructured
+        val pezzo = dati.copyOfRange(da.toInt(), minOf(a.toInt() + 1, dati.size))
+        return MockResponse.Builder().code(206).body(Buffer().write(pezzo)).build()
+    }
+
     private fun suiContenuti(r: RecordedRequest, percorso: List<String>): MockResponse {
         val id = percorso.getOrNull(1)
         return when ("${r.method} ${listOfNotNull(percorso[0], id?.let { "id" }, percorso.getOrNull(2)).joinToString("/")}") {
@@ -463,8 +497,9 @@ class BackendFinto : AutoCloseable {
             }
             "GET contenuti/id/file" -> json(
                 UrlLettura.serializer(),
-                UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
+                UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"), ++indirizzi)), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
             )
+            "GET contenuti/id/trascrizione" -> json(Trascrizione.serializer(), trascrizioni[contenuti.leggi(id!!).id] ?: throw Rifiuto(404, "non_trovato"))
             "POST contenuti/id/completa" -> json(Contenuto.serializer(), caricamenti.completa(id!!), 202)
             "POST contenuti/id/caricamento" -> json(Caricamento.serializer(), caricamenti.rinnova(id!!))
             "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)

@@ -92,6 +92,7 @@ import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
 import app.foresta.famiglia.contenuti.ElencoModello
+import app.foresta.famiglia.audio.AscoltoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
 import app.foresta.famiglia.contenuti.Riletture
@@ -459,7 +460,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                 )
             }
             composable<RottaContenuto> { voce ->
-                val (id, pagina) = voce.toRoute<RottaContenuto>()
+                val (id, pagina, secondo) = voce.toRoute<RottaContenuto>()
                 Dettaglio(
                     viewModel { DettaglioModello(foresta, dipendenze.operazioni, dipendenze.file, id) },
                     lettura,
@@ -471,6 +472,8 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     mostra = { apri(RottaVisore(id, pagina)) },
                     proposte = viewModel { ProposteModello(foresta, dipendenze.operazioni) },
                     versoProposte = versoProposte(::apri, contenuto = null),
+                    ascolto = viewModel { AscoltoModello(foresta, dipendenze.audio, id, secondo) },
+                    secondo = secondo,
                 )
             }
             composable<RottaVisore> { voce ->

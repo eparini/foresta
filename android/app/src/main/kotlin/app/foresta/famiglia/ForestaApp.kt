@@ -17,6 +17,8 @@ import app.foresta.dati.Turno
 import app.foresta.dati.cifraCaricamenti
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
+import app.foresta.famiglia.audio.ApriAudio
+import app.foresta.famiglia.audio.AudioSulTelefono
 import app.foresta.famiglia.caricamento.AvvisoScanner
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
@@ -113,6 +115,7 @@ class Dipendenze(
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
     postino: Postino = PostinoFirebase(contesto),
+    val audio: ApriAudio = AudioSulTelefono(contesto),
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)

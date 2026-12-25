@@ -17,15 +17,19 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.foresta.contratto.models.Battuta
+import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.design.TemaForesta
+import app.foresta.famiglia.audio.AudioSulTelefono
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
 import java.time.LocalDate
@@ -46,6 +50,7 @@ class PercorsoChatTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
     private val backend = BackendFinto().conFamiglia()
     private val voce = VoceFinta()
+    private val audio = AudioFinto(subito = 9_000)
 
     /** Ciò che "sente" il telefono, e quante volte ha ascoltato. */
     private var sentito = "Quando è la festa?"
@@ -73,9 +78,10 @@ class PercorsoChatTest {
             val pdf = pdfInventato(3)
             backend.file = { MockResponse.Builder().body(Buffer().write(pdf)).build() }
         }
-        val dipendenze = Dipendenze(
+        val dipendenze = backend.segui(Dipendenze(
             backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application, voce = voce, pagine = pagine,
-        )
+            audio = if (conRobolectric) audio else AudioSulTelefono(compose.activity.application),
+        ))
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registro) { TemaForesta { Radice(dipendenze) } }
         }
@@ -134,6 +140,35 @@ class PercorsoChatTest {
         tocca(hasContentDescription("Indietro"))
         aspetta(hasText("Per esempio"))
         assertTrue(backend.chat.tutte.isEmpty())
+    }
+
+    @Test
+    fun fonteDiUnAudioSiApreAlSuoMinuto() { // F-CHA-02, F-SEZ-04, F-ACQ-06
+        val battute = listOf(Battuta(0, "Ricordati il latte."), Battuta(3, "La festa è il 12 giugno."), Battuta(6, "Fine."))
+        val nota = backend.contenuti.aggiungiAudio("Nota vocale", suonoInventato(9), battute, durata = 9)
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(nota.id, nota.titolo, "ogg", null, 3, true, Categoria.audio))) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Quando è la festa?")
+        tocca(hasContentDescription("Invia"))
+        tocca(hasContentDescription("Nota vocale, OGG, da 3 secondi"))
+        aspetta(hasContentDescription("Da 3 secondi: La festa è il 12 giugno.") and isSelected())
+        compose.waitForIdle()
+        assertEquals("non parte da solo", 0, backend.indirizzi)
+        aspetta(hasContentDescription("Ascolta"))
+        tocca(hasContentDescription("Da 6 secondi: Fine."))
+        aspetta(hasContentDescription("Pausa"))
+        aspetta(hasContentDescription("Da 6 secondi: Fine.") and isSelected())
+        if (conRobolectric) audio.ultimo.ascolta.finito()
+        aspetta(hasContentDescription("Ascolta")) // Arrivato in fondo.
+        assertTrue(conRobolectric || backend.indirizzi > 0)
+        // Chi se ne va non lo sente più.
+        tocca(hasContentDescription("Ascolta"))
+        aspetta(hasContentDescription("Pausa"))
+        tocca(hasContentDescription("Indietro"))
+        aspetta(hasText("È il 12."))
+        if (conRobolectric) compose.waitUntil(10_000) { !audio.ultimo.suona }
     }
 
     @Test

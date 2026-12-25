@@ -2,6 +2,7 @@ package app.foresta.famiglia
 
 import android.content.Context
 import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Battuta
 import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Collegati
@@ -19,6 +20,7 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.PaginaContenuti
 import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.Trascrizione
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.documento
 import app.foresta.famiglia.contenuti.nome
@@ -103,6 +105,16 @@ class ContenutiFinti(private val backend: BackendFinto) {
         voci[nuovo.id] = Voce(nuovo, domande)
         return nuovo
     }
+
+    /** Una nota vocale, con la sua trascrizione se [battute] c'è. */
+    fun aggiungiAudio(titolo: String, suono: ByteArray, battute: List<Battuta>?, durata: Int = 60, cambia: Contenuto.() -> Contenuto = { this }): Contenuto =
+        aggiungi(titolo, Categoria.audio) {
+            copy(origine = Origine.registrazione, file = FileContenuto("$titolo.ogg", "audio/ogg", suono.size.toLong(), null, durata, battute == null, battute != null))
+                .cambia()
+        }.also {
+            backend.suoni[it.id] = suono
+            if (battute != null) backend.trascrizioni[it.id] = Trascrizione(durata, battute)
+        }
 
     /** Lo cambia qualcun altro, o il worker. */
     fun cambiaAltrove(id: String, domande: List<DomandaFinta> = voci.getValue(id).domande, cambia: Contenuto.() -> Contenuto) =
@@ -307,18 +319,18 @@ class ContenutiFinti(private val backend: BackendFinto) {
         val c = voce.contenuto
         return when {
             c.eliminatoIl == null && c.stato == StatoContenuto.in_elaborazione && c.elaborazione.passo == PassoElaborazione.in_coda -> c
-            c.eliminatoIl == null && c.stato == StatoContenuto.errore ->
+            c.eliminatoIl == null && (c.stato == StatoContenuto.errore || c.stato == StatoContenuto.pronto && c.documento?.trascrivibile == true) ->
                 salva(id, voce.domande) { copy(stato = StatoContenuto.in_elaborazione, elaborazione = IN_CODA) }
             else -> throw Rifiuto(409, "stato_non_compatibile")
         }
     }
 
-    fun file(id: String, variante: String?): String {
+    fun file(id: String, variante: String?, firma: Int): String {
         val c = trova(id).contenuto
         if (c.stato == StatoContenuto.in_caricamento || if (variante == "anteprima") !c.haAnteprima else c.file == null) {
             throw Rifiuto(404, "non_trovato")
         }
-        return "http://10.0.2.2:8080/file/$id?variante=$variante&firma=inventata"
+        return "http://10.0.2.2:8080/file/$id?variante=$variante&firma=$firma"
     }
 
     private fun visibile(c: Contenuto) = c.stato != StatoContenuto.in_caricamento || c.creatoDa.membroId == backend.io.membroId
