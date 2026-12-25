@@ -351,6 +351,10 @@ public class AzioniTest
         await Superata(scena, azione, "conferma");
         Assert.NotNull((await scena.Leggi(nota.Id)).EliminatoIl);
         await bruno.Ok(HttpMethod.Post, $"{percorso}/ripristina");
+
+        // L'ha ripristinata una persona, non l'azione: annullare di nuovo non gliela toglie.
+        Assert.Equal("annullata", (string)(await Annulla_(scena, azione))["stato"]!);
+        Assert.Null((await scena.Leggi(nota.Id)).EliminatoIl);
         await Conferma(scena, azione);
 
         await scena.Correggi(nota.Id, new { titolo = "Chiave" });
