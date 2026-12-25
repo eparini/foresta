@@ -185,6 +185,19 @@ public class ChatAgendaTest
     public void La_stessa_parola_al_singolare_e_al_plurale(string una, string altra, bool stessa) =>
         Assert.Equal((stessa, stessa), (TerminiRicerca.StessaParola(una, altra), TerminiRicerca.StessaParola(altra, una)));
 
+    [Fact] // F-CHA-02: fornitore e causale possono venire da un documento
+    public async Task L_importo_di_un_pagamento_e_solo_quello_del_database()
+    {
+        await using var scena = await Prepara();
+        var id = await Paga(scena, "Rata da 777,00 CHF", 100, "2025-08-08", fornitore: "Conto 999,00 €");
+        foreach (var falsa in new[] { "999,00 €", "777,00 CHF", "777,00" })
+        {
+            Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, id), Elenca("conto")))["evidenza"]);
+        }
+
+        Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
+    }
+
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti
     [InlineData(true)]
     [InlineData(false)]

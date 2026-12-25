@@ -14,7 +14,8 @@ public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo)
 /// <summary>Ciò che uno strumento ha restituito, da un contenuto o dal database: solo qui si può ritrovare un'evidenza.</summary>
 /// <param name="Importi">In centesimi di euro, anche se non sono scritti nel testo.</param>
 /// <param name="Date">Anche se non sono scritte nel testo.</param>
-public sealed record DatiLetti(string Titolo, string Testo, IReadOnlyList<long> Importi, IReadOnlyList<DateOnly> Date);
+/// <param name="ImportiNelTesto">Falso se valgono solo quelli di `Importi`.</param>
+public sealed record DatiLetti(string Titolo, string Testo, IReadOnlyList<long> Importi, IReadOnlyList<DateOnly> Date, bool ImportiNelTesto = true);
 
 /// <summary>
 /// Il dato da mostrare in grande (F-CHA-02). Lo propone il modello, ma vale solo se è in ciò che cita o in una somma del
@@ -53,7 +54,7 @@ public static partial class Evidenza
         Valuta().Replace(normale, "").All(c => !char.IsLetter(c))
         && new TestoCercabile(evidenza, oggi).Importi is [{ Certo: true, Centesimi: var centesimi }]
         && letti.Any(l => l.Importi.Contains(centesimi)
-            || new TestoCercabile(l.Testo, oggi).Importi.Any(i => i.Certo && i.Centesimi == centesimi));
+            || l.ImportiNelTesto && new TestoCercabile(l.Testo, oggi).Importi.Any(i => i.Certo && i.Centesimi == centesimi));
 
     /// <summary>Una data si può scrivere in un altro modo, purché sia tutta l'evidenza.</summary>
     private static bool Data(string evidenza, IReadOnlyList<DatiLetti> letti, DateOnly oggi) =>

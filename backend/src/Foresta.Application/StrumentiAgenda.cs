@@ -356,8 +356,11 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         DateOnly[] date = [.. new[] { p.Scadenza, p.PagatoIl }.OfType<DateOnly>()];
         return new VoceLetta(
             new VoceCitata(TipoVoce.Pagamento, p.Id), DaContenuto(p),
-            new DatiLetti(p.Causale ?? "", string.Join('\n', [p.Fornitore ?? "", Importo(p), .. date.Select(Esteso)]), p.Valuta == Pagamento.Euro ? [p.ImportoCentesimi] : [], date));
+            new DatiLetti(SenzaImporti(p.Causale), string.Join('\n', [SenzaImporti(p.Fornitore), Importo(p), .. date.Select(Esteso)]), p.Valuta == Pagamento.Euro ? [p.ImportoCentesimi] : [], date, ImportiNelTesto: false));
     }
+
+    /// <summary>L'importo di un pagamento è quello del database, non uno scritto in fornitore o causale, nemmeno in un'altra valuta.</summary>
+    private static string SenzaImporti(string? nome) => nome is null || ConDecimali().IsMatch(nome) ? "" : nome;
 
     /// <summary>Anche se poi quel contenuto è stato cancellato.</summary>
     private static bool DaContenuto(VoceAgenda voce) => voce.NataComeProposta || voce.ContenutoId is not null;
@@ -367,6 +370,9 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
     private static string? Ora(TimeOnly? ora) => ora?.ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static string Esteso(DateOnly giorno) => $"{MotoreChat.Giorni[(int)giorno.DayOfWeek]} {giorno.Day} {TestoCercabile.Mesi[giorno.Month - 1]} {giorno.Year:0000}";
+
+    [GeneratedRegex(@"\d[.,]\d{2}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex ConDecimali();
 
     [GeneratedRegex(@"[\p{L}\p{Nd}]+", RegexOptions.CultureInvariant)]
     private static partial Regex Parola();
