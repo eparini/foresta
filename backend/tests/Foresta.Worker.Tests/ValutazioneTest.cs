@@ -200,11 +200,42 @@ public class ValutazioneTest
         Assert.Equal(["2027-01-20", "2026-12-10", "2027-01-15"], Unica(esito, "scadenza").Opzioni.SelectMany(o => o.Valori));
     }
 
+    [Theory] // SPEC 8.3: in un audio anche le cifre si leggono come si parla
+    [InlineData("Costa 80 euro.", 8000, null)]
+    [InlineData("Costa 80 euro e 30.", 8030, "8030")]
+    [InlineData("Costa 80 euro e 30.", 8000, "")]
+    [InlineData("Costa 80 euro e 30 centesimi in tutto.", 8030, "8030")]
+    [InlineData("Costa 80 euro e 30. Ieri costava 80 euro.", 8000, "8000")]
+    [InlineData("Costa 80 euro e 30. Ieri costava 80 euro.", 8030, "8030 8000")]
+    [InlineData("Costa 42 euro e 50 al supermercato", 4250, "4250 4200")]
+    [InlineData("Costa 42 euro e 50 al supermercato", 4200, "4200")]
+    [InlineData("Costa quarantadue euro e cinquanta al supermercato", 4250, "4250")]
+    [InlineData("Costa 50 euro e 20 di mancia", 5000, "5000")]
+    [InlineData("Costa 50 euro e 20 di mancia", 5020, "5000")]
+    [InlineData("Costa tra 20 e 30 euro", 3000, "3000")]
+    [InlineData("Costa tra 20 e 30 euro", 2030, "3000")]
+    [InlineData("Costa da 20 euro a 30 euro", 3000, "3000 2000")]
+    [InlineData("Costa 84 e 30 euro", 3000, "")]
+    [InlineData("Costa 84 e 30 euro", 8430, "8430")]
+    [InlineData("Siamo in 4 e 30 euro a testa", 3000, "3000")]
+    [InlineData("Arrivo alle 20 euro", 2000, "")]
+    public void Un_importo_detto_in_cifre_e_certo_solo_se_e_chiaro(string testo, long importo, string? opzioni)
+    {
+        var esito = Valuta(
+            r => (r["pagamento"]!["importoCentesimi"], r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"], r["dataDocumento"]) = (importo, null, testo, null), testo,
+            Richiesta(Categoria.Audio) with { Pagine = [new PaginaTesto(1, testo)] });
+        Assert.Equal(opzioni is null ? importo : null, esito.DatiEstratti.ImportoCentesimi);
+        Assert.Equal(
+            opzioni, esito.Domande.SingleOrDefault(d => d.Campo == "importoCentesimi") is { } domanda ? string.Join(' ', domanda.Opzioni.SelectMany(o => o.Valori)) : null);
+    }
+
     [Theory] // SPEC 8.3: di un audio valgono le date dette, non quella che il modello ha capito male
     [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2027-03-02", "2027-03-22")]
     [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2027-03-22", "2027-03-22")]
     [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2031-03-22", "2027-03-22")]
     [InlineData(Categoria.Audio, "Entro il ventidue marzo o il primo aprile", "2027-03-02", "2027-03-22 2027-04-01")]
+    [InlineData(Categoria.Audio, "Entro il ventidue marzo o il primo aprile", "2027-04-01", "2027-04-01")]
+    [InlineData(Categoria.Audio, "Entro giovedì, la visita è il ventidue marzo", "2026-12-24", "2026-12-24")]
     [InlineData(Categoria.Audio, "Entro il 15/01/2027", "2027-01-05", "2027-01-15")]
     [InlineData(Categoria.Audio, "Entro giovedì", "2026-12-24", "2026-12-24")]
     [InlineData(Categoria.Audio, "Entro fine mese", "2026-12-31", "2026-12-31")]

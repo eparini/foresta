@@ -180,7 +180,8 @@ public sealed class Valutazione
         long? importo = pagamento.ImportoCentesimi;
         if (Dubbi("importoCentesimi").Any()
             || importo is < 0 or > MassimoCentesimi
-            || citato?.Importi.Any(i => i.Certo && i.Centesimi == importo) != true)
+            || citato?.Importi.Any(i => i.Certo && i.Centesimi == importo) != true
+            || detto?.Incerto(importo.Value) == true)
         {
             ChiediImporto(importo, citato);
             importo = null;
@@ -279,15 +280,17 @@ public sealed class Valutazione
     private void ChiediImporto(long? proposto, Riscontro? citato)
     {
         // Si propone solo ciò che è scritto nel documento, o detto in un audio.
-        var nelTesto = testo.Importi.Select(i => i.Centesimi).ToHashSet();
+        var nelTesto = testo.Importi.Select(i => i.Centesimi).Where(Vale).ToHashSet();
         var candidati = Dubbi("importoCentesimi").SelectMany(d => d.Opzioni)
             .Select(o => long.TryParse(o, NumberStyles.None, CultureInfo.InvariantCulture, out var centesimi) ? centesimi : (long?)null)
-            .Prepend(proposto).OfType<long>().Where(i => nelTesto.Contains(i) || detto?.Importo(i) == true).Concat(citato?.Importi.Select(i => i.Centesimi) ?? [])
+            .Prepend(proposto).OfType<long>().Where(i => nelTesto.Contains(i) || detto?.Importo(i) == true).Concat(citato?.Importi.Select(i => i.Centesimi).Where(Vale) ?? [])
             .Where(i => i <= MassimoCentesimi).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             "importoCentesimi",
             candidati.Count == 0 ? "Qual è l'importo?" : $"L'importo è {Elenco(candidati.Select(Scritto))}?",
             candidati.Count == 0 ? [] : [.. candidati.Select(i => (Scritto(i), new[] { i.ToString(CultureInfo.InvariantCulture) })), ("Nessun importo", [])]);
+
+        bool Vale(long centesimi) => detto?.Escluso(centesimi) != true;
 
         static string Scritto(long centesimi) => $"{(centesimi / 100m).ToString("#,##0.00", Italiano)} €";
     }
