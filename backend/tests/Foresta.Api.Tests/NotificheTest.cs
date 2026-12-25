@@ -470,6 +470,20 @@ public class NotificheTest
         Assert.Equal(new EsitoConsegna(TipoConsegna.Conclusa, Causa: "SenzaFornitore"), await Consegna(scena, (await Notifiche(scena)).Single(n => n.Id != id).Id));
     }
 
+    [Fact] // F-NUC-08
+    public async Task Un_telefono_con_la_sessione_scaduta_non_riceve_nulla()
+    {
+        await using var scena = await Prepara();
+        var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
+        await Telefono(bruno);
+        var sessione = Assert.Single(await scena.Ambiente.Deposito.Elenca<Sessione>((string)(await bruno.Io())["utenteId"]!, Annulla));
+        await NotaElaborata(scena, scena.Anna);
+        Avanza(scena, 2.1);
+        await scena.Ambiente.Deposito.Scrivi(sessione.Valore.UtenteId, [new Scrittura.Sostituisci(sessione.Valore with { ScadeIl = scena.Ambiente.Orologio.GetUtcNow() }, sessione.Etag)], Annulla);
+        Assert.Equal(new EsitoConsegna(TipoConsegna.Conclusa), await Consegna(scena, (await Unica(scena)).Id));
+        Assert.Empty(Partiti(scena));
+    }
+
     [Fact] // SPEC 8.1, 10
     public async Task Passa_dalla_stessa_coda_dell_elaborazione()
     {
