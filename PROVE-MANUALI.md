@@ -109,3 +109,19 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 ## Fase 5
 
 - [ ] In aereo, calendario e pagamenti già letti restano visibili con "Sei offline"
+- [ ] Icona nel launcher del telefono, normale e con le icone a tema; barra di stato con casa e albero riconoscibili
+- [ ] Sblocco con impronta e con PIN; dopo 5 minuti in un'altra app si richiede, prima no (F-SIC-01, F-SIC-02)
+- [ ] Nelle app recenti non si legge nulla (F-SIC-03)
+- [ ] Condividere un file con Foresta bloccata: si accoda e non mostra dati (F-SIC-04)
+- [ ] Nota vocale in corso mentre scatta il blocco: continua, il microfono resta segnalato (F-SIC-02, F-ACQ-06)
+- [ ] Esportazione: lo ZIP si scarica e si apre sul computer, cartelle e indici leggibili in Excel (F-ESP-01)
+- [ ] Eliminare una famiglia di prova con due telefoni: l'altro perde l'accesso e cancella i suoi dati (F-ESP-02)
+- [ ] TalkBack e caratteri al 200% su Home, Archivio, Calendario, Pagamenti, Liste, Chat
+
+### Con le risorse vere, dopo il via libera
+
+- [ ] `infra/prove/deploy.sh` completa in Git Bash su Windows
+- [ ] `./deploy.sh` da una sottoscrizione vuota, poi di nuovo: nessun dato perso (SPEC 15)
+- [ ] Il worker si accende con un documento e poi si spegne; tempo dal caricamento alla catalogazione
+- [ ] Notifica vera da Container Apps a Firebase (F-NOT-01)
+- [ ] Trascrizione della propria voce e lettura di una bolletta vera

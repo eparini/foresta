@@ -150,3 +150,19 @@ jobs:
           righe = open(os.environ["RUNNER_TEMP"] + "/gradle.txt", encoding="utf-8").read()
           annota("Gradle", righe[righe.find("FAILURE:"):] if "FAILURE:" in righe else righe[-1500:])
           FINE
+
+  # La versione di rilascio, senza firma e con un indirizzo inventato: deploy.sh la firma sul computer del committente.
+  android-rilascio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :app:assembleRelease -Pforesta.indirizzoApi=https://api.example.com/v1/
