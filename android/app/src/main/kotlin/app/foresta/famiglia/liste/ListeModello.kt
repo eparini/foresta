@@ -128,6 +128,8 @@ class ListeModello(
             } catch (e: ErroreForesta) {
                 e
             }
+            // Anche dalla barra: se l'app viene ricreata, ciò che è scritto a metà era per questa lista.
+            if (scelta.value == null) salvato[SCELTA] = aperta?.id
             giro.value = Giro(errore, finito = true, rimandate)
             attesa = if (errore == null) CADENZA else minOf(attesa * 2, ATTESA_MASSIMA)
             withTimeoutOrNull(attesa) { sveglia.receive() }
@@ -197,7 +199,7 @@ class ListeModello(
         val _ = sveglia.trySend(Unit)
     }
 
-    /** Quella chiesta non c'è più: si passa alle altre solo se lo sceglie la persona. */
+    /** Quella scelta non c'è più: si passa alle altre solo se lo sceglie la persona, o se l'ha eliminata lei. */
     fun vediLeAltre() {
         salvato[SCELTA] = null
         salvato[CERCA] = false
@@ -263,6 +265,7 @@ class ListeModello(
         if (attuale(lista.id) == null) return
         cambia(
             fatta = {
+                if (scelta.value == lista.id) vediLeAltre() // L'ha tolta chi la guardava: non c'è da cercarla.
                 operazioni.eliminato(
                     Eliminato(Eliminato.Tipo.LISTA, lista.id) { cambia(fatta = { apri(lista.id) }) { ripristina(it, lista) } },
                 )

@@ -71,8 +71,8 @@ class ListeModelloTest {
     private fun nuovo(iniziale: String? = null, salvato: SavedStateHandle = SavedStateHandle()) =
         ListeModello(banco.foresta, banco.operazioni, salvato, iniziale)
 
-    /** Come un tocco su una scheda della chat. */
-    private fun daScheda(id: String, salvato: SavedStateHandle = SavedStateHandle()) {
+    /** Come un tocco su una scheda della chat, o sulla barra. */
+    private fun daScheda(id: String?, salvato: SavedStateHandle = SavedStateHandle()) {
         modello.davanti(false)
         modello.viewModelScope.cancel()
         modello = nuovo(id, salvato)
@@ -477,6 +477,80 @@ class ListeModelloTest {
         modello.rileggi()
         banco.finche("si guarda") { stato.aperta?.id == id }
         assertTrue(stato.dati.bloccate)
+    }
+
+    @Test
+    fun `F-CHA-05 se il server non riesce a rispondere la lista chiesta si continua a cercare`() {
+        apri()
+        val id = backend.liste.creaAltrove("Ferramenta")
+        backend.liste.respingi(1, 503, "servizio_non_disponibile", letture = true)
+        daScheda(id)
+        banco.finche("non riesce") { stato.errore != null && !stato.inCorso }
+        assertTrue("non si dice che non c'è più, e non se ne apre un'altra", stato.cercata && stato.aperta == null)
+        passa(8_000)
+        banco.finche("trovata da sola") { stato.aperta?.id == id && !stato.cercata }
+    }
+
+    @Test
+    fun `F-LIS-05 la lista che ho eliminato senza rete non si cerca tornando`() = eliminaSenzaRete(giaTornato = false)
+
+    @Test
+    fun `F-LIS-05 nemmeno se l'ho eliminata dopo essere tornato`() = eliminaSenzaRete(giaTornato = true)
+
+    private fun eliminaSenzaRete(giaTornato: Boolean) {
+        fun torna() {
+            modello.davanti(false)
+            modello.davanti(true)
+            banco.gira()
+        }
+        fun laPrima() {
+            banco.gira()
+            assertEquals(SPESA to false, stato.run { aperta?.id to cercata })
+        }
+        apri()
+        modello.apri(FARMACIA)
+        banco.finche("aperta") { stato.aperta?.id == FARMACIA }
+        backend.offline = true
+        if (giaTornato) torna()
+        modello.eliminaLista(stato.aperta!!)
+        banco.finche("un'altra") { banco.operazioni.eliminato.value != null && stato.dati.liste!!.none { it.id == FARMACIA } }
+        laPrima()
+        torna()
+        banco.finche("senza rete") { stato.errore != null }
+        laPrima()
+        backend.offline = false
+        modello.rileggi()
+        banco.finche("eliminata") { backend.liste.tutte.none { it.id == FARMACIA } && stato.dati.inAttesa == 0 && !stato.inCorso }
+        laPrima()
+        torna()
+        laPrima()
+        banco.operazioni.eliminato.value!!.annulla!!()
+        banco.finche("riaperta") { stato.aperta?.id == FARMACIA && stato.dati.inAttesa == 0 }
+    }
+
+    @Test
+    fun `F-LIS-01 ciò che è scritto a metà non passa a un'altra lista se l'app viene ricreata`() = scrittoAMeta(offline = false)
+
+    @Test
+    fun `F-LIS-01 nemmeno se dalla barra la si era aperta senza rete`() = scrittoAMeta(offline = true)
+
+    private fun scrittoAMeta(offline: Boolean) {
+        apri() // Da qui le liste sono anche sul telefono.
+        backend.offline = offline
+        val salvato = SavedStateHandle()
+        daScheda(null, salvato)
+        banco.finche("aperta") { stato.aperta?.id == SPESA && !stato.inCorso }
+        modello.testo.setTextAndPlaceCursorAtEnd("Regalo per")
+        modello.davanti(false)
+        val resta = salvato.savedStateProvider().saveState()
+        backend.liste.eliminaAltrove(SPESA)
+        backend.offline = false
+        daScheda(null, SavedStateHandle.createHandle(resta, null))
+        nonCePiu()
+        assertNull(stato.aperta)
+        assertEquals("Regalo per", modello.testo.text.toString())
+        modello.vediLeAltre()
+        banco.finche("le altre") { stato.aperta?.id == FARMACIA }
     }
 
     @Test
