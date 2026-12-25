@@ -21,8 +21,14 @@ public sealed class ServizioAzioni(
     /// <summary>Dopo averlo cambiato non si lascia il risultato in disaccordo con lo stato: più tentativi del solito.</summary>
     private const int Tentativi = 40;
 
-    /// <summary>Quante volte si riprende l'effetto dopo che i servizi hanno esaurito i propri tentativi: circa due secondi in tutto.</summary>
+    /// <summary>Quante volte si riprende l'effetto dopo che i servizi hanno esaurito i propri tentativi.</summary>
     private const int Riprese = 8;
+
+    /// <summary>
+    /// [A] Dopo questo tempo non si riprende più. L'ultima ripresa può durare qualche secondo, e una lista ne aspetta altri
+    /// in fila: in tutto si resta ben sotto i 30 secondi che l'app aspetta.
+    /// </summary>
+    private static readonly TimeSpan TempoRiprese = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// La salva da confermare, insieme alla risposta da cui nasce: se la conversazione è stata eliminata, o la risposta
@@ -103,6 +109,7 @@ public sealed class ServizioAzioni(
     /// </summary>
     private async Task<AzioneChat> Porta(Chiamante chi, string azioneId, StatoAzione verso, CancellationToken annulla)
     {
+        var inizio = orologio.GetUtcNow();
         var letta = await Trova(chi, azioneId, annulla);
         StatoAzione? applicato = null;
         var contese = 0;
@@ -139,7 +146,7 @@ public sealed class ServizioAzioni(
                         // Una persona può aver già cambiato di nuovo il risultato: rifarlo disferebbe ciò che ha fatto.
                         (letta, applicato) = (segnata, verso);
                     }
-                    catch (ConflittoScrittura) when (++contese < Riprese)
+                    catch (ConflittoScrittura) when (++contese < Riprese && orologio.GetUtcNow() - inizio < TempoRiprese)
                     {
                         // Si rilegge e si rifà.
                         contesa = new Documento<AzioneChat>(azione, segnata.Etag);

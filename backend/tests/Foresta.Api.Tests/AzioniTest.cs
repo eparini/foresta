@@ -745,6 +745,28 @@ public class AzioniTest
         Assert.Contains("Di Anna", (await scena.Anna.Ok(HttpMethod.Get, $"/v1/{radice}/{id}")).ToJsonString());
     }
 
+    [Fact] // F-CHA-06: l'app aspetta 30 secondi, e `ServizioListe` fa più tentativi degli altri
+    public async Task Una_gara_lenta_su_una_lista_si_arrende_per_tempo()
+    {
+        await using var scena = await Prepara();
+        var azione = await Nuova(scena, "modifica_lista", "Lenta");
+        var (deposito, contese) = (scena.Ambiente.Deposito, 0);
+        deposito.Conteso = typeof(Domain.Lista);
+        deposito.Contesa = _ =>
+        {
+            contese++;
+            scena.Ambiente.Orologio.Avanza(TimeSpan.FromSeconds(1));
+            return Task.CompletedTask;
+        };
+        await scena.Anna.Rifiutata(HttpStatusCode.ServiceUnavailable, "scritture_in_corso", HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma");
+        (deposito.Conteso, deposito.Contesa) = (null, null);
+
+        // I tentativi di `ServizioListe` una volta sola.
+        Assert.Equal(10, contese);
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma");
+        Assert.Equal((StatoAzione.Eseguita, true), await Verita(scena, azione));
+    }
+
     [Theory] // F-CHA-05, F-CHA-06: qualunque vinca, la scheda dice il vero
     [MemberData(nameof(Tipi))]
     public async Task Otto_richieste_insieme_lasciano_stato_e_risultato_d_accordo(string tipo)
