@@ -7,6 +7,7 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.dati.Cambiamento
 import app.foresta.dati.Domanda
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
@@ -20,6 +21,9 @@ import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.contenuti.DettaglioModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.contenuti.VerificaModello
+import app.foresta.famiglia.contenuti.sintesi
+import app.foresta.famiglia.nucleo.BriefingModello
 import app.foresta.famiglia.pagamenti.DatiPagamenti
 import app.foresta.famiglia.pagamenti.PagamentiModello
 import app.foresta.famiglia.pagamenti.VistaPagamenti
@@ -30,12 +34,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -304,6 +315,65 @@ class SenzaReteTest {
         Thread.sleep(5)
         runBlocking { banco.foresta.contenuti.elimina(banco.foresta.turno, nota.id) }
         assertNull("può nominare i collegati", salvato())
+    }
+
+    @Test
+    fun `F-HOM-04 rispondendo dalla Home aperta il briefing riletto resta anche senza rete`() {
+        val domanda = DomandaFinta("personeIds", "Per chi è?", OpzioneFinta("Sara", listOf(sara.id)))
+        val bolletta = backend.contenuti.aggiungi("Bolletta", domande = listOf(domanda))
+        val home = BriefingModello(banco.foresta)
+        assertEquals(1, letto(home.lettore)?.briefing?.decisioni?.size)
+        fun salvato() = prova { banco.foresta.giornata.salvato(banco.foresta.turno) }.getOrThrow()?.briefing
+        assertEquals(1, salvato()?.decisioni?.size)
+        val verifica = VerificaModello(banco.foresta, banco.operazioni)
+        verifica.rispondi(backend.contenuti.di(bolletta.id).sintesi(), "0")
+        banco.fino(verifica)
+        banco.finche("il briefing nuovo sul telefono") { salvato()?.decisioni?.isEmpty() == true }
+        home.lettore.davanti(false)
+        inAereo()
+        assertEquals(0, letto(BriefingModello(banco.foresta).lettore)?.briefing?.decisioni?.size)
+    }
+
+    @Test
+    fun `F-HOM-04 chi mostra contenuti lo sa solo dopo la pulizia, anche se chi li cambia se ne va`() {
+        val nota = backend.contenuti.aggiungi("Nota")
+        prova { titolo(nota.id) }.getOrThrow()
+        val fermo = CountDownLatch(1)
+        val pulisce = CountDownLatch(1)
+        banco.copia.primaDiLeggere = {
+            pulisce.countDown()
+            fermo.await()
+        }
+        val avvisi = CopyOnWriteArrayList<Cambiamento>()
+        val ambito = CoroutineScope(Dispatchers.Unconfined)
+        ambito.launch { banco.foresta.contenuti.cambiamenti.collect { avvisi += it } }
+        val modifica = ambito.launch(Dispatchers.IO) { banco.foresta.contenuti.elimina(banco.foresta.turno, nota.id) }
+        pulisce.await()
+        assertEquals("prima della pulizia", emptyList<Cambiamento>(), avvisi.toList())
+        modifica.cancel()
+        banco.finche("l'avviso") { avvisi.isNotEmpty() }
+        assertEquals(listOf(nota.id), avvisi.map { it.id })
+        fermo.countDown()
+        banco.finche("la pulizia") { risposte().isEmpty() }
+        ambito.cancel()
+    }
+
+    @Test
+    fun `F-HOM-04 un briefing riscritto durante la pulizia resta`() {
+        val note = List(20) { backend.contenuti.aggiungi("Nota $it") }
+        prova {
+            note.forEach { titolo(it.id) }
+            banco.foresta.giornata.leggi(banco.foresta.turno)
+        }.getOrThrow()
+        val vecchio = banco.copia.scritte.getValue("briefing")
+        val nuovo = vecchio.replace(Regex("\"lettoAlle\":\\d+"), "\"lettoAlle\":${Instant.now().plusSeconds(60).toEpochMilli()}")
+        assertNotEquals(vecchio, nuovo)
+        val riscritto = AtomicBoolean()
+        banco.copia.primaDiLeggere = { if (it.startsWith("c-") && !riscritto.getAndSet(true)) banco.copia.scrivi("briefing", nuovo) }
+        runBlocking { banco.foresta.contenuti.elimina(banco.foresta.turno, note.first().id) }
+        assertTrue(riscritto.get())
+        assertEquals(19, risposte().size)
+        assertEquals(nuovo, banco.copia.scritte["briefing"])
     }
 
     @Test

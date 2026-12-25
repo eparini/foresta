@@ -105,13 +105,17 @@ internal class Copia(private val deposito: DepositoBozze?, private val orologio:
      * @param briefing anche il briefing, che dice pure quante altre decisioni e voci ci sono.
      */
     fun dimentica(mio: Turno, quando: Instant, ids: Set<String>, tutte: Set<Risposta.Tipo>, briefing: Boolean) {
+        fun sicura(scritta: Scritto) = if (scritta.nome == BRIEFING) briefing else tutte.any { scritta.nome.startsWith(it.inizio) }
+        // Scritte prima, quindi chieste prima: non serve decifrarle. Insieme all'elenco, o potrebbero essere già altre.
+        synchronized(serratura) {
+            if (corrente() !== mio) return
+            deposito?.elenco().orEmpty().filter { (it.eRisposta || it.nome == BRIEFING) && sicura(it) && it.alle <= quando.toEpochMilli() }
+                .forEach { deposito?.cancella(it.nome) }
+        }
         for (scritta in deposito?.elenco().orEmpty().filter { it.eRisposta || it.nome == BRIEFING }) synchronized(serratura) {
             if (corrente() !== mio) return
-            val sicura = if (scritta.nome == BRIEFING) briefing else tutte.any { scritta.nome.startsWith(it.inizio) }
-            // Scritta prima, quindi chiesta prima: non serve decifrarla.
-            val vecchia = sicura && scritta.alle <= quando.toEpochMilli()
-            val testo = if (vecchia) null else deposito?.leggi(scritta.nome)
-            val nominata = sicura || ids.any { it in testo.orEmpty() }
+            val testo = deposito?.leggi(scritta.nome)
+            val nominata = sicura(scritta) || ids.any { it in testo.orEmpty() }
             if (testo == null || nominata && chiesta(testo) <= quando.toEpochMilli()) deposito?.cancella(scritta.nome)
         }
     }
