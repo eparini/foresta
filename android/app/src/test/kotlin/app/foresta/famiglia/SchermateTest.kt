@@ -232,7 +232,7 @@ class SchermateTest(private val scala: Float) {
         compose.onNodeWithText("Amministratore").assertIsDisplayed()
         compose.onNodeWithText("Usa l’app").assertIsDisplayed()
         assertEquals(2, compose.onAllNodes(hasText("Invito in attesa", substring = true)).fetchSemanticsNodes().size)
-        compose.onNodeWithText("Esporta tutto").assertDoesNotExist()
+        compose.onNodeWithText("Esporta tutto").assertExists() // Solo per l'amministratore: vedi SchermateEsportaTest.
         compose.onNodeWithText("Attive").assertExists()
     }
 

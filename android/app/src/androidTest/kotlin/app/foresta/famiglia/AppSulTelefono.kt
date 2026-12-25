@@ -2,6 +2,7 @@ package app.foresta.famiglia
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.test.runner.AndroidJUnitRunner
 import app.foresta.dati.cifraCaricamenti
 import java.io.File
@@ -29,6 +30,10 @@ class AppSulTelefono : ForestaApp() {
     @Volatile
     var rete = true
 
+    /** Millisecondi da aggiungere al tempo del telefono, per il blocco dopo cinque minuti. */
+    @Volatile
+    var trascorso = 0L
+
     /** Con una persona già dentro e la coda vuota. */
     fun daCapo() {
         File(noBackupFilesDir, "caricamenti").deleteRecursively()
@@ -38,6 +43,6 @@ class AppSulTelefono : ForestaApp() {
         scanner = ScannerFinto(this)
         postino = PostinoFinto()
         val foresta = finto.foresta(DepositoFinto("refresh"))
-        pigre = lazy { Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifraCaricamenti(), scanner = scanner, postino = postino) }
+        pigre = lazy { Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifraCaricamenti(), scanner = scanner, postino = postino, daAcceso = { SystemClock.elapsedRealtime() + trascorso }) }
     }
 }

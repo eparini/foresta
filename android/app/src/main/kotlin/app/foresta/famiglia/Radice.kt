@@ -173,6 +173,15 @@ fun statoRadice(sessione: StatoSessione, lettura: Lettura): StatoRadice {
     }
 }
 
+/**
+ * F-SIC-01. Fuori non c'è nulla da proteggere. [stato] arriva un attimo dopo [sessione]: se la sessione finisce
+ * da bloccata, finché mostra ancora la famiglia resta coperto.
+ */
+internal fun protetta(chiuso: Boolean, sessione: StatoSessione, stato: StatoRadice) = chiuso && when (stato) {
+    is StatoRadice.Avvio, is StatoRadice.Fuori -> sessione == StatoSessione.Aperta
+    else -> true
+}
+
 class RadiceModello(
     private val foresta: Foresta,
     private val operazioni: Operazioni,
@@ -232,7 +241,7 @@ fun Radice(dipendenze: Dipendenze, coperta: () -> Unit = {}) {
     // Senza aspettare il ciclo di vita: tornando davanti deve sapersi prima di disegnare.
     val chiuso by dipendenze.blocco.chiuso.collectAsState()
     val sessione by foresta.statoSessione.collectAsState()
-    val protetta = chiuso && sessione == StatoSessione.Aperta
+    val protetta = protetta(chiuso, sessione, stato)
     SideEffect { if (chiuso) coperta() }
     // Ogni passo ha i suoi modelli: si cancellano quando il passo finisce, insieme ai dati che contengono.
     when (val s = stato) {
@@ -275,8 +284,10 @@ private fun Protetto(dipendenze: Dipendenze, chiusa: Boolean, contenuto: @Compos
 }
 
 @Composable
-private fun segnoDi(note: NoteVocali): State<Int?> =
-    remember(note) { note.nota.map { it.segno }.distinctUntilChanged() }.collectAsStateWithLifecycle(note.nota.value.segno)
+private fun segnoDi(note: NoteVocali): State<Int?> {
+    val (segni, primo) = remember(note) { note.nota.map { it.segno }.distinctUntilChanged() to note.nota.value.segno }
+    return segni.collectAsStateWithLifecycle(primo)
+}
 
 @Composable
 fun Avvio(lettura: Lettura, riprova: () -> Unit, cambiaAccount: () -> Unit) = Pagina(
