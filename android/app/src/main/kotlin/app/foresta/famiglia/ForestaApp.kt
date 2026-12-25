@@ -40,6 +40,10 @@ import app.foresta.famiglia.notifiche.NotificheFamiglia
 import app.foresta.famiglia.notifiche.Postino
 import app.foresta.famiglia.notifiche.PostinoFirebase
 import app.foresta.famiglia.notifiche.Ricezione
+import app.foresta.famiglia.registrazione.Microfono
+import app.foresta.famiglia.registrazione.MicrofonoDelTelefono
+import app.foresta.famiglia.registrazione.NoteVocali
+import app.foresta.famiglia.registrazione.ServizioRegistrazione
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
 import java.io.File
@@ -53,6 +57,9 @@ import kotlinx.coroutines.launch
 /** Dove andare appena si apre l'app, se lo si è chiesto da fuori. */
 sealed interface Verso {
     data object Aggiungi : Verso
+
+    /** La nota vocale in corso. Non accende mai il microfono. */
+    data object Registra : Verso
 
     /** Vale solo per chi l'ha chiesto. [pagina] come in `RottaContenuto`. */
     class Contenuto(val mio: Turno, val id: String, val pagina: Int? = null) : Verso
@@ -96,6 +103,7 @@ sealed interface Verso {
     companion object {
         /** Non porta dati: chiunque può aprire l'app con questa azione. */
         const val AZIONE_AGGIUNGI = "app.foresta.famiglia.AGGIUNGI"
+        const val AZIONE_REGISTRA = "app.foresta.famiglia.REGISTRA"
     }
 }
 
@@ -116,6 +124,8 @@ class Dipendenze(
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
     postino: Postino = PostinoFirebase(contesto),
     val audio: ApriAudio = AudioSulTelefono(contesto),
+    microfono: Microfono = MicrofonoDelTelefono(contesto),
+    servizioRegistrazione: () -> Unit = { ServizioRegistrazione.avvia(contesto) },
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -125,7 +135,10 @@ class Dipendenze(
     val caricamenti = Caricamenti(File(contesto.noBackupFilesDir, "caricamenti"), foresta, connesso = connesso, cifra = cifra, pianifica = pianifica)
     val avvisoScanner = AvvisoScanner(contesto)
     val avvisoVoce = AvvisoVoce(contesto)
-    val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, orologioLocale)
+    val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, caricamenti, orologioLocale)
+    val noteVocali = NoteVocali(
+        foresta, scansioniFerme, microfono, operazioni.ambito, orologioLocale, { contesto.getString(R.string.nota_vocale_nome, it) }, servizioRegistrazione,
+    )
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val ricezione = Ricezione(contesto, foresta, postino, NotificheFamiglia(contesto, orologioLocale))
     val verso = MutableStateFlow<Verso?>(null)

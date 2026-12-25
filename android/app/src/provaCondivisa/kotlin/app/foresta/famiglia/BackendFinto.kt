@@ -243,6 +243,9 @@ class BackendFinto : AutoCloseable {
     /** I lavori in sottofondo di [app] finiscono con la prova: sopravvivendo guasterebbero la successiva. */
     fun segui(app: Dipendenze): Dipendenze = app.also { ambiti += it.operazioni.ambito }
 
+    /** Da qui nessuno risponde più, ma l'app va avanti. */
+    fun spegni() = server.close()
+
     override fun close() {
         ambiti.forEach { it.cancel() }
         letture.countDown()

@@ -99,12 +99,13 @@ class AppDiProva : Application(), ConDipendenze {
     }
     val cifra = CifraFinta()
     val postino = PostinoFinto()
+    val microfono = MicrofonoFinto()
     lateinit var scanner: ScannerFinto
     var orologio: Clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
     private fun nuove(): Dipendenze {
         scanner = ScannerFinto(this) { orologio }
         val foresta = finto.foresta(deposito)
-        return finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino))
+        return finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino, microfono = microfono))
     }
     /** Quella che vede il telefono. */
     @Volatile
@@ -575,7 +576,7 @@ class CondividiTest {
         AltraApp.file += mapOf("Modello.odt" to "testo", "Vuoto.pdf" to "", "Vocale.opus" to "OggS")
         condividi(invio("Modello.odt", "Vuoto.pdf", "Vocale.opus", "Sparito.pdf"))
         aspetta("Aggiungi 2 file")
-        assertEquals(2, quanti(hasText("Lo conservo, ma non ne leggo il testo", substring = true)))
+        assertEquals(1, quanti(hasText("Lo conservo, ma non ne leggo il testo", substring = true)))
         aspetta("Il file è vuoto")
         aspetta("Non riesco a leggerlo dall’altra app")
         compose.fotografa("B-CondividiMisto")

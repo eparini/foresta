@@ -420,7 +420,7 @@ class ContenutiModelliTest {
         entra()
         val modello = nota()
         modello.testo.setTextAndPlaceCursorAtEnd("Visita")
-        backend.close()
+        backend.spegni()
         runBlocking { foresta.aggiorna() } // Consuma la connessione rimasta aperta: da qui nessuna richiesta parte.
         repeat(2) {
             modello.salva()

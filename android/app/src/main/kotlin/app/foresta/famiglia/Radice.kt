@@ -115,6 +115,7 @@ import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
 import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.registrazione.Registra
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
 import java.time.LocalDate
@@ -319,6 +320,10 @@ internal data class RottaCorreggi(val id: String)
 @Serializable
 internal data object RottaAggiungi
 
+/** @property inizia si comincia subito a registrare: solo dal tocco di chi vuole farlo. */
+@Serializable
+internal data class RottaRegistra(val inizia: Boolean = false)
+
 @Serializable
 internal data class RottaNota(val incolla: Boolean = false)
 
@@ -368,6 +373,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
         dipendenze.verso.value = null
         when (dove) {
             is Verso.Aggiungi -> apri(RottaAggiungi)
+            is Verso.Registra -> if (voce?.destination?.hasRoute<RottaRegistra>() != true) apri(RottaRegistra())
             is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id, dove.pagina)
             is Verso.Notifica -> if (dove.membroId == foresta.lettura.value.dati?.io?.membroId) when (val meta = dove.meta) {
                 Meta.Home -> navigazione.popBackStack<RottaHome>(inclusive = false)
@@ -494,10 +500,27 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     dipendenze.notifiche,
                     viewModel { ElencoModello(foresta, FiltroContenuti()) },
                     lettura,
+                    dipendenze.noteVocali.nota,
                     indietro,
+                    registra = { apri(RottaRegistra(inizia = true)) },
                     scrivi = { apri(RottaNota()) },
                     incolla = { apri(RottaNota(incolla = true)) },
                     apri = ::apriContenuto,
+                )
+            }
+            composable<RottaRegistra> { voce ->
+                Registra(
+                    dipendenze.noteVocali,
+                    dipendenze.scansioniFerme,
+                    voce.toRoute<RottaRegistra>().inizia,
+                    indietro,
+                    salvata = {
+                        // Da una notifica Aggiungi può non esserci: è lì che si vede la nota partire.
+                        navigazione.navigate(RottaAggiungi) {
+                            popUpTo<RottaRegistra> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
             composable<RottaNota> { voce ->
