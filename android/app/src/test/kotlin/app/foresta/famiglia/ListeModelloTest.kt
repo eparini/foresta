@@ -9,6 +9,7 @@ import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.ModificaVoce
 import app.foresta.contratto.models.ModificheVoci
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
@@ -19,8 +20,13 @@ import app.foresta.famiglia.liste.Dettate
 import app.foresta.famiglia.liste.LavoroListe
 import app.foresta.famiglia.liste.ListeModello
 import app.foresta.famiglia.liste.coseDette
+import app.foresta.famiglia.nucleo.InSospeso
+import app.foresta.famiglia.nucleo.inSospeso
+import java.io.File
+import java.nio.file.Files
 import java.time.Duration
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -405,7 +411,7 @@ class ListeModelloTest {
     @Test
     fun `F-LIS-05 ciò che il telefono non riesce a salvare si dice subito, e resta scritto`() {
         val cifra = CifraFinta()
-        banco.entra(sara, cifraListe = cifra)
+        banco.entra(sara, modificheListe = ArchivioListe(Files.createTempDirectory("liste").toFile(), cifra))
         modello = nuovo()
         apri()
         cifra.guasta = true
@@ -420,5 +426,33 @@ class ListeModelloTest {
         cifra.guasta = false
         modello.crea("Ferramenta") { chiuse++ }
         banco.finche("creata") { chiuse == 1 }
+    }
+
+    @Test
+    fun `F-LIS-05 finché le modifiche rimaste non si aprono si dice perché, e poi non più`() {
+        val cifra = CifraFinta()
+        val cartella = Files.createTempDirectory("liste").toFile()
+        File(cartella, "code").writeBytes(cifra.cifra("""{"code":[]}"""))
+        cifra.guasta = true
+        banco.entra(sara, modificheListe = ArchivioListe(cartella, cifra))
+        var pianificate = 0
+        Dipendenze(banco.foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication(), pianificaListe = { pianificate++ })
+        banco.finche("ci riprova anche ad app chiusa") { pianificate == 1 }
+        modello = nuovo()
+        apri()
+        assertTrue(stato.dati.bloccate)
+        fun uscendo() = runBlocking { inSospeso(banco.dipendenze.caricamenti, banco.foresta).first() }
+        assertEquals("chi esce lo sa", InSospeso(forseListe = true), uscendo())
+        modello.testo.setTextAndPlaceCursorAtEnd("Latte")
+        assertTrue(modello.aggiungi(stato.aperta!!))
+        banco.finche("detto") { stato.avviso == R.string.liste_bloccate_modifica }
+        assertEquals("Latte", modello.testo.text.toString())
+        cifra.guasta = false
+        passa(4_000)
+        banco.finche("passato") { !stato.dati.bloccate }
+        assertNull(stato.avviso)
+        assertEquals(InSospeso(), uscendo())
+        assertTrue(modello.aggiungi(stato.aperta!!))
+        banco.finche("arrivata") { backend.liste.voci() == listOf("Latte") }
     }
 }

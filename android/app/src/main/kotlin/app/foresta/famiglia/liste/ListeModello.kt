@@ -72,7 +72,11 @@ class ListeModello(
 
     val stato: StateFlow<StatoSchermoListe> =
         combine(foresta.liste.stato, scelta, giro, dettate, avviso) { dati, scelta, giro, dettate, avviso ->
-            StatoSchermoListe(dati, aperta(dati, scelta), giro.errore, !giro.finito, giro.rimandate, dettate?.let { Dettate(it[0], it[1], it.drop(2)) }, avviso)
+            StatoSchermoListe(
+                dati, aperta(dati, scelta), giro.errore, !giro.finito, giro.rimandate, dettate?.let { Dettate(it[0], it[1], it.drop(2)) },
+                // Passato il guasto non è più vero.
+                avviso.takeUnless { it == R.string.liste_bloccate_modifica && !dati.bloccate },
+            )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, StatoSchermoListe())
 
     private fun aperta(dati: StatoListe, scelta: String?) = dati.liste?.let { liste -> liste.find { it.id == scelta } ?: liste.firstOrNull() }
@@ -133,8 +137,9 @@ class ListeModello(
                 foresta.liste.fai(mio)
             } catch (_: ErroreForesta.SessioneFinita) {
                 return@launch // Si torna all'accesso.
-            } catch (_: ErroreForesta.CopiaNonScritta) {
-                if (seguito == null) operazioni.segnala(NON_SALVATA) else avviso.value = R.string.lista_non_salvata
+            } catch (e: ErroreForesta) {
+                val perche = if (e is ErroreForesta.ListeBloccate) R.string.liste_bloccate_modifica else R.string.lista_non_salvata
+                if (seguito == null) operazioni.segnala(AvvisoGenerale(perche)) else avviso.value = perche
                 fallita()
                 return@launch
             }
@@ -294,7 +299,6 @@ class ListeModello(
         private const val SCELTA = "lista"
         private const val DETTATE = "dettate"
         private const val ASCOLTO = "ascolto"
-        private val NON_SALVATA = AvvisoGenerale(R.string.lista_non_salvata)
     }
 }
 

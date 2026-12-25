@@ -24,9 +24,9 @@ class Banco : ExternalResource() {
     val operazioni get() = dipendenze.operazioni
     private val contesto: Application get() = RuntimeEnvironment.getApplication()
 
-    fun entra(vararg membri: Membro, cifraListe: CifraFinta = CifraFinta()) {
+    fun entra(vararg membri: Membro, modificheListe: ArchivioListe = ArchivioListe(Files.createTempDirectory("liste").toFile(), CifraFinta())) {
         backend.conFamiglia(*membri)
-        foresta = backend.foresta(DepositoFinto("refresh"), modificheListe = ArchivioListe(Files.createTempDirectory("liste").toFile(), cifraListe))
+        foresta = backend.foresta(DepositoFinto("refresh"), modificheListe = modificheListe)
         runBlocking {
             foresta.avvia()
             foresta.aggiorna()

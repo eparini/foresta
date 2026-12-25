@@ -341,6 +341,18 @@ class SchermateListeTest(private val scala: Float) {
         assertEquals(listOf("viste", "elimina illeggibili"), fatte)
     }
 
+    @Test
+    fun `finché le modifiche rimaste non si aprono si può solo guardare, senza proporre di eliminarle`() {
+        mostra(con(spesa).let { it.copy(dati = it.dati.copy(bloccate = true)) })
+        compose.fotografa("ListeBloccate-$scala")
+        c("per ora puoi solo guardare le liste")
+        comando("Elimina").assertDoesNotExist()
+        stato = stato.copy(dati = stato.dati.copy(mancanti = Mancanti(illeggibili = true)))
+        compose.waitForIdle()
+        nonCe("per ora puoi solo guardare le liste")
+        comando("Elimina").assertExists()
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

@@ -158,7 +158,7 @@ class Dipendenze(
                 }
             }
         }
-        operazioni.ambito.launch { foresta.liste.stato.map { it.inAttesa > 0 }.distinctUntilChanged().collect { if (it) pianificaListe() } }
+        operazioni.ambito.launch { foresta.liste.stato.map { it.inAttesa > 0 || it.bloccate }.distinctUntilChanged().collect { if (it) pianificaListe() } }
         notifiche.osserva(operazioni.ambito)
         ricezione.osserva(operazioni.ambito, notifiche.aperture)
     }
