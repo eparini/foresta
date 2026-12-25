@@ -118,6 +118,9 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Condividere un file con Foresta bloccata: si accoda e non mostra dati (F-SIC-04)
 - [ ] Nota vocale in corso mentre scatta il blocco: continua, il microfono resta segnalato (F-SIC-02, F-ACQ-06)
 - [ ] Esportazione: lo ZIP si scarica e si apre sul computer, cartelle e indici leggibili in Excel (F-ESP-01)
+- [ ] Troppi tentativi di impronta: si può ancora entrare con il PIN (F-SIC-01)
+- [ ] Su un telefono con Android 11 o 12: nelle app recenti non si legge nulla e gli screenshot sono bloccati (F-SIC-03)
+- [ ] Scaricare uno ZIP grande restando nella schermata, poi in una cartella su un servizio cloud, e condividerlo con un'altra app (F-ESP-01)
 - [ ] Eliminare una famiglia di prova con due telefoni: l'altro perde l'accesso e cancella i suoi dati (F-ESP-02)
 - [ ] TalkBack e caratteri al 200% su Home, Archivio, Calendario, Pagamenti, Liste, Chat
 
