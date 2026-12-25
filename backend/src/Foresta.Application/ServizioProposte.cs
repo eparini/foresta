@@ -118,22 +118,70 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     /// Le proposte prima che il contenuto sia salvato (SPEC 8.1, passo 7). Il segno si scrive per primo: se il worker
     /// si interrompe e intanto il contenuto è finito nel cestino, il messaggio ripetuto si scarta e resta solo il job.
     /// </summary>
-    internal async Task Anticipa(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
+    /// <remarks>
+    /// Chi non ha più la presa non deve scrivere nulla: un altro può aver già finito, con un testo diverso. Il segno
+    /// si scrive insieme al contenuto, che resta uguale, solo per il suo ETag: se nel frattempo è cambiato si ricomincia
+    /// dal controllo. Eventi e pagamenti stanno in altri contenitori, dove una scrittura può sempre arrivare tardi:
+    /// per questo si ricontrolla dopo, e chi è stato superato rimette le proposte di chi ha finito.
+    /// </remarks>
+    /// <param name="applica">I risultati sul contenuto com'è adesso.</param>
+    internal async Task Anticipa(string famigliaId, string contenutoId, string presa, Func<Contenuto, Contenuto> applica, Estratto estratto, CancellationToken annulla)
     {
-        await Ripetizioni.SuConflitto(async () =>
-            await deposito.Scrivi(contenuto.FamigliaId, [await Segna(contenuto.FamigliaId, contenuto.Id, estratto, annulla)], annulla));
-        await Allinea(contenuto, estratto, annulla);
+        var contenuto = await Ripetizioni.SuConflitto(async () =>
+        {
+            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { } letto || !letto.Valore.PresoDa(presa))
+            {
+                return null;
+            }
+
+            await deposito.Scrivi(famigliaId, [new Scrittura.Sostituisci(letto.Valore, letto.Etag), await Segna(famigliaId, contenutoId, estratto, annulla)], annulla);
+            return letto.Valore;
+        });
+        if (contenuto is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Allinea(applica(contenuto), estratto, annulla, c => c.PresoDa(presa));
+        }
+        finally
+        {
+            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { } adesso || !adesso.Valore.PresoDa(presa))
+            {
+                await Riallinea(famigliaId, contenutoId, annulla);
+            }
+        }
     }
 
-    private Task<EsitoProposte> Allinea(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
+    /// <summary>Rimette il segno, così se si interrompe finisce il job, e ricomincia dall'estrazione salvata.</summary>
+    private async Task Riallinea(string famigliaId, string contenutoId, CancellationToken annulla)
+    {
+        await Ripetizioni.SuConflitto(async () =>
+        {
+            // Se non c'è, il contenuto è stato cancellato: non deve rinascere.
+            if (await deposito.Leggi<EstrazioneContenuto>(famigliaId, EstrazioneContenuto.IdDi(contenutoId), annulla) is { } segno)
+            {
+                await deposito.Scrivi(famigliaId, [new Scrittura.Sostituisci(segno.Valore with { DaAllineareDal = orologio.GetUtcNow() }, segno.Etag)], annulla);
+            }
+
+            return true;
+        });
+        await Allinea(famigliaId, contenutoId, annulla);
+    }
+
+    private Task<EsitoProposte> Allinea(Contenuto contenuto, Estratto estratto, CancellationToken annulla, Func<Contenuto, bool>? finche = null)
     {
         var (eventi, pagamenti) = estratto.Proposte(contenuto);
-        return Allinea(contenuto.FamigliaId, contenuto.Id, eventi, pagamenti, annulla);
+        return Allinea(contenuto.FamigliaId, contenuto.Id, eventi, pagamenti, annulla, finche);
     }
 
     /// <summary>Tutte le proposte del contenuto: quelle che non ci sono più si ritirano.</summary>
+    /// <param name="finche">Quando non vale più non si scrive altro.</param>
     public async Task<EsitoProposte> Allinea(
-        string famigliaId, string contenutoId, IReadOnlyList<PropostaEvento> eventi, IReadOnlyList<PropostaPagamento> pagamenti, CancellationToken annulla)
+        string famigliaId, string contenutoId, IReadOnlyList<PropostaEvento> eventi, IReadOnlyList<PropostaPagamento> pagamenti, CancellationToken annulla,
+        Func<Contenuto, bool>? finche = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(eventi.Count, Massimo);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pagamenti.Count, Massimo);
@@ -155,7 +203,7 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 AreeIds = [.. e.AreeIds.Where(aree.Contains).Distinct()],
                 Impronta = Impronta(Riscontri.Normalizza(e.Titolo), e.Giorno, e.Ora),
             };
-        }), annulla);
+        }), finche, annulla);
         var esitoPagamenti = await Allinea(famigliaId, contenutoId, Valide(pagamenti, p =>
         {
             var dati = p.Dati with { Fornitore = Riga(p.Dati.Fornitore), Causale = Riga(p.Dati.Causale), Pagato = null };
@@ -173,7 +221,7 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 DataDocumento = p.GiaPagato && p.DataDocumento is { } giorno && DateAmmesse.Contiene(giorno.Year) && giorno <= Roma.Giorno(adesso) ? giorno : null,
                 Impronta = Impronta(d.FornitoreNormalizzato, $"{d.ImportoCentesimi} {p.Valuta}", d.Scadenza),
             };
-        }), annulla);
+        }), finche, annulla);
 
         return new EsitoProposte(
             esitoEventi.Create + esitoPagamenti.Create, esitoEventi.Aggiornate + esitoPagamenti.Aggiornate, esitoEventi.Ritirate + esitoPagamenti.Ritirate, rifiutate);
@@ -205,33 +253,38 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     }
 
     private async Task<(int Create, int Aggiornate, int Ritirate)> Allinea<T>(
-        string famigliaId, string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, CancellationToken annulla) where T : VoceAgenda
+        string famigliaId, string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, Func<Contenuto, bool>? finche, CancellationToken annulla) where T : VoceAgenda
     {
         var (salvate, esito) = await Ripetizioni.SuConflitto<(List<T>?, (int, int, int))>(async () =>
         {
-            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { Valore.EliminatoIl: null })
+            if (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla) is not { Valore: { EliminatoIl: null } attuale })
             {
                 return (null, (0, 0, 0));
+            }
+
+            if (finche?.Invoke(attuale) == false)
+            {
+                return ([], (0, 0, 0));
             }
 
             var esistenti = (await ricerca.Di<T>(famigliaId, contenutoId, annulla))
                 .Where(v => v.Valore.ContenutoId == contenutoId && v.Valore.NataComeProposta).ToDictionary(v => v.Valore.Id);
             var scritture = new List<(T Voce, string? Etag)>();
             var ritirate = 0;
-            foreach (var (voce, attuale) in Assegna(contenutoId, nuove, esistenti))
+            foreach (var (voce, salvata) in Assegna(contenutoId, nuove, esistenti))
             {
-                if (attuale is null)
+                if (salvata is null)
                 {
                     scritture.Add((voce, null));
                 }
-                else if (!DiPersone(attuale.Valore) && !Uguali(voce with { Id = attuale.Valore.Id, CreatoIl = attuale.Valore.CreatoIl }, attuale.Valore))
+                else if (!DiPersone(salvata.Valore) && !Uguali(voce with { Id = salvata.Valore.Id, CreatoIl = salvata.Valore.CreatoIl }, salvata.Valore))
                 {
-                    scritture.Add((voce with { Id = attuale.Valore.Id, CreatoIl = attuale.Valore.CreatoIl }, attuale.Etag));
+                    scritture.Add((voce with { Id = salvata.Valore.Id, CreatoIl = salvata.Valore.CreatoIl }, salvata.Etag));
                 }
 
-                if (attuale is not null)
+                if (salvata is not null)
                 {
-                    esistenti.Remove(attuale.Valore.Id);
+                    esistenti.Remove(salvata.Valore.Id);
                 }
             }
 

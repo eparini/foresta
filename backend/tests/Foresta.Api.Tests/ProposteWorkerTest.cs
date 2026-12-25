@@ -143,6 +143,107 @@ public class ProposteWorkerTest
         Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
     }
 
+    public static TheoryData<Type, bool, bool> Superato
+    {
+        get
+        {
+            var casi = new TheoryData<Type, bool, bool>();
+            foreach (var tipo in new[] { typeof(EstrazioneContenuto), typeof(Evento), typeof(Pagamento) })
+            {
+                casi.Add(tipo, true, false);
+                casi.Add(tipo, false, false);
+                casi.Add(tipo, true, true);
+            }
+
+            return casi;
+        }
+    }
+
+    [Theory] // SPEC 8.1: un worker rimasto fermo mentre un altro prende il suo posto e finisce, con un altro testo
+    [MemberData(nameof(Superato))]
+    public async Task Un_worker_superato_non_lascia_le_sue_proposte(Type tipo, bool prima, bool ancoraInCorso)
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro\nScadenza 15/01/2027\nAssemblea il 20/01/2027 alle 18.30");
+        string[] attesi = ["proposto evento 2027-01-21 09:00", "proposto 9100 -"];
+        var (altro, finito) = (Task.CompletedTask, new TaskCompletionSource());
+        async Task Superalo()
+        {
+            await scena.Correggi(id, new { testo = "Bolletta inventata\nTotale 91,00 euro\nRiunione il 21/01/2027 alle 9.00" });
+            if (ancoraInCorso)
+            {
+                // L'altro ha già scritto le sue proposte e si ferma prima di concludere.
+                var fermo = new TaskCompletionSource();
+                var riprendi = new TaskCompletionSource();
+                scena.Ambiente.Deposito.DopoScrittura = (typeof(Pagamento), () =>
+                {
+                    fermo.SetResult();
+                    return riprendi.Task;
+                }
+                );
+                var secondo = Elabora(scena, id);
+                await fermo.Task;
+                altro = Concludi();
+                async Task Concludi()
+                {
+                    await finito.Task;
+                    riprendi.SetResult();
+                    Assert.Equal(TipoEsito.Concluso, (await secondo).Tipo);
+                }
+            }
+            else
+            {
+                Assert.Equal(TipoEsito.Concluso, (await Elabora(scena, id)).Tipo);
+            }
+        }
+
+        if (prima)
+        {
+            scena.Ambiente.Deposito.PrimaDiScrivere = (tipo, Superalo);
+        }
+        else
+        {
+            scena.Ambiente.Deposito.DopoScrittura = (tipo, Superalo);
+        }
+
+        Assert.Equal(TipoEsito.Superato, (await Elabora(scena, id)).Tipo);
+        finito.SetResult();
+        await altro;
+        Assert.Equal(attesi, await Collegati(scena, id));
+        Assert.Equal("Riunione", (await Estrazione(scena, id))!.Eventi!.Single().Titolo[..8]);
+        Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
+
+        // Nemmeno il job ha qualcosa da rimettere.
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(21));
+        await scena.Job();
+        Assert.Equal(attesi, await Collegati(scena, id));
+    }
+
+    [Fact] // SPEC 8.1: ha appena scritto le proposte vecchie e non riesce a rimettere quelle giuste
+    public async Task Un_worker_superato_che_si_interrompe_lascia_il_segno_al_job()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro");
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Pagamento), async () =>
+        {
+            await scena.Correggi(id, new { testo = "Bolletta inventata\nTotale 91,00 euro" });
+            Assert.Equal(TipoEsito.Concluso, (await Elabora(scena, id)).Tipo);
+            await scena.Ambiente.Deposito.Elimina<Pagamento>(scena.FamigliaId, ServizioProposte.IdDi<Pagamento>(id, 0), Annulla);
+            scena.Ambiente.Deposito.DopoScrittura = (typeof(Pagamento), () =>
+            {
+                scena.Ambiente.Deposito.Guasto = (typeof(Pagamento), 1);
+                return Task.CompletedTask;
+            }
+            );
+        }
+        );
+        Assert.Equal(TipoEsito.Superato, (await Elabora(scena, id)).Tipo);
+        Assert.Equal(["proposto 8430 -"], await Collegati(scena, id));
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(21));
+        await scena.Job();
+        Assert.Equal(["proposto 9100 -"], await Collegati(scena, id));
+    }
+
     [Fact] // SPEC 8.1: un guasto non fa ripagare il modello
     public async Task Le_proposte_non_riuscite_le_completa_il_job()
     {
