@@ -368,8 +368,15 @@ public class ChatAgendaTest
             Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, id), Elenca("conto")))["evidenza"]);
         }
 
-        var altro = await Paga(scena, "Prova", 200, "2025-08-08", fornitore: "Conto 888 €");
-        Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "888 €", altro), Elenca("conto")))["evidenza"]);
+        foreach (var falsa in new[] { "888 €", "888 CHF", "USD 888", "888 franchi", "£ 888", "888.- CHF" })
+        {
+            var altro = await Paga(scena, $"Rata {falsa}", 200, "2025-08-08", fornitore: $"Conto {falsa}");
+            Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, altro), Elenca("conto")))["evidenza"]);
+        }
+
+        // Un numero che non è un importo resta.
+        var pratica = await Paga(scena, "Pratica 888", 200, "2025-08-08");
+        Assert.Equal("Pratica 888", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "Pratica 888", pratica), Elenca("pratica")))["evidenza"]!);
         Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
     }
 
