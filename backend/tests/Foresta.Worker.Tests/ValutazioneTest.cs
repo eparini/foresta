@@ -217,6 +217,8 @@ public class ValutazioneTest
     [InlineData("Costa da 20 euro a 30 euro", 3000, "3000 2000")]
     [InlineData("Costa 84 e 30 euro", 3000, "")]
     [InlineData("Costa 84 e 30 euro", 8430, "8430")]
+    [InlineData("Devi pagare 84 e 30 euro", 3000, "3000")] // Il segno è debole: può voler dire 30 o 84,30.
+    [InlineData("Devi pagare 84 e 30 euro", 8430, "8430 3000")]
     [InlineData("Siamo in 4 e 30 euro a testa", 3000, "3000")]
     [InlineData("Arrivo alle 20 euro", 2000, "")]
     [InlineData("Pagare 80 euro 20/01/2027", 8000, null)]
