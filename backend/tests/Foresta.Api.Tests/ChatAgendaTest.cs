@@ -65,7 +65,8 @@ public class ChatAgendaTest
         var eventi = await Chiedi(scena.Anna, await Apri(scena.Anna), "Quanto ho speso di bolli?");
         Assert.Equal("somma_pagamenti", (string)eventi.Single(e => e.Nome == "strumento").Dati["strumento"]!);
         var fine = eventi[^1].Dati["messaggio"]!;
-        Assert.Equal(("Hai speso 227,50 €.", "227,50 €", 0), ((string)fine["testo"]!, (string)fine["evidenza"]!, fine["fonti"]!.AsArray().Count));
+        const string Nota = "Hai speso 227,50 €.\n\nNel totale ci sono 2 pagamenti (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «bolli»).";
+        Assert.Equal((Nota, "227,50 €", 0), ((string)fine["testo"]!, (string)fine["evidenza"]!, fine["fonti"]!.AsArray().Count));
         Assert.Equal([$"pagamento {bollo} Bollo auto true", $"pagamento {moto} Bollo moto true"], fine["voci"]!.AsArray().Select(v => $"{v!["tipo"]} {v["id"]} {v["titolo"]} {v["disponibile"]}"));
         var esito = Assert.Single(Esiti(scena));
         Assert.Equal(("227,50 €", 2), ((string)esito["totale"]!, (int)esito["numero"]!));
@@ -112,23 +113,91 @@ public class ChatAgendaTest
         await Proponi(scena, [], [Bolletta(1_200, scadenza: "2025-06-02")]);
         var anno = Somma(testo: "luce", dal: "2025-01-01", al: "2025-12-31");
         var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Hai speso 50 euro.", "50,00 €"), anno);
-        Assert.Equal(("Hai speso 50 euro.\n\nC'è una proposta da confermare, per 12,00 €, che non è compresa.", "50,00 €"), ((string)fine["testo"]!, (string)fine["evidenza"]!));
+        Assert.Equal(("Hai speso 50 euro.\n\nNel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «luce»). C'è una proposta da confermare, per 12,00 €, che non è compresa.", "50,00 €"), ((string)fine["testo"]!, (string)fine["evidenza"]!));
         var proposte = Assert.Single(Esiti(scena))["proposteNonComprese"]!;
         Assert.Equal((1, "12,00 €"), ((int)proposte["numero"]!, (string)proposte["totale"]!));
 
         fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("In tutto 50 €.", null), Somma("tutti", "luce", "2025-01-01", "2025-12-31"));
         Assert.EndsWith("Ci sono 2 proposte da confermare, per 111,00 €, che non sono comprese.", (string)fine["testo"]!);
 
-        // Se lo dice già il modello, o se il totale riportato non ne ha, non si aggiunge nulla.
-        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("50 €, più una proposta di 12 €.", null), anno);
-        Assert.Equal("50 €, più una proposta di 12 €.", (string)fine["testo"]!);
-        await Paga(scena, "Luce", 7_000, "2024-03-01");
-        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Nel 2024 70 €.", null), anno, Somma(testo: "luce", dal: "2024-01-01", al: "2024-12-31"));
-        Assert.Equal("Nel 2024 70 €.", (string)fine["testo"]!);
+        // Qualunque cosa dica il modello delle proposte: "da confermare" può riguardare altro, e un numero suo può essere sbagliato.
+        foreach (var testo in new[] { "Hai speso 50 €. Non ci sono proposte da confermare.", "50 €. La visita di lunedì è da confermare.", "50 €, a Proposta Casa Srl." })
+        {
+            fine = await Rispondi(scena, await Apri(scena.Anna), Risposta(testo, null), anno);
+            Assert.StartsWith(testo, (string)fine["testo"]!);
+            Assert.EndsWith(" C'è una proposta da confermare, per 12,00 €, che non è compresa.", (string)fine["testo"]!);
+        }
 
-        // Un totale di zero con una proposta in attesa non è "niente".
-        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Non hai speso nulla.", null), Somma(dal: "2025-04-01", al: "2025-04-30"));
-        Assert.Contains("C'è una proposta da confermare", (string)fine["testo"]!);
+        // Solo per le somme che la risposta riporta. Con più di una, ognuna ha il suo periodo.
+        await Paga(scena, "Luce", 7_000, "2024-03-01");
+        await Proponi(scena, [], [Bolletta(1_300, pagato: true, data: "2024-04-02")]);
+        var prima = Somma(testo: "luce", dal: "2024-01-01", al: "2024-12-31");
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Nel 2024 70 €.", null), anno, prima);
+        Assert.Equal(
+            "Nel 2024 70 €.\n\nNel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2024 al 31 dicembre 2024, con «luce»). C'è una proposta da confermare, per 13,00 €, che non è compresa.",
+            (string)fine["testo"]!);
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("50 € nel 2025, 70 € nel 2024.", null), anno, prima, anno);
+        Assert.Equal(
+            """
+            50 € nel 2025, 70 € nel 2024.
+
+            Nel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «luce»). C'è una proposta da confermare dal 1 gennaio 2025 al 31 dicembre 2025, per 12,00 €, che non è compresa.
+
+            Nel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2024 al 31 dicembre 2024, con «luce»). C'è una proposta da confermare dal 1 gennaio 2024 al 31 dicembre 2024, per 13,00 €, che non è compresa.
+            """.ReplaceLineEndings("\n"), (string)fine["testo"]!);
+
+        // Senza un totale né un'evidenza non c'è niente da precisare. Basta l'evidenza, anche di zero.
+        var vuoto = Somma(dal: "2025-04-01", al: "2025-04-30");
+        Assert.Equal("La visita è lunedì.", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("La visita è lunedì.", null), vuoto))["testo"]!);
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Non hai speso nulla.", "0,00 €"), vuoto);
+        Assert.EndsWith("Nel totale non c'è nessun pagamento (filtro: pagati dal 1 aprile 2025 al 30 aprile 2025). C'è una proposta da confermare, per 12,00 €, che non è compresa.", (string)fine["testo"]!);
+    }
+
+    [Fact] // F-CHA-01: ciò che aggiunge il codice arriva con il resto del testo e resta nella cronologia
+    public async Task Le_note_del_codice_arrivano_a_pezzi_e_restano_in_cronologia()
+    {
+        await using var scena = await Prepara();
+        var io = scena.Chi.Membro!;
+        await Paga(scena, "Visita", 5_000, "2025-03-01", areaId: "area-salute", personeIds: io.Id);
+        await Paga(scena, "Visita", 4_000, "2024-03-01", areaId: "area-salute", personeIds: io.Id);
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Hai speso 50,00 €, 10,00 € in più.", "50,00 €"), Somma(personaId: io.Id, areaId: "area-salute", dal: "2025-01-01", al: "2025-12-31", confronta: "anno_prima"));
+        var conversazione = await Apri(scena.Anna);
+        var eventi = await Chiedi(scena.Anna, conversazione, "Quanto ho speso?");
+        var testo = (string)eventi[^1].Dati["messaggio"]!["testo"]!;
+        Assert.Equal(
+            "Hai speso 50,00 €, 10,00 € in più.\n\nNel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, area Salute, per "
+            + $"{io.Nome}). Il confronto è con 1 pagamento dal 1 gennaio 2024 al 31 dicembre 2024.", testo);
+        Assert.Equal(testo, string.Concat(eventi.Where(e => e.Nome == "testo").Select(e => (string)e.Dati["testo"]!)));
+        Assert.Equal(testo, (string)(await Messaggi(scena.Anna, conversazione)).Single(m => (string)m!["autore"]! == "foresta")!["testo"]!);
+        Assert.DoesNotContain(scena.Ambiente.Log.Righe, r => r.Contains("filtro", StringComparison.Ordinal) || r.Contains("50,00", StringComparison.Ordinal));
+    }
+
+    [Fact] // F-CHA-01: un importo che nessuno ha dato al modello
+    public async Task Se_il_modello_scrive_un_importo_suo_si_aggiunge_il_totale_del_database()
+    {
+        await using var scena = await Prepara();
+        var id = await Paga(scena, "Luce", 5_000, "2025-03-01", fornitore: "Conto 999,00 €");
+        await Paga(scena, "Luce", 7_000, "2025-04-01");
+        await Paga(scena, "Luce", 1_000, "2024-04-01");
+        await Proponi(scena, [], [Bolletta(1_200, pagato: true, data: "2025-04-02")]);
+        var anno = Somma(testo: "luce", dal: "2025-01-01", al: "2025-12-31", confronta: "anno_prima");
+        const string Aggiunta = "\n\nTotale calcolato dall'archivio: 120,00 €, da 2 pagamenti (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «luce»). "
+            + "Il confronto è con 10,00 €, da 1 pagamento dal 1 gennaio 2024 al 31 dicembre 2024. C'è una proposta da confermare, per 12,00 €, che non è compresa.";
+        foreach (var testo in new[] { "Hai speso 369,50 €.", "In media € 60 al mese.", "Circa 1,2 mila euro.", "Hai speso 120,00 €, cioè 999,00 € a testa." })
+        {
+            Assert.Equal(testo + Aggiunta, (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta(testo, null, id), anno))["testo"]!);
+        }
+
+        // Quelli restituiti dagli strumenti vanno bene tutti, e un numero senza euro non è un importo.
+        var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("50 € e 70 €: 120 €, contro 10 €, 110 € in più. In sospeso 12 €. Consumo 81,5 kWh.", null), anno);
+        Assert.DoesNotContain("Totale calcolato", (string)fine["testo"]!);
+        Assert.Contains("Nel totale ci sono 2 pagamenti", (string)fine["testo"]!);
+
+        // Anche quelli scritti in un contenuto letto. Senza una somma non c'è un totale da dare.
+        await Documento(scena, "Contratto", ["Il deposito inventato è di 333,00 €."]);
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Hai speso 120,00 €; il deposito è di 333,00 €.", null), anno, Cerca("deposito"));
+        Assert.DoesNotContain("Totale calcolato", (string)fine["testo"]!);
+        Assert.Equal("Hai speso 369,50 €.", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Hai speso 369,50 €.", null), Elenca()))["testo"]!);
     }
 
     [Theory] // F-CHA-01: nel dubbio non si somma
@@ -186,19 +255,6 @@ public class ChatAgendaTest
     public void La_stessa_parola_al_singolare_e_al_plurale(string una, string altra, bool stessa) =>
         Assert.Equal((stessa, stessa), (TerminiRicerca.StessaParola(una, altra), TerminiRicerca.StessaParola(altra, una)));
 
-    [Fact] // F-CHA-02: fornitore e causale possono venire da un documento
-    public async Task L_importo_di_un_pagamento_e_solo_quello_del_database()
-    {
-        await using var scena = await Prepara();
-        var id = await Paga(scena, "Rata da 777,00 CHF", 100, "2025-08-08", fornitore: "Conto 999,00 €");
-        foreach (var falsa in new[] { "999,00 €", "777,00 CHF", "777,00" })
-        {
-            Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, id), Elenca("conto")))["evidenza"]);
-        }
-
-        Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
-    }
-
     [Fact] // F-PAG-07: come nel riepilogo, e come se si confermassero
     public async Task Le_proposte_si_contano_in_euro_e_nel_giorno_in_cui_entrerebbero_nel_totale()
     {
@@ -217,14 +273,31 @@ public class ChatAgendaTest
         Assert.Equal(["1 12,00 € 1", "-"], tutti);
         var riepilogo = await scena.Anna.Ok(HttpMethod.Get, $"{Pagamenti}/riepilogo?anno=2025&mese=3");
         Assert.Equal((1, 1_200L), ((int)riepilogo["proposte"]!["numero"]!, (long)riepilogo["proposte"]!["totaleCentesimi"]!));
+        var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("0,00 €", null), Somma("tutti", null, "2025-01-01", "2025-01-31"));
+        Assert.EndsWith("C'è una proposta da confermare, per 12,00 €, che non è compresa. Ce n'è anche una in un'altra valuta.", (string)fine["testo"]!);
 
         // Confermata, entra davvero lì.
         var percorso = $"{Pagamenti}/{ServizioProposte.IdDi<Pagamento>(contenuto, 0)}";
         await scena.Anna.Ok(HttpMethod.Post, $"{percorso}/conferma", new { esito = "pagato" }, etag: Etag(await scena.Anna.Ok(HttpMethod.Get, percorso)));
         Assert.Equal("12,00 €", (string)(await Esito(scena, Somma("tutti", null, "2025-01-01", "2025-01-31")))["totale"]!);
         Assert.Equal("12,00 €", (string)(await Esito(scena, Somma("pagato", null, "2025-03-01", "2025-03-31")))["totale"]!);
+        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("12,00 €", null), Somma("pagato", null, "2025-03-01", "2025-03-31"));
+        Assert.EndsWith("C'è una proposta da confermare, in un'altra valuta, che non è compresa.", (string)fine["testo"]!);
 
         static string Scritte(JsonNode esito) => esito["proposteNonComprese"] is { } p ? $"{p["numero"]} {p["totale"]} {p["inAltreValute"]}" : "-";
+    }
+
+    [Fact] // F-CHA-02: fornitore e causale possono venire da un documento
+    public async Task L_importo_di_un_pagamento_e_solo_quello_del_database()
+    {
+        await using var scena = await Prepara();
+        var id = await Paga(scena, "Rata da 777,00 CHF", 100, "2025-08-08", fornitore: "Conto 999,00 €");
+        foreach (var falsa in new[] { "999,00 €", "777,00 CHF", "777,00" })
+        {
+            Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, id), Elenca("conto")))["evidenza"]);
+        }
+
+        Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
     }
 
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti

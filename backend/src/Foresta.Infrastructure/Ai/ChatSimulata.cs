@@ -165,8 +165,8 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
                 trovata.Andamento == "uguale" ? trovata.Totale : trovata.Differenza, [], ids),
             { PeriodoPrecedente: not null } => new RispostaScritta($"Adesso {trovata.Totale}. Nel periodo precedente non ho trovato pagamenti con cui confrontarli.", trovata.Totale, [], ids),
 
-            // Le proposte non comprese non le nomina: le deve aggiungere il motore.
-            _ => new RispostaScritta($"In tutto {trovata.Totale}: pagamenti sommati {trovata.Numero}.", trovata.Totale, [], ids),
+            // Quanti pagamenti e le proposte non comprese li deve aggiungere il motore.
+            _ => new RispostaScritta($"In tutto {trovata.Totale}.", trovata.Totale, [], ids),
         };
     }
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Foresta.Domain;
 
 namespace Foresta.Application;
@@ -33,7 +32,7 @@ public sealed record EsitoChat(
 /// Prepara una risposta (F-CHA-01, F-CHA-02, SPEC 8.5). Il modello sceglie che cosa cercare e come scriverlo; nucleo,
 /// limiti, fonti ed evidenza li decide il codice.
 /// </summary>
-public sealed partial class MotoreChat(
+public sealed class MotoreChat(
     IModelloChat modello,
     StrumentiChat strumenti,
     ServizioConversazioni conversazioni,
@@ -194,7 +193,13 @@ public sealed partial class MotoreChat(
             lavoro.Token += esito.Token;
             if (esito.Chiamate.Count == 0)
             {
-                return await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, voci, lavoro, oggi, annulla);
+                var (conclusa, aggiunta) = await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, voci, lavoro, oggi, annulla);
+                if (aggiunta.Length > 0)
+                {
+                    emetti(new EventoChat.Testo(aggiunta));
+                }
+
+                return conclusa;
             }
 
             if (conclusiva)
@@ -291,7 +296,8 @@ public sealed partial class MotoreChat(
     ];
 
     /// <summary>Tutto ciò che si può controllare si controlla qui: del modello resta solo il testo.</summary>
-    private async Task<MessaggioChat> Concludi(
+    /// <returns>La risposta e ciò che il codice ha aggiunto in fondo al testo.</returns>
+    private async Task<(MessaggioChat Risposta, string Aggiunta)> Concludi(
         Chiamante chi,
         DomandaAccolta accolta,
         List<(MessaggioChat Domanda, MessaggioChat Risposta)> precedenti,
@@ -309,7 +315,7 @@ public sealed partial class MotoreChat(
         var risposta = accolta.Risposta with
         {
             Stato = StatoMessaggio.Completo,
-            Testo = ConProposte(scritta.Testo, lavoro.Somme, oggi),
+            Testo = scritta.Testo,
             Fonti = citate,
             Voci = vociCitate,
             Visti = Visti(lavoro),
@@ -337,40 +343,34 @@ public sealed partial class MotoreChat(
         lavoro.Voci = voci.Count;
         lavoro.VociScartate = vociScritte.Count - voci.Count;
         lavoro.EvidenzaScartata = scritta.Evidenza is not null && evidenza is null;
-        return risposta with { Fonti = fonti, Voci = voci, Evidenza = evidenza };
+        var note = NoteSomme.Per(scritta.Testo, evidenza, lavoro.Somme, ImportiNoti(lavoro, fonti.Select(f => disponibili.Contenuti[f.ContenutoId]), oggi), oggi);
+        var aggiunta = note.Length == 0 ? "" : $"\n\n{note}";
+        return (risposta with { Testo = scritta.Testo + aggiunta, Fonti = fonti, Voci = voci, Evidenza = evidenza }, aggiunta);
+    }
+
+    /// <summary>Restituiti dagli strumenti, o nella scheda di una fonte citata senza rileggerla.</summary>
+    private static HashSet<long> ImportiNoti(Lavoro lavoro, IEnumerable<Contenuto> citati, DateOnly oggi)
+    {
+        if (lavoro.Somme.Count == 0)
+        {
+            return [];
+        }
+
+        var contenuti = lavoro.Letti.Select(l => l.Contenuto).Concat(citati).DistinctBy(c => c.Id).ToList();
+        var testi = lavoro.Letti.Select(l => l.Testo).Concat(contenuti.SelectMany(c => new[] { c.Titolo, c.Riassunto ?? "" }));
+        return
+        [
+            .. testi.SelectMany(t => new TestoCercabile(t, oggi).Importi).Select(i => i.Centesimi),
+            .. contenuti.Select(c => c.DatiEstratti.ImportoCentesimi).OfType<long>(),
+            .. lavoro.VociLette.SelectMany(v => v.Dati.Importi),
+            .. lavoro.Somme.SelectMany(s => s.Dati.Importi.Append(s.Proposte.Centesimi)),
+        ];
     }
 
     private static List<ContenutoVisto> Visti(Lavoro lavoro) =>
         [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))];
 
     private static List<VoceCitata> VociViste(Lavoro lavoro) => [.. lavoro.VociLette.Select(v => v.Voce).Distinct()];
-
-    /// <summary>
-    /// Se confermare delle proposte cambierebbe un totale, la risposta deve dirlo (F-CHA-01): quando il modello lo
-    /// dimentica lo aggiunge il codice. Conta la somma che il testo riporta; se non si riconosce, tutte.
-    /// </summary>
-    private static string ConProposte(string testo, List<SommaLetta> somme, DateOnly oggi)
-    {
-        if (DaConfermare().IsMatch(Riscontri.Normalizza(testo)))
-        {
-            return testo;
-        }
-
-        var importi = new TestoCercabile(testo, oggi).Importi.Select(i => i.Centesimi).ToHashSet();
-        var riportate = somme.Where(s => importi.Contains(s.Centesimi)).ToList();
-        if ((riportate.Count > 0 ? riportate : somme).MaxBy(s => s.Proposte) is not { Proposte: > 0 } somma)
-        {
-            return testo;
-        }
-
-        var valore = somma.ProposteCentesimi == 0 ? "" : $", per {StrumentiChat.Euro(somma.ProposteCentesimi)}";
-        return somma.Proposte == 1
-            ? $"{testo}\n\nC'è una proposta da confermare{valore}, che non è compresa."
-            : $"{testo}\n\nCi sono {somma.Proposte} proposte da confermare{valore}, che non sono comprese.";
-    }
-
-    [GeneratedRegex(@"\b(propost[ae]|(da|non) confermat[aeio]|da confermare|in attesa di conferma)\b", RegexOptions.CultureInvariant)]
-    private static partial Regex DaConfermare();
 
     /// <returns>Nullo se è salvata.</returns>
     private async Task<(string Codice, string? Motivo)?> Salva(MessaggioChat conclusa)

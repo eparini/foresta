@@ -69,7 +69,7 @@
   },
   {
     "nome": "somma_pagamenti",
-    "descrizione": "Somma i pagamenti e, se serve, confronta il totale con lo stesso periodo di un anno o di un mese prima. Le proposte da confermare non sono comprese, ma dice quante sono.",
+    "descrizione": "Somma i pagamenti e, se serve, confronta il totale con lo stesso periodo di un anno o di un mese prima. Le proposte da confermare non sono comprese.",
     "parametri": {
       "type": "object",
       "additionalProperties": false,

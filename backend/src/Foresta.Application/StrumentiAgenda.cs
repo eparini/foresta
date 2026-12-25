@@ -9,9 +9,6 @@ namespace Foresta.Application;
 /// <param name="DaContenuto">Titolo, fornitore o causale vengono da un documento (SPEC 8.6).</param>
 public sealed record VoceLetta(VoceCitata Voce, bool DaContenuto, DatiLetti Dati);
 
-/// <param name="Proposte">Quante proposte da decidere cambierebbero il totale.</param>
-public sealed record SommaLetta(DatiLetti Dati, long Centesimi, int Proposte, long ProposteCentesimi);
-
 /// <summary>
 /// Gli strumenti della chat su eventi e pagamenti (F-CHA-01, SPEC 8.5). Il codice sceglie quali voci contano, il
 /// database le somma: il modello riceve totali e confronti già fatti.
@@ -177,7 +174,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         var differenza = prima is { Numero: > 0 } ? totale.Centesimi - prima.Centesimi : (long?)null;
         var elencati = scelti.Concat(diPrima).Concat(proposte).DistinctBy(p => p.Id).Take(MassimoVoci).ToList();
         var dati = new DatiLetti(
-            "", $"{Quanti(totale.Numero)}\n{(prima is null ? "" : Quanti(prima.Numero))}",
+            "", $"{NoteSomme.Quanti(totale.Numero)}\n{(prima is null ? "" : NoteSomme.Quanti(prima.Numero))}",
             [totale.Centesimi, .. prima is null ? [] : new[] { prima.Centesimi }, .. differenza is null or 0 ? [] : new[] { Math.Abs(differenza.Value) }], []);
         return Esito(
             new
@@ -193,7 +190,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
                     : new { dal = StrumentiChat.Scritta(periodo!.Dal), al = StrumentiChat.Scritta(periodo.Al), totale = StrumentiChat.Euro(prima.Centesimi), prima.Numero, nonSommatiInAltreValute = prima.AltreValute },
                 differenza = differenza is { } d ? StrumentiChat.Euro(Math.Abs(d)) : null,
                 andamento = differenza switch { null => null, > 0 => "aumentato", < 0 => "diminuito", 0 => "uguale" },
-                proposteNonComprese = proposte.Count == 0 ? null : new { inSospeso.Numero, totale = StrumentiChat.Euro(inSospeso.Centesimi), inAltreValute = inSospeso.AltreValute, nota = "Da confermare: non sono nel totale e la risposta deve dirlo" },
+                proposteNonComprese = proposte.Count == 0 ? null : new { inSospeso.Numero, totale = StrumentiChat.Euro(inSospeso.Centesimi), inAltreValute = inSospeso.AltreValute, nota = "Da confermare e fuori dal totale: lo aggiunge il codice alla risposta, non scriverlo" },
                 daPagareSenzaScadenzaNonCompresi = senzaScadenza,
                 pagamenti = elencati.Select(p => Scheda(p, anagrafe, oggi)),
                 altriNonElencati = scelti.Concat(diPrima).Concat(proposte).DistinctBy(p => p.Id).Count() - elencati.Count,
@@ -201,10 +198,32 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
 
             // Tutti, anche quelli non elencati: se poi uno viene eliminato, il totale ne derivava.
             scelti.Concat(diPrima).Concat(proposte).DistinctBy(p => p.Id).Select(Letta),
-            new SommaLetta(dati, totale.Centesimi, inSospeso.Numero, inSospeso.Centesimi));
-
-        static string Quanti(int numero) => numero == 1 ? "1 pagamento" : $"{numero.ToString(CultureInfo.InvariantCulture)} pagamenti";
+            new SommaLetta(
+                dati, totale, Descritto(a.Stato, f, anagrafe), DalAl(f.Dal, f.Al),
+                prima, periodo is null ? null : DalAl(periodo.Dal, periodo.Al), inSospeso));
     }
+
+    /// <summary>Per la persona: le parole sono quelle confrontate davvero.</summary>
+    private static string Descritto(string stato, Filtri f, AnagrafeChat anagrafe)
+    {
+        var periodo = DalAl(f.Dal, f.Al);
+        var quali = stato == "pagato" ? "pagati" : $"{(stato == Tutti ? "pagati e da pagare" : "da pagare")}{(periodo.Length > 0 ? ", con scadenza" : "")}";
+        return string.Join(", ", new[]
+        {
+            $"{quali}{periodo}",
+            f.Parole.Count == 0 ? null : $"con «{string.Join(' ', f.Parole)}»",
+            f.AreaId is null ? null : $"area {anagrafe.Aree.Single(a => a.Id == f.AreaId).Nome}",
+            f.PersonaId is null ? null : $"per {anagrafe.Membri.Single(m => m.Id == f.PersonaId).Nome}",
+        }.OfType<string>());
+    }
+
+    private static string DalAl(DateOnly? dal, DateOnly? al) => (dal, al) switch
+    {
+        (null, null) => "",
+        ({ } inizio, null) => $" dal {Giorno(inizio)} in poi",
+        (null, { } fine) => $" fino al {Giorno(fine)}",
+        ({ } inizio, { } fine) => $" dal {Giorno(inizio)} al {Giorno(fine)}",
+    };
 
     /// <summary>
     /// Pagati per giorno di pagamento, da pagare per scadenza. Insieme, per confrontare bollette pagate e no, conta la
@@ -376,7 +395,9 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
 
     private static string? Ora(TimeOnly? ora) => ora?.ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    private static string Esteso(DateOnly giorno) => $"{MotoreChat.Giorni[(int)giorno.DayOfWeek]} {giorno.Day} {TestoCercabile.Mesi[giorno.Month - 1]} {giorno.Year:0000}";
+    private static string Esteso(DateOnly giorno) => $"{MotoreChat.Giorni[(int)giorno.DayOfWeek]} {Giorno(giorno)}";
+
+    private static string Giorno(DateOnly giorno) => $"{giorno.Day} {TestoCercabile.Mesi[giorno.Month - 1]} {giorno.Year:0000}";
 
     [GeneratedRegex(@"\d[.,]\d{2}(?!\d)", RegexOptions.CultureInvariant)]
     private static partial Regex ConDecimali();
