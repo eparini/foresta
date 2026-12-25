@@ -75,9 +75,11 @@ public class EliminazioneTest
         Assert.Empty(await scena.Ambiente.Deposito.Elenca<RichiestaEseguita>(brunoId, Annulla));
 
         // Un altro giorno di job: se ne va anche il segno, e il nucleo nuovo resta con la sua sessione e il suo telefono.
-        Assert.Equal(0, (await Servizio(scena).CompletaTutte(Annulla)).Dimenticati);
+        await Servizio(scena).CompletaTutte(Annulla);
+        Assert.True(await Ricordata(scena));
         scena.Ambiente.Orologio.Avanza(EliminazioneNucleo.Attesa);
         Assert.Empty((await Servizio(scena).CompletaTutte(Annulla)).Falliti);
+        Assert.False(await Ricordata(scena));
         Assert.Empty(await Residui(scena.Ambiente, [scena.FamigliaId, .. membri.Select(m => m.Id)]));
         scena.Anna.Usa(await scena.Anna.Ok(HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = (string)scena.Anna.Sessione["refreshToken"]! }));
         Assert.Equal(Id(nuova), Id(await scena.Anna.Famiglia()));
@@ -110,7 +112,9 @@ public class EliminazioneTest
 
         // Finita la pulizia non c'è più nemmeno il segno dell'eliminazione; chi rientra riparte come sempre.
         scena.Ambiente.Orologio.Avanza(EliminazioneNucleo.Attesa);
-        Assert.Equal(1, (await Servizio(scena).CompletaTutte(Annulla)).Dimenticati);
+        Assert.True(await Ricordata(scena));
+        await Servizio(scena).CompletaTutte(Annulla);
+        Assert.False(await Ricordata(scena));
         await bruno.Accedi();
         Assert.Null((await bruno.Io())["membroId"]);
         bruno.Usa(await bruno.Ok(HttpMethod.Post, "/v1/auth/rinnova", Refresh(bruno)));
@@ -209,6 +213,10 @@ public class EliminazioneTest
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromMilliseconds(1));
         return persona.Accedi();
     }
+
+    /// <summary>Solo di questo nucleo: sugli emulatori il job trova anche quelli eliminati dalle altre prove.</summary>
+    private static async Task<bool> Ricordata(Scena scena) =>
+        await scena.Ambiente.Deposito.Leggi<EliminazioneNucleo>(scena.FamigliaId, scena.FamigliaId, Annulla) is not null;
 
     private static object Refresh(Persona persona) => new { refreshToken = (string)persona.Sessione["refreshToken"]! };
 
