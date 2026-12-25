@@ -146,11 +146,28 @@ public class ChatAgendaTest
             Nel totale c'è 1 pagamento (filtro: pagati dal 1 gennaio 2024 al 31 dicembre 2024, con «luce»). C'è una proposta da confermare dal 1 gennaio 2024 al 31 dicembre 2024, per 13,00 €, che non è compresa.
             """.ReplaceLineEndings("\n"), (string)fine["testo"]!);
 
-        // Senza un totale né un'evidenza non c'è niente da precisare. Basta l'evidenza, anche di zero.
-        var vuoto = Somma(dal: "2025-04-01", al: "2025-04-30");
-        Assert.Equal("La visita è lunedì.", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("La visita è lunedì.", null), vuoto))["testo"]!);
-        fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Non hai speso nulla.", "0,00 €"), vuoto);
-        Assert.EndsWith("Nel totale non c'è nessun pagamento (filtro: pagati dal 1 aprile 2025 al 30 aprile 2025). C'è una proposta da confermare, per 12,00 €, che non è compresa.", (string)fine["testo"]!);
+        // Senza un totale né un'evidenza non c'è niente da precisare.
+        Assert.Equal("La visita è lunedì.", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("La visita è lunedì.", null), anno))["testo"]!);
+    }
+
+    [Theory] // F-CHA-01: un totale di zero con una proposta in sospeso non è "niente", anche se la risposta non ha cifre
+    [InlineData(null)]
+    [InlineData("0,00 €")]
+    public async Task Se_il_totale_e_zero_le_proposte_in_sospeso_si_dicono_sempre(string? evidenza)
+    {
+        await using var scena = await Prepara();
+        await Proponi(scena, [], [Bolletta(1_200, pagato: true, data: "2025-04-02")]);
+        var conversazione = await Apri(scena.Anna);
+        scena.Ambiente.Chat.Copione = Copione(Risposta("Non hai speso nulla.", evidenza), Somma(dal: "2025-04-01", al: "2025-04-30"));
+        var eventi = await Chiedi(scena.Anna, conversazione, "Quanto ho speso ad aprile?");
+        const string Atteso = "Non hai speso nulla.\n\nNel totale non c'è nessun pagamento (filtro: pagati dal 1 aprile 2025 al 30 aprile 2025). C'è una proposta da confermare, per 12,00 €, che non è compresa.";
+        Assert.Equal(Atteso, (string)eventi[^1].Dati["messaggio"]!["testo"]!);
+        Assert.Equal(Atteso, string.Concat(eventi.Where(e => e.Nome == "testo").Select(e => (string)e.Dati["testo"]!)));
+        Assert.Equal(Atteso, (string)(await Messaggi(scena.Anna, conversazione)).Single(m => (string)m!["autore"]! == "foresta")!["testo"]!);
+
+        // Senza proposte non c'è niente da aggiungere.
+        var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Non hai speso nulla.", null), Somma(dal: "2025-05-01", al: "2025-05-31"));
+        Assert.Equal("Non hai speso nulla.", (string)fine["testo"]!);
     }
 
     [Fact] // F-CHA-01: ciò che aggiunge il codice arriva con il resto del testo e resta nella cronologia
