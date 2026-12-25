@@ -91,7 +91,7 @@ class Foresta(
     private val copia = Copia(copia) { turno }
     private val sessione = GestoreSessione(this.client, ::retrofit, deposito) {
         _lettura.value = Lettura()
-        this.copia.cancella()
+        dimenticaCopia()
     }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
@@ -105,6 +105,7 @@ class Foresta(
     val giornata = Giornata(this, this.copia, orologio)
     val avvisi = Avvisi(this)
     val voci = Voci(this)
+    val liste = Liste(this, this.copia, orologio)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -396,11 +397,16 @@ class Foresta(
         pubblica(mio) { Lettura(letti) }
         withContext(Dispatchers.IO) {
             if (letti.famiglia == null) {
-                if (turno === mio) copia.cancella()
+                if (turno === mio) dimenticaCopia()
             } else {
                 copia.scrivi(mio, Copia.CASA, CasaSalvata.serializer(), CasaSalvata(letti.io, letti.famiglia, letti.conteggi), letti.lettiAlle)
             }
         }
+    }
+
+    private fun dimenticaCopia() {
+        liste.dimentica()
+        copia.cancella()
     }
 
     private suspend fun leggiConteggi(mio: Turno): Conteggi? = try {

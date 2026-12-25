@@ -39,10 +39,14 @@ internal class Copia(private val deposito: DepositoBozze?, private val corrente:
         synchronized(serratura) { if (corrente() === mio) deposito?.scrivi(nome, testo) }
     }
 
-    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING).forEach { deposito?.cancella(it) } }
+    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING, LISTE, CODA_LISTE).forEach { deposito?.cancella(it) } }
 
     companion object {
         const val CASA = "casa"
         const val BRIEFING = "briefing"
+        const val LISTE = "liste"
+
+        /** Le modifiche alle liste non ancora inviate: un documento a parte, così una spunta non riscrive tutto. */
+        const val CODA_LISTE = "coda-liste"
     }
 }

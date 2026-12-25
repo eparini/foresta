@@ -84,6 +84,7 @@ class BackendFinto : AutoCloseable {
     val chat = ChatFinta(this)
     val voci = VociFinte(this)
     val giornata = GiornataFinta(this)
+    val liste = ListeFinte(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
@@ -350,6 +351,7 @@ class BackendFinto : AutoCloseable {
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
         if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
+        if (percorso[0] == "liste" && famiglia != null && io.membroId != null) return liste.esegui(r, percorso)
         if (percorso[0] == "dispositivi") {
             if (r.method == "PUT") giornata.registra(percorso[1], r) else giornata.dispositivi.remove(percorso[1])
             return VUOTA

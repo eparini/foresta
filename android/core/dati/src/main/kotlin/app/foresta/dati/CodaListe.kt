@@ -1,0 +1,135 @@
+package app.foresta.dati
+
+import app.foresta.contratto.models.Lista
+import app.foresta.contratto.models.ModificaVoce
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class VoceVista(val id: String, val testo: String, val quantita: String?, val spuntata: Boolean)
+
+/** @property voci prima quelle da prendere, in ordine di aggiunta, poi le spuntate, dall'ultima. */
+@Serializable
+data class ListaVista(val id: String, val nome: String, val voci: List<VoceVista>)
+
+/**
+ * Modifiche che non arriveranno mai, da dire a chi le ha fatte.
+ *
+ * @property voci le cose scritte che vanno perse, se ce ne sono.
+ */
+@Serializable
+data class Scarto(val motivo: Motivo, val lista: String, val voci: List<String>) {
+    enum class Motivo { LISTA_ELIMINATA, LISTA_PIENA, TROPPE_LISTE, NON_ACCETTATA }
+}
+
+/**
+ * Una modifica che il server non ha ancora confermato.
+ *
+ * @property n la riconosce: unendone due ne nasce una terza, con un numero suo.
+ * @property nuova crea la voce o la lista, invece di cambiarne una che c'è. Il server non fa differenza, ma
+ * senza saperlo si vedrebbe rinascere una voce che qualcun altro ha eliminato.
+ * @property voceCopia ciò che si rivede ripristinandola, finché il server non risponde.
+ */
+@Serializable
+internal data class Attesa(
+    val n: Long = 0,
+    val listaId: String,
+    val tipo: Tipo,
+    val nome: String? = null,
+    val voce: ModificaVoce? = null,
+    val nuova: Boolean = false,
+    val voceCopia: VoceVista? = null,
+    val listaCopia: ListaVista? = null,
+) {
+    enum class Tipo { NOME, VOCE, ELIMINA, RIPRISTINA }
+
+    val voceId get() = voce?.voceId
+
+    /** Fa crescere la lista. */
+    val aggiunge get() = nuova || voce?.eliminata == false
+}
+
+/** Le modifiche in attesa, nell'ordine in cui sono state fatte. */
+@Serializable
+internal data class CodaListe(val prossima: Long = 1, val attese: List<Attesa> = emptyList(), val scarti: List<Scarto> = emptyList()) {
+    /** Unisce [nuova] a una precedente solo se l'esito resta lo stesso. @param inVolo quelle forse già arrivate. */
+    fun con(nuova: Attesa, inVolo: Set<Long>): CodaListe {
+        val dove = attese.indexOfLast { it.listaId == nuova.listaId && (it.voceId == nuova.voceId || it.tipo != Attesa.Tipo.VOCE) }
+        val unita = attese.getOrNull(dove)?.takeIf { it.n !in inVolo }?.unita(nuova, dopo = attese.drop(dove + 1))
+        return copy(
+            prossima = prossima + 1,
+            attese = if (unita == null) attese + nuova.copy(n = prossima) else attese.toMutableList().also { it[dove] = unita.copy(n = prossima) },
+        )
+    }
+
+    /** Le prossime che possono partire insieme: una sola, o quelle sulle voci della stessa lista. */
+    fun gruppo(massimo: Int): List<Attesa> {
+        val prima = attese.firstOrNull() ?: return emptyList()
+        if (prima.tipo != Attesa.Tipo.VOCE) return listOf(prima)
+        return attese.filter { it.listaId == prima.listaId }.takeWhile { it.tipo == Attesa.Tipo.VOCE }.take(massimo)
+    }
+
+    fun senza(quali: Set<Long>, perche: Scarto): CodaListe {
+        val gia = scarti.find { it.motivo == perche.motivo && it.lista == perche.lista }
+        val insieme = perche.copy(voci = (gia?.voci.orEmpty() + perche.voci).distinct())
+        return copy(attese = attese.filter { it.n !in quali }, scarti = scarti.filter { it != gia } + insieme)
+    }
+}
+
+private fun Attesa.unita(nuova: Attesa, dopo: List<Attesa>): Attesa? {
+    if (tipo == Attesa.Tipo.NOME && nuova.tipo == Attesa.Tipo.NOME) return copy(nome = nuova.nome)
+    val mia = voce ?: return null
+    val sua = nuova.voce ?: return null
+    // Eliminare e ripristinare contano anche per ciò che nel frattempo fanno gli altri: restano passi a sé.
+    if (mia.eliminata != null || sua.eliminata != null) return null
+    // Tra le spuntate l'ultima sta in cima: la spunta non può passare davanti a una fatta prima.
+    if (sua.spuntata == true && dopo.any { it.listaId == listaId && it.voce?.spuntata == true }) return null
+    return copy(
+        voce = mia.copy(testo = sua.testo ?: mia.testo, quantita = sua.quantita ?: mia.quantita, spuntata = sua.spuntata ?: mia.spuntata),
+    )
+}
+
+/** Le cose scritte che non arriveranno. */
+internal fun List<Attesa>.testi(): List<String> =
+    mapNotNull { a -> a.voce?.testo?.let { a.voceId to it } ?: a.voceCopia?.let { it.id to it.testo } }.toMap().values.toList()
+
+/** Le liste del server come saranno quando le modifiche in attesa saranno arrivate. */
+internal fun vista(server: List<Lista>, attese: List<Attesa>): List<ListaVista> {
+    val liste = server.associateTo(LinkedHashMap()) { l ->
+        l.id to ListaVista(l.id, l.nome, l.voci.map { VoceVista(it.id, it.testo, it.quantita, it.spuntata) })
+    }
+    attese.forEach { a ->
+        val lista = liste[a.listaId]
+        when (a.tipo) {
+            Attesa.Tipo.NOME -> if (lista != null) {
+                liste[a.listaId] = lista.copy(nome = a.nome.orEmpty())
+            } else if (a.nuova) {
+                liste[a.listaId] = ListaVista(a.listaId, a.nome.orEmpty(), emptyList())
+            }
+            Attesa.Tipo.ELIMINA -> liste.remove(a.listaId)
+            Attesa.Tipo.RIPRISTINA -> if (lista == null) a.listaCopia?.let { liste[a.listaId] = it }
+            Attesa.Tipo.VOCE -> if (lista != null) liste[a.listaId] = lista.copy(voci = lista.voci.dopo(a))
+        }
+    }
+    return liste.values.toList()
+}
+
+private fun List<VoceVista>.dopo(attesa: Attesa): List<VoceVista> {
+    val m = attesa.voce ?: return this
+    val prima = find { it.id == m.voceId }
+    if (m.eliminata == true) return if (prima == null) this else this - prima
+    val di = prima ?: attesa.voceCopia ?: if (attesa.nuova) VoceVista(m.voceId, "", null, false) else return this
+    val dopo = di.copy(
+        testo = m.testo ?: di.testo,
+        quantita = if (m.quantita == null) di.quantita else m.quantita?.ifEmpty { null },
+        spuntata = m.spuntata ?: di.spuntata,
+    )
+    if (prima != null && prima.spuntata == dopo.spuntata) return map { if (it.id == dopo.id) dopo else it }
+    val altre = filter { it.id != dopo.id }
+    val daPrendere = altre.count { !it.spuntata }
+    val posto = when {
+        dopo.spuntata || attesa.nuova -> daPrendere
+        // L'ordine di aggiunta è quello degli identificativi, salvo ciò che è nato senza rete: poi decide il server.
+        else -> altre.take(daPrendere).indexOfFirst { it.id > dopo.id }.takeIf { it >= 0 } ?: daPrendere
+    }
+    return altre.toMutableList().also { it.add(posto, dopo) }
+}
