@@ -20,17 +20,17 @@ public class ChatTest
 
     private static CancellationToken Annulla => TestContext.Current.CancellationToken;
 
-    private sealed record Evento(string Nome, JsonObject Dati);
+    internal sealed record Evento(string Nome, JsonObject Dati);
 
-    private static Task<Scena> Prepara(params (string Nome, string Valore)[] valori) =>
+    internal static Task<Scena> Prepara(params (string Nome, string Valore)[] valori) =>
         Scena.Prepara("foresta-prove-chat", valori.ToDictionary(v => v.Nome, v => v.Valore));
 
-    private static async Task<string> Apri(Persona persona) => (string)(await persona.Crea(Conversazioni, new { }))["id"]!;
+    internal static async Task<string> Apri(Persona persona) => (string)(await persona.Crea(Conversazioni, new { }))["id"]!;
 
     private static Task<HttpResponseMessage> Invia(Persona persona, string conversazione, string testo, string? chiave = null) =>
         persona.Invia(HttpMethod.Post, $"{Conversazioni}/{conversazione}/messaggi", new { testo }, chiave ?? Persona.NuovaChiave(), fino: HttpCompletionOption.ResponseHeadersRead);
 
-    private static async Task<List<Evento>> Chiedi(Persona persona, string conversazione, string testo, string? chiave = null)
+    internal static async Task<List<Evento>> Chiedi(Persona persona, string conversazione, string testo, string? chiave = null)
     {
         using var risposta = await Invia(persona, conversazione, testo, chiave);
         var corpo = await risposta.Content.ReadAsStringAsync(Annulla);
@@ -52,7 +52,7 @@ public class ChatTest
     private static Task Rifiutata(Persona persona, string conversazione, HttpStatusCode stato, string codice, string testo = "Ciao?", string? chiave = null) =>
         persona.Rifiutata(stato, codice, HttpMethod.Post, $"{Conversazioni}/{conversazione}/messaggi", new { testo }, chiave ?? Persona.NuovaChiave());
 
-    private static async Task<JsonArray> Messaggi(Persona persona, string conversazione) =>
+    internal static async Task<JsonArray> Messaggi(Persona persona, string conversazione) =>
         (await persona.Ok(HttpMethod.Get, $"{Conversazioni}/{conversazione}"))["messaggi"]!.AsArray();
 
     /// <summary>L'ultima risposta, quando non è più in corso.</summary>
@@ -74,20 +74,20 @@ public class ChatTest
     private static string Risposta(string testo, string? evidenza = null, params (string Id, int? Pagina)[] fonti) =>
         JsonSerializer.Serialize(new { testo, evidenza, fonti = fonti.Select(f => new { id = f.Id, pagina = f.Pagina }) });
 
-    private static ChiamataStrumento Cerca(string testo, string id = "c1") =>
+    internal static ChiamataStrumento Cerca(string testo, string id = "c1") =>
         new(id, "cerca_contenuti", JsonSerializer.Serialize(new { testo, personaId = (string?)null, areaId = (string?)null, tipo = (string?)null, dal = (string?)null, al = (string?)null }));
 
     private static ChiamataStrumento Leggi(string id, int? da = null, int? a = null, int? parte = null) =>
         new("l1", "leggi_contenuto", JsonSerializer.Serialize(new { id, daPagina = da, daParte = parte, aPagina = a }));
 
     /// <summary>Prima gli strumenti, uno per giro, poi la risposta.</summary>
-    private static Func<int, (string, ChiamataStrumento[])?> Copione(string risposta, params ChiamataStrumento[] strumenti)
+    internal static Func<int, (string, ChiamataStrumento[])?> Copione(string risposta, params ChiamataStrumento[] strumenti)
     {
         var giro = 0;
         return _ => giro++ < strumenti.Length ? ("", [strumenti[giro - 1]]) : (risposta, []);
     }
 
-    private static async Task<string> Documento(Scena scena, string titolo, string[] pagine, Func<Contenuto, Contenuto>? cambia = null)
+    internal static async Task<string> Documento(Scena scena, string titolo, string[] pagine, Func<Contenuto, Contenuto>? cambia = null)
     {
         var id = await scena.Pronto(titolo, pagine, cambia);
         await scena.Allinea(id);
@@ -95,14 +95,14 @@ public class ChatTest
     }
 
     /// <summary>Gli esiti degli strumenti nell'ultima richiesta al modello.</summary>
-    private static List<JsonNode> Esiti(Scena scena) =>
+    internal static List<JsonNode> Esiti(Scena scena) =>
         [.. scena.Ambiente.Chat.Richieste.Last().Turni.OfType<TurnoChat.Strumenti>().SelectMany(t => t.Esiti).Select(e => JsonNode.Parse(e)!)];
 
     /// <summary>Le domande e le risposte precedenti arrivate al modello con l'ultima richiesta.</summary>
-    private static List<string> Precedenti(Scena scena) =>
+    internal static List<string> Precedenti(Scena scena) =>
         [.. scena.Ambiente.Chat.Richieste.Last().Turni.SkipLast(1).Select(t => t is TurnoChat.Persona(var domanda) ? domanda : (string)JsonNode.Parse(((TurnoChat.Foresta)t).Json)!["testo"]!)];
 
-    private static async Task Dialogo(Scena scena, string conversazione, string domanda, string risposta, params ChiamataStrumento[] strumenti)
+    internal static async Task Dialogo(Scena scena, string conversazione, string domanda, string risposta, params ChiamataStrumento[] strumenti)
     {
         scena.Ambiente.Chat.Copione = Copione(risposta.StartsWith('{') ? risposta : Risposta(risposta), strumenti);
         Assert.Equal("fine", (await Chiedi(scena.Anna, conversazione, domanda))[^1].Nome);
@@ -788,7 +788,7 @@ public class ChatTest
         Assert.Equal(testi + 1, scena.Ambiente.Vettori.Testi);
         var dopo = (await scena.Ambiente.Deposito.Leggi<SpesaAi>(scena.FamigliaId, giorno, Annulla))!.Valore.MicroEuro;
         Assert.Equal(prima + 2000 + 1, dopo);
-        Assert.Contains(scena.Ambiente.Log.Righe, r => r.Contains("completa", StringComparison.Ordinal) && r.Contains("2 giri, 1 strumenti (0 rifiutati), 2000 token, costo 2001 (+0 possibile), 1 letti, 0 fonti", StringComparison.Ordinal));
+        Assert.Contains(scena.Ambiente.Log.Righe, r => r.Contains("completa", StringComparison.Ordinal) && r.Contains("2 giri, 1 strumenti (0 rifiutati), 2000 token, costo 2001 (+0 possibile), 1 letti, 0 voci lette, 0 fonti", StringComparison.Ordinal));
     }
 
     public static TheoryData<string, string> Guasti => new()
@@ -937,7 +937,7 @@ public class ChatTest
         scena.Ambiente.Chat.Copione = null;
         fine = (await Chiedi(scena.Anna, await Apri(scena.Anna), "Quanto ho speso in tutto di bollette?"))[^1].Dati["messaggio"]!;
         Assert.Equal((null, 2), ((string?)fine["evidenza"], fine["fonti"]!.AsArray().Count));
-        Assert.All(new[] { "84,30 €", "60,00 €", "non posso ancora sommarli" }, atteso => Assert.Contains(atteso, (string)fine["testo"]!));
+        Assert.All(new[] { "84,30 €", "60,00 €", "non sommo" }, atteso => Assert.Contains(atteso, (string)fine["testo"]!));
         Assert.DoesNotContain("144", (string)fine["testo"]!);
     }
 
@@ -998,7 +998,7 @@ public class ChatTest
         // finché una risposta deriva da un testo, vale come se fosse ancora lì.
         var salvati = await scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>().Messaggi(scena.Chi.Membro!.Id, conversazione, null, 100, Annulla);
         Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.True(m.TestoDiContenuti));
-        Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.Equal(("chat-1", "chat-simulata"), (m.VersionePrompt, m.Modello)));
+        Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.Equal(("chat-2", "chat-simulata"), (m.VersionePrompt, m.Modello)));
 
         scena.Ambiente.Chat.Copione = Copione(Risposta("Ciao!"));
         var altra = await Apri(scena.Anna);
@@ -1257,12 +1257,13 @@ public class ChatTest
     }
 
     /// <summary>`eval/chat.json` sui documenti di `eval/ricerca.json`. Il simulatore prova il meccanismo, non la qualità.</summary>
-    [Fact] // SPEC 14, 4.5 domande 1, 3 e 5; F-CHA-08
+    [Fact] // SPEC 14, 4.5 domande 1, 2, 3, 5 e 6; F-CHA-01, F-CHA-08
     public async Task Le_domande_di_prova_citano_il_documento_giusto()
     {
         await using var scena = await Prepara();
         var eval = await Scena.Eval("chat.json");
         var (_, nomi) = await scena.Archivia(await Scena.Eval("ricerca.json"), eval);
+        var voci = await scena.ArchiviaVoci(eval);
         foreach (var d in eval["domande"]!.AsArray())
         {
             var domanda = (string)d!["testo"]!;
@@ -1270,13 +1271,16 @@ public class ChatTest
             var (testo, evidenza) = ((string)messaggio["testo"]!, (string?)messaggio["evidenza"]);
             var fonti = messaggio["fonti"]!.AsArray().Select(f => nomi[(string)f!["contenutoId"]!]).ToList();
             TestContext.Current.TestOutputHelper!.WriteLine($"{domanda}\n  {testo.ReplaceLineEndings(" / ")}\n  {evidenza}; {string.Join(", ", fonti)}");
+            var citate = messaggio["voci"]!.AsArray().Select(v => voci[(string)v!["id"]!]).ToHashSet();
             Assert.Subset(nomi.Values.ToHashSet(), Elenco(d["attesi"]).ToHashSet());
+            Assert.Subset(voci.Values.ToHashSet(), Elenco(d["voci"]).ToHashSet());
             if (d["simulato"] is null)
             {
                 continue;
             }
 
             Assert.Subset(fonti.ToHashSet(), Elenco(d["attesi"]).ToHashSet());
+            Assert.Subset(citate, Elenco(d["voci"]).ToHashSet());
             Assert.All(Elenco(d["contiene"]), atteso => Assert.Contains(atteso, testo));
             Assert.All(Elenco(d["nonContiene"]), vietato => Assert.DoesNotContain(vietato, testo));
             Assert.Equal((string?)d["evidenza"], evidenza);

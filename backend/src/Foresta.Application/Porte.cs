@@ -29,6 +29,12 @@ public interface IDeposito
     /// <summary>Inviti nello stato `in_attesa` del nucleo, anche scaduti.</summary>
     Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla);
 
+    /// <summary>In tutti i nuclei, solo per il job: i membri attivi con un account (F-CAL-07).</summary>
+    Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla);
+
+    /// <summary>Chi ha registrato un telefono con quel Firebase Installation ID.</summary>
+    Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla);
+
     /// <summary>
     /// Tutto o niente, su documenti dello stesso contenitore e della stessa partizione.
     /// Restituisce i nuovi ETag nello stesso ordine.
@@ -98,6 +104,15 @@ public sealed record LavoroContenuto(string FamigliaId, string ContenutoId);
 public interface ICodaElaborazione
 {
     Task Accoda(LavoroContenuto lavoro, CancellationToken annulla);
+}
+
+/// <summary>Messaggio per il worker: una notifica da inviare, `{"famigliaId":"…","notificaId":"…"}`. Può arrivare più volte.</summary>
+public sealed record LavoroNotifica(string FamigliaId, string NotificaId);
+
+/// <summary>La stessa coda dell'elaborazione.</summary>
+public interface ICodaNotifiche
+{
+    Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla);
 }
 
 public sealed record IdentitaGoogle(string GoogleId, string Email);

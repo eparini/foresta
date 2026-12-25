@@ -15,6 +15,7 @@ public static class FormatoJson
             Converters =
             {
                 new IstanteUtc(),
+                new OraLocale(),
                 new EnumRigoroso(),
             },
         };

@@ -32,7 +32,7 @@ internal static class PercorsiConversazioni
             string conversazioneId, string? cursore, int? limite, HttpContext http, ServizioConversazioni servizio, CancellationToken annulla) =>
         {
             var pagina = await servizio.Leggi(http.Chiamante(), conversazioneId, cursore, Limite(limite), annulla);
-            return new VistaMessaggi(VistaConversazione.Di(pagina.Conversazione), pagina.Messaggi.Select(m => VistaMessaggio.Di(m, pagina.Fonti)), pagina.Cursore);
+            return new VistaMessaggi(VistaConversazione.Di(pagina.Conversazione), pagina.Messaggi.Select(m => VistaMessaggio.Di(m, pagina.Citati)), pagina.Cursore);
         }).WithName("leggiConversazione");
 
         conversazioni.MapDelete("/{conversazioneId}", async (string conversazioneId, HttpContext http, ServizioConversazioni servizio, CancellationToken annulla) =>

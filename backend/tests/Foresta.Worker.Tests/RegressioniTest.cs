@@ -218,9 +218,37 @@ public class RegressioniTest
         }
     }
 
+    [Theory] // SPEC 8.3, F-CAL-03: un importo o una data non dicono a che ora è
+    [InlineData("Gita, costo 16.30 euro", "16:30", false)]
+    [InlineData("Gita, costo 16.30€", "16:30", false)]
+    [InlineData("Gita, costo € 16.30", "16:30", false)]
+    [InlineData("Gita, costo euro 16.30", "16:30", false)]
+    [InlineData("Avviso del 15.01.2027", "15:01", false)]
+    [InlineData("Avviso 15.01.27", "15:01", false)]
+    [InlineData("Gita il 15.01", "15:01", false)]
+    [InlineData("Gita il 15.01.2027 alle 16.30", "16:30", true)]
+    [InlineData("Gita alle 16.30.", "16:30", true)]
+    [InlineData("Gita 16.30, costo 5 euro", "16:30", true)]
+    [InlineData("Riunione 9.00-10.30", "10:30", true)]
+    [InlineData("Riunione dalle 9.00 alle 10.30", "09:00", true)]
+    [InlineData("Gita 16:30 € 5,00", "16:30", true)]
+    public void Un_importo_o_una_data_non_sono_un_ora(string testo, string ora, bool scritta)
+    {
+        var cercabile = new TestoCercabile(testo, new DateOnly(2026, 12, 24));
+        var cercata = TimeOnly.ParseExact(ora, "HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal((scritta, scritta), (cercabile.ContieneOra(cercata, null), cercabile.ContieneOra(cercata, testo)));
+    }
+
     /// <summary>F-PAG-01: soldi da ricevere, anche accanto a una frase di rito.</summary>
     public static TheoryData<string> CreditiVeri =>
     [
+        "Nota di accredito n. 5\nTotale € 84,30",
+        "Storno fattura 12\nTotale € 84,30",
+        "Totale € 84,30\nFattura stornata",
+        "Le verranno restituiti\nTotale € 84,30",
+        "Totale € 84,30\nIl deposito sarà restituito",
+        "Totale € 84,30\nL'importo Le verrà interamente restituito",
+        "Totale € 84,30\nTi restituiremo questa somma",
         "Totale € 84,30\nImporto a\ntuo credito",
         "Totale bolletta € 84,30\nLa bolletta è a credito: non deve pagare nulla",
         "Totale € 84,30\nNota di credito, eventuale rimborso su richiesta",

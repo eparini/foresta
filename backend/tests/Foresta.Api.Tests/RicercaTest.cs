@@ -580,6 +580,9 @@ public class RicercaTest
         Assert.True(await ciclo.TrattaProssimo(Annulla));
         Assert.Equal(0, (await scena.Indice(nota))!.VettoriMancanti);
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromHours(1));
+
+        // La notifica del nuovo contenuto, che qui non è per nessuno.
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
         Assert.False(await ciclo.TrattaProssimo(Annulla));
         Assert.Equal(1, scena.Ambiente.Modello.Chiamate);
 

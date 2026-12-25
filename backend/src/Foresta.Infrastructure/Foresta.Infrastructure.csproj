@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Foresta.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="Foresta.Worker.Tests" />
     <ProjectReference Include="../Foresta.Application/Foresta.Application.csproj" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Storage.Blobs" />

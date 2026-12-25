@@ -7,7 +7,8 @@ using Foresta.Infrastructure.Ai;
 namespace Foresta.Infrastructure.Tests;
 
 /// <summary>Ciò che il servizio ha ricevuto.</summary>
-internal sealed record Ricevuta(string Metodo, string Percorso, string? Tipo, string? Autorizzazione, byte[] Corpo)
+/// <param name="Host">A chi era diretta.</param>
+internal sealed record Ricevuta(string Metodo, string Percorso, string? Tipo, string? Autorizzazione, byte[] Corpo, string Host)
 {
     public string Testo => Encoding.UTF8.GetString(Corpo);
 }
@@ -16,13 +17,15 @@ internal sealed record Ricevuta(string Metodo, string Percorso, string? Tipo, st
 internal sealed record Risposta(int Stato, string Corpo = "", TimeSpan Prima = default, params (string Nome, string Valore)[] Intestazioni);
 
 /// <summary>
-/// Un server HTTP vero, su questo computer, al posto dei servizi di Azure. Le richieste dirette a
-/// <see cref="Indirizzo"/> arrivano qui; verso qualsiasi altro indirizzo falliscono, quindi nessuna prova
+/// Un server HTTP vero, su questo computer, al posto dei servizi di Azure e di Google. Le richieste dirette a
+/// <see cref="Ammessi"/> arrivano qui; verso qualsiasi altro indirizzo falliscono, quindi nessuna prova
 /// può raggiungere un servizio vero.
 /// </summary>
 internal sealed class ServizioFinto : IDisposable
 {
     public static readonly Uri Indirizzo = new("https://inventato.cognitiveservices.azure.com/");
+
+    private static readonly string[] Ammessi = [Indirizzo.Host, "fcm.googleapis.com", "sts.googleapis.com", "iamcredentials.googleapis.com"];
 
     private readonly HttpListener server = new();
     private readonly Queue<Risposta> risposte;
@@ -65,7 +68,7 @@ internal sealed class ServizioFinto : IDisposable
                 var contesto = await server.GetContextAsync();
                 using var corpo = new MemoryStream();
                 await contesto.Request.InputStream.CopyToAsync(corpo);
-                Ricevute.Add(new(contesto.Request.HttpMethod, contesto.Request.RawUrl!, contesto.Request.ContentType, contesto.Request.Headers["Authorization"], corpo.ToArray()));
+                Ricevute.Add(new(contesto.Request.HttpMethod, contesto.Request.RawUrl!, contesto.Request.ContentType, contesto.Request.Headers["Authorization"], corpo.ToArray(), contesto.Request.Headers["X-Host"]!));
                 var risposta = risposte.Count > 0 ? risposte.Dequeue() : new Risposta(418);
                 await Task.Delay(risposta.Prima);
                 contesto.Response.StatusCode = risposta.Stato;
@@ -89,7 +92,9 @@ internal sealed class ServizioFinto : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal(Indirizzo.Host, request.RequestUri!.Host);
+            Assert.Contains(request.RequestUri!.Host, Ammessi);
+            Assert.Equal(Uri.UriSchemeHttps, request.RequestUri.Scheme);
+            request.Headers.Add("X-Host", request.RequestUri.Host);
             request.RequestUri = new Uri(locale, request.RequestUri.PathAndQuery);
             return base.SendAsync(request, cancellationToken);
         }

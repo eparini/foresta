@@ -35,10 +35,13 @@ public sealed partial class TestoCercabile
     private const string DopoImporto = ".,;:!?\"|*(";
     private const string AccantoAData = ".,;:!?\"|*()[]-";
 
-    private static readonly string[] Mesi =
+    internal static readonly string[] Mesi =
         ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
     private static readonly string[] Giorni = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
+
+    private static readonly string[] Numeri =
+        ["un", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici"];
 
     /// <summary>Un giorno appena passato si propone insieme al prossimo.</summary>
     private const int GiorniAppenaPassati = 90;
@@ -100,6 +103,30 @@ public sealed partial class TestoCercabile
         CercaQui(citazione) ?? (descritto?.CercaQui(citazione) is { } riscontro
             ? new Riscontro([.. riscontro.Importi.Select(Incerto)], [.. riscontro.Date.Select(Incerta)])
             : null);
+
+    /// <summary>
+    /// Se quell'ora è scritta nella citazione, o nel testo se è nulla: "16:30", "ore 16", "alle 4 e mezza". Le ore prima
+    /// di mezzogiorno valgono anche per il pomeriggio.
+    /// </summary>
+    public bool ContieneOra(TimeOnly ora, string? citazione) =>
+        OrePossibili(citazione is null ? testo : Riscontri.Normalizza(citazione)).Any(o => o == ora || (o.Hour is > 0 and < 12 && o.AddHours(12) == ora))
+        || (citazione is null && descritto?.ContieneOra(ora, null) == true);
+
+    private static IEnumerable<TimeOnly> OrePossibili(string normale)
+    {
+        foreach (Match trovata in Ore().Matches(normale))
+        {
+            if (trovata.Groups["nome"] is { Success: true, Value: var nome })
+            {
+                yield return new TimeOnly(nome == "mezzogiorno" ? 12 : 0, 0);
+            }
+            else if (int.Parse(trovata.Groups["ora"].ValueSpan, CultureInfo.InvariantCulture) is < 24 and var ora)
+            {
+                var minuti = trovata.Groups["mezza"].Success ? 30 : trovata.Groups["minuti"] is { Success: true } m ? int.Parse(m.ValueSpan, CultureInfo.InvariantCulture) : 0;
+                yield return new TimeOnly(ora, minuti);
+            }
+        }
+    }
 
     private static ImportoTrovato Incerto(ImportoTrovato importo) => importo with { Certo = false };
 
@@ -493,6 +520,19 @@ public sealed partial class TestoCercabile
             }
         }
 
+        if (parola is "tra" or "fra" && FraQuanto().Match(testo, inizio) is { Success: true } fra)
+        {
+            var scritto = fra.Groups["quanti"].Value;
+            var quanti = int.TryParse(scritto, NumberStyles.None, CultureInfo.InvariantCulture, out var cifre) ? cifre : 1 + Math.Max(0, Array.IndexOf(Numeri, scritto));
+            dedotte.Add((inizio, inizio + fra.Length, false, da => fra.Groups["unita"].Value[0] switch
+            {
+                'g' => da.AddDays(quanti),
+                's' => da.AddDays(7 * quanti),
+                _ => da.AddMonths(quanti),
+            }));
+            return inizio + fra.Length;
+        }
+
         var giorno = parola.Length == 3 ? -1 : Giorno(parola);
         int? aggiunti = parola switch { "oggi" or "stasera" => 0, "domani" => 1, "dopodomani" => 2, _ => null };
         var dopo = fine + 1 < testo.Length && Carattere(fine) is ',' or '.' ? SaltaSpazio(fine + 1) : SaltaSpazio(fine);
@@ -630,6 +670,21 @@ public sealed partial class TestoCercabile
         return i;
     }
 
+    /// <summary>
+    /// Senza minuti serve una parola che dica che è un'ora. Con il punto può essere un importo ("16.30 euro") o una data
+    /// ("15.01.2027", "il 15.01"): quelli non lo sono mai.
+    /// </summary>
+    [GeneratedRegex(
+        @"(?<![\d.,:/])(?<ora>\d{1,2}) ?[:h] ?(?<minuti>[0-5]\d)(?![\d/])|(?<![\d.,:/])(?<!(?:€|\beuro?|\b(?:il|del|dal|al)) ?)(?<ora>\d{1,2}) ?\. ?(?<minuti>[0-5]\d)(?![\d/]|[.,]\d| ?(?:€|euro?\b))|\b(?:ore|alle|dalle|h) ?(?<ora>\d{1,2})(?![\d/])(?! ?[:.h] ?[0-5]\d)(?: e (?:(?<mezza>mezz[ao])\b|(?<minuti>[0-5]\d)(?!\d)))?|\b(?<nome>mezzogiorno|mezzanotte)\b",
+        RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex Ore();
+
+    /// <summary>"tra 10 giorni", "fra due settimane", "tra un mese". Non i giorni lavorativi, né "tra un mese e mezzo".</summary>
+    [GeneratedRegex(
+        @"\G[tf]ra (?<quanti>[1-9][0-9]{0,2}|una?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici) (?<unita>giorn[oi]|settiman[ae]|mes[ei])\b(?! (?:lavorativ|ferial|e mezz|o ))",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex FraQuanto();
+
     /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
     [GeneratedRegex(@"^(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2})(?:,[0-9]{2})?$", RegexOptions.CultureInvariant)]
     private static partial Regex ImportoCanonico();
@@ -652,7 +707,10 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"^[^.;!?]*\bcent(?:esim[oi])?\b", RegexOptions.CultureInvariant)]
     private static partial Regex CentesimiDopo();
 
-    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" non conta.</summary>
-    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di credito\b|rimbors)", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// "Importi in migliaia di euro", "a Suo credito", "rimborso", "storno", "Le verranno restituiti": vale per tutto il
+    /// documento. "Carta di credito" non conta, né "da restituire firmato".
+    /// </summary>
+    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di (?:ac)?credito\b|rimbors|storn(?:o|i|at[oaie])\b|(?:verra|verranno|sara|saranno|viene|vengono) (?:\w+ )?restituit[oaie]\b|(?:le|vi|ti) restitui(?:amo|remo)\b)", RegexOptions.CultureInvariant)]
     private static partial Regex ImportiDaChiedere();
 }

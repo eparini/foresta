@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Cosmos;
 using Microsoft.Azure.Cosmos;
@@ -42,6 +43,10 @@ public partial class ModelloDatiTest
     [InlineData(typeof(IconaArea))]
     [InlineData(typeof(PassoElaborazione))]
     [InlineData(typeof(ErroreElaborazione))]
+    [InlineData(typeof(TipoEvento))]
+    [InlineData(typeof(StatoEvento))]
+    [InlineData(typeof(StatoPagamento))]
+    [InlineData(typeof(TipoVoce))]
     public void Gli_enum_coincidono_con_il_contratto(Type tipo)
     {
         var contratto = File.ReadAllText(Path.Combine(Radice, "contracts", "openapi.yaml"));
@@ -80,6 +85,34 @@ public partial class ModelloDatiTest
         Assert.Contains(indici.IncludedPaths, p => p.Path == "/*");
         Assert.Equal(["/creatoIl,/id", "/eliminatoIl,/id"], indici.CompositeIndexes.Select(i => string.Join(',', i.Select(c => c.Path))));
         Assert.All(indici.CompositeIndexes.SelectMany(i => i), c => Assert.Equal(CompositePathSortOrder.Descending, c.Order));
+    }
+
+    [Fact] // F-PAG-10
+    public void L_ordinamento_dei_pagamenti_ha_i_suoi_indici_composti()
+    {
+        var indici = SchemaDatabase.Contenitori(testoItaliano: false).Single(c => c.Id == "pagamenti").IndexingPolicy;
+        Assert.Single(indici.IncludedPaths, p => p.Path == "/*");
+        Assert.Equal(
+            ["/scadenza,/id Ascending", "/pagatoIl,/id Descending", "/creatoIl,/id Descending"],
+            indici.CompositeIndexes.Select(i => $"{string.Join(',', i.Select(c => c.Path))} {i.Select(c => c.Order).Distinct().Single()}"));
+    }
+
+    [Theory] // SPEC 7.5
+    [InlineData("\"16:30\"", true)]
+    [InlineData("\"16:30:00\"", false)]
+    [InlineData("\"9:30\"", false)]
+    [InlineData("\"24:00\"", false)]
+    [InlineData("930", false)]
+    public void Le_ore_sono_sempre_ore_e_minuti(string json, bool valida)
+    {
+        if (valida)
+        {
+            Assert.Equal(json, JsonSerializer.Serialize(JsonSerializer.Deserialize<TimeOnly>(json, FormatoJson.Opzioni), FormatoJson.Opzioni));
+        }
+        else
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TimeOnly>(json, FormatoJson.Opzioni));
+        }
     }
 
     [Fact] // SPEC 7.4

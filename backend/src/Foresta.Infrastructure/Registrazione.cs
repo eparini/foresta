@@ -42,6 +42,8 @@ public static class Registrazione
             .AddSingleton(_ => CreaCosmos(cosmos))
             .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IRicercaAgenda>(s => new AgendaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaConversazioni>(s => new ConversazioniCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IArchivioFrammenti>(s => new FrammentiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database), testoItaliano))
             .AddSingleton(_ => CreaBlob(file))
@@ -50,6 +52,7 @@ public static class Registrazione
             .AddSingleton(_ => CreaCode(code))
             .AddSingleton(s => new CodaAzure(s.GetRequiredService<QueueServiceClient>(), coda))
             .AddSingleton<ICodaElaborazione>(s => s.GetRequiredService<CodaAzure>())
+            .AddSingleton<ICodaNotifiche>(s => s.GetRequiredService<CodaAzure>())
             .AddSingleton<ICodaLavori>(s => s.GetRequiredService<CodaAzure>());
     }
 

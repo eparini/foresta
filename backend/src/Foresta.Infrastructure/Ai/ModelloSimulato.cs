@@ -107,6 +107,19 @@ internal sealed partial class ModelloSimulato : IChatClient
             };
         }
 
+        var eventi = Righe(r => Impegno().IsMatch(r) && Date(r).Count > 0).ConvertAll(i =>
+        {
+            var ora = Ora().Match(normali[i]);
+            var minuti = ora.Groups[2].Success ? ora.Groups[2].Value : "00";
+            return new
+            {
+                titolo = Riscontri.Riga(righe[i], 80),
+                inizio = $"{Scritta(Date(normali[i])[0])}{(ora.Success ? $"T{ora.Groups[1].Value.PadLeft(2, '0')}:{minuti}" : "")}",
+                interaGiornata = !ora.Success,
+                citazione = righe[i],
+            };
+        });
+
         return new
         {
             titolo = Riscontri.Riga(righe[0], 80),
@@ -116,7 +129,7 @@ internal sealed partial class ModelloSimulato : IChatClient
             areeIds = aree,
             dataDocumento = data,
             pagamento,
-            eventi = Array.Empty<object>(),
+            eventi,
             dubbi,
         };
 
@@ -141,6 +154,12 @@ internal sealed partial class ModelloSimulato : IChatClient
 
     [GeneratedRegex(@"\b(totale|importo|da pagare|pagare|pagato)\b", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex Totale();
+
+    [GeneratedRegex(@"\b(appuntamento|assemblea|colloquio|controllo|dentista|festa|gita|recita|riunione|saggio|visita)\b", RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex Impegno();
+
+    [GeneratedRegex(@"\b(?:ore|alle) (\d{1,2})(?:[:.](\d{2}))?\b", RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex Ora();
 
     [GeneratedRegex(@"\b(scad\w*|entro)\b", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex Scadenza();

@@ -92,9 +92,11 @@ internal static class Sessioni
             var (utenteId, sessioneId) = http.Sessione();
             http.Items[Chiave] = await http.RequestServices.GetRequiredService<ServizioAccesso>()
                 .Riconosci(utenteId, sessioneId, http.RequestAborted);
-            foreach (var nome in new[] { "membroId", "invitoId", "contenutoId", "conversazioneId" })
+
+            // Tutti, anche quelli che verranno: Cosmos DB risponde con un errore a certi caratteri.
+            foreach (var (nome, valore) in http.Request.RouteValues)
             {
-                if (http.GetRouteValue(nome) is string id && !Identificativo.Valido(id))
+                if (valore is string id && !(nome == "areaId" ? Etichette.AreaValida(id) : Identificativo.Valido(id)))
                 {
                     throw new RegolaViolata("non_trovato");
                 }

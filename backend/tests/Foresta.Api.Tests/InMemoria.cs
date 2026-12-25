@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -16,6 +16,11 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         await Task.Yield();
+        if (id.Trim().Length == 0 || id.Length > 255 || id.IndexOfAny(['/', '\\', '?', '#']) >= 0)
+        {
+            throw new ArgumentException("Cosmos DB non lo accetta", nameof(id));
+        }
+
         lock (dati)
         {
             return dati.TryGetValue((SchemaDatabase.ContenitoreDi(typeof(T)), partizione, id), out var d) && d.Tipo == typeof(T) ? Converti<T>(d) : null;
@@ -27,6 +32,18 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         Cerca<Invito>(_ => true, i => i.FamigliaId == famigliaId && i.Stato == StatoInvito.InAttesa);
+
+    public async Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) =>
+        [.. (await Cerca<Membro>(_ => true, m => m is { RimossoIl: null, UtenteId: not null })).Select(d => d.Valore)];
+
+    public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) =>
+        Cerca<Utente>(_ => true, u => u.Dispositivi.Any(d => d.Fid == fid));
+
+    public async Task<IReadOnlyList<LavoroNotifica>> DaRiaccodare(DateTimeOffset adesso, CancellationToken annulla) =>
+        [.. (await Cerca<Notifica>(_ => true, n => n.ConclusaIl is null && n.RiaccodaDal <= adesso)).Select(n => new LavoroNotifica(n.Valore.FamigliaId, n.Valore.Id))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> DaAnnunciare(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<AvvisoContenuto>(_ => true, a => a.CreatoIl <= istante)).Select(a => new RiferimentoContenuto(a.Valore.FamigliaId, a.Valore.ContenutoId))];
 
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
@@ -71,6 +88,87 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         return Task.CompletedTask;
     }
 
+    public async Task<IReadOnlyList<Evento>> EventiTra(string famigliaId, DateOnly dal, DateOnly al, string? membroId, string? areaId, CancellationToken annulla) =>
+        [.. (await Cerca<Evento>(k => k.Partizione == famigliaId, e => e is { EliminatoIl: null, Stato: StatoEvento.Confermato } && e.Occorrenze(dal, al).Any()
+            && (membroId is null || e.PersoneIds.Contains(membroId)) && (areaId is null || e.AreeIds.Contains(areaId)))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Pagamento>> ScadenzeTra(string famigliaId, DateOnly dal, DateOnly al, string? membroId, string? areaId, CancellationToken annulla) =>
+        [.. (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => p is { EliminatoIl: null, Confermata: true } && p.Scadenza >= dal && p.Scadenza <= al
+            && (membroId is null || p.PersoneIds.Contains(membroId)) && (areaId is null || p.AreaId == areaId))).Select(d => d.Valore)];
+
+    public async Task<IReadOnlyList<Documento<Pagamento>>> Pagamenti(string famigliaId, FiltroPagamenti filtro, PosizionePagamento? dopo, int massimo, CancellationToken annulla)
+    {
+        var cresce = filtro.Stato == StatoPagamento.DaPagare;
+        var ordinati = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro)))
+            .Select(d => (Documento: d, Ordine: $"{PosizionePagamento.ChiaveDi(d.Valore) ?? "~"}|{d.Valore.Id}"))
+            .OrderBy(d => d.Ordine, StringComparer.Ordinal).ToList();
+        if (!cresce)
+        {
+            ordinati.Reverse();
+        }
+
+        var da = dopo is null ? null : $"{dopo.Chiave ?? "~"}|{dopo.Id}";
+        return [.. ordinati.Where(d => da is null || string.CompareOrdinal(d.Ordine, da) * (cresce ? 1 : -1) > 0).Take(massimo).Select(d => d.Documento)];
+    }
+
+    public Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla) => Totale(famigliaId, p => Rientra(p, filtro));
+
+    public Task<Totale> Somma(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Totale(famigliaId, p => p.EliminatoIl is null && ids.Contains(p.Id));
+
+    public async Task<IReadOnlyList<string>> NonEliminate<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Alcune<T>(famigliaId, ids, annulla)).Select(v => v.Id)];
+
+    public async Task<IReadOnlyList<T>> Alcune<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(k => k.Partizione == famigliaId, v => v.EliminatoIl is null && ids.Contains(v.Id))).Select(d => d.Valore)];
+
+    private async Task<Totale> Totale(string famigliaId, Func<Pagamento, bool> quali)
+    {
+        var tutti = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, quali)).Select(d => d.Valore).ToLookup(p => p.Valuta == Pagamento.Euro);
+        return new Totale(tutti[true].Sum(p => p.ImportoCentesimi), tutti[true].Count(), tutti[false].Count());
+    }
+
+    public async Task<IReadOnlyList<GruppoSpesa>> Raggruppa(string famigliaId, FiltroPagamenti filtro, Raggruppamento per, CancellationToken annulla) =>
+        [.. (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro) && p.Valuta == Pagamento.Euro)).Select(d => d.Valore)
+            .GroupBy(p => per switch
+            {
+                Raggruppamento.Area => p.AreaId,
+                Raggruppamento.Fornitore => p.FornitoreNormalizzato,
+                _ => p.MesePagamento.ToString(),
+            }).Select(g => new GruppoSpesa(
+                g.Key, per == Raggruppamento.Fornitore ? g.Select(p => p.Fornitore).Max(StringComparer.Ordinal) : null, g.Sum(p => p.ImportoCentesimi)))];
+
+    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla) =>
+        Cerca<Pagamento>(k => k.Partizione == famigliaId, p =>
+            p is { EliminatoIl: null, Stato: StatoPagamento.DaPagare, RicevutaContenutoId: null, FornitoreNormalizzato: { } f } && fornitori.Contains(f));
+
+    public Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda =>
+        Cerca<T>(k => k.Partizione == famigliaId, v => v.ContenutoId == contenutoId || (v as Pagamento)?.RicevutaContenutoId == contenutoId);
+
+    public Task<IReadOnlyList<Documento<T>>> DaDecidere<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda =>
+        Cerca<T>(k => k.Partizione == famigliaId, v => v.DaDecidere && v.EliminatoIl is null);
+
+    public async Task<IReadOnlyList<ContenutoAggiunto>> AggiuntiDagliAltri(string famigliaId, string lettore, DateOnly dal, CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Stato != StatoContenuto.InCaricamento && c.CreatoDa != lettore && c.CreatoIl >= Roma.InizioDi(dal)))
+            .Select(d => d.Valore).Select(c => new ContenutoAggiunto(c.Id, c.CreatoDa, c.CreatoIl, c.PersoneIds, c.AreeIds))];
+
+    public async Task<IReadOnlyList<string>> ConEtichetta<T>(string famigliaId, string membroId, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(k => k.Partizione == famigliaId, v => v.PersoneIds.Contains(membroId))).Select(d => d.Valore.Id)];
+
+    public async Task<IReadOnlyList<RiferimentoVoce>> EliminatiEntro<T>(DateTimeOffset istante, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(_ => true, v => v.DaCancellare(istante + VoceAgenda.PermanenzaEliminati))).Select(d => new RiferimentoVoce(d.Valore.FamigliaId, d.Valore.Id))];
+
+    private static bool Rientra(Pagamento p, FiltroPagamenti f) =>
+        p.EliminatoIl is null && p.Stato == f.Stato
+        && (f.MembroId is null || p.PersoneIds.Contains(f.MembroId))
+        && (f.AreaId is null || p.AreaId == f.AreaId)
+        && (f.Fornitore is null || p.FornitoreNormalizzato == f.Fornitore)
+        && (f.GiaPagateAncheSenzaData is { } senza
+            ? p.PropostoPagato && (p.DataDocumento is { } data ? data >= f.Dal && data <= f.Al : senza)
+            : (f.Dal is null || Data(p) >= f.Dal) && (f.Al is null || Data(p) <= f.Al));
+
+    private static DateOnly? Data(Pagamento p) => p.Stato == StatoPagamento.Pagato ? p.PagatoIl : p.Scadenza;
+
     async Task<IReadOnlyList<Documento<Contenuto>>> IRicercaContenuti.Cerca(string famigliaId, FiltroContenuti f, CancellationToken annulla)
     {
         DateTimeOffset Istante(Contenuto c) => f.Cestino ? c.EliminatoIl!.Value : c.CreatoIl;
@@ -86,6 +184,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
             && (f.AreaId is null || c.AreeIds.Contains(f.AreaId))
             && (f.Stati.Count == 0 || f.Stati.Contains(c.Stato))
             && (f.LottoId is null || c.LottoId == f.LottoId)
+            && (f.Ids is null || f.Ids.Contains(c.Id))
+            && (f.AutoreId is null || c.CreatoDa == f.AutoreId)
+            && (f.AggiuntiDal is null || Roma.Giorno(c.CreatoIl) >= f.AggiuntiDal)
             && (f.Dal is null || Giorno(c) >= f.Dal)
             && (f.Al is null || Giorno(c) <= f.Al)
             && (f.Dopo is null || Istante(c) < f.Dopo.Istante || (Istante(c) == f.Dopo.Istante && string.CompareOrdinal(c.Id, f.Dopo.Id) < 0)));
@@ -125,7 +226,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && m.Autore == AutoreMessaggio.Foresta))
-            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.Escluse ?? []))];
+            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.VociViste ?? [], m.Escluse ?? []))];
 
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
@@ -166,6 +267,15 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         [.. (await Cerca<RiordinoFile>(_ => true, r => r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<CollegatiDaAllineare>(_ => true, r => !r.Fatto && r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> ProposteInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<EstrazioneContenuto>(_ => true, r => r.DaAllineareDal <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> ConEstrazione(CancellationToken annulla) =>
+        [.. (await Cerca<EstrazioneContenuto>(_ => true, _ => true)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
     public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))
@@ -503,6 +613,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }
 
+    /// <summary>Come `DopoScrittura`, subito prima.</summary>
+    public (Type Tipo, Func<Task> Azione)? PrimaDiScrivere { get; set; }
+
     /// <summary>Le prossime scritture di un documento di quel tipo falliscono, senza lasciare nulla.</summary>
     public (Type Tipo, int Volte)? Guasto { get; set; }
 
@@ -519,6 +632,10 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         vero.InvitiInAttesa(famigliaId, annulla);
 
+    public Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) => vero.MembriConAccount(annulla);
+
+    public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) => vero.UtentiConFid(fid, annulla);
+
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
         if (Interrotta)
@@ -530,6 +647,13 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
         {
             Guasto = (guasto, volte - 1);
             throw new IOException(Messaggio);
+        }
+
+        if (PrimaDiScrivere is var (atteso, prima)
+            && scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == atteso))
+        {
+            PrimaDiScrivere = null;
+            await prima();
         }
 
         var etags = await vero.Scrivi(partizione, scritture, annulla);
@@ -548,11 +672,13 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 }
 
 /// <summary>Ricorda che cosa è stato accodato e può smettere di funzionare.</summary>
-internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
+internal sealed class CodaFragile(ICodaElaborazione vera) : ICodaElaborazione, ICodaNotifiche
 {
     private readonly ConcurrentQueue<LavoroContenuto> accodati = [];
 
     public bool Guasta { get; set; }
+
+    public ConcurrentQueue<(LavoroNotifica Lavoro, TimeSpan Fra)> Notifiche { get; } = [];
 
     public int Volte(string contenutoId) => accodati.Count(l => l.ContenutoId == contenutoId);
 
@@ -563,27 +689,38 @@ internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
             throw new IOException("Coda non disponibile");
         }
 
-        if (vera is not null)
+        await vera.Accoda(lavoro, annulla);
+        accodati.Enqueue(lavoro);
+    }
+
+    public async Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla)
+    {
+        if (Guasta)
         {
-            await vera.Accoda(lavoro, annulla);
+            throw new IOException("Coda non disponibile");
         }
 
-        accodati.Enqueue(lavoro);
+        await ((ICodaNotifiche)vera).Accoda(lavoro, fra, annulla);
+        Notifiche.Enqueue((lavoro, fra));
     }
 }
 
 /// <summary>Come Azure Storage Queue: chi riceve ha il messaggio per un po', poi torna visibile.</summary>
-internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaLavori
+internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
 {
     private readonly List<(MessaggioLavoro Messaggio, DateTimeOffset Visibile)> messaggi = [];
 
     public ConcurrentQueue<MessaggioLavoro> Errori { get; } = [];
 
-    public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla)
+    public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), lavoro, null, TimeSpan.Zero);
+
+    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, fra);
+
+    private Task Aggiungi(string testo, LavoroContenuto? contenuto, LavoroNotifica? notifica, TimeSpan fra)
     {
         lock (messaggi)
         {
-            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, JsonSerializer.Serialize(lavoro), lavoro), orologio.GetUtcNow()));
+            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, testo, contenuto, notifica), orologio.GetUtcNow() + fra));
         }
 
         return Task.CompletedTask;
@@ -628,6 +765,12 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
         }
 
         return Task.CompletedTask;
+    }
+
+    public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
+    {
+        await Aggiungi(messaggio.Testo, messaggio.Lavoro, messaggio.Notifica, fra);
+        await Elimina(messaggio, annulla);
     }
 
     public Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla)
@@ -709,5 +852,41 @@ internal sealed class DescrizioneFragile(IDescrizioneImmagini vera) : IDescrizio
         Chiamate++;
         var vista = Guasto is null ? await vera.Descrivi(mime, file, annulla) : throw Guasto;
         return Testo is null ? vista : vista with { Testo = Testo };
+    }
+}
+
+/// <summary>Al posto di Firebase: ricorda che cosa è partito e può rispondere altro.</summary>
+internal sealed class InvioFinto : IInvioNotifiche
+{
+    public ConcurrentQueue<(string Fid, MessaggioNotifica Messaggio)> Partiti { get; } = [];
+
+    public bool Attivo { get; set; } = true;
+
+    /// <summary>Al posto di un invio riuscito, per quel telefono. Riceve quante volte si è già provato, da uno.</summary>
+    public Func<string, int, EsitoInvio>? Cambia { get; set; }
+
+    /// <summary>Mentre il servizio lavora.</summary>
+    public Func<Task>? Durante { get; set; }
+
+    /// <summary>Quel telefono non risponde finché non si smette di aspettare.</summary>
+    public Func<string, bool>? Bloccato { get; set; }
+
+    private readonly ConcurrentDictionary<string, int> prove = [];
+
+    public async Task<EsitoInvio> Invia(string fid, MessaggioNotifica messaggio, CancellationToken annulla)
+    {
+        await (Durante?.Invoke() ?? Task.CompletedTask).WaitAsync(annulla);
+        if (Bloccato?.Invoke(fid) == true)
+        {
+            await Task.Delay(Timeout.Infinite, annulla);
+        }
+
+        var esito = Cambia?.Invoke(fid, prove.AddOrUpdate(fid, 1, (_, n) => n + 1)) ?? EsitoInvio.Inviato;
+        if (esito == EsitoInvio.Inviato)
+        {
+            Partiti.Enqueue((fid, messaggio));
+        }
+
+        return esito;
     }
 }

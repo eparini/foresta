@@ -10,7 +10,7 @@ public sealed record Nucleo(
 
 /// <summary>Creazione e lettura del nucleo, gestione dei membri.</summary>
 public sealed class ServizioFamiglia(
-    IDeposito deposito, IArchivioFile file, IRicercaConversazioni conversazioni, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
+    IDeposito deposito, IArchivioFile file, IRicercaConversazioni conversazioni, ServizioDispositivi dispositivi, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
 {
     public const int MassimoByteFoto = 1024 * 1024;
 
@@ -167,6 +167,8 @@ public sealed class ServizioFamiglia(
                 {
                     await deposito.Elimina<Sessione>(utenteId, sessione.Valore.Id, annulla);
                 }
+
+                await dispositivi.Togli(utenteId, _ => true, annulla);
             }
 
             try
@@ -309,4 +311,8 @@ public static class Versione
             throw new RegolaViolata("versione_superata");
         }
     }
+
+    /// <summary>Come <see cref="Verifica"/>, per le richieste che guardano `If-Match` solo dopo altri controlli.</summary>
+    public static void Richiedi(string? richiesta, string attuale) =>
+        Verifica(richiesta ?? throw new RegolaViolata("versione_mancante"), attuale);
 }

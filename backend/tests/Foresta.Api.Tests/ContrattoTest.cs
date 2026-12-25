@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +40,40 @@ public partial class ContrattoTest(Ambiente ambiente)
             .ToList();
         Assert.Equal(contratto.Order(), presenti.Order());
     }
+
+    /// <summary>Tutti i percorsi con un identificativo, anche quelli che si aggiungeranno.</summary>
+    [Theory]
+    [InlineData("a%5Cb")]
+    [InlineData("a%23b")]
+    [InlineData("a%3Fb")]
+    [InlineData("a%2Fb")]
+    [InlineData("%20")]
+    [InlineData("%C3%A8")]
+    [InlineData("estrazione-01JFRG00000000000000000000")]
+    [InlineData("01jfrg00000000000000000000")]
+    public async Task Un_identificativo_impossibile_non_esiste(string id)
+    {
+        var (anna, _) = await ambiente.EntraConFamiglia();
+        var provati = 0;
+        foreach (var percorso in ambiente.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.RoutePattern.Parameters.Count > 0))
+        {
+            var metodo = percorso.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single();
+            var corpo = percorso.Metadata.GetMetadata<IAcceptsMetadata>() is not null;
+            var indirizzo = Parametro().Replace($"/{percorso.RoutePattern.RawText!.Trim('/')}", id);
+            var risposta = await anna.Invia(new HttpMethod(metodo), indirizzo, corpo ? new { } : null, Persona.NuovaChiave(), "x");
+
+            // Un corpo senza i campi richiesti si rifiuta prima di guardare l'indirizzo.
+            Assert.True(
+                risposta.StatusCode == HttpStatusCode.NotFound || (corpo && risposta.StatusCode == HttpStatusCode.BadRequest),
+                $"{metodo} {indirizzo}: {(int)risposta.StatusCode}");
+            provati++;
+        }
+
+        Assert.InRange(provati, 30, int.MaxValue);
+    }
+
+    [GeneratedRegex(@"\{\w+\}")]
+    private static partial Regex Parametro();
 
     [GeneratedRegex("^  (/.*):$")]
     private static partial Regex RigaPercorso();

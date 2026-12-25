@@ -5,9 +5,12 @@ public static class Roma
 {
     private static readonly TimeZoneInfo Fuso = TimeZoneInfo.FindSystemTimeZoneById("Europe/Rome");
 
-    public static DateTimeOffset InizioDi(DateOnly giorno)
+    public static DateTimeOffset InizioDi(DateOnly giorno) => Alle(giorno, TimeOnly.MinValue);
+
+    /// <param name="ora">Non tra le 2 e le 3 di notte, che al cambio dell'ora può non esistere o ripetersi.</param>
+    public static DateTimeOffset Alle(DateOnly giorno, TimeOnly ora)
     {
-        var locale = giorno.ToDateTime(TimeOnly.MinValue);
+        var locale = giorno.ToDateTime(ora);
         return new DateTimeOffset(locale, Fuso.GetUtcOffset(locale)).ToUniversalTime();
     }
 
