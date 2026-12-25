@@ -104,6 +104,7 @@ import app.foresta.famiglia.contenuti.ParteScheda
 /** Ognuna dice su quale lista. Chi riceve `chiudi` lo chiama quando la modifica è al sicuro: prima la finestra resta. */
 class AzioniListe(
     val apri: (String) -> Unit,
+    val vediLeAltre: () -> Unit,
     val aggiungi: (ListaVista) -> Boolean,
     val spunta: (ListaVista, VoceVista, Boolean) -> Unit,
     val correggi: (ListaVista, VoceVista, testo: String, quantita: String, chiudi: () -> Unit) -> Unit,
@@ -156,6 +157,7 @@ fun Liste(modello: ListeModello, voce: RiconoscimentoVocale, avvisoVoce: AvvisoV
         modello.testo,
         AzioniListe(
             apri = modello::apri,
+            vediLeAltre = modello::vediLeAltre,
             aggiungi = modello::aggiungi,
             spunta = modello::spunta,
             correggi = modello::correggi,
@@ -213,6 +215,10 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
         },
     ) {
         if (mancanti) blocco("perse") { Perse(stato.dati.mancanti, azioni) }
+        if (stato.cercata) {
+            blocco("cercata") { Cercata(stato, azioni) }
+            return@PaginaElenco
+        }
         if (liste == null) {
             blocco("mancanti") { DatiMancanti(stato.errore, stato.inCorso, azioni.rileggi) }
             return@PaginaElenco
@@ -272,6 +278,14 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
     }
     stato.dettate?.let { FinestraDettate(it, stato.avviso) { riviste -> azioni.dettate(riviste) { richieste++ } } }
     stato.dati.scarti.firstOrNull()?.let { FinestraScarto(it) { azioni.letto(it) } }
+}
+
+/** Al posto della lista chiesta da una scheda della chat, che qui non c'è. */
+@Composable
+private fun Cercata(stato: StatoSchermoListe, azioni: AzioniListe) = when {
+    stato.inCorso -> SchedaElenco { StatoVuoto(stringResource(R.string.lista_cercata)) }
+    stato.errore != null -> DatiMancanti(stato.errore, inCorso = false, azioni.rileggi)
+    else -> SchedaElenco { StatoVuoto(stringResource(R.string.lista_cercata_sparita), azione = Azione(stringResource(R.string.liste_altre), azioni.vediLeAltre)) }
 }
 
 /** Come per i file in attesa: non si sa quali modifiche siano, né di chi, e non si dice. */

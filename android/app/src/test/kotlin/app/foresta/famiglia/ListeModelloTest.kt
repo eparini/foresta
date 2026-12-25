@@ -61,7 +61,17 @@ class ListeModelloTest {
     @After
     fun chiudi() = modello.viewModelScope.cancel()
 
-    private fun nuovo(iniziale: String? = null) = ListeModello(banco.foresta, banco.operazioni, SavedStateHandle(), iniziale)
+    private fun nuovo(iniziale: String? = null, salvato: SavedStateHandle = SavedStateHandle()) =
+        ListeModello(banco.foresta, banco.operazioni, salvato, iniziale)
+
+    /** Come un tocco su una scheda della chat. */
+    private fun daScheda(id: String, salvato: SavedStateHandle = SavedStateHandle()) {
+        modello.davanti(false)
+        modello.viewModelScope.cancel()
+        modello = nuovo(id, salvato)
+        modello.davanti(true)
+    }
+    private fun nonCePiu() = banco.finche("non c'è più") { stato.run { cercata && !inCorso && errore == null } }
     private fun apri() {
         modello.davanti(true)
         banco.finche("prima lettura") { stato.aperta != null }
@@ -363,6 +373,95 @@ class ListeModelloTest {
         modello.apri(FARMACIA)
         modello.davanti(true)
         banco.finche("riletta aprendo") { stato.dati.liste!!.single { it.id == SPESA }.voci.map { it.testo } == listOf("Pane", "Uova") }
+    }
+
+    @Test
+    fun `F-CHA-05 una lista già vista e poi sparita non ne apre un'altra, nemmeno al secondo tocco`() {
+        apri()
+        modello.davanti(false)
+        backend.liste.eliminaAltrove(FARMACIA)
+        repeat(2) {
+            daScheda(FARMACIA)
+            nonCePiu()
+            assertNull(stato.aperta)
+            assertEquals("una volta sola, nella pagina", 0, stato.dati.scarti.size)
+        }
+        modello.vediLeAltre()
+        banco.finche("le altre") { stato.aperta?.id == SPESA && !stato.cercata }
+    }
+
+    @Test
+    fun `F-CHA-05 una lista mai vista e già sparita non ne apre un'altra`() {
+        apri()
+        val id = backend.liste.creaAltrove("Ferramenta")
+        backend.liste.eliminaAltrove(id)
+        backend.letture = CountDownLatch(1)
+        daScheda(id)
+        banco.gira()
+        assertTrue("la cerca", stato.cercata && stato.inCorso && stato.aperta == null)
+        backend.letture.countDown()
+        nonCePiu()
+        repeat(2) {
+            val alle = stato.dati.lettoAlle
+            passa(4_000)
+            banco.finche("un altro giro") { stato.dati.lettoAlle != alle }
+            assertNull(stato.aperta)
+        }
+    }
+
+    @Test
+    fun `F-CHA-05 una lista nuova si trova appena torna la rete, e ciò che si scrive va lì`() {
+        apri()
+        val id = backend.liste.creaAltrove("Ferramenta")
+        backend.offline = true
+        daScheda(id)
+        banco.finche("senza rete") { stato.errore != null }
+        assertTrue(stato.cercata && stato.aperta == null)
+        backend.offline = false
+        modello.rileggi()
+        banco.finche("trovata") { stato.aperta?.nome == "Ferramenta" }
+        scrivi("Viti")
+        banco.finche("arrivata") { backend.liste.voci(id) == listOf("Viti") }
+        assertEquals(emptyList<String>(), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-CHA-05 la lista cercata resta quella anche se l'app viene ricreata`() {
+        apri()
+        val id = backend.liste.creaAltrove("Ferramenta")
+        backend.offline = true
+        val salvato = SavedStateHandle()
+        daScheda(id, salvato)
+        banco.finche("senza rete") { stato.errore != null }
+        // Ruotando il modello resta; se il processo è ricreato resta solo ciò che è salvato.
+        modello.davanti(false)
+        modello.davanti(true)
+        assertTrue(stato.cercata)
+        daScheda(id, SavedStateHandle.createHandle(salvato.savedStateProvider().saveState(), null))
+        banco.finche("ancora senza rete") { stato.errore != null }
+        assertTrue(stato.cercata && stato.aperta == null)
+        backend.liste.eliminaAltrove(id)
+        backend.offline = false
+        modello.rileggi()
+        nonCePiu()
+        // Chi ha scelto le altre le ritrova, anche ricreando.
+        modello.vediLeAltre()
+        banco.finche("le altre") { stato.aperta?.id == SPESA }
+    }
+
+    @Test
+    fun `una lista sparita mentre si era altrove non lascia il posto a un'altra`() {
+        apri()
+        modello.apri(FARMACIA)
+        banco.finche("aperta") { stato.aperta?.id == FARMACIA }
+        modello.testo.setTextAndPlaceCursorAtEnd("Garze")
+        modello.davanti(false)
+        backend.liste.eliminaAltrove(FARMACIA)
+        val _ = proposta { modificaLista("Pane") } // Rilegge in disparte.
+        banco.finche("riletta") { stato.dati.liste!!.none { it.id == FARMACIA } }
+        modello.davanti(true)
+        nonCePiu()
+        assertEquals("Garze", modello.testo.text.toString())
     }
 
     @Test

@@ -272,6 +272,30 @@ class PercorsoChatTest {
     }
 
     @Test
+    fun laListaDellaSchedaNonCePiu() { // F-CHA-05, F-LIS-01
+        val scheda = backend.chat.modificaLista("Viti", nuova = "Ferramenta")
+        backend.chat.risponde = { RispostaFinta(listOf("Fatto."), azioni = listOf(scheda)) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Crea la lista Ferramenta")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Lista creata", substring = true))
+        backend.liste.eliminaAltrove(backend.liste.tutte.single { it.nome == "Ferramenta" }.id)
+        repeat(2) {
+            tocca(hasText("Lista creata", substring = true))
+            aspetta(hasText("Questa lista non c’è più", substring = true))
+            assertEquals("non si scrive in un'altra", 0, quanti(campo))
+            compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            aspetta(hasText("Lista creata", substring = true))
+        }
+        tocca(hasText("Lista creata", substring = true))
+        tocca(hasText("Vedi le altre liste"))
+        aspetta(hasText("Qui non c’è ancora niente", substring = true))
+        aspetta(campo)
+    }
+
+    @Test
     fun aVoceDallaHome() { // F-CHA-07
         apri()
         tocca(hasContentDescription("Parla"))

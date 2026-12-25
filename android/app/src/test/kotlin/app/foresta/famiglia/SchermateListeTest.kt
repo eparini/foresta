@@ -66,7 +66,7 @@ class SchermateListeTest(private val scala: Float) {
     private fun con(lista: ListaVista, errore: ErroreForesta? = null, inAttesa: Int = 0) = StatoSchermoListe(
         StatoListe(listOf(lista, if (lista.id == farmacia.id) spesa else farmacia), Instant.parse("2026-12-25T13:20:00Z"), inAttesa),
         lista,
-        errore,
+        errore = errore,
         inCorso = false,
     )
 
@@ -78,6 +78,7 @@ class SchermateListeTest(private val scala: Float) {
                 testo,
                 AzioniListe(
                     apri = { fatte += "apri $it" },
+                    vediLeAltre = { fatte += "altre" },
                     aggiungi = {
                         assertEquals(stato.aperta, it)
                         fatte += "aggiungi ${testo.text}"
@@ -219,6 +220,29 @@ class SchermateListeTest(private val scala: Float) {
         compose.waitForIdle()
         comando("Riprova").performClick()
         assertEquals(listOf("rileggi"), fatte)
+    }
+
+    @Test
+    fun `F-CHA-05 la lista chiesta che non c'è si cerca, si dice, e non se ne propone un'altra per scrivere`() {
+        val manca = con(spesa).copy(aperta = null, cercata = true)
+        fun senzaCampo() {
+            compose.waitForIdle()
+            compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            compose.onAllNodes(hasText("Latte")).assertCountEquals(0)
+        }
+        mostra(manca.copy(inCorso = true))
+        c("La cerco")
+        senzaCampo()
+        stato = manca.copy(errore = ErroreForesta.ReteAssente(IOException()))
+        senzaCampo()
+        compose.fotografa("ListaCercataOffline-$scala")
+        comando("Riprova").performClick()
+        stato = manca
+        c("Questa lista non c’è più")
+        senzaCampo()
+        compose.fotografa("ListaSparita-$scala")
+        comando("Vedi le altre liste").performClick()
+        assertEquals(listOf("rileggi", "altre"), fatte)
     }
 
     @Test

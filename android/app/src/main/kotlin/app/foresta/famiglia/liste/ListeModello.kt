@@ -34,13 +34,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class Dettate(val listaId: String, val nome: String, val voci: List<String>)
 
 /**
- * @property aperta nulla se non ce n'è nessuna, o se non si sono ancora lette.
+ * @property aperta nulla se non ce n'è nessuna, se non si sono ancora lette, o se è [cercata].
+ * @property cercata quella chiesta non è tra le liste che si conoscono. Finché [inCorso] può ancora arrivare. Non se ne
+ * mostra un'altra: ciò che si scrive finirebbe lì.
  * @property rimandate il server ha chiesto di aspettare: ciò che è in attesa riparte da solo.
  * @property dettate ciò che si è sentito, da rivedere prima di aggiungerlo.
  */
 data class StatoSchermoListe(
     val dati: StatoListe = StatoListe(),
     val aperta: ListaVista? = null,
+    val cercata: Boolean = false,
     val errore: ErroreForesta? = null,
     val inCorso: Boolean = true,
     val rimandate: Boolean = false,
@@ -53,7 +56,7 @@ data class StatoSchermoListe(
  * ne prende il posto. Ogni modifica si vede subito; mentre la schermata è davanti un solo giro manda ciò che aspetta
  * e rilegge, uno dopo l'altro.
  *
- * @param iniziale la lista da aprire, se si arriva da altrove.
+ * @param iniziale la lista da aprire, se si arriva da altrove. Senza, si apre la prima.
  */
 class ListeModello(
     private val foresta: Foresta,
@@ -66,17 +69,24 @@ class ListeModello(
     private val giro = MutableStateFlow(Giro())
     private val avviso = MutableStateFlow<Int?>(null)
     private val scelta = salvato.getStateFlow(SCELTA, iniziale)
+
+    /** Quella scelta va ritrovata sul server: finché non c'è non se ne apre un'altra al suo posto. */
+    private val cerca = salvato.getStateFlow(CERCA, iniziale != null)
     private val dettate = salvato.getStateFlow<ArrayList<String>?>(DETTATE, null)
 
     val testo: TextFieldState = salvato.campo("testo")
 
     val stato: StateFlow<StatoSchermoListe> =
-        combine(foresta.liste.stato, scelta, giro, dettate, avviso) { dati, scelta, giro, dettate, avviso ->
-            StatoSchermoListe(dati, aperta(dati, scelta), giro.errore, !giro.finito, giro.rimandate, dettate?.let { Dettate(it[0], it[1], it.drop(2)) }, avviso)
+        combine(foresta.liste.stato, combine(scelta, cerca, ::Pair), giro, dettate, avviso) { dati, (scelta, cerca), giro, dettate, avviso ->
+            val aperta = aperta(dati, scelta, cerca)
+            StatoSchermoListe(
+                dati, aperta, cerca && aperta == null, giro.errore, !giro.finito, giro.rimandate, dettate?.let { Dettate(it[0], it[1], it.drop(2)) }, avviso,
+            )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, StatoSchermoListe())
 
-    private fun aperta(dati: StatoListe, scelta: String?) = dati.liste?.let { liste -> liste.find { it.id == scelta } ?: liste.firstOrNull() }
-    private val aperta get() = aperta(foresta.liste.stato.value, scelta.value)
+    private fun aperta(dati: StatoListe, scelta: String?, cerca: Boolean) =
+        dati.liste?.let { liste -> liste.find { it.id == scelta } ?: if (cerca) null else liste.firstOrNull() }
+    private val aperta get() = aperta(foresta.liste.stato.value, scelta.value, cerca.value)
 
     /** Com'è adesso, se c'è ancora. */
     private fun attuale(id: String) = foresta.liste.stato.value.liste?.find { it.id == id }
@@ -89,6 +99,11 @@ class ListeModello(
     fun davanti(davanti: Boolean) {
         val prima = seguito
         seguito?.cancel()
+        // Mentre non la si guardava può essere sparita: nessuno l'ha detto.
+        scelta.value?.takeIf { davanti }?.let {
+            salvato[CERCA] = true
+            if (attuale(it) == null) giro.value = Giro()
+        }
         seguito = if (!davanti) null else viewModelScope.launch {
             launch { foresta.liste.cambiamenti.collect { val _ = sveglia.trySend(Unit) } }
             segui()
@@ -104,7 +119,9 @@ class ListeModello(
             var rimandate = false
             val errore = try {
                 foresta.liste.apri(mio) // Prima di tutto ciò che c'è sul telefono, che dice anche quale lista leggere.
-                rimandate = !foresta.liste.allinea(mio, aperta?.id)
+                // Cercandola si rilegge l'elenco intero.
+                rimandate = !foresta.liste.allinea(mio, if (cerca.value) null else aperta?.id)
+                ritrovata()
                 null
             } catch (e: ErroreForesta) {
                 e
@@ -112,6 +129,15 @@ class ListeModello(
             giro.value = Giro(errore, finito = true, rimandate)
             attesa = if (errore == null) CADENZA else minOf(attesa * 2, ATTESA_MASSIMA)
             withTimeoutOrNull(attesa) { sveglia.receive() }
+        }
+    }
+
+    /** L'elenco è appena stato riletto. */
+    private fun ritrovata() {
+        val id = scelta.value ?: return
+        when {
+            attuale(id) != null -> salvato[CERCA] = false
+            !cerca.value -> salvato[SCELTA] = aperta?.id // È sparita mentre la si guardava, e lo si è detto.
         }
     }
 
@@ -163,8 +189,15 @@ class ListeModello(
 
     fun apri(id: String) {
         salvato[SCELTA] = id
+        salvato[CERCA] = false
         avviso.value = null
         val _ = sveglia.trySend(Unit)
+    }
+
+    /** Quella chiesta non c'è più: si passa alle altre solo se lo sceglie la persona. */
+    fun vediLeAltre() {
+        salvato[SCELTA] = null
+        salvato[CERCA] = false
     }
 
     /** @return falso se il campo resta com'è. */
@@ -275,10 +308,10 @@ class ListeModello(
             }
             // La lista per cui si è parlato non c'è più: si propone un'altra, e si aspetta un altro sì.
             attuale(per[0]) == null -> {
-                aperta?.let { salvato[DETTATE] = ArrayList(listOf(it.id, it.nome) + per.drop(2)) }
+                (aperta ?: foresta.liste.stato.value.liste?.firstOrNull())?.let { salvato[DETTATE] = ArrayList(listOf(it.id, it.nome) + per.drop(2)) }
                 avviso.value = R.string.dettate_altra_lista
             }
-            ciStanno(per[0], buone.size) -> conferma({ salvato[DETTATE] = null; aggiunte() }) { aggiungi(it, per[0], buone) }
+            ciStanno(per[0], buone.size) -> conferma({ salvato[DETTATE] = null; if (aperta == null) apri(per[0]); aggiunte() }) { aggiungi(it, per[0], buone) }
         }
     }
 
@@ -295,6 +328,7 @@ class ListeModello(
         const val CADENZA = 4_000L
         const val ATTESA_MASSIMA = 30_000L
         private const val SCELTA = "lista"
+        private const val CERCA = "cerca"
         private const val DETTATE = "dettate"
         private const val ASCOLTO = "ascolto"
         private val NON_SALVATA = AvvisoGenerale(R.string.lista_non_salvata)

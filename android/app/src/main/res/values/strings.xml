@@ -892,6 +892,9 @@
     <!-- Fase 4: liste -->
     <string name="liste">Liste</string>
     <string name="liste_nessuna">Non c’è nessuna lista</string>
+    <string name="lista_cercata">La cerco</string>
+    <string name="lista_cercata_sparita">Questa lista non c’è più</string>
+    <string name="liste_altre">Vedi le altre liste</string>
     <string name="lista_nuova">Nuova lista</string>
     <string name="lista_crea">Crea</string>
     <string name="lista_modifica">Modifica lista</string>
