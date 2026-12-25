@@ -1153,6 +1153,23 @@ class ChatModelloTest {
     }
 
     @Test
+    fun `F-CHA-05 a una conferma superata si può ancora rinunciare`() {
+        if (backend.famiglia == null) backend.conFamiglia()
+        val bolletta = backend.contenuti.aggiungi("Bolletta")
+        val modello = conAzione { correggiTitolo(bolletta.id, "Bolletta della luce") }
+        backend.contenuti.cambiaAltrove(bolletta.id) { copy(titolo = "Bolletta di gennaio") }
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertEquals(CodiceErrore.azione_superata, modello.stato.value.erroriAzione.values.single().codice)
+        assertEquals(StatoAzione.da_confermare, modello.azioni.single().stato)
+        modello.decidi(modello.azioni.single(), false)
+        modello.deciso()
+        assertEquals(StatoAzione.annullata, modello.azioni.single().stato)
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+        assertEquals("Bolletta di gennaio", backend.contenuti.di(bolletta.id).titolo)
+    }
+
+    @Test
     fun `F-CHA-03 F-CHA-05 dopo la chiusura dell'app la scheda si ritrova nella cronologia com'è adesso`() {
         val prima = conAzione { creaEvento(cena, daConfermare = true) }
         val conversazione = prima.stato.value.conversazioneId!!

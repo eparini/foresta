@@ -555,7 +555,8 @@ class ChatModello(
      * @param fai vero per eseguirla, o rifarla; falso per annullarla, o rinunciare.
      */
     fun decidi(azione: Azione, fai: Boolean) {
-        if (azione.id in _stato.value.inDecisione || fai == (azione.stato == StatoAzione.eseguita)) return
+        val gia = if (fai) StatoAzione.eseguita else StatoAzione.annullata
+        if (azione.id in _stato.value.inDecisione || azione.stato == gia) return
         _stato.update { it.copy(inDecisione = it.inDecisione + azione.id, erroriAzione = it.erroriAzione - azione.id) }
         viewModelScope.launch {
             var errore: ErroreForesta? = null

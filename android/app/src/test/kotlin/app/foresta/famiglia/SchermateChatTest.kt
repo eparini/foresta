@@ -231,6 +231,31 @@ class SchermateChatTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CHA-04 un importo corretto ha la sua valuta, e se manca non si suppone`() {
+        var valuta by mutableStateOf<String?>("EUR")
+        verifica {
+            val campo = CampoCorretto("importoCentesimi", "8430", "123450", valuta)
+            Mostra(conAzioni(scheda(TipoAzione.correggi_contenuto).copy(correzione = AzioneCorrezione(ulid('B'), "Bolletta", listOf(campo)))))
+        }
+        fun cambio(prima: String, dopo: String) = compose.onNode(hasText("Prima: $prima") and hasText("Dopo: $dopo")).assertExists()
+        cambio("84,30\u00A0€", "1.234,50\u00A0€")
+        valuta = "CHF"
+        cambio("84,30\u00A0CHF", "1.234,50\u00A0CHF")
+        valuta = null
+        cambio("84,30", "1.234,50")
+    }
+
+    @Test
+    fun `F-CHA-05 una conferma superata si spiega, e si può ancora rinunciare`() {
+        val azione = scheda(TipoAzione.correggi_contenuto).copy(correzione = correzione)
+        verifica { Mostra(conAzioni(azione).copy(erroriAzione = mapOf(azione.id to ErroreForesta.Rifiutato(409, CodiceErrore.azione_superata)))) }
+        c("da qui non posso più farlo")
+        premi("No, lascia stare")
+        assertEquals(listOf("annulla ${ulid('A')}"), toccate)
+        compose.fotografa("SchedaConfermaSuperata-$scala")
+    }
+
+    @Test
     fun `F-CHA-05 eseguita si apre e si annulla, annullata si ripristina`() {
         var azione by mutableStateOf(scheda(TipoAzione.crea_evento, StatoAzione.eseguita, ulid('R')).copy(evento = cena))
         verifica { Mostra(conAzioni(azione)) }

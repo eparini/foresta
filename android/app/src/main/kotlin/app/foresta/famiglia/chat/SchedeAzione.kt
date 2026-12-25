@@ -49,6 +49,7 @@ import app.foresta.famiglia.comuni.Dato
 import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.cifre
+import app.foresta.famiglia.comuni.importo
 import app.foresta.famiglia.comuni.data
 import app.foresta.famiglia.comuni.elenco
 import app.foresta.famiglia.comuni.giornoIntero
@@ -267,16 +268,16 @@ private fun Correzione(campo: CampoCorretto) = Column(Modifier.semantics(mergeDe
         else -> null
     }
     Text(nome?.let { stringResource(it) } ?: campo.campo, style = Stili.dettaglio)
-    Text(stringResource(R.string.correzione_prima, valore(campo.campo, campo.prima)), style = Stili.dettaglio)
-    Text(stringResource(R.string.correzione_dopo, valore(campo.campo, campo.dopo)), style = Stili.voce)
+    Text(stringResource(R.string.correzione_prima, valore(campo, campo.prima)), style = Stili.dettaglio)
+    Text(stringResource(R.string.correzione_dopo, valore(campo, campo.dopo)), style = Stili.voce)
 }
 
-/** Ciò che non si sa tradurre si mostra com'è: chi decide deve vedere il dato vero. L'importo è senza valuta, perché il contratto non la dice. */
+/** Ciò che non si sa tradurre si mostra com'è: chi decide deve vedere il dato vero. Un importo senza valuta resta senza: non si suppone che siano euro. */
 @Composable
-private fun valore(campo: String, testo: String?): String {
-    if (testo.isNullOrEmpty()) return stringResource(if (campo == "personeIds") R.string.tutta_la_famiglia else R.string.correzione_vuoto)
-    return when (campo) {
-        "importoCentesimi" -> testo.toLongOrNull()?.let(::cifre)
+private fun valore(campo: CampoCorretto, testo: String?): String {
+    if (testo.isNullOrEmpty()) return stringResource(if (campo.campo == "personeIds") R.string.tutta_la_famiglia else R.string.correzione_vuoto)
+    return when (campo.campo) {
+        "importoCentesimi" -> testo.toLongOrNull()?.let { if (campo.valuta == null) cifre(it) else importo(it, campo.valuta) }
         "dataDocumento", "scadenza", "periodoDa", "periodoA" -> runCatching { LocalDate.parse(testo) }.getOrNull()?.let { data(it, LocalOggi.current()) }
         "tipoDocumento" -> TipoDocumento.entries.find { it.value == testo }?.let { stringResource(it.nome) }
         else -> testo
