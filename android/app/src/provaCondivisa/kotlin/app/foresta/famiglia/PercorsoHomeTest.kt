@@ -36,8 +36,10 @@ import java.io.File
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -171,8 +173,8 @@ class PercorsoHomeTest {
         fotografa("H-Offline")
         // Fallisce anche la lettura della famiglia, che qui è troppo recente per ripartire da sola: chi resta
         // sulla Home non deve muoversi per rileggerla.
-        dopo.operazioni.ambito.launch { dopo.foresta.aggiorna() }
-        compose.waitUntil(LIMITE) { dopo.foresta.lettura.value.errore is ErroreForesta.ReteAssente }
+        runBlocking { dopo.foresta.aggiorna() }
+        assertTrue(dopo.foresta.lettura.value.errore is ErroreForesta.ReteAssente)
         backend.offline = false
         sparisce("Sei offline") // Da sola, entro qualche secondo.
         dopo.operazioni.ambito.launch { dopo.foresta.esci(dopo.foresta.turno) }
