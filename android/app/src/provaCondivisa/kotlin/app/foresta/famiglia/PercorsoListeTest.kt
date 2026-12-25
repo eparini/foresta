@@ -62,6 +62,7 @@ class PercorsoListeTest {
     private val lei = Autore(sara.id, "Sara")
     private val backend = BackendFinto().conFamiglia(sara)
     private val liste get() = backend.liste
+    private val microfono = MicrofonoFinto()
     private val deposito = DepositoFinto("refresh")
 
     /** Sull'emulatore quella vera, con il Keystore. */
@@ -75,6 +76,7 @@ class PercorsoListeTest {
     fun chiudi() {
         listOf("casa", "briefing", "liste").forEach(copia::cancella)
         cartella.deleteRecursively()
+        File(compose.activity.noBackupFilesDir, "scansioni").deleteRecursively()
         backend.close()
     }
 
@@ -90,7 +92,8 @@ class PercorsoListeTest {
     private fun apri(scala: Float = 1f): Dipendenze {
         val dipendenze = Dipendenze(
             backend.foresta(deposito, copia, modificheListe = modifiche()), GoogleFinto(), BozzeFinte(), compose.activity.application,
-            voce = VoceFinta(), postino = PostinoFinto(), pianificaListe = {},
+            voce = VoceFinta(), postino = PostinoFinto(), microfono = microfono, servizioRegistrazione = {}, registrazioneNascosta = { false },
+            pianificaListe = {},
         )
         compose.activity.mostraSempre {
             key(dipendenze) {
@@ -243,6 +246,57 @@ class PercorsoListeTest {
     }
 
     @Test
+    fun registrandoUnaNotaLaListaSiUsa() = conLaNota(1f) // F-ACQ-06, F-LIS-03
+
+    @Test
+    fun registrandoUnaNotaLaListaSiUsaColTestoGrande() = conLaNota(2f)
+
+    private fun conLaNota(scala: Float) {
+        liste.aggiungi(SPESA, lei, "Latte", "Pane")
+        val dipendenze = apri(scala)
+        dipendenze.avvisoVoce.segnaLetto(backend.io.utenteId)
+        aspetta("Mancano 2 cose")
+        compose.runOnUiThread { dipendenze.noteVocali.inizia() }
+        aspetta(IN_CORSO)
+        libera(IN_CORSO)
+        // Con la tastiera aperta il segno resta, e la barra no.
+        compose.onNode(hasSetTextAction()).performClick()
+        if (!conRobolectric) sparisce("Calendario")
+        aspetta(IN_CORSO)
+        libera(IN_CORSO)
+        fotografa("L-nota-$scala")
+        scrivi("Mele")
+        arrivano("Latte", "Pane", "Mele")
+        microfono.passa(5_000)
+        tocca("Parla")
+        aspetta("Aggiungi 3 voci")
+        assertEquals("il microfono è uno solo", listOf("pausa"), microfono.ultimo.fatto)
+        tocca("Aggiungi 3 voci")
+        arrivano("Latte", "Pane", "Mele", "Latte", "Pane", "Uova")
+        aspetta(IN_PAUSA)
+        libera(IN_PAUSA)
+        tocca(IN_PAUSA)
+        aspetta("mentre detti il microfono serve lì")
+        aspetta("0:05")
+        fotografa("L-dettatura-$scala")
+        tocca("Riprendi")
+        aspetta("Ti ascolto")
+        assertEquals("la stessa nota", 1, microfono.presi.size)
+    }
+
+    /** Il segno non copre né il campo né i suoi comandi. */
+    private fun libera(segno: String) {
+        compose.waitForIdle()
+        val riga = compose.onNode(detto(segno) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val schermo = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("$segno: $riga in $schermo", riga.height > 0 && riga.bottom <= schermo.bottom)
+        listOf(hasSetTextAction(), hasContentDescription("Parla")).forEach {
+            val comando = compose.onNode(it).fetchSemanticsNode().boundsInRoot
+            assertTrue("$segno: $riga su $comando", comando.height > 0 && comando.bottom <= riga.top)
+        }
+    }
+
+    @Test
     fun ilServerChiedeDiAspettare() { // F-LIS-05
         apri()
         aspetta("Qui non c’è ancora niente")
@@ -291,5 +345,10 @@ class PercorsoListeTest {
         sparisce("è stata eliminata")
         assertEquals(0, quanti(detto("Eliminare «")))
         assertEquals(listOf("Spesa"), liste.tutte.map { it.nome })
+    }
+
+    private companion object {
+        const val IN_CORSO = "Sto registrando una nota vocale"
+        const val IN_PAUSA = "Nota vocale in pausa"
     }
 }

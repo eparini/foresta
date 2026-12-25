@@ -32,6 +32,7 @@ import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.chat.AvvisoVoce
 import app.foresta.famiglia.chat.ChatModello
 import app.foresta.famiglia.chat.RiconoscimentoVocale
+import app.foresta.famiglia.chat.VoceConNota
 import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
@@ -123,7 +124,7 @@ class Dipendenze(
     cifra: Cifra = cifraCaricamenti(),
     pianifica: (Boolean) -> Unit = { subito -> pianificaCaricamenti(contesto, subito) },
     val scanner: ScannerDocumenti = ScannerGoogle(contesto),
-    val voce: RiconoscimentoVocale = VoceDelTelefono(contesto, contesto.getString(R.string.voce_invito)),
+    voce: RiconoscimentoVocale = VoceDelTelefono(contesto, contesto.getString(R.string.voce_invito)),
     val pagine: ApriPagine = ApriSulTelefono(contesto),
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
@@ -148,6 +149,7 @@ class Dipendenze(
         foresta, scansioniFerme, microfono, operazioni.ambito, orologioLocale, { contesto.getString(R.string.nota_vocale_nome, it) }, servizioRegistrazione,
         registrazioneNascosta,
     )
+    val voce: RiconoscimentoVocale = VoceConNota(voce, noteVocali)
     val notifiche = Notifiche(contesto, caricamenti, connesso)
     val ricezione = Ricezione(contesto, foresta, postino, NotificheFamiglia(contesto, orologioLocale))
     val verso = MutableStateFlow<Verso?>(null)

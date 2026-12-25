@@ -334,6 +334,7 @@ private fun stato(nota: NotaInCorso?, errore: NonRegistrata?, permesso: Permesso
             when (nota.interruzione) {
                 Interruzione.MICROFONO_OCCUPATO -> R.string.registra_occupato
                 Interruzione.NASCOSTA -> R.string.registra_nascosta
+                Interruzione.DETTATURA -> R.string.registra_dettatura
                 Interruzione.LIMITE -> R.string.registra_limite
                 Interruzione.SPAZIO -> R.string.registra_spazio
                 Interruzione.GUASTO -> R.string.registra_guasto

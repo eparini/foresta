@@ -130,6 +130,27 @@ class NoteVocaliTest {
     }
 
     @Test
+    fun `F-ACQ-06 F-CHA-07 F-LIS-03 chi detta mette in pausa la nota, che non perde nulla`() {
+        val _ = app.dipendenze.voce.richiesta()
+        assertNull("senza una nota non succede nulla", note.nota.value)
+        inizia(5_000)
+        val _ = app.dipendenze.voce.disponibile()
+        assertEquals("chiedere se si può dettare non la ferma", Fase.ASCOLTA, nota.fase)
+        val _ = app.dipendenze.voce.richiesta()
+        passa(8_000)
+        assertEquals(NotaInCorso(Fase.PAUSA, 5_000, listOf(0.5f), interruzione = Interruzione.DETTATURA), nota)
+        assertEquals("il microfono è libero", listOf("pausa"), microfono.ultimo.fatto)
+        note.riprendi()
+        passa(2_000)
+        assertEquals(Fase.ASCOLTA to 7_000L, nota.run { fase to durata })
+        note.pausa()
+        val _ = app.dipendenze.voce.richiesta()
+        assertNull("l'aveva messa in pausa la persona", nota.interruzione)
+        assertTrue(note.salva())
+        finche("in coda") { coda().size == 1 && file().isEmpty() }
+    }
+
+    @Test
     fun `F-ACQ-06 la pausa non conta nel tempo`() {
         inizia(5_000)
         note.pausa()

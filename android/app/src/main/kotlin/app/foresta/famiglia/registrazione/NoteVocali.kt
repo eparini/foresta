@@ -32,6 +32,9 @@ enum class Interruzione {
 
     /** La persona usa un'altra app, e non può vedere che si sta registrando. */
     NASCOSTA,
+
+    /** La persona sta dettando, nella chat o in una lista. */
+    DETTATURA,
     LIMITE,
     SPAZIO,
     GUASTO,
@@ -127,6 +130,9 @@ class NoteVocali(
     }
 
     fun pausa() = pausa(null)
+
+    /** Il microfono è uno solo: se serve per dettare la nota aspetta, senza registrare silenzio. */
+    fun cedi() = pausa(Interruzione.DETTATURA)
 
     private fun pausa(perche: Interruzione?) {
         val questa = aperta ?: return

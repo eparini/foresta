@@ -131,6 +131,8 @@ class SchermateRegistraTest(private val scala: Float) {
         nota = nota!!.copy(fase = Fase.PAUSA, interruzione = Interruzione.MICROFONO_OCCUPATO)
         c("tocca per riprendere")
         compose.onNode(hasText("Apri le impostazioni")).assertDoesNotExist()
+        nota = nota!!.copy(interruzione = Interruzione.DETTATURA)
+        c("mentre detti il microfono serve lì")
         nota = nota!!.copy(interruzione = Interruzione.NASCOSTA)
         c("eri in un’altra app, e senza la notifica lì non continuo")
         compose.fotografa("R-Nascosta-$scala")
