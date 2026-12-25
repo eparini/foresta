@@ -97,7 +97,8 @@ resource usoOcr 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// "Speech User" è di sola lettura: per la trascrizione rapida la documentazione chiede "Cognitive Services User".
+// La guida della trascrizione rapida chiede "Cognitive Services User". "Speech User" è più ristretto, ma non è documentato
+// che la copra.
 resource usoSpeech 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: speech
   name: guid(speech.id, worker, usoServizi)

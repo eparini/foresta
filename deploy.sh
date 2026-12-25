@@ -242,15 +242,15 @@ deposito=$(leggi foresta-prova deployment group show --resource-group "$GRUPPO" 
 # La data di inizio di un budget deve stare nel mese in corso: se è già giusto non si tocca, se è cambiato si rifà.
 indirizzo_budget="https://management.azure.com/subscriptions/$SOTTOSCRIZIONE/resourceGroups/$GRUPPO/providers/Microsoft.Consumption/budgets"
 email_ordinate=$(printf '%s\n' "${avvisi[@]}" | LC_ALL=C sort | paste -sd, -) # Lo stesso ordine di Azure CLI.
-# Su una sottoscrizione nuova la gestione dei costi può mancare fino a 48 ore, e risponde SubscriptionNotFound:
+# Su una sottoscrizione nuova la gestione dei costi può mancare fino a 48 ore, e risponde SubscriptionNotFound o NotFound:
 # https://learn.microsoft.com/azure/cost-management-billing/costs/cost-management-error-codes (25 dicembre 2026).
-# Solo questo errore si tollera: la sottoscrizione esiste di certo, il passo prima ci ha appena creato le risorse.
+# Solo questi errori si tollerano, e solo qui: la sottoscrizione esiste di certo, il passo prima ci ha appena creato le risorse.
 senza_budget() {
-  if ! grep -qw SubscriptionNotFound "$lavoro/errore"; then
+  if ! grep -Eqw 'SubscriptionNotFound|NotFound' "$lavoro/errore"; then
     cat "$lavoro/errore" >&2
     fermo "il budget non si crea, e senza non continuo. Se la sottoscrizione ha meno di 48 ore, riprova domani"
   fi
-  da_ricordare+=("BUDGET NON CREATO: nessuno ti avvisa se la spesa cresce. La sottoscrizione è nuova e può volerci fino a 48 ore: rilancia ./deploy.sh dopodomani")
+  da_ricordare+=("BUDGET NON CREATO: nessuno ti avvisa se la spesa cresce. La sottoscrizione è nuova e può volerci fino a 48 ore: rilancia ./deploy.sh dopodomani. Se dopo 48 ore si ripete, questo tipo di sottoscrizione può non essere supportato: controlla la spesa nel portale")
   avviso "${da_ricordare[-1]}"
 }
 budget_possibile=si

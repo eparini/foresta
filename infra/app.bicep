@@ -161,8 +161,8 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
         minReplicas: 0
         maxReplicas: 1
         pollingInterval: 15
-        // Quanto resta acceso a coda vuota: più documenti di seguito pagano un avvio solo.
-        cooldownPeriod: 900
+        // Quanto resta acceso a coda vuota: più documenti di seguito pagano un avvio solo. È il valore predefinito.
+        cooldownPeriod: 300
         rules: [
           {
             name: 'coda'
