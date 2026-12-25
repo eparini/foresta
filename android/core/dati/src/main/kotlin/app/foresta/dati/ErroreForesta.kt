@@ -16,7 +16,7 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     /** Creazione di cui non si conosce l'esito, nemmeno dopo il secondo tentativo: può esserci oppure no. */
     class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
 
-    /** Un file è arrivato, ma il telefono non riesce a scriverlo: di solito manca lo spazio. */
+    /** Il telefono non riesce a scrivere un file arrivato, o una modifica da mandare: di solito manca lo spazio. */
     class CopiaNonScritta(causa: IOException) : ErroreForesta(causa)
 
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */

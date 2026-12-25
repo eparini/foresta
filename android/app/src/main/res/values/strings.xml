@@ -791,6 +791,11 @@
     </plurals>
     <string name="lista_togli_spuntate">Togli le spuntate</string>
     <string name="spuntate_tolte">Tolte le voci spuntate</string>
+    <string name="lista_non_salvata">Il telefono non riesce a salvarlo, quindi non ho cambiato niente. Libera un po’ di spazio o riavvialo, poi riprova</string>
+    <string name="liste_perse">Alcune modifiche alle liste non ancora inviate sono andate perse. Controlla le liste e rifalle</string>
+    <string name="liste_illeggibili">Alcune modifiche alle liste non ancora inviate adesso non si aprono. Sono ancora sul telefono e ci riprovo da solo: finché non si aprono non puoi cambiare le liste</string>
+    <string name="liste_illeggibili_elimina">Eliminare queste modifiche?</string>
+    <string name="liste_illeggibili_elimina_testo">Elimino dal telefono tutte le modifiche alle liste che non si aprono, anche di altre persone che lo usano. Non sono ancora in Foresta: andranno rifatte.</string>
     <string name="lista_piena">La lista è piena: togli qualcosa prima di aggiungere</string>
     <string name="troppe_liste">Avete già 30 liste: eliminane una prima di crearne un’altra</string>
     <plurals name="liste_in_attesa">
@@ -808,6 +813,8 @@
     <string name="voce_testo">Voce</string>
     <string name="voce_quantita">Quantità</string>
     <string name="voce_quantita_esempio">2 litri</string>
+    <string name="voce_sparita">Qualcuno ha appena eliminato questa voce. Se serve ancora, aggiungila come nuova</string>
+    <string name="voce_come_nuova">Aggiungi come nuova</string>
     <string name="voce_elimina">Elimina voce</string>
     <string name="voce_eliminata">Voce eliminata</string>
     <string name="voce_presa">Preso: %1$s</string>
@@ -821,6 +828,8 @@
     <string name="liste_voce_senza_rete">Per ascoltarti serve la connessione. Puoi scrivere che cosa aggiungere</string>
     <string name="liste_voce_non_riuscita">Il riconoscimento vocale non ha funzionato. Puoi scrivere che cosa aggiungere</string>
     <string name="dettate_titolo">Aggiungo queste?</string>
+    <string name="dettate_per">Nella lista «%1$s»</string>
+    <string name="dettate_altra_lista">La lista per cui hai parlato non c’è più: guarda dove le aggiungo</string>
     <string name="dettate_voce">Voce %1$d</string>
     <string name="dettate_togli">Togli %1$s</string>
     <plurals name="dettate_aggiungi">

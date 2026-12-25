@@ -32,6 +32,7 @@ import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.UrlLettura
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.Cifra
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoToken
@@ -231,7 +232,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC()) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -240,6 +241,7 @@ class BackendFinto : AutoCloseable {
             durantePausa()
         },
         copia = copia,
+        modificheListe = modificheListe,
         orologio = orologio,
     )
 

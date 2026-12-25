@@ -64,6 +64,16 @@ internal data class VoceCaricamento(
     @Contextual val senzaPadroneDal: OffsetDateTime? = null,
 )
 
+/** In un colpo solo: se non riesce resta ciò che c'era. Bloccante, lancia [IOException]. */
+internal fun File.sostituisci(dati: ByteArray) {
+    val nuova = File("$path.nuova")
+    nuova.outputStream().use {
+        it.write(dati)
+        it.fd.sync()
+    }
+    Files.move(nuova.toPath(), toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+}
+
 /** Il telefono non riesce a cifrare: non è lo spazio che manca. */
 internal class NonCifrataIO(causa: Exception) : IOException(causa)
 
@@ -158,21 +168,12 @@ internal class ArchivioCaricamenti(private val cartella: File, private val cifra
         } catch (e: Exception) { // Il tipo cambia da un telefono all'altro.
             throw NonCifrataIO(e)
         }
-        sostituisci(voce(voce.id), cifrata)
+        voce(voce.id).sostituisci(cifrata)
     }
 
     /** Una volta basta: i file scelti insieme confermano lo stesso invio uno a uno. */
     fun scriviConferma(lottoId: String) {
-        if (!conferma(lottoId).exists()) sostituisci(conferma(lottoId), ByteArray(0))
-    }
-
-    private fun sostituisci(file: File, dati: ByteArray) {
-        val nuova = File(file.path + ".nuova")
-        nuova.outputStream().use {
-            it.write(dati)
-            it.fd.sync()
-        }
-        Files.move(nuova.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        if (!conferma(lottoId).exists()) conferma(lottoId).sostituisci(ByteArray(0))
     }
 
     /** Prima la voce: se ci si ferma a metà, il resto si elimina alla prossima lettura. */

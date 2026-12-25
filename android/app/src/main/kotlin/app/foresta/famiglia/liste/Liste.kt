@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.ListaVista
 import app.foresta.dati.Liste
+import app.foresta.dati.Mancanti
 import app.foresta.dati.Scarto
 import app.foresta.dati.VoceVista
 import app.foresta.design.Colori
@@ -99,21 +101,26 @@ import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.contenuti.ParteScheda
 
+/** Ognuna dice su quale lista. Chi riceve `chiudi` lo chiama quando la modifica è al sicuro: prima la finestra resta. */
 class AzioniListe(
     val apri: (String) -> Unit,
-    val aggiungi: () -> Boolean,
-    val spunta: (VoceVista, Boolean) -> Unit,
-    val correggi: (VoceVista, testo: String, quantita: String) -> Unit,
-    val elimina: (VoceVista) -> Unit,
-    val togliSpuntate: () -> Unit,
-    val crea: (String) -> Unit,
-    val rinomina: (ListaVista, String) -> Unit,
+    val aggiungi: (ListaVista) -> Boolean,
+    val spunta: (ListaVista, VoceVista, Boolean) -> Unit,
+    val correggi: (ListaVista, VoceVista, testo: String, quantita: String, chiudi: () -> Unit) -> Unit,
+    val aggiungiComeNuova: (ListaVista, testo: String, quantita: String, chiudi: () -> Unit) -> Unit,
+    val elimina: (ListaVista, VoceVista) -> Unit,
+    val togliSpuntate: (ListaVista) -> Unit,
+    val crea: (String, chiudi: () -> Unit) -> Unit,
+    val rinomina: (ListaVista, String, chiudi: () -> Unit) -> Unit,
     val eliminaLista: (ListaVista) -> Unit,
     val rileggi: () -> Unit,
     val letto: (Scarto) -> Unit,
-    val dettate: (List<String>?) -> Unit,
+    val dettate: (List<String>?, aggiunte: () -> Unit) -> Unit,
+    val avvisa: (Int?) -> Unit,
+    val chiudiPerse: () -> Unit,
+    val eliminaIlleggibili: () -> Unit,
     /** Nullo se il telefono non sa ascoltare. */
-    val parla: (() -> Unit)?,
+    val parla: ((ListaVista) -> Unit)?,
 )
 
 @Composable
@@ -127,7 +134,6 @@ fun Liste(modello: ListeModello, voce: RiconoscimentoVocale, avvisoVoce: AvvisoV
     var spiega by rememberSaveable { mutableStateOf(false) }
     val invito = stringResource(R.string.liste_voce_invito)
     val ascolta = {
-        modello.avvisa(null)
         try {
             ascolto.launch(voce.richiesta().putExtra(RecognizerIntent.EXTRA_PROMPT, invito))
         } catch (_: ActivityNotFoundException) {
@@ -153,6 +159,7 @@ fun Liste(modello: ListeModello, voce: RiconoscimentoVocale, avvisoVoce: AvvisoV
             aggiungi = modello::aggiungi,
             spunta = modello::spunta,
             correggi = modello::correggi,
+            aggiungiComeNuova = modello::aggiungiComeNuova,
             elimina = modello::elimina,
             togliSpuntate = modello::togliSpuntate,
             crea = modello::crea,
@@ -161,7 +168,13 @@ fun Liste(modello: ListeModello, voce: RiconoscimentoVocale, avvisoVoce: AvvisoV
             rileggi = modello::rileggi,
             letto = modello::letto,
             dettate = modello::dettate,
-            parla = { if (avvisoVoce.letto(utenteId)) ascolta() else spiega = true }.takeIf { voce.disponibile() },
+            avvisa = modello::avvisa,
+            chiudiPerse = modello::chiudiPerse,
+            eliminaIlleggibili = modello::eliminaIlleggibili,
+            parla = { lista: ListaVista ->
+                modello.ascolta(lista)
+                if (avvisoVoce.letto(utenteId)) ascolta() else spiega = true
+            }.takeIf { voce.disponibile() },
         ),
     )
 }
@@ -171,8 +184,10 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
     val liste = stato.dati.liste
     val lista = stato.aperta
     var nuova by rememberSaveable { mutableStateOf(false) }
-    var cambiaLista by rememberSaveable { mutableStateOf(false) }
-    var voceId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Ogni finestra resta legata alla lista su cui si è aperta: quella che si guarda può sparire, e un'altra ne prende il posto.
+    var daCambiare by rememberSaveable { mutableStateOf<String?>(null) }
+    var daCorreggere by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var richieste by remember { mutableIntStateOf(0) }
     var annuncio by remember { mutableStateOf("") }
     val scorrimento = rememberLazyListState()
@@ -182,6 +197,7 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
         stato.rimandate -> R.plurals.liste_rimandate
         else -> null
     }
+    val mancanti = stato.dati.mancanti != Mancanti()
     PaginaElenco(
         stringResource(R.string.liste),
         indietro = null,
@@ -192,10 +208,11 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
             {
                 Annuncio(annuncio)
                 Avviso(stato.avviso)
-                CampoAggiungi(testo, { if (azioni.aggiungi()) richieste++ }, azioni.parla)
+                CampoAggiungi(testo, { if (azioni.aggiungi(it)) richieste++ }, azioni.parla?.let { parla -> { parla(it) } })
             }
         },
     ) {
+        if (mancanti) blocco("perse") { Perse(stato.dati.mancanti, azioni) }
         if (liste == null) {
             blocco("mancanti") { DatiMancanti(stato.errore, stato.inCorso, azioni.rileggi) }
             return@PaginaElenco
@@ -225,26 +242,62 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
                     voce,
                     cambia = {
                         annuncio = if (it) preso else daPrendere
-                        azioni.spunta(voce, it)
+                        azioni.spunta(lista, voce, it)
                     },
-                    modifica = { voceId = voce.id },
+                    modifica = { daCorreggere = lista.id to voce.id },
                 )
             }
         }
-        blocco("resto") { Resto(lista, azioni.togliSpuntate) { cambiaLista = true } }
+        blocco("resto") { Resto(lista, { azioni.togliSpuntate(lista) }) { daCambiare = lista.id } }
     }
-    MostraAggiunta(lista, richieste, scorrimento, primaDelleVoci = if (attesa == null) 1 else 2)
+    MostraAggiunta(lista, richieste, scorrimento, primaDelleVoci = 1 + (if (attesa == null) 0 else 1) + if (mancanti) 1 else 0)
 
-    if (nuova) FinestraLista(null, { nuova = false }, azioni.crea)
-    if (cambiaLista && lista != null) {
-        FinestraLista(lista, { cambiaLista = false }, { azioni.rinomina(lista, it) }) { azioni.eliminaLista(lista) }
+    fun trova(id: String?) = liste?.find { it.id == id }
+    LaunchedEffect(liste, daCambiare, daCorreggere) {
+        if (liste != null && trova(daCambiare) == null) daCambiare = null
+        if (liste != null && trova(daCorreggere?.first) == null) daCorreggere = null
     }
-    lista?.voci?.find { it.id == voceId }?.let { voce -> key(voce.id) { FinestraVoceLista(voce, { voceId = null }, azioni) } }
-    stato.dettate?.let { FinestraDettate(it) { riviste ->
-        if (riviste != null) richieste++
-        azioni.dettate(riviste)
-    } }
+    // Ciò che si è detto prima non riguarda la finestra che si apre.
+    LaunchedEffect(nuova, daCambiare, daCorreggere) { if (nuova || daCambiare != null || daCorreggere != null) azioni.avvisa(null) }
+    if (nuova) FinestraLista(null, stato.avviso, { nuova = false }, { azioni.crea(it) { nuova = false } })
+    trova(daCambiare)?.let { sua ->
+        key(sua.id) {
+            FinestraLista(sua, stato.avviso, { daCambiare = null }, { azioni.rinomina(sua, it) { daCambiare = null } }) { azioni.eliminaLista(sua) }
+        }
+    }
+    daCorreggere?.let { (listaId, voceId) ->
+        trova(listaId)?.let { sua ->
+            key(listaId, voceId) { FinestraVoceLista(sua, sua.voci.find { it.id == voceId }, voceId, stato.avviso, { daCorreggere = null }, azioni) }
+        }
+    }
+    stato.dettate?.let { FinestraDettate(it, stato.avviso) { riviste -> azioni.dettate(riviste) { richieste++ } } }
     stato.dati.scarti.firstOrNull()?.let { FinestraScarto(it) { azioni.letto(it) } }
+}
+
+/** Come per i file in attesa: non si sa quali modifiche siano, né di chi, e non si dice. */
+@Composable
+private fun Perse(mancanti: Mancanti, azioni: AzioniListe) = SchedaElenco {
+    var chiede by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (mancanti.persi) {
+            Text(stringResource(R.string.liste_perse), style = Stili.testo, color = Colori.bosco)
+            Pulsante(stringResource(R.string.chiudi), azioni.chiudiPerse)
+        }
+        if (mancanti.illeggibili) {
+            Text(stringResource(R.string.liste_illeggibili), style = Stili.testo, color = Colori.bosco)
+            AzioneDistruttiva(stringResource(R.string.elimina), { chiede = true })
+        }
+    }
+    if (chiede) {
+        DialogoConferma(
+            stringResource(R.string.liste_illeggibili_elimina),
+            stringResource(R.string.liste_illeggibili_elimina_testo),
+            stringResource(R.string.elimina),
+            confermabile = true,
+            confermato = azioni.eliminaIlleggibili,
+            chiudi = { chiede = false },
+        )
+    }
 }
 
 /** Ciò che si è appena aggiunto finisce dopo le altre cose da prendere: si scorre fin lì. Non per ciò che aggiungono altri. */
@@ -381,7 +434,7 @@ private val Maiuscola = KeyboardOptions(capitalization = KeyboardCapitalization.
 
 /** @param lista nulla se è nuova. */
 @Composable
-private fun FinestraLista(lista: ListaVista?, chiudi: () -> Unit, salva: (String) -> Unit, elimina: (() -> Unit)? = null) {
+private fun FinestraLista(lista: ListaVista?, avviso: Int?, chiudi: () -> Unit, salva: (String) -> Unit, elimina: (() -> Unit)? = null) {
     val nome = rememberTextFieldState(lista?.nome.orEmpty())
     var conferma by rememberSaveable { mutableStateOf(false) }
     if (conferma && lista != null && elimina != null) {
@@ -400,36 +453,47 @@ private fun FinestraLista(lista: ListaVista?, chiudi: () -> Unit, salva: (String
         nome.va(Liste.MASSIMO_NOME),
         { salva(nome.text.toString()) },
         chiudi,
+        avviso,
     ) {
         CampoTesto(stringResource(R.string.lista_nome), nome, errore = troppoLungo(nome, Liste.MASSIMO_NOME), tastiera = Maiuscola)
         if (lista != null) AzioneDistruttiva(stringResource(R.string.lista_elimina), { conferma = true })
     }
 }
 
+/** @param voce com'è adesso, o nulla se intanto qualcuno l'ha eliminata: ciò che si è scritto resta, e può diventare una voce nuova. */
 @Composable
-private fun FinestraVoceLista(voce: VoceVista, chiudi: () -> Unit, azioni: AzioniListe) {
+private fun FinestraVoceLista(lista: ListaVista, voce: VoceVista?, voceId: String, avviso: Int?, chiudi: () -> Unit, azioni: AzioniListe) {
     // Com'era all'apertura: se intanto qualcuno la cambia, non si rimanda indietro ciò che non si è toccato.
-    val primaTesto = rememberSaveable { voce.testo }
-    val primaQuantita = rememberSaveable { voce.quantita.orEmpty() }
-    val testo = rememberTextFieldState(voce.testo)
-    val quantita = rememberTextFieldState(voce.quantita.orEmpty())
+    val primaTesto = rememberSaveable { voce?.testo.orEmpty() }
+    val primaQuantita = rememberSaveable { voce?.quantita.orEmpty() }
+    val testo = rememberTextFieldState(primaTesto)
+    val quantita = rememberTextFieldState(primaQuantita)
     Modulo(
         stringResource(R.string.voce_modifica_titolo),
-        stringResource(R.string.salva),
+        stringResource(if (voce == null) R.string.voce_come_nuova else R.string.salva),
         testo.va(Liste.MASSIMO_TESTO) && quantita.text.length <= Liste.MASSIMO_QUANTITA,
-        { azioni.correggi(voce.copy(testo = primaTesto, quantita = primaQuantita.ifEmpty { null }), testo.text.toString(), quantita.text.toString()) },
+        {
+            val scritto = testo.text.toString()
+            val quanto = quantita.text.toString()
+            if (voce == null) {
+                azioni.aggiungiComeNuova(lista, scritto, quanto, chiudi)
+            } else {
+                azioni.correggi(lista, VoceVista(voceId, primaTesto, primaQuantita.ifEmpty { null }, voce.spuntata), scritto, quanto, chiudi)
+            }
+        },
         chiudi,
+        avviso ?: R.string.voce_sparita.takeIf { voce == null },
     ) {
         CampoTesto(stringResource(R.string.voce_testo), testo, errore = troppoLungo(testo, Liste.MASSIMO_TESTO), tastiera = Maiuscola)
         CampoTesto(stringResource(R.string.voce_quantita), quantita, errore = troppoLungo(quantita, Liste.MASSIMO_QUANTITA), esempio = stringResource(R.string.voce_quantita_esempio))
-        AzioneDistruttiva(stringResource(R.string.voce_elimina), { chiudi(); azioni.elimina(voce) })
+        if (voce != null) AzioneDistruttiva(stringResource(R.string.voce_elimina), { chiudi(); azioni.elimina(lista, voce) })
     }
 }
 
 /** Ciò che si è sentito, una cosa per campo. */
 @Composable
-private fun FinestraDettate(sentite: List<String>, finito: (List<String>?) -> Unit) {
-    val campi = sentite.map { rememberTextFieldState(it) }
+private fun FinestraDettate(dettate: Dettate, avviso: Int?, finito: (List<String>?) -> Unit) {
+    val campi = dettate.voci.map { rememberTextFieldState(it) }
     var tolte by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     val restano = campi.withIndex().filter { it.index !in tolte }
     val quante = restano.count { it.value.text.isNotBlank() }
@@ -439,8 +503,9 @@ private fun FinestraDettate(sentite: List<String>, finito: (List<String>?) -> Un
         quante > 0 && restano.all { it.value.text.length <= Liste.MASSIMO_TESTO },
         { finito(restano.map { it.value.text.toString() }) },
         { finito(null) },
-        chiudiDopo = false,
+        avviso,
     ) {
+        Text(stringResource(R.string.dettate_per, dettate.nome), style = Stili.testo, color = Colori.bosco)
         restano.forEachIndexed { posto, (indice, campo) ->
             key(indice) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,17 +552,14 @@ private fun Modulo(
     confermabile: Boolean,
     confermato: () -> Unit,
     chiudi: () -> Unit,
-    chiudiDopo: Boolean = true,
+    @StringRes avviso: Int?,
     campi: @Composable () -> Unit,
 ) = AlertDialog(
     onDismissRequest = chiudi,
     confirmButton = {
         Pulsante(
             conferma,
-            {
-                confermato()
-                if (chiudiDopo) chiudi()
-            },
+            confermato,
             stile = StilePulsante.AZIONE,
             abilitato = confermabile,
         )
@@ -505,7 +567,10 @@ private fun Modulo(
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) { campi() }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avviso(avviso)
+            campi()
+        }
     },
     shape = Forme.scheda,
     containerColor = Colori.radura,

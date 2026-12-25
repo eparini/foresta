@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.work.Configuration
 import app.foresta.contratto.models.TipoVoce
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.Caricamenti
 import app.foresta.dati.Cifra
@@ -187,7 +188,12 @@ class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
 
     override val dipendenze by lazy {
         Dipendenze(
-            Foresta(BuildConfig.INDIRIZZO_API, DepositoCifrato(this), copia = BozzeCifrate(this, "copia")),
+            Foresta(
+                BuildConfig.INDIRIZZO_API,
+                DepositoCifrato(this),
+                copia = BozzeCifrate(this, "copia"),
+                modificheListe = ArchivioListe(File(noBackupFilesDir, "liste")),
+            ),
             CredentialManagerGoogle(this),
             BozzeCifrate(this),
             this,

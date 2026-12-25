@@ -4,6 +4,7 @@ import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.ModificaVoce
 import app.foresta.contratto.models.ModificheVoci
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
@@ -12,6 +13,7 @@ import app.foresta.dati.Scarto
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
 import app.foresta.famiglia.ListeFinte.Companion.SPESA
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -30,7 +32,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -42,6 +46,14 @@ class ListeTest {
     private val backend = BackendFinto().conFamiglia(sara)
     private val deposito = DepositoFinto("refresh")
     private val copia = BozzeFinte()
+
+    @get:Rule
+    val temporanea = TemporaryFolder()
+    private val cartella get() = File(temporanea.root, "liste")
+    private val cifra = CifraFinta()
+
+    /** Ciò che resta sul telefono delle modifiche in attesa, in chiaro. */
+    private val conservate get() = File(cartella, "code").takeIf { it.exists() }?.let { cifra.decifra(it.readBytes()) }.orEmpty()
     private lateinit var foresta: Foresta
     private var adesso = Instant.parse("2026-12-25T10:00:00Z")
     private val orologio = object : Clock() {
@@ -59,7 +71,7 @@ class ListeTest {
 
     /** L'app si chiude e si riapre: resta solo ciò che è sul telefono. */
     private fun processoNuovo() = runBlocking {
-        foresta = backend.foresta(deposito, copia, orologio)
+        foresta = backend.foresta(deposito, copia, orologio, ArchivioListe(cartella, cifra))
         foresta.avvia()
         if (foresta.lettura.value.dati == null) foresta.aggiorna()
         foresta.liste.apri(mio)
@@ -439,6 +451,7 @@ class ListeTest {
         assertNull(foresta.liste.stato.value.liste)
         assertEquals(0, inAttesa)
         assertTrue(copia.scritte.keys.none { "liste" in it })
+        assertEquals("", conservate)
         val eseguita = CountDownLatch(1)
         backend.primaDiRispondere = { if (it.url.encodedPath.endsWith("/modifiche")) eseguita.countDown() }
         backend.modifiche.countDown()
@@ -458,7 +471,7 @@ class ListeTest {
         allinea()
         assertEquals(emptyList<String>(), backend.liste.voci())
         assertEquals(emptyList<String>(), viste())
-        assertFalse(copia.scritte.values.any { "Regalo" in it })
+        assertFalse("Regalo" in conservate)
     }
 
     private fun passano(quanto: Duration) {
@@ -577,7 +590,7 @@ class ListeTest {
     fun `se il server insiste su una lista che c'è, dopo cinque volte si dice e si va avanti`() {
         allinea()
         runBlocking { aggiungi("Latte"); aggiungi("Cerotti", id = FARMACIA) }
-        backend.liste.respingi(5, 409, "stato_non_compatibile")
+        backend.liste.respingi(5, 409, "stato_non_compatibile", lista = SPESA)
         repeat(4) {
             assertFalse(invia())
             passano(Duration.ofMinutes(1))
@@ -695,9 +708,9 @@ class ListeTest {
         lascia("Regalo per Marco")
         scade()
         passano(Duration.ofDays(30) + Duration.ofSeconds(1))
-        assertTrue(copia.scritte.values.any { "Regalo" in it })
+        assertTrue("Regalo" in conservate)
         processoNuovo()
-        assertFalse("basta aprire l'app", copia.scritte.values.any { "Regalo" in it })
+        assertFalse("basta aprire l'app", "Regalo" in conservate)
         rientra()
         assertEquals(0, inAttesa)
         lascia("Regalo per Sara")
@@ -705,7 +718,7 @@ class ListeTest {
         passano(Duration.ofDays(31))
         rientra()
         assertEquals("nemmeno per chi rientra", 0, inAttesa)
-        assertFalse(copia.scritte.values.any { "Regalo" in it })
+        assertFalse("Regalo" in conservate)
     }
 
     @Test
@@ -737,5 +750,177 @@ class ListeTest {
         scade()
         rientra()
         assertEquals("Spesa", scarti.single().lista)
+    }
+
+    private fun modificaRifiutata() = assertThrows(ErroreForesta.CopiaNonScritta::class.java) { runBlocking { aggiungi("Pane") } }
+    private val mancanti get() = foresta.liste.stato.value.mancanti
+
+    @Test
+    fun `F-LIS-05 se il telefono non apre le modifiche in attesa non le copre, e riprova`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        assertTrue(mancanti.illeggibili)
+        assertFalse(mancanti.persi)
+        modificaRifiutata()
+        assertEquals("le liste si leggono lo stesso", false, allinea())
+        assertEquals(emptyList<String>(), backend.liste.voci())
+        assertFalse("il lavoro in background deve riprovare", invia())
+        cifra.guasta = false
+        assertTrue(allinea())
+        assertEquals(listOf("Latte"), backend.liste.voci())
+        assertEquals(false, mancanti.illeggibili)
+        uguali()
+    }
+
+    @Test
+    fun `F-LIS-05 un guasto non fa perdere nemmeno le modifiche di chi deve rientrare`() {
+        lascia("Regalo per Marco")
+        scade()
+        cifra.guasta = true
+        processoNuovo()
+        rientra(utente = 'Z')
+        modificaRifiutata()
+        runBlocking { foresta.esci(mio) }
+        cifra.guasta = false
+        processoNuovo()
+        rientra()
+        assertEquals(1, inAttesa)
+    }
+
+    @Test
+    fun `F-LIS-05 una perdita definitiva si dice finché qualcuno non l'ha vista, e poi si riparte`() {
+        listOf<() -> Unit>(
+            { cifra.chiave++ },
+            { File(cartella, "code").writeBytes(cifra.cifra("""{"versione":99,"altro":[]}""")) },
+            { File(cartella, "code").writeBytes(cifra.cifra("non è JSON")) },
+        ).forEach { rovina ->
+            lascia("Latte")
+            rovina()
+            repeat(2) {
+                processoNuovo()
+                assertTrue(mancanti.persi)
+                assertFalse(mancanti.illeggibili)
+            }
+            runBlocking { foresta.liste.dimenticaPerse() }
+            assertFalse(mancanti.persi)
+            runBlocking { aggiungi("Pane") }
+            processoNuovo()
+            assertFalse(mancanti.persi)
+            assertEquals(1, inAttesa)
+            assertTrue(allinea())
+        }
+    }
+
+    @Test
+    fun `a ciò che non si apre si può rinunciare, ma solo se non si apre davvero`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        cifra.guasta = false
+        runBlocking { foresta.liste.eliminaIlleggibili() }
+        assertEquals("nel frattempo si apre", 1, inAttesa)
+        cifra.guasta = true
+        processoNuovo()
+        runBlocking { foresta.liste.eliminaIlleggibili() }
+        assertFalse(mancanti.illeggibili)
+        cifra.guasta = false
+        processoNuovo()
+        assertEquals(0, inAttesa)
+        assertFalse(mancanti.persi)
+    }
+
+    @Test
+    fun `F-LIS-05 ciò che non si riesce a salvare non sembra salvato`() {
+        allinea()
+        runBlocking { aggiungi("Latte") }
+        cifra.guasta = true
+        modificaRifiutata()
+        assertThrows(ErroreForesta.CopiaNonScritta::class.java) { runBlocking { spunta("Latte") } }
+        assertEquals(listOf("Latte"), viste())
+        assertEquals(1, inAttesa)
+        cifra.guasta = false
+        // Memoria piena: al posto del file da scrivere c'è una cartella.
+        val ingombro = File(cartella, "code.nuova")
+        assertTrue(ingombro.mkdirs())
+        modificaRifiutata()
+        assertTrue(ingombro.delete())
+        processoNuovo()
+        assertEquals(listOf("Latte"), viste())
+        assertTrue(allinea())
+        uguali()
+    }
+
+    @Test
+    fun `F-LIS-05 una lista che fallisce sempre non ferma le altre, e non perde nulla`() {
+        listOf(500 to "errore_interno", 409 to "stato_non_compatibile", 200 to "fuori contratto").forEach { (stato, codice) ->
+            backend.liste.daCapo()
+            allinea()
+            backend.liste.respinte.clear()
+            backend.liste.respingi(3, stato, codice, lista = SPESA)
+            runBlocking {
+                aggiungi("Latte")
+                aggiungi("Cerotti", id = FARMACIA)
+                foresta.liste.rinomina(mio, SPESA, "Spesa grande")
+            }
+            assertFalse("non è un errore da mostrare", allinea())
+            assertEquals(listOf("Cerotti"), backend.liste.voci(FARMACIA))
+            assertEquals("nella stessa lista l'ordine resta", 2, inAttesa)
+            assertEquals(2, backend.liste.respinte.size)
+            processoNuovo()
+            assertFalse(invia())
+            assertEquals("la pausa vale anche dopo un riavvio", 2, backend.liste.respinte.size)
+            repeat(2) {
+                passano(Duration.ofSeconds(30))
+                assertFalse(invia())
+            }
+            passano(Duration.ofSeconds(30))
+            assertTrue(allinea())
+            assertEquals(emptyList<Scarto>(), scarti)
+            assertEquals(listOf("Latte"), backend.liste.voci())
+            assertEquals("Spesa grande", backend.liste.lista().nome)
+        }
+    }
+
+    @Test
+    fun `F-LIS-05 un errore 500 non fa mai scartare, per quante volte si ripeta`() {
+        allinea()
+        runBlocking { aggiungi("Latte") }
+        repeat(20) {
+            backend.liste.respingi(1, 500, "errore_interno")
+            assertFalse(invia())
+            passano(Duration.ofSeconds(30))
+        }
+        assertTrue(invia())
+        assertEquals(listOf("Latte"), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-LIS-08 una lista nuova aspetta quella che le deve fare posto`() {
+        repeat(28) { backend.liste.creaAltrove("Lista $it") }
+        allinea()
+        backend.liste.respingi(1, 500, "errore_interno", lista = FARMACIA)
+        runBlocking {
+            foresta.liste.elimina(mio, FARMACIA)
+            foresta.liste.crea(mio, "Ferramenta")
+        }
+        assertFalse(invia())
+        assertEquals(emptyList<Scarto>(), scarti)
+        passano(Duration.ofSeconds(30))
+        assertTrue(invia())
+        assertTrue(backend.liste.tutte.any { it.nome == "Ferramenta" })
+    }
+
+    @Test
+    fun `F-LIS-05 se dopo un riavvio non si sa di chi è la sessione si chiede, e senza rete non è tutto fatto`() {
+        lascia("Latte")
+        deposito.scriviUtente(null)
+        foresta = backend.foresta(deposito, copia, orologio, ArchivioListe(cartella, cifra))
+        runBlocking { foresta.avvia() }
+        backend.offline = true
+        assertThrows(ErroreForesta.ReteAssente::class.java) { invia() }
+        backend.offline = false
+        assertTrue(invia())
+        assertEquals(listOf("Latte"), backend.liste.voci())
     }
 }

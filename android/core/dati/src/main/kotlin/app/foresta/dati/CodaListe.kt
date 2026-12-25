@@ -2,6 +2,7 @@ package app.foresta.dati
 
 import app.foresta.contratto.models.Lista
 import app.foresta.contratto.models.ModificaVoce
+import java.time.Duration
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -52,7 +53,7 @@ internal data class Attesa(
  * Le modifiche in attesa, nell'ordine in cui sono state fatte.
  *
  * @property nonPrimaDi in millisecondi: finché il server ha chiesto di aspettare non parte nulla.
- * @property rifiuti quante volte di fila il server ha rifiutato le prime, anche se la loro lista c'è.
+ * @property rinvii per lista: le altre intanto partono, perché l'ordine conta solo nella stessa.
  */
 @Serializable
 internal data class CodaListe(
@@ -60,8 +61,12 @@ internal data class CodaListe(
     val attese: List<Attesa> = emptyList(),
     val scarti: List<Scarto> = emptyList(),
     val nonPrimaDi: Long? = null,
-    val rifiuti: Int = 0,
+    val rinvii: Map<String, Rinvio> = emptyMap(),
 ) {
+    /** @property rifiuti quante volte il server ha detto che la lista non c'è, mentre c'è. */
+    @Serializable
+    data class Rinvio(val nonPrimaDi: Long, val volte: Int, val rifiuti: Int)
+
     /** Unisce [nuova] a una precedente solo se l'esito resta lo stesso. @param inVolo quelle forse già arrivate. */
     fun con(nuova: Attesa, inVolo: Set<Long>): CodaListe {
         val dove = attese.indexOfLast { it.listaId == nuova.listaId && (it.voceId == nuova.voceId || it.tipo != Attesa.Tipo.VOCE) }
@@ -73,8 +78,8 @@ internal data class CodaListe(
     }
 
     /** Le prossime che possono partire insieme: una sola, o quelle sulle voci della stessa lista. */
-    fun gruppo(massimo: Int): List<Attesa> {
-        val prima = attese.firstOrNull() ?: return emptyList()
+    fun gruppo(massimo: Int, adesso: Long): List<Attesa> {
+        val prima = attese.firstOrNull { rinvii[it.listaId]?.nonPrimaDi?.nelFuturo(adesso) != true } ?: return emptyList()
         if (prima.tipo != Attesa.Tipo.VOCE) return listOf(prima)
         return attese.filter { it.listaId == prima.listaId }.takeWhile { it.tipo == Attesa.Tipo.VOCE }.take(massimo)
     }
@@ -85,9 +90,31 @@ internal data class CodaListe(
         return arrivate(quali).copy(scarti = scarti.filter { it != gia } + insieme)
     }
 
-    /** Il server ha risposto su queste: per le altre si ricomincia a contare. */
-    fun arrivate(quali: Set<Long>) = copy(attese = attese.filter { it.n !in quali }, nonPrimaDi = null, rifiuti = 0)
+    /** Il server ha risposto su queste: per le loro liste si ricomincia a contare. */
+    fun arrivate(quali: Set<Long>): CodaListe {
+        val (via, restano) = attese.partition { it.n in quali }
+        return copy(attese = restano, nonPrimaDi = null, rinvii = rinvii - via.map { it.listaId }.toSet())
+    }
+
+    /** @param rifiuto il server dice che la lista non c'è, e invece c'è. */
+    fun rinvia(listaId: String, adesso: Long, rifiuto: Boolean): CodaListe {
+        val prima = rinvii[listaId]
+        val volte = (prima?.volte ?: 0) + 1
+        val pausa = minOf(PAUSA.multipliedBy(volte.toLong()), PAUSA_LISTA).toMillis()
+        return copy(rinvii = rinvii + (listaId to Rinvio(adesso + pausa, volte, (prima?.rifiuti ?: 0) + if (rifiuto) 1 else 0)))
+    }
+
+    companion object {
+        /** Prima di ripetere, se il server non dice quanto aspettare. Per una lista sola cresce ogni volta. */
+        val PAUSA: Duration = Duration.ofSeconds(5)
+        val PAUSA_LISTA: Duration = Duration.ofSeconds(30)
+        val PAUSA_MINIMA: Duration = Duration.ofSeconds(1)
+        val PAUSA_MASSIMA: Duration = Duration.ofHours(1)
+    }
 }
+
+/** Un'attesa impossibile viene da un orologio spostato: non conta. */
+internal fun Long.nelFuturo(adesso: Long) = this - adesso in 1..CodaListe.PAUSA_MASSIMA.toMillis()
 
 /**
  * La coda di una persona in una famiglia. Se la sessione scade resta sul telefono finché non rientra, come i
@@ -99,8 +126,6 @@ internal data class CodaListe(
 @Serializable
 internal data class CodaDi(val utente: Utente, val coda: CodaListe, val nomi: Map<String, String> = emptyMap(), val senzaPadroneDal: Long? = null)
 
-@Serializable
-internal class CodeSalvate(val code: List<CodaDi>)
 
 private fun Attesa.unita(nuova: Attesa, dopo: List<Attesa>): Attesa? {
     if (tipo == Attesa.Tipo.NOME && nuova.tipo == Attesa.Tipo.NOME) return copy(nome = nuova.nome)

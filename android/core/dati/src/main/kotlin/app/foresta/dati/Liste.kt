@@ -5,6 +5,7 @@ import app.foresta.contratto.models.Lista
 import app.foresta.contratto.models.ModificaVoce
 import app.foresta.contratto.models.ModificheVoci
 import app.foresta.contratto.models.NomeLista
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -23,12 +24,14 @@ import kotlinx.serialization.Serializable
  *
  * @property liste nullo se non si sono mai lette e non se n'è creata nessuna.
  * @property inAttesa quante modifiche il server non ha ancora confermato.
+ * @property mancanti le modifiche in attesa perse, o che adesso non si aprono: intanto non se ne accettano altre.
  */
 data class StatoListe(
     val liste: List<ListaVista>? = null,
     val lettoAlle: Instant? = null,
     val inAttesa: Int = 0,
     val scarti: List<Scarto> = emptyList(),
+    val mancanti: Mancanti = Mancanti(),
 )
 
 /**
@@ -37,7 +40,12 @@ data class StatoListe(
  *
  * Con il server si parla una cosa alla volta: una lettura cominciata prima di un invio non può coprirne l'esito.
  */
-class Liste internal constructor(private val foresta: Foresta, private val copia: Copia, private val orologio: Clock) {
+class Liste internal constructor(
+    private val foresta: Foresta,
+    private val copia: Copia,
+    private val archivio: ArchivioListe?,
+    private val orologio: Clock,
+) {
     /** Tutto ciò che si sa, di una sola persona in un solo nucleo. */
     private data class Interno(
         val turno: Turno? = null,
@@ -50,8 +58,13 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
 
     private val rete = Mutex()
 
+    /** Le modifiche restano nell'ordine dei tocchi anche se la prima aspetta il disco: [disco] non dà la precedenza a nessuno. */
+    private val fila = Mutex()
+
     /** Protegge [interno] e [inVolo]. Non aspetta mai né la rete né il disco. */
     private val serratura = Any()
+
+    /** Cambia solo con [disco]. */
     private var interno = Interno()
 
     /** Le modifiche che il server può avere già ricevuto: a queste non se ne uniscono altre. */
@@ -66,7 +79,8 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
 
     // Solo per chi ha [disco].
     private var listeScritte: List<Lista>? = null
-    private var codaScritta: CodaListe? = null
+
+    /** Ciò che c'è sul disco. Nullo finché non si riesce a leggerlo: allora non si scrive, e non si accettano modifiche. */
     private var code: List<CodaDi>? = null
 
     private val _stato = MutableStateFlow(StatoListe())
@@ -74,22 +88,19 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
 
     /** Ritrova ciò che era rimasto sul telefono. Senza sapere chi è dentro non fa nulla. */
     suspend fun apri(mio: Turno) {
-        if (synchronized(serratura) { interno.di(mio) } || mio.utente == null) return
-        withContext(Dispatchers.IO) {
-            synchronized(disco) {
-                if (synchronized(serratura) { interno.di(mio) }) return@withContext
-                metti() // La stessa persona, ma in un'altra famiglia.
-                val utente = mio.utente ?: return@withContext
-                val liste = copia.leggi(mio, Copia.LISTE, ListeSalvate.serializer())
+        if (leggo { di(mio) } || mio.utente == null) return
+        conDisco {
+            val utente = mio.utente ?: return@conDisco
+            if (leggo { di(mio) }) return@conDisco
+            conserva() // La stessa persona, ma in un'altra famiglia.
+            foresta.richiedi(mio)
+            controlla()
+            val liste = copia.leggi(mio, Copia.LISTE, ListeSalvate.serializer())
+            listeScritte = liste?.dati?.liste
+            val sua = code?.find { it.utente == utente }
+            synchronized(serratura) {
                 foresta.richiedi(mio)
-                controlla()
-                val sua = lette().find { it.utente == utente }
-                listeScritte = liste?.dati?.liste
-                codaScritta = sua?.coda
-                synchronized(serratura) {
-                    foresta.richiedi(mio)
-                    pubblica(Interno(mio, utente, liste?.dati?.liste, liste?.istante, sua?.coda ?: CodaListe(), sua?.nomi.orEmpty()))
-                }
+                pubblica(Interno(mio, utente, liste?.dati?.liste, liste?.istante, sua?.coda ?: CodaListe(), sua?.nomi.orEmpty()))
             }
         }
     }
@@ -100,39 +111,78 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
      * @param uscito chi ha scelto di uscire: le sue modifiche vanno perse, come gli è stato detto.
      */
     internal fun dimentica(uscito: Utente?): Unit = synchronized(disco) {
-        metti()
+        conserva()
         synchronized(serratura) { pubblica(Interno()) }
         if (uscito != null) cambiaCode { filter { it.utente != uscito } }
     }
 
     /** Elimina le modifiche di chi non rientra da trenta giorni, e segna da quando manca chi non c'è. Bloccante. */
-    internal fun controlla(): Unit = synchronized(disco) { cambiaCode { this } }
+    internal fun controlla(): Unit = synchronized(disco) { val _ = cambiaCode { this } }
 
-    /** Per chi ha [disco]: scrive la coda di chi c'è, o c'era fino a un momento fa. */
-    private fun metti() {
-        val ora = leggo { this }
-        val utente = ora.utente ?: return
-        val liste = ora.coda.attese.map { it.listaId }.toSet()
-        val sua = CodaDi(utente, ora.coda, liste.associateWith { ora.nomeDi(it) })
-        cambiaCode { filter { it.utente != utente } + sua }
-        codaScritta = ora.coda
+    /** Chi usa l'app sa che qualcosa è andato perso. */
+    suspend fun dimenticaPerse() = conDisco {
+        archivio?.dimenticaPerse()
+        ripubblica()
     }
 
-    /** Per chi ha [disco]. */
-    private fun lette() = code ?: copia.leggiDiTutti(Copia.CODA_LISTE, CodeSalvate.serializer())?.code.orEmpty().also { code = it }
+    /** Se il guasto del telefono non passa, solo una persona può rinunciarci. Prima si prova un'ultima volta. */
+    suspend fun eliminaIlleggibili() = conDisco {
+        if (ritrova()) return@conDisco
+        try {
+            archivio?.elimina()
+        } catch (_: IOException) {
+            return@conDisco
+        }
+        ritrova()
+    }
 
-    /** Per chi ha [disco]. */
-    private fun cambiaCode(cambia: List<CodaDi>.() -> List<CodaDi>) {
+    private suspend fun <T> conDisco(fai: () -> T): T = withContext(NonCancellable + Dispatchers.IO) { synchronized(disco) { fai() } }
+
+    // Da qui in poi per chi ha [disco].
+
+    private fun lette(): List<CodaDi>? = code ?: (if (archivio == null) emptyList() else archivio.leggi()).also { code = it }
+
+    /** Un guasto passeggero alla prima lettura non deve durare fino al prossimo avvio. @return falso se dura ancora. */
+    private fun ritrova(): Boolean {
+        if (code != null) return true
+        if (lette() != null) {
+            controlla()
+            val sua = code?.find { it.utente == leggo { utente } }
+            if (sua != null) synchronized(serratura) { pubblica(interno.copy(coda = sua.coda, nomi = sua.nomi)) }
+        }
+        ripubblica()
+        return code != null
+    }
+
+    /** @return falso se le modifiche in attesa non sono sul disco. */
+    private fun Interno.metti(): Boolean {
+        val chi = utente ?: return true
+        val sua = CodaDi(chi, coda, coda.attese.map { it.listaId }.toSet().associateWith { nomeDi(it) })
+        return cambiaCode { filter { it.utente != chi } + sua }
+    }
+
+    private fun conserva() = leggo { this }.metti()
+
+    /** @return falso se il disco è rimasto com'era. */
+    private fun cambiaCode(cambia: List<CodaDi>.() -> List<CodaDi>): Boolean {
+        val prima = lette() ?: return false
         val adesso = orologio.millis()
         val dentro = foresta.turno.utente
-        val nuove = lette().cambia()
+        val nuove = prima.cambia()
             .filter { it.coda.attese.isNotEmpty() || it.coda.scarti.isNotEmpty() }
             .filter { it.senzaPadroneDal == null || it.senzaPadroneDal >= adesso - Caricamenti.ATTESA_PADRONE.toMillis() }
             .map { it.copy(senzaPadroneDal = if (it.utente == dentro) null else it.senzaPadroneDal ?: adesso) }
-        if (nuove == code) return
+        if (nuove == prima) return true
+        try {
+            archivio?.scrivi(nuove)
+        } catch (_: IOException) {
+            return false
+        }
         code = nuove
-        copia.scriviDiTutti(Copia.CODA_LISTE, CodeSalvate.serializer(), CodeSalvate(nuove).takeIf { nuove.isNotEmpty() })
+        return true
     }
+
+    // Fin qui.
 
     /** @return l'identificativo della lista nuova. */
     suspend fun crea(mio: Turno, nome: String): String = nuovoUlid(orologio).also { id ->
@@ -148,9 +198,9 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
     suspend fun ripristina(mio: Turno, lista: ListaVista) =
         accoda(mio, Attesa(listaId = lista.id, tipo = Attesa.Tipo.RIPRISTINA, listaCopia = lista))
 
-    suspend fun aggiungi(mio: Turno, listaId: String, testi: List<String>) {
+    suspend fun aggiungi(mio: Turno, listaId: String, testi: List<String>, quantita: String? = null) {
         val puliti = testi.map { it.inRiga(MASSIMO_TESTO) }.filter { it.isNotEmpty() }
-        accoda(mio, *puliti.map { voce(listaId, ModificaVoce(nuovoUlid(orologio), testo = it)).copy(nuova = true) }.toTypedArray())
+        accoda(mio, *puliti.map { voce(listaId, ModificaVoce(nuovoUlid(orologio), testo = it, quantita = quantita?.inRiga(MASSIMO_QUANTITA))).copy(nuova = true) }.toTypedArray())
     }
 
     /** Solo ciò che è cambiato: il resto può averlo cambiato qualcun altro (F-LIS-07). @param quantita vuota per toglierla. */
@@ -170,8 +220,15 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
 
     /** Manda ciò che aspetta, in ordine. @return falso se il server ha chiesto di rimandare: non è un errore, e niente va perso. */
     suspend fun invia(mio: Turno): Boolean = rete.withLock {
-        apri(mio)
+        // Dopo un riavvio può non essere noto di chi è la sessione: prima di dire che non c'è niente si chiede.
+        if (mio.utente == null && conDisco { lette()?.isNotEmpty() != false }) foresta.impara(mio)
+        pronte(mio)
         svuota(mio)
+    }
+
+    private suspend fun pronte(mio: Turno) {
+        apri(mio)
+        if (leggo { di(mio) }) conDisco { val _ = ritrova() }
     }
 
     /**
@@ -181,7 +238,7 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
      * @return come [invia].
      */
     suspend fun allinea(mio: Turno, aperta: String?): Boolean = rete.withLock {
-        apri(mio)
+        pronte(mio)
         var nonInviate: ErroreForesta? = null
         val inviate = try {
             svuota(mio)
@@ -239,14 +296,25 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
         var massimo = MASSIMO_GRUPPO
         while (true) {
             foresta.richiedi(mio)
-            if (rimandate()) return false
-            val gruppo = synchronized(serratura) { interno.coda.gruppo(massimo).also { g -> inVolo = g.map { it.n }.toSet() } }
-            if (gruppo.isEmpty()) return true
+            if (leggo { coda.nonPrimaDi }?.nelFuturo(orologio.millis()) == true) return false
+            // Con [disco]: chi sta unendo due modifiche non deve credere ferma quella che parte.
+            val gruppo = conDisco {
+                synchronized(serratura) { interno.coda.gruppo(massimo, orologio.millis()).also { g -> inVolo = g.map { it.n }.toSet() } }
+            }
+            if (gruppo.isEmpty()) return stato.value.run { inAttesa == 0 && !mancanti.illeggibili }
             try {
                 massimo = mandaORimedia(mio, gruppo)
             } catch (e: ErroreForesta.Rifiutato) {
-                if (e.stato != 503) throw e
-                rimanda(mio, e.riprovaDopo ?: PAUSA) // Per esempio `scritture_in_corso`: nulla è stato salvato, e si ripete uguale.
+                massimo = MASSIMO_GRUPPO
+                when (e.stato) {
+                    // Per esempio `scritture_in_corso`: nulla è stato salvato, e si ripete uguale.
+                    503, 429 -> rimanda(mio, e.riprovaDopo ?: CodaListe.PAUSA)
+                    408, 502, 504 -> throw e // Non risponde Foresta, ma chi le sta davanti.
+                    else -> rinvia(mio, gruppo)
+                }
+            } catch (_: ErroreForesta.Imprevisto) {
+                massimo = MASSIMO_GRUPPO
+                rinvia(mio, gruppo)
             } finally {
                 synchronized(serratura) { inVolo = emptySet() }
             }
@@ -259,8 +327,11 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
             manda(mio, gruppo)
         } catch (e: ErroreForesta.Rifiutato) {
             when (e.codice) {
-                CodiceErrore.limite_raggiunto ->
-                    if (gruppo.first().tipo == Attesa.Tipo.VOCE) faiPosto(mio, gruppo) else scarta(mio, gruppo.first().listaId, Scarto.Motivo.TROPPE_LISTE)
+                CodiceErrore.limite_raggiunto -> when {
+                    gruppo.first().tipo == Attesa.Tipo.VOCE -> faiPosto(mio, gruppo)
+                    leggo { coda.attese.any { it.tipo == Attesa.Tipo.ELIMINA } } -> throw e // Sta per farsi posto.
+                    else -> scarta(mio, gruppo.first().listaId, Scarto.Motivo.TROPPE_LISTE)
+                }
                 CodiceErrore.non_trovato, CodiceErrore.stato_non_compatibile -> verifica(mio, gruppo)
                 // Tutte o nessuna: si cerca quella che non va, per non perdere le altre.
                 CodiceErrore.dati_non_validi -> if (gruppo.size > 1) return gruppo.size / 2 else scartaVoci(mio, gruppo, Scarto.Motivo.NON_ACCETTATA)
@@ -270,14 +341,13 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
         return MASSIMO_GRUPPO
     }
 
-    /** Se il server ha chiesto di aspettare, e non è ancora ora. Un'attesa impossibile viene da un orologio spostato. */
-    private fun rimandate(): Boolean {
-        val manca = (leggo { coda.nonPrimaDi } ?: return false) - orologio.millis()
-        return manca in 1..PAUSA_MASSIMA.toMillis()
+    private suspend fun rimanda(mio: Turno, pausa: Duration) = cambia(mio) {
+        copy(coda = coda.copy(nonPrimaDi = orologio.millis() + pausa.coerceIn(CodaListe.PAUSA_MINIMA, CodaListe.PAUSA_MASSIMA).toMillis()))
     }
 
-    private suspend fun rimanda(mio: Turno, pausa: Duration, rifiuti: Int = leggo { coda.rifiuti }) =
-        cambia(mio) { copy(coda = coda.copy(nonPrimaDi = orologio.millis() + pausa.coerceIn(PAUSA_MINIMA, PAUSA_MASSIMA).toMillis(), rifiuti = rifiuti)) }
+    /** Il guasto riguarda solo questa lista: le altre non aspettano. */
+    private suspend fun rinvia(mio: Turno, gruppo: List<Attesa>, rifiuto: Boolean = false) =
+        cambia(mio) { copy(coda = coda.rinvia(gruppo.first().listaId, orologio.millis(), rifiuto)) }
 
     /** Il server dice che la lista non c'è: ciò che aspetta si perde solo se rileggendola è vero. */
     private suspend fun verifica(mio: Turno, gruppo: List<Attesa>) {
@@ -289,8 +359,8 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
             return scarta(mio, id, Scarto.Motivo.LISTA_ELIMINATA)
         }
         cambia(mio) { copy(liste = liste.orEmpty().con(attuale)) }
-        val rifiuti = leggo { coda.rifiuti } + 1
-        if (rifiuti < MASSIMO_RIFIUTI) rimanda(mio, PAUSA.multipliedBy(rifiuti.toLong()), rifiuti) else scartaVoci(mio, gruppo, Scarto.Motivo.NON_ACCETTATA)
+        val rifiuti = (leggo { coda.rinvii[id]?.rifiuti } ?: 0) + 1
+        if (rifiuti < MASSIMO_RIFIUTI) rinvia(mio, gruppo, rifiuto = true) else scartaVoci(mio, gruppo, Scarto.Motivo.NON_ACCETTATA)
     }
 
     private suspend fun manda(mio: Turno, gruppo: List<Attesa>) {
@@ -354,41 +424,53 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
         ?: coda.attese.firstNotNullOfOrNull { a -> a.listaCopia?.takeIf { it.id == listaId } }?.nome
         ?: nomi[listaId].orEmpty()
 
-    private suspend fun accoda(mio: Turno, vararg nuove: Attesa) = cambia(mio) { copy(coda = nuove.fold(coda) { c, n -> c.con(n, inVolo) }) }
+    /** Lancia [ErroreForesta.CopiaNonScritta], e non cambia nulla, se il telefono non riesce a conservarle. */
+    private suspend fun accoda(mio: Turno, vararg nuove: Attesa) =
+        fila.withLock { cambia(mio, daConservare = true) { copy(coda = nuove.fold(coda) { c, n -> c.con(n, inVolo) }) } }
 
-    /** Lancia [ErroreForesta.SessioneFinita] se intanto è uscito: la modifica di una persona non passa a chi entra dopo. */
-    private suspend fun cambia(mio: Turno, cambia: Interno.() -> Interno) {
+    /**
+     * Prima si scrive, poi si vede. Lancia [ErroreForesta.SessioneFinita] se intanto è uscito: la modifica di una
+     * persona non passa a chi entra dopo.
+     *
+     * @param daConservare falso per ciò che dice il server: se non si riesce a scriverlo, dopo un riavvio si ripete.
+     */
+    private suspend fun cambia(mio: Turno, daConservare: Boolean = false, cambia: Interno.() -> Interno) {
         apri(mio)
-        synchronized(serratura) {
-            foresta.richiedi(mio)
-            if (!interno.di(mio)) throw ErroreForesta.SessioneFinita()
-            pubblica(interno.cambia())
+        conDisco {
+            ritrova()
+            val dopo = synchronized(serratura) {
+                foresta.richiedi(mio)
+                if (!interno.di(mio)) throw ErroreForesta.SessioneFinita()
+                interno.cambia()
+            }
+            // Prima la risposta, poi la coda: se l'app si chiude in mezzo, una modifica già arrivata si ripete.
+            if (dopo.liste != null && dopo.liste !== listeScritte) {
+                copia.scrivi(mio, Copia.LISTE, ListeSalvate.serializer(), ListeSalvate(dopo.liste), dopo.lettoAlle ?: Instant.EPOCH)
+                listeScritte = dopo.liste
+            }
+            if (!dopo.metti() && daConservare) throw ErroreForesta.CopiaNonScritta(IOException())
+            synchronized(serratura) { pubblica(dopo) }
         }
-        withContext(NonCancellable + Dispatchers.IO) { salva() }
-    }
-
-    /** Scrive l'ultima versione, non quella di chi chiama: così l'ordine delle scritture non conta. */
-    private fun salva(): Unit = synchronized(disco) {
-        val ora = leggo { this }
-        val mio = ora.turno?.takeIf { ora.di(it) } ?: return
-        val alle = ora.lettoAlle ?: Instant.EPOCH
-        // Prima la risposta, poi la coda: se l'app si chiude in mezzo, una modifica già arrivata si ripete.
-        if (ora.liste != null && ora.liste !== listeScritte) {
-            copia.scrivi(mio, Copia.LISTE, ListeSalvate.serializer(), ListeSalvate(ora.liste), alle)
-            listeScritte = ora.liste
-        }
-        if (ora.coda !== codaScritta) metti()
     }
 
     private fun Interno.di(mio: Turno) = turno === mio && utente == mio.utente
 
     private fun <T> leggo(che: Interno.() -> T): T = synchronized(serratura) { interno.che() }
 
+    /** Con [disco] e [serratura]. */
     private fun pubblica(nuovo: Interno) {
         interno = nuovo
         val viste = vista(nuovo.liste.orEmpty(), nuovo.coda.attese)
-        _stato.value = StatoListe(viste.takeIf { nuovo.liste != null || it.isNotEmpty() }, nuovo.lettoAlle, nuovo.coda.attese.size, nuovo.coda.scarti)
+        _stato.value = StatoListe(
+            viste.takeIf { nuovo.liste != null || it.isNotEmpty() },
+            nuovo.lettoAlle,
+            nuovo.coda.attese.size,
+            nuovo.coda.scarti,
+            if (nuovo.utente == null) Mancanti() else Mancanti(persi = archivio?.perse == true, illeggibili = code == null),
+        )
     }
+
+    private fun ripubblica() = synchronized(serratura) { pubblica(interno) }
 
     companion object {
         /** F-LIS-08 [A], come sul server. */
@@ -403,11 +485,6 @@ class Liste internal constructor(private val foresta: Foresta, private val copia
 
         /** Quante volte si crede al server che rifiuta una modifica a una lista che c'è: poi la si scarta, e lo si dice. */
         private const val MASSIMO_RIFIUTI = 5
-
-        /** Prima di ripetere, se il server non dice quanto aspettare. */
-        private val PAUSA: Duration = Duration.ofSeconds(5)
-        private val PAUSA_MINIMA: Duration = Duration.ofSeconds(1)
-        private val PAUSA_MASSIMA: Duration = Duration.ofHours(1)
         private val ELENCO_VECCHIO: Duration = Duration.ofSeconds(30)
     }
 }

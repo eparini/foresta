@@ -6,12 +6,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -22,10 +26,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.ListaVista
+import app.foresta.dati.Mancanti
 import app.foresta.dati.Scarto
 import app.foresta.dati.StatoListe
 import app.foresta.dati.VoceVista
 import app.foresta.famiglia.liste.AzioniListe
+import app.foresta.famiglia.liste.Dettate
 import app.foresta.famiglia.liste.ListeContenuto
 import app.foresta.famiglia.liste.StatoSchermoListe
 import java.io.IOException
@@ -54,6 +60,7 @@ class SchermateListeTest(private val scala: Float) {
     private val farmacia = ListaVista("lista-farmacia", "Farmacia", emptyList())
     private val fatte = mutableListOf<String>()
     private val testo = TextFieldState()
+    private var riesce = true
     private var stato by mutableStateOf(con(spesa))
 
     private fun con(lista: ListaVista, errore: ErroreForesta? = null, inAttesa: Int = 0) = StatoSchermoListe(
@@ -72,25 +79,30 @@ class SchermateListeTest(private val scala: Float) {
                 AzioniListe(
                     apri = { fatte += "apri $it" },
                     aggiungi = {
+                        assertEquals(stato.aperta, it)
                         fatte += "aggiungi ${testo.text}"
                         testo.edit { replace(0, length, "") }
                         true
                     },
-                    spunta = { v, si ->
+                    spunta = { _, v, si ->
                         fatte += "spunta ${v.testo} $si"
                         val altre = stato.aperta!!.voci - v
                         stato = con(stato.aperta!!.copy(voci = altre.filter { !it.spuntata } + v.copy(spuntata = si) + altre.filter { it.spuntata }))
                     },
-                    correggi = { v, t, q -> fatte += "correggi ${v.testo}/${v.quantita}: $t/$q" },
-                    elimina = { fatte += "elimina ${it.testo}" },
-                    togliSpuntate = { fatte += "togli" },
-                    crea = { fatte += "crea $it" },
-                    rinomina = { l, n -> fatte += "rinomina ${l.nome} $n" },
+                    correggi = { l, v, t, q, chiudi -> fatte += "correggi in ${l.nome} ${v.testo}/${v.quantita}: $t/$q"; if (riesce) chiudi() },
+                    aggiungiComeNuova = { l, t, q, chiudi -> fatte += "nuova in ${l.nome} $t/$q"; chiudi() },
+                    elimina = { l, v -> fatte += "elimina in ${l.nome} ${v.testo}" },
+                    togliSpuntate = { fatte += "togli in ${it.nome}" },
+                    crea = { n, chiudi -> fatte += "crea $n"; chiudi() },
+                    rinomina = { l, n, chiudi -> fatte += "rinomina ${l.nome} $n"; chiudi() },
                     eliminaLista = { fatte += "elimina lista ${it.nome}" },
                     rileggi = { fatte += "rileggi" },
                     letto = { fatte += "letto" },
-                    dettate = { fatte += "dettate $it" },
-                    parla = { fatte += "parla" },
+                    dettate = { d, _ -> fatte += "dettate $d" },
+                    avvisa = {},
+                    chiudiPerse = { fatte += "viste" },
+                    eliminaIlleggibili = { fatte += "elimina illeggibili" },
+                    parla = { fatte += "parla ${it.nome}" },
                 ),
             )
         }
@@ -111,7 +123,7 @@ class SchermateListeTest(private val scala: Float) {
         comando("Modifica Pane").assertExists()
         comando("Nuova lista").assertExists()
         comando("Parla").performClick()
-        assertEquals("parla", fatte.last())
+        assertEquals("parla Spesa", fatte.last())
     }
 
     @Test
@@ -154,13 +166,13 @@ class SchermateListeTest(private val scala: Float) {
         stato = con(spesa.copy(voci = spesa.voci.map { if (it.testo == "Latte") it.copy(testo = "Latte intero") else it }))
         compose.waitForIdle()
         comando("Salva").performClick()
-        assertEquals(listOf("correggi Latte/2 litri: Latte/3 litri"), fatte)
+        assertEquals(listOf("correggi in Spesa Latte/2 litri: Latte/3 litri"), fatte)
         comando("Modifica Pane").performClick()
         campo("Voce").performTextReplacement("x".repeat(201))
         comando("Salva").assertIsNotEnabled()
         c("Al massimo 200 caratteri")
         comando("Elimina voce").performClick()
-        assertEquals("elimina Pane", fatte.last())
+        assertEquals("elimina in Spesa Pane", fatte.last())
     }
 
     @Test
@@ -211,7 +223,8 @@ class SchermateListeTest(private val scala: Float) {
 
     @Test
     fun `F-LIS-03 le cose dette si correggono o si tolgono`() {
-        mostra(con(spesa).copy(dettate = listOf("Sale", "Pepe", "Uova")))
+        mostra(con(spesa).copy(dettate = Dettate("lista-farmacia", "Farmacia", listOf("Sale", "Pepe", "Uova"))))
+        c("Nella lista «Farmacia»")
         campo("Voce 1").performTextReplacement("Sale e pepe")
         comando("Togli Pepe").performClick()
         comando("Aggiungi 2 voci").performClick()
@@ -235,6 +248,90 @@ class SchermateListeTest(private val scala: Float) {
         )
         mostra(con(lunga))
         compose.fotografa("ListeLunga-$scala")
+    }
+
+    private fun nonCe(testo: String) = compose.onAllNodes(hasText(testo, substring = true)).assertCountEquals(0)
+
+    /** Un altro ha eliminato Farmacia: si vede Spesa. */
+    private fun farmaciaSparisce() {
+        stato = con(spesa).let { it.copy(dati = it.dati.copy(liste = listOf(spesa), scarti = listOf(Scarto(Scarto.Motivo.LISTA_ELIMINATA, "Farmacia", emptyList())))) }
+        compose.waitForIdle()
+        c("«Farmacia» è stata eliminata da qualcun altro.")
+        comando("Chiudi").performClick()
+        stato = stato.copy(dati = stato.dati.copy(scarti = emptyList()))
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `le finestre restano della lista su cui si sono aperte, e con lei si chiudono`() {
+        val piena = farmacia.copy(voci = listOf(VoceVista("Latte", "Cerotti", null, false)))
+        mostra(con(piena))
+        comando("Modifica lista").performClick()
+        comando("Elimina lista").performClick()
+        c("Eliminare «Farmacia»?")
+        farmaciaSparisce()
+        nonCe("Eliminare «")
+        stato = con(piena)
+        comando("Modifica lista").performClick()
+        campo("Nome").performTextReplacement("Medicine")
+        farmaciaSparisce()
+        nonCe("Medicine")
+        // Le due voci hanno lo stesso identificativo: conta anche la lista.
+        stato = con(piena)
+        comando("Modifica Cerotti").performClick()
+        c("Modifica voce")
+        farmaciaSparisce()
+        nonCe("Modifica voce")
+        assertEquals(listOf("letto", "letto", "letto"), fatte)
+        // Se si guarda un'altra lista ma la sua c'è ancora, la finestra non cambia.
+        stato = con(piena)
+        comando("Modifica lista").performClick()
+        stato = con(spesa).let { it.copy(dati = it.dati.copy(liste = listOf(spesa, piena))) }
+        compose.waitForIdle()
+        comando("Elimina lista").performClick()
+        c("Eliminare «Farmacia»?")
+        comando("Elimina").performClick()
+        assertEquals("elimina lista Farmacia", fatte.last())
+    }
+
+    @Test
+    fun `F-LIS-07 una voce eliminata mentre la si corregge non fa perdere ciò che si è scritto`() {
+        mostra()
+        comando("Modifica Latte").performClick()
+        campo("Voce").performTextReplacement("Latte intero")
+        stato = con(spesa.copy(voci = spesa.voci.drop(1)))
+        compose.waitForIdle()
+        c("Qualcuno ha appena eliminato questa voce.")
+        comando("Elimina voce").assertDoesNotExist()
+        compose.fotografa("ListeVoceSparita-$scala")
+        comando("Aggiungi come nuova").performClick()
+        assertEquals(listOf("nuova in Spesa Latte intero/2 litri"), fatte)
+        nonCe("Modifica voce")
+    }
+
+    @Test
+    fun `una finestra che non riesce a salvare resta, e lo dice`() {
+        riesce = false
+        mostra()
+        comando("Modifica Latte").performClick()
+        campo("Voce").performTextReplacement("Latte intero")
+        comando("Salva").performClick()
+        stato = stato.copy(avviso = R.string.lista_non_salvata)
+        compose.waitForIdle()
+        c("Il telefono non riesce a salvarlo")
+        campo("Voce").assertTextContains("Latte intero")
+    }
+
+    @Test
+    fun `le modifiche perse e quelle che non si aprono si dicono senza nomi`() {
+        mostra(con(spesa).let { it.copy(dati = it.dati.copy(mancanti = Mancanti(persi = true, illeggibili = true))) })
+        compose.fotografa("ListePerse-$scala")
+        c("sono andate perse")
+        comando("Chiudi").performClick()
+        comando("Elimina").performClick()
+        c("Eliminare queste modifiche?")
+        compose.onNode(hasText("Elimina") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf("viste", "elimina illeggibili"), fatte)
     }
 
     companion object {

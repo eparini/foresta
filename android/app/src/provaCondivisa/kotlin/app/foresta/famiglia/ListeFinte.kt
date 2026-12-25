@@ -34,10 +34,12 @@ class ListeFinte(private val backend: BackendFinto) {
     private val liste = linkedMapOf<String, ListaFinta>()
     private var spunte = 0
 
-    /** Le risposte alle prossime scritture, che non vengono eseguite: stato, codice e `Retry-After`. */
-    val respinte = ConcurrentLinkedQueue<Triple<Int, String, Int?>>()
+    /** La risposta a una prossima scrittura, che non viene eseguita. @property lista nulla se vale per tutte. */
+    class Respinta(val stato: Int, val codice: String, val riprovaDopo: Int?, val lista: String?)
+    val respinte = ConcurrentLinkedQueue<Respinta>()
 
-    fun respingi(volte: Int, stato: Int, codice: String, riprovaDopo: Int? = null) = repeat(volte) { respinte += Triple(stato, codice, riprovaDopo) }
+    fun respingi(volte: Int, stato: Int, codice: String, riprovaDopo: Int? = null, lista: String? = null) =
+        repeat(volte) { respinte += Respinta(stato, codice, riprovaDopo, lista) }
 
     init {
         daCapo()
@@ -136,10 +138,11 @@ class ListeFinte(private val backend: BackendFinto) {
 
     internal fun esegui(r: RecordedRequest, percorso: List<String>): MockResponse {
         if (r.method != "GET") {
-            respinte.poll()?.let { (stato, codice, riprovaDopo) ->
-                return MockResponse.Builder().code(stato).addHeader("Content-Type", "application/problem+json")
-                    .apply { if (riprovaDopo != null) addHeader("Retry-After", riprovaDopo) }
-                    .body("""{"title":"Errore","status":$stato,"codice":"$codice"}""").build()
+            respinte.find { it.lista == null || it.lista == percorso.getOrNull(1) }?.let {
+                respinte.remove(it)
+                return MockResponse.Builder().code(it.stato).addHeader("Content-Type", "application/problem+json")
+                    .apply { if (it.riprovaDopo != null) addHeader("Retry-After", it.riprovaDopo) }
+                    .body("""{"title":"Errore","status":${it.stato},"codice":"${it.codice}"}""").build()
             }
         }
         val io = Autore(backend.io.membroId!!, backend.famiglia!!.membri.first { it.id == backend.io.membroId }.nome)
