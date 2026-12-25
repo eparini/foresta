@@ -265,26 +265,33 @@ class SchermateListeTest(private val scala: Float) {
     @Test
     fun `le finestre restano della lista su cui si sono aperte, e con lei si chiudono`() {
         val piena = farmacia.copy(voci = listOf(VoceVista("Latte", "Cerotti", null, false)))
+
+        // Anche se chi l'ha eliminata la rimette, la finestra non ricompare da sola.
+        fun torna() {
+            stato = con(piena)
+            compose.waitForIdle()
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
+        }
         mostra(con(piena))
         comando("Modifica lista").performClick()
         comando("Elimina lista").performClick()
         c("Eliminare «Farmacia»?")
         farmaciaSparisce()
         nonCe("Eliminare «")
-        stato = con(piena)
+        torna()
         comando("Modifica lista").performClick()
         campo("Nome").performTextReplacement("Medicine")
         farmaciaSparisce()
         nonCe("Medicine")
         // Le due voci hanno lo stesso identificativo: conta anche la lista.
-        stato = con(piena)
+        torna()
         comando("Modifica Cerotti").performClick()
         c("Modifica voce")
         farmaciaSparisce()
         nonCe("Modifica voce")
         assertEquals(listOf("letto", "letto", "letto"), fatte)
+        torna()
         // Se si guarda un'altra lista ma la sua c'è ancora, la finestra non cambia.
-        stato = con(piena)
         comando("Modifica lista").performClick()
         stato = con(spesa).let { it.copy(dati = it.dati.copy(liste = listOf(spesa, piena))) }
         compose.waitForIdle()

@@ -278,7 +278,7 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
 @Composable
 private fun Perse(mancanti: Mancanti, azioni: AzioniListe) = SchedaElenco {
     var chiede by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (mancanti.persi) {
             Text(stringResource(R.string.liste_perse), style = Stili.testo, color = Colori.bosco)
             Pulsante(stringResource(R.string.chiudi), azioni.chiudiPerse)
