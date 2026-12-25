@@ -64,6 +64,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 
 - [ ] Un altro membro aggiunge un contenuto: arriva la notifica, l'autore non la riceve, il tocco lo apre (F-NOT-01, F-NOT-03)
 - [ ] Più contenuti entro 2 minuti: una notifica sola, il tocco apre l'elenco (F-NOT-02)
+- [ ] Due o più notifiche insieme: il tocco su una apre la sua voce e le altre restano (F-NOT-03)
 - [ ] Telefono bloccato con PIN, impostazioni predefinite: la notifica non compare; da sbloccato si legge il titolo (F-NOT-04)
 - [ ] Telefono fermo da un'ora e app chiusa: la notifica arriva (F-NOT-01)
 - [ ] Uscita e accesso con un altro account: nessuna notifica né briefing del primo (F-HOM-04, F-NOT-01)
