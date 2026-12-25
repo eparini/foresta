@@ -537,6 +537,18 @@ public class AzioniTest
         var finale = await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(ripensata)}/conferma");
         Assert.Equal(("eseguita", true), ((string)finale["stato"]!, finale["risultatoId"] is not null));
 
+        // L'altra richiesta muore appena detto dove andava: chi la trova la porta a termine, e non torna a "da confermare".
+        var lasciata = await DaConfermare(scena, Evento("Lasciata"));
+        scena.Ambiente.Deposito.DopoScrittura = (typeof(Domain.Evento), async () =>
+        {
+            scena.Ambiente.Deposito.ScrittureRimaste = 1;
+            Assert.False((await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(lasciata)}/annulla")).IsSuccessStatusCode);
+            scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        }
+        );
+        Assert.Equal("annullata", (string)(await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(lasciata)}/conferma"))["stato"]!);
+        Assert.Equal((StatoAzione.Annullata, false), await Verita(scena, lasciata));
+
         // Tutte insieme, senza un ordine: qualunque vinca.
         var contesa = await DaConfermare(scena, Evento("Contesa"));
         await Task.WhenAll(Enumerable.Range(0, 6).Select(i => scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(contesa)}/{(i % 2 == 0 ? "conferma" : "annulla")}")));
