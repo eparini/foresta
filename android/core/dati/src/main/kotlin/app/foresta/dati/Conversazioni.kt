@@ -9,6 +9,7 @@ import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.NuovoMessaggio
 import app.foresta.contratto.models.PaginaConversazioni
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
 import app.foresta.contratto.models.TipoAzione
@@ -135,11 +136,18 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
     suspend fun annulla(mio: Turno, azioneId: String): Azione = decidi(mio) { chat.annullaAzione(azioneId) }
 
     /** `azione_superata` se intanto qualcuno ha cambiato ciò che c'era: anche allora chi lo mostra rilegge. */
-    private suspend fun decidi(mio: Turno, chiamata: suspend Api.() -> Response<Azione>): Azione = try {
-        foresta.cambia(mio, conConteggi = true) { foresta.crea(mio, chiamata) }.also { foresta.richiedi(mio) }
-    } finally {
-        foresta.voci.forseCambiate(mio)
-        foresta.contenuti.forseCambiati(mio)
+    private suspend fun decidi(mio: Turno, chiamata: suspend Api.() -> Response<Azione>): Azione {
+        var tipo: TipoAzione? = null
+        return try {
+            foresta.cambia(mio, conConteggi = true) { foresta.crea(mio, chiamata) }.also {
+                tipo = it.tipo
+                foresta.richiedi(mio)
+            }
+        } finally {
+            foresta.voci.forseCambiate(mio)
+            foresta.contenuti.forseCambiati(mio)
+            if (tipo == null || tipo == TipoAzione.modifica_lista) foresta.liste.forseCambiate(mio)
+        }
     }
 
     /**
@@ -198,8 +206,25 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
         flusso(mio) { insisti(mio, incerta = true) { ricontrolla(mio, conversazioneId, rispostaId) } }
 
     /** Ciò che era già in viaggio quando la sessione è finita non arriva a nessuno. */
-    private fun flusso(mio: Turno, blocco: suspend ProducerScope<EventoRisposta>.() -> Unit): Flow<EventoRisposta> =
-        channelFlow(blocco).flowOn(Dispatchers.IO).onEach { foresta.richiedi(mio) }
+    private fun flusso(mio: Turno, blocco: suspend ProducerScope<EventoRisposta>.() -> Unit): Flow<EventoRisposta> {
+        val viste = mutableSetOf<String>()
+        return channelFlow(blocco).flowOn(Dispatchers.IO).onEach { evento ->
+            foresta.richiedi(mio)
+            // F-CHA-05: ciò che la chat fa senza chiedere conferma si vede subito anche nelle liste.
+            val nuove = evento.azioni.filter { it.tipo == TipoAzione.modifica_lista && it.stato == StatoAzione.eseguita && it.id !in viste }
+            if (nuove.isNotEmpty()) foresta.liste.forseCambiate(mio)
+            viste += nuove.map { it.id }
+        }
+    }
+
+    /** Se il collegamento è caduto, un'azione si scopre solo dal messaggio finito. */
+    private val EventoRisposta.azioni: List<Azione>
+        get() = when (this) {
+            is EventoRisposta.Agito -> listOf(azione)
+            is EventoRisposta.Fine -> messaggio.azioni.orEmpty()
+            is EventoRisposta.Errore -> messaggio?.azioni.orEmpty()
+            else -> emptyList()
+        }
 
     /**
      * @param incerta come in [Domanda].

@@ -9,6 +9,8 @@ import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.ModificaVoce
 import app.foresta.contratto.models.ModificheVoci
+import app.foresta.contratto.models.NuovoEvento
+import app.foresta.dati.Domanda
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
@@ -20,7 +22,9 @@ import app.foresta.famiglia.liste.LavoroListe
 import app.foresta.famiglia.liste.ListeModello
 import app.foresta.famiglia.liste.coseDette
 import java.time.Duration
+import java.time.LocalDate
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -282,6 +286,88 @@ class ListeModelloTest {
         passa(4_000)
         banco.finche("arrivata") { !stato.rimandate && backend.liste.voci() == listOf("Latte") }
         assertNull(stato.errore)
+    }
+
+    /** La chat propone una scheda per la lista: resta da confermare. @return il suo id. */
+    private fun proposta(azione: ChatFinta.() -> AzioneFinta): String = runBlocking {
+        val mio = banco.foresta.turno
+        val finta = backend.chat.azione()
+        backend.chat.risponde = { RispostaFinta(listOf("Ecco."), azioni = listOf(finta)) }
+        val chat = banco.foresta.conversazioni
+        chat.chiedi(mio, Domanda(chat.crea(mio, "chiave-inventata-${chiuse++}").id, "chiave-inventata-${chiuse++}", "Aggiungi")).collect()
+        finta.scheda.id
+    }
+
+    @Test
+    fun `F-CHA-05 ciò che la chat cambia si vede subito nella lista aperta, e ciò che aspetta resta`() {
+        apri()
+        val scheda = proposta { modificaLista("Pane", daConfermare = true) }
+        backend.liste.respingi(9, 503, "scritture_in_corso", riprovaDopo = 600)
+        scrivi("Latte")
+        banco.finche("rimandata") { stato.rimandate }
+        val chat = banco.foresta.conversazioni
+        // Il tempo della schermata è fermo: il giro dei quattro secondi non c'entra.
+        runBlocking { chat.conferma(banco.foresta.turno, scheda) }
+        banco.finche("confermata") { viste.toSet() == setOf("Pane", "Latte") }
+        runBlocking { chat.annulla(banco.foresta.turno, scheda) }
+        banco.finche("annullata") { viste == listOf("Latte") }
+        runBlocking { chat.conferma(banco.foresta.turno, scheda) }
+        banco.finche("ripristinata") { viste.toSet() == setOf("Pane", "Latte") }
+        assertEquals("aspetta ancora", 1, stato.dati.inAttesa)
+        assertEquals(listOf("Pane"), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-CHA-05 una lista nata nella chat si vede subito tra le altre, e annullando sparisce`() {
+        apri()
+        val scheda = proposta { modificaLista("Martello", nuova = "Ferramenta", daConfermare = true) }
+        fun nomi() = stato.dati.liste.orEmpty().map { it.nome }
+        runBlocking { banco.foresta.conversazioni.conferma(banco.foresta.turno, scheda) }
+        banco.finche("nata") { "Ferramenta" in nomi() }
+        runBlocking { banco.foresta.conversazioni.annulla(banco.foresta.turno, scheda) }
+        banco.finche("tolta") { "Ferramenta" !in nomi() }
+    }
+
+    @Test
+    fun `F-CHA-05 ciò che la chat fa senza chiedere si vede subito, anche se il collegamento cade`() {
+        apri()
+        val _ = proposta { modificaLista("Pane") }
+        banco.finche("eseguita") { viste == listOf("Pane") }
+        backend.chat.cadeDopo = 2 // Cade prima della scheda, che si ritrova nel messaggio finito.
+        val _ = proposta { modificaLista("Uova") }
+        banco.finche("ritrovata") { viste == listOf("Pane", "Uova") }
+    }
+
+    @Test
+    fun `F-CHA-05 con le liste chiuse si rileggono lo stesso, e se non riesce lo fa chi le apre`() {
+        apri()
+        modello.davanti(false)
+        val _ = proposta { modificaLista("Pane") }
+        banco.finche("riletta in disparte") { viste == listOf("Pane") }
+        val scheda = proposta { modificaLista("Uova", daConfermare = true) }
+        var provate = false
+        backend.primaDiRispondere = {
+            if ("/azioni/" in it.url.encodedPath) backend.offline = true
+            if (it.url.encodedPath.endsWith("/liste")) provate = true
+        }
+        runBlocking { banco.foresta.conversazioni.conferma(banco.foresta.turno, scheda) }
+        banco.finche("non riesce") { provate }
+        backend.offline = false
+        // Un'altra lista, letta da poco: senza sapere che è cambiata si rileggerebbe solo quella.
+        modello.apri(FARMACIA)
+        modello.davanti(true)
+        banco.finche("riletta aprendo") { stato.dati.liste!!.single { it.id == SPESA }.voci.map { it.testo } == listOf("Pane", "Uova") }
+    }
+
+    @Test
+    fun `F-CHA-05 un'azione che non riguarda le liste non le rilegge`() {
+        apri()
+        val scheda = proposta { creaEvento(NuovoEvento("Cena inventata", LocalDate.of(2027, 1, 9)), daConfermare = true) }
+        val prima = letture()
+        runBlocking { banco.foresta.conversazioni.conferma(banco.foresta.turno, scheda) }
+        Thread.sleep(200)
+        banco.gira()
+        assertEquals(prima, letture())
     }
 
     @Test

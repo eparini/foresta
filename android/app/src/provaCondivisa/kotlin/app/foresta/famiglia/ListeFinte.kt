@@ -68,7 +68,7 @@ class ListeFinte(private val backend: BackendFinto) {
 
     fun eliminaAltrove(id: String): Unit = synchronized(backend) { liste.getValue(id).run { eliminata = true; val _ = cambiata() } }
 
-    fun creaAltrove(nome: String): String = synchronized(backend) { backend.nuovoId().also { salva(it, nome) } }
+    fun creaAltrove(nome: String, id: String = backend.nuovoId()): String = synchronized(backend) { id.also { val _ = salva(it, nome) } }
 
     private fun ListaFinta.cambiata() = also { etag = backend.etag() }
 

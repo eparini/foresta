@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -242,6 +243,32 @@ class PercorsoChatTest {
         tocca(hasText("Ripristina"))
         aspetta(hasText("Aggiunto al calendario"))
         assertTrue(backend.voci.tuttiEventi.single().eliminatoIl == null)
+    }
+
+    @Test
+    fun dallaSchedaAllaListaESiVedeSubito() { // F-CHA-05, F-CHA-06, F-LIS-04
+        val scheda = backend.chat.modificaLista("Garze", "Cerotti", id = ListeFinte.FARMACIA, daConfermare = true)
+        backend.chat.risponde = { RispostaFinta(listOf("Controlla la scheda."), azioni = listOf(scheda)) }
+        apri()
+        tocca(hasText("Liste"))
+        aspetta(hasText("Qui non c’è ancora niente", substring = true))
+        tocca(hasText("Home"))
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Aggiungi garze e cerotti")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Conferma"))
+        assertEquals("senza conferma non succede nulla", emptyList<String>(), backend.liste.voci(ListeFinte.FARMACIA))
+        tocca(hasText("Conferma"))
+        aspetta(hasText("Annulla"))
+        // Si apre la sua, non la prima.
+        tocca(hasText("Farmacia", substring = true))
+        aspetta(hasText("Mancano 2 cose", substring = true))
+        aspetta(hasText("Garze") and isToggleable())
+        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        tocca(hasText("Annulla"))
+        aspetta(hasText("Ripristina"))
+        assertEquals(emptyList<String>(), backend.liste.voci(ListeFinte.FARMACIA))
     }
 
     @Test

@@ -9,10 +9,15 @@ import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,6 +78,15 @@ class Liste internal constructor(
     /** Solo per chi ha [rete]: la versione dell'ultimo elenco, e quando si è letto. Nulli se va riletto. */
     private var etagElenco: String? = null
     private var elencoAlle: Instant? = null
+
+    /** Quante volte si è chiesto di rileggere, e quante ne ha già viste l'ultimo elenco. */
+    private val richieste = AtomicInteger()
+    private var viste = 0
+
+    private val _cambiamenti = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Una lista può essere appena cambiata per un'azione della chat: chi le ha davanti rilegge senza aspettare. */
+    val cambiamenti: SharedFlow<Unit> = _cambiamenti.asSharedFlow()
 
     /** Si prende prima di [serratura], mai dopo. */
     private val disco = Any()
@@ -248,7 +262,7 @@ class Liste internal constructor(
         }
         val prima = leggo { liste }
         val lista = prima?.find { it.id == aperta }
-        if (lista == null || elencoAlle?.isAfter(orologio.instant() - ELENCO_VECCHIO) != true) {
+        if (lista == null || viste != richieste.get() || elencoAlle?.isAfter(orologio.instant() - ELENCO_VECCHIO) != true) {
             leggiElenco(mio, prima, aperta)
         } else {
             leggiUna(mio, lista)
@@ -257,13 +271,26 @@ class Liste internal constructor(
         inviate
     }
 
+    /**
+     * F-CHA-05. Un'azione della chat può averne creata, cambiata o tolta una. Le modifiche in attesa restano: si
+     * rilegge ciò che ha il server, e ci si rimettono sopra.
+     */
+    internal fun forseCambiate(mio: Turno) {
+        if (foresta.turno !== mio) return
+        richieste.incrementAndGet()
+        // Se non riesce, le rilegge tutte chi le aprirà.
+        if (_cambiamenti.subscriptionCount.value > 0) _cambiamenti.tryEmit(Unit) else foresta.inDisparte { val _ = allinea(mio, null) }
+    }
+
     private suspend fun leggiElenco(mio: Turno, prima: List<Lista>?, aperta: String?) {
+        val chieste = richieste.get()
         var etag: String? = null
         val lette = seDiverso {
             foresta.leggiInSessione(mio) { liste.elencaListe(etagElenco.takeIf { prima != null }).also { etag = it.headers()["ETag"] } }
         }?.liste
         cambia(mio) { copy(liste = lette ?: liste, lettoAlle = orologio.instant()) }
         elencoAlle = orologio.instant()
+        viste = chieste
         if (lette == null) return
         etagElenco = etag
         prima.orEmpty().filter { p -> lette.none { it.id == p.id } }.forEach { sparita(mio, it, siGuarda = it.id == aperta) }

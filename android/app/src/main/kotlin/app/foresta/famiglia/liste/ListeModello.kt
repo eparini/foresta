@@ -89,7 +89,10 @@ class ListeModello(
     fun davanti(davanti: Boolean) {
         val prima = seguito
         seguito?.cancel()
-        seguito = if (davanti) viewModelScope.launch { segui() } else null
+        seguito = if (!davanti) null else viewModelScope.launch {
+            launch { foresta.liste.cambiamenti.collect { val _ = sveglia.trySend(Unit) } }
+            segui()
+        }
         // Ciò che è appena stato cambiato parte lo stesso; se manca la rete ci pensa WorkManager.
         if (!davanti && prima != null && foresta.liste.stato.value.inAttesa > 0) manda(foresta.turno)
     }

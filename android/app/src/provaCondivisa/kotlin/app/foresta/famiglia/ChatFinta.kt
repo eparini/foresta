@@ -1,14 +1,18 @@
 package app.foresta.famiglia
 
+import android.content.Intent
+import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.Azione
 import app.foresta.contratto.models.AzioneCorrezione
+import app.foresta.contratto.models.AzioneLista
 import app.foresta.contratto.models.CampoCorretto
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conversazione
 import app.foresta.contratto.models.ConversazioneConMessaggi
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
+import app.foresta.contratto.models.ModificaVoce
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.NuovoMessaggio
 import app.foresta.contratto.models.PaginaConversazioni
@@ -16,9 +20,9 @@ import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.TipoAzione
 import app.foresta.contratto.models.VoceCitata
+import app.foresta.contratto.models.VoceDaAggiungere
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.chat.RiconoscimentoVocale
-import android.content.Intent
 import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -139,6 +143,29 @@ class ChatFinta(private val backend: BackendFinto) {
             scheda(TipoAzione.correggi_contenuto, true).copy(correzione = AzioneCorrezione(contenutoId, prima, listOf(CampoCorretto("titolo", prima, dopo)))),
             esegui = { cambia(prima, dopo); contenutoId },
             annulla = { cambia(dopo, prima) },
+        )
+    }
+
+    /** @param nuova il nome, se la lista nasce qui. */
+    fun modificaLista(vararg aggiunte: String, daConfermare: Boolean = false, id: String = ListeFinte.SPESA, nuova: String? = null): AzioneFinta {
+        val lista = if (nuova == null) id else backend.nuovoId()
+        val io = Autore(backend.io.membroId!!, "Ema")
+        var voci = emptyList<String>()
+        return AzioneFinta(
+            scheda(TipoAzione.modifica_lista, daConfermare)
+                .copy(lista = AzioneLista(nuova ?: backend.liste.lista(id).nome, nuova != null, aggiunte.map { VoceDaAggiungere(it, null) }, emptyList())),
+            esegui = {
+                if (nuova != null) backend.liste.creaAltrove(nuova, lista)
+                if (voci.isEmpty()) {
+                    voci = backend.liste.aggiungi(lista, io, *aggiunte)
+                } else {
+                    voci.forEach { backend.liste.altrove(lista, io, ModificaVoce(it, eliminata = false)) }
+                }
+                lista
+            },
+            annulla = {
+                if (nuova != null) backend.liste.eliminaAltrove(lista) else voci.forEach { backend.liste.altrove(lista, io, ModificaVoce(it, eliminata = true)) }
+            },
         )
     }
 

@@ -342,15 +342,20 @@ class Foresta(
         }
     }
 
-    /** Non fa aspettare chi chiama. */
-    internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
+    /** Non fa aspettare chi chiama, che non saprà se non riesce. */
+    internal fun inDisparte(fai: suspend () -> Unit) {
         ambito.launch {
             try {
-                rileggi(mio, conConteggi)
+                fai()
             } catch (_: ErroreForesta) {
-                // Già in `lettura`: si riprova alla prossima schermata.
+                // Lo dice chi chiama.
             }
         }
+    }
+
+    /** Non fa aspettare chi chiama. */
+    internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
+        inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
     }
 
     /** Non fa aspettare le modifiche: se intanto ce n'è stata una, ciò che ha letto può essere vecchio e rilegge. */

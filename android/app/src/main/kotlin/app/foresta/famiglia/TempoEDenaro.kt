@@ -71,7 +71,7 @@ internal fun rottaDi(azione: Azione): Any? = azione.risultatoId?.let {
         TipoAzione.crea_evento -> RottaEvento(it)
         TipoAzione.crea_pagamento -> RottaPagamento(it)
         TipoAzione.crea_nota, TipoAzione.correggi_contenuto -> RottaContenuto(it)
-        TipoAzione.modifica_lista -> null // Le liste arrivano con F-LIS: qui andrà `RottaListe(it)`.
+        TipoAzione.modifica_lista -> RottaListe(it)
     }
 }
 
