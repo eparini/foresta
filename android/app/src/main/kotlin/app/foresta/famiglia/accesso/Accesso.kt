@@ -2,7 +2,6 @@ package app.foresta.famiglia.accesso
 
 import android.content.Context
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,14 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,9 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.Offset
 import app.foresta.dati.Foresta
-import app.foresta.design.Colori
 import app.foresta.design.Stili
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
@@ -99,7 +92,8 @@ fun AccessoContenuto(stato: StatoAzione, scaduta: Boolean, accedi: () -> Unit) =
     },
 ) {
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Marchio()
+        // Senza descrizione: il nome è scritto sotto.
+        Image(painterResource(R.drawable.ic_foresta_logo), contentDescription = null, Modifier.size(88.dp))
         Text(
             stringResource(R.string.app_name),
             Modifier.semantics { heading() },
@@ -110,19 +104,6 @@ fun AccessoContenuto(stato: StatoAzione, scaduta: Boolean, accedi: () -> Unit) =
             Modifier.widthIn(max = 300.dp),
             style = Stili.testo.copy(fontSize = 20.sp, lineHeight = 27.sp),
         )
-    }
-}
-
-private const val LATO_MARCHIO = 36f
-
-@Composable
-private fun Marchio() {
-    val albero = remember { PathParser().parsePathString("M18 6l7 10h-3.5l6 10h-19l6-10H11zM16.5 26h3v4h-3z").toPath() }
-    Canvas(Modifier.size(88.dp)) {
-        scale(size.width / LATO_MARCHIO, pivot = Offset.Zero) {
-            drawRoundRect(Colori.bosco, size = size / (size.width / LATO_MARCHIO), cornerRadius = CornerRadius(11f))
-            drawPath(albero, Colori.sole)
-        }
     }
 }
 

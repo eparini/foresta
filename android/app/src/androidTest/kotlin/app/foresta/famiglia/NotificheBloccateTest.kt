@@ -109,7 +109,7 @@ class NotificheBloccateTest {
         gestore.notify(
             CONTROLLO,
             1,
-            NotificationCompat.Builder(app, TipoAvviso.PROMEMORIA.canale).setSmallIcon(R.drawable.ic_notifica).setContentTitle(CONTROLLO)
+            NotificationCompat.Builder(app, TipoAvviso.PROMEMORIA.canale).setSmallIcon(R.drawable.ic_stat_foresta).setContentTitle(CONTROLLO)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setSilent(true).build(),
         )
         finche("la notifica di controllo") { schermo.quante(CONTROLLO) > 0 }
