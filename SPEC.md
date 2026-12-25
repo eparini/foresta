@@ -176,7 +176,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-NOT-01** Quando un membro aggiunge un contenuto, gli altri membri con account ricevono una notifica. L'autore no.
 - **F-NOT-02** Gli inserimenti dello stesso autore entro 2 minuti diventano una sola notifica: "Ema ha aggiunto 8 contenuti".
 - **F-NOT-03** Un tocco apre il contenuto, o l'elenco del gruppo.
-- **F-NOT-04** La versione visibile sulla schermata bloccata non contiene titoli, importi o dati sanitari. A telefono sbloccato i promemoria mostrano il titolo. Vale qualunque sia l'impostazione di Android sui contenuti sensibili.
+- **F-NOT-04** A telefono bloccato con PIN, impronta o simili la notifica non compare, qualunque sia l'impostazione di Android sui contenuti sensibili [A]. Android 15 non permette in modo affidabile un testo generico da bloccato e il titolo da sbloccato. A telefono sbloccato i promemoria mostrano il titolo, mai l'importo.
 - **F-NOT-05** Canali Android separati: nuovi contenuti, promemoria. Ognuno li gestisce dalle impostazioni del telefono.
 
 ### 4.11 Eliminazione ed esportazione
