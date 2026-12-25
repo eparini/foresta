@@ -163,7 +163,7 @@ public sealed class ServizioPagamenti(
                     throw new RegolaViolata("gia_deciso");
                 }
 
-                return proposta.AbbinatoA is { } abbinato ? await deposito.Leggi<Pagamento>(chi.FamigliaId, abbinato, annulla) ?? letta : letta;
+                return proposta.AbbinatoA is { } abbinato ? await deposito.Trova<Pagamento>(chi, abbinato, annulla) : letta;
             }
 
             Versione.Richiedi(etag, letta.Etag);

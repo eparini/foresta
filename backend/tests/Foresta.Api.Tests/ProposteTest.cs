@@ -358,6 +358,35 @@ public class ProposteTest
         Assert.Equal(["Proposto A", "Proposto B"], await Eventi(scena, id));
     }
 
+    [Theory] // F-PAG-05, F-ELI-01
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ripetere_l_abbinamento_a_un_pagamento_cancellato_risponde_come_la_lettura(bool nataDaProposta)
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var anna = scena.Anna;
+        string pagamento;
+        if (nataDaProposta)
+        {
+            // Di questo resta il segno vuoto, dell'altro nulla.
+            pagamento = Id<Pagamento>(await Proponi(scena, [], [Bolletta()]));
+            await anna.Ok(HttpMethod.Post, $"{Pagamenti}/{pagamento}/conferma", new { esito = "da_pagare" }, etag: Etag(await anna.Ok(HttpMethod.Get, $"{Pagamenti}/{pagamento}")));
+        }
+        else
+        {
+            pagamento = (string)(await anna.Crea(Pagamenti, new { fornitore = "Fornitore Energia", importoCentesimi = 8430, areaId = "area-casa" }))["id"]!;
+        }
+
+        var ricevuta = $"{Pagamenti}/{Id<Pagamento>(await Proponi(scena, [], [Bolletta(pagato: true)]))}";
+        var abbina = new { esito = "abbina", abbinaA = pagamento };
+        await anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", abbina, etag: Etag(await anna.Ok(HttpMethod.Get, ricevuta)));
+        await anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{pagamento}");
+        Assert.NotNull((await anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", abbina))["eliminatoIl"]);
+        await JobDopo(scena, 31);
+        await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"{Pagamenti}/{pagamento}");
+        await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, $"{ricevuta}/conferma", abbina);
+    }
+
     [Fact] // F-ELI-01
     public async Task Dopo_trenta_giorni_gli_eliminati_spariscono_e_non_tornano()
     {
