@@ -836,6 +836,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Ogni scrittura di un documento di quel tipo trova che un'altra è arrivata prima.</summary>
     public Type? Conteso { get; set; }
 
+    /// <summary>Quante volte `Conteso` vale ancora.</summary>
+    public int Contese { get; set; } = int.MaxValue;
+
     public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         // Come un database vero.
@@ -884,8 +887,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
             throw new IOException(Messaggio);
         }
 
-        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso))
+        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso) && Contese > 0)
         {
+            Contese--;
             throw new ConflittoScrittura();
         }
 
