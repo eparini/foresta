@@ -40,3 +40,14 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] TalkBack nel lettore: un PDF con testo e uno scansionato (F-SEZ-04)
 - [ ] Uscita e accesso con un altro account: nessuna conversazione dell'altro (F-CHA-03)
 - [ ] Conversazione eliminata: non torna dopo il riavvio, i contenuti citati restano (F-CHA-03)
+
+## Fase 3
+
+- [ ] Evento che si ripete ogni mese dal 31: guardare febbraio (F-CAL-04)
+- [ ] Evento e pagamento eliminati, poi "Annulla", anche con TalkBack (F-ELI-01)
+- [ ] Bolletta confermata "da pagare", poi la sua ricevuta: "Collega", controllare il pagamento, "Annulla" (F-PAG-05)
+- [ ] Due telefoni decidono la stessa proposta: il secondo vede la decisione del primo, senza errore (F-HOM-05)
+- [ ] In aereo, calendario e pagamenti già letti restano visibili con "Sei offline"
+- [ ] Testo del telefono al massimo: calendario, pagamenti e barra in basso
+- [ ] Spese dell'anno in corso e di un anno finito a confronto (F-PAG-07)
+- [ ] Contenuto con elementi confermati spostato nel cestino, nei due modi, poi ripristinato (F-ELI-04)
