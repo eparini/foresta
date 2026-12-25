@@ -94,6 +94,7 @@ public class TestoCercabileTest
     [InlineData("€ 20,00\n€ 30,00", "2000 3000")]
     [InlineData("Acconto 20,00 €\nSaldo 30,00 €", "2000 3000")]
     [InlineData("Stimato tra 80 e 90 euro\nTotale 84,30 euro", "8430")]
+    [InlineData("Totale 84,30 euro\nStimato tra 80 e 90 euro", "8430")]
     [InlineData("Stimato tra 84,30 e 90 euro\nTotale 84,30 euro", "8430")]
     public void Un_importo_vicino_a_un_falso_intervallo_resta_certo(string testo, string attesi) => Assert.Equal(attesi, Importi(Leggi(testo).Importi));
 
