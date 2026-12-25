@@ -16,6 +16,15 @@ Si fanno una volta sola, in quest'ordine. Il resto lo fa `./deploy.sh`. Nessun s
 
 Su Windows tutti i comandi di questa pagina si scrivono in **Git Bash**.
 
+Scaricare il progetto ed entrare nella sua cartella: tutti i comandi si lanciano da lì.
+
+```
+git clone <indirizzo del repository, dal pulsante Code su GitHub>
+cd foresta
+```
+
+Serve il repository intero: lo ZIP di GitHub non basta, perché `deploy.sh` legge la versione dalla storia di Git.
+
 ## 2. Azure
 
 1. Creare una sottoscrizione a consumo su https://azure.microsoft.com. Serve una carta di credito.
@@ -24,6 +33,11 @@ Su Windows tutti i comandi di questa pagina si scrivono in **Git Bash**.
 4. Se ce n'è più di una, scegliere quella giusta: `az account set --subscription <identificativo>`.
 
 L'account deve essere **Owner** della sottoscrizione: chi la crea lo è già. Se ha solo Contributor, il deploy si ferma prima di creare qualcosa.
+
+**Sottoscrizione appena creata.** Due limiti di Azure:
+
+- **Budget:** può volerci fino a 48 ore prima di poterlo creare. `deploy.sh` installa il resto, avvisa, e lo ripete nel riepilogo. Dopo due giorni va rilanciato: finché il budget non c'è, nessuna email avvisa della spesa.
+- **Modelli AI:** la prova gratuita può non avere quota per i modelli. Se il deploy si ferma per la quota, passare a una sottoscrizione a consumo o chiederla nel portale.
 
 ## 3. GitHub, per le immagini del server
 
@@ -35,7 +49,15 @@ Le immagini sono visibili a tutti. Prima di pubblicarle `deploy.sh` controlla ch
 
 ## 4. Accesso con Google
 
-Servono due client OAuth nello stesso progetto Google Cloud.
+Tutto nel progetto Google Cloud `foresta-ab7dd`, su https://console.cloud.google.com.
+
+Prima la schermata di consenso, cioè ciò che Google mostra a chi entra. In **Google Auth Platform**:
+
+1. *Branding*: nome `Foresta` ed email di assistenza.
+2. *Audience*: tipo *External*. L'app chiede solo nome, email e profilo, quindi per Google non servono verifiche né un elenco di utenti di prova. Se a qualcuno compare *Accesso bloccato*, aggiungere il suo account in *Test users* o scegliere *Publish app*.
+3. *Data access*: nessun permesso da aggiungere.
+
+Poi due client OAuth, in *Clients*:
 
 | Tipo | A cosa serve | Dove si usa |
 |---|---|---|
@@ -80,6 +102,9 @@ Compilare `infra/.env`: Git lo ignora. Le voci necessarie sono sottoscrizione, e
 |---|---|
 | `API_SEMPRE_ACCESA=0` | A riposo l'API si spegne: non costa, ma la prima richiesta dopo una pausa aspetta qualche secondo |
 | `API_SEMPRE_ACCESA=1` | Risponde sempre subito; circa 13 € al mese in più |
+| `GRUPPO=foresta` | Nome del gruppo di risorse su Azure. Questa pagina usa `foresta`: se lo si cambia, va cambiato anche nei comandi del punto 8 e nella frase per eliminare |
+| `REGIONE_SPEECH`, `REGIONE_OCR` | Vuote: tutto sta in `REGIONE`. Si compilano solo se `deploy.sh` dice che un servizio lì manca |
+| `TESTO_ITALIANO=false` | Da lasciare così. La ricerca per parole in italiano di Cosmos DB è in anteprima, va attivata nel portale sull'account già creato, ed è da provare |
 | `BUDGET_MENSILE` | Manda un'email all'80% e al 100% della cifra. **Non ferma la spesa** |
 
 ## 7. Prima installazione
@@ -89,6 +114,8 @@ Compilare `infra/.env`: Git lo ignora. Le voci necessarie sono sottoscrizione, e
 ```
 
 Mostra che cosa creerà e chiede di scrivere `SI`. Se si ferma, dice perché: risolto il problema si rilancia, e riprende. Alla fine stampa l'indirizzo dell'API e il percorso dell'APK da copiare sui telefoni.
+
+Le righe con `!` in fondo al riepilogo dicono che cosa resta da sistemare. Se il job orario non finisce bene, l'APK e il riepilogo ci sono lo stesso, ma il comando esce con 2: può essere una sola voce non riuscita, che il job riprende da solo, o un permesso che manca. Il comando per leggere il perché è nell'avviso.
 
 ## 8. Notifiche con Firebase
 
@@ -100,14 +127,15 @@ Progetto Firebase `foresta-ab7dd`, app Android `app.foresta.famiglia`. Dalle imp
 
 ### 8.2 Azure: l'applicazione a cui si rivolge il worker
 
-In Git Bash:
+In Git Bash (`GRUPPO` è quello di `infra/.env`):
 
 ```
+GRUPPO=foresta
 APP=$(az ad app create --display-name foresta-firebase --sign-in-audience AzureADMyOrg --query appId -o tsv | tr -d '\r')
 az ad app update --id "$APP" --identifier-uris "api://$APP"
 az ad sp create --id "$APP"
 echo "FIREBASE_RISORSA=api://$APP"
-echo "WORKER=$(az identity show -g foresta -n foresta-worker --query principalId -o tsv)"
+echo "WORKER=$(az identity show -g "$GRUPPO" -n foresta-worker --query principalId -o tsv)"
 echo "TENANT=$(az account show --query tenantId -o tsv)"
 ```
 
@@ -160,4 +188,5 @@ Se non funziona, l'alternativa è una chiave dell'account di servizio conservata
 ## 9. Aggiornare, ed eliminare tutto
 
 - **Aggiornare:** `git pull`, poi `./deploy.sh`. I dati restano, e una versione più vecchia di quella installata viene rifiutata.
-- **Eliminare:** `infra/elimina.sh`. Cancella anche i documenti della famiglia e chiede di scrivere una frase. Le immagini su GitHub e il progetto Firebase si tolgono a mano.
+- **File eliminati:** le esportazioni si cancellano dopo 2 giorni, ma ogni file cancellato, ZIP compresi, resta recuperabile dal portale per altri 30 giorni, e fino ad allora se ne paga lo spazio (meno di 2 centesimi al mese per GB).
+- **Eliminare:** `infra/elimina.sh`. Cancella anche i documenti della famiglia, senza i 30 giorni, e chiede di scrivere `elimina foresta`. Le immagini su GitHub e il progetto Firebase si tolgono a mano.
