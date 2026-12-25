@@ -31,6 +31,9 @@ internal static partial class Intestazioni
         static string Forte(string etag) => (etag.StartsWith("W/", StringComparison.Ordinal) ? etag[2..] : etag).Trim('"');
     }
 
+    /// <summary>L'emulatore di Cosmos DB lo dà senza virgolette, e così un'intestazione `ETag` non è valida.</summary>
+    public static string TraVirgolette(string etag) => etag.StartsWith('"') ? etag : $"\"{etag}\"";
+
     [GeneratedRegex(@"^[A-Za-z0-9_-]{16,64}\z")]
     private static partial Regex FormatoChiave();
 }

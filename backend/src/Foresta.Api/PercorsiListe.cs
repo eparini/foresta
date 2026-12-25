@@ -14,7 +14,7 @@ internal static class PercorsiListe
         {
             var (chi, noto) = (http.Chiamante(), http.SeDiverso());
             var elenco = await servizio.Elenca(chi, noto, annulla);
-            http.Response.Headers.ETag = elenco.Etag;
+            http.Response.Headers.ETag = Intestazioni.TraVirgolette(elenco.Etag);
             if (elenco.Liste is null)
             {
                 return Results.StatusCode(StatusCodes.Status304NotModified);
@@ -27,7 +27,7 @@ internal static class PercorsiListe
         liste.MapGet("/{listaId}", async (string listaId, HttpContext http, ServizioListe servizio, CancellationToken annulla) =>
         {
             var letta = await servizio.Leggi(http.Chiamante(), listaId, http.SeDiverso(), annulla);
-            http.Response.Headers.ETag = letta.Etag;
+            http.Response.Headers.ETag = Intestazioni.TraVirgolette(letta.Etag);
             return letta.Lista is null ? Results.StatusCode(StatusCodes.Status304NotModified) : Results.Ok(await Vista(servizio, http, letta.Lista, annulla));
         }).WithName("leggiLista");
 
@@ -59,7 +59,7 @@ internal sealed record VistaElencoListe(IEnumerable<VistaLista> Liste);
 internal sealed record VistaLista(string Id, string Nome, IEnumerable<VistaVoceLista> Voci, DateTimeOffset AggiornataIl, string Etag)
 {
     public static VistaLista Di(Documento<Lista> lista, IReadOnlyDictionary<string, string> nomi) => new(
-        lista.Valore.Id, lista.Valore.Nome, lista.Valore.Presenti().Select(v => VistaVoceLista.Di(v, nomi)), lista.Valore.AggiornatoIl, lista.Etag);
+        lista.Valore.Id, lista.Valore.Nome, lista.Valore.Presenti().Select(v => VistaVoceLista.Di(v, nomi)), lista.Valore.AggiornatoIl, Intestazioni.TraVirgolette(lista.Etag));
 }
 
 internal sealed record VistaVoceLista(string Id, string Testo, string? Quantita, bool Spuntata, VistaAutore CreataDa, VistaAutore? SpuntataDa)
