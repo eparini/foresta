@@ -193,7 +193,8 @@ public sealed class Valutazione
             richiesta.Aree.Any(area => area.Id == pagamento.AreaId) ? pagamento.AreaId : null,
             pagamento.GiaPagato,
             citato is null ? null : Testo(pagamento.Citazione, 500),
-            scadenzaCerta || pagamento.Scadenza is null ? null : Dedotta(scadenza, citato));
+            scadenzaCerta || pagamento.Scadenza is null ? null : Dedotta(scadenza, citato),
+            scadenza);
         if (!scadenzaCerta)
         {
             ChiediScadenza(scadenza, citato);

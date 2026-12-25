@@ -53,8 +53,13 @@ public sealed record Estratto(IReadOnlyList<EventoEstratto> Eventi, PagamentoEst
         : contenuto.CampiCorretti.Contains("areeIds") ? Domain.Area.IdAltro
         : Pagamento?.AreaId ?? Domain.Area.IdAltro;
 
-    /// <summary>La scadenza del pagamento, ripetuta dal modello tra gli eventi: in calendario c'è già (F-PAG-02).</summary>
+    /// <summary>
+    /// La scadenza del pagamento, ripetuta dal modello tra gli eventi: in calendario c'è già (F-PAG-02). Si confronta con
+    /// quella che aveva trovato il modello: se qualcuno l'ha corretta o tolta, l'evento direbbe ancora la data sbagliata.
+    /// </summary>
     private bool DelPagamento(EventoEstratto evento, DateOnly? scadenza) =>
-        evento.Giorno == scadenza && evento is { Ora: null, Citazione: { } sua } && Pagamento?.Citazione is { } citazione
+        (Pagamento is { ScadenzaTrovata: null, ScadenzaDedotta: null } ? evento.Giorno == scadenza
+            : evento.Giorno == Pagamento?.ScadenzaTrovata || evento.Giorno == Pagamento?.ScadenzaDedotta)
+        && evento is { Ora: null, Citazione: { } sua } && Pagamento?.Citazione is { } citazione
         && Riscontri.Normalizza(citazione).Contains(Riscontri.Normalizza(sua), StringComparison.Ordinal);
 }

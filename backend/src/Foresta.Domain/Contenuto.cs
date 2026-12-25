@@ -315,7 +315,12 @@ public sealed record EventoEstratto(string Titolo, DateOnly Giorno, TimeOnly? Or
 
 /// <param name="AreaId">Nulla se quella scelta dal modello non c'è nel nucleo.</param>
 /// <param name="ScadenzaDedotta">Quando la scadenza non è certa, e quindi nel contenuto manca.</param>
-public sealed record PagamentoEstratto(string? Causale, string? AreaId, bool GiaPagato, string? Citazione, DateOnly? ScadenzaDedotta);
+/// <param name="ScadenzaTrovata">
+/// Quella del modello, anche se nel contenuto manca o qualcuno l'ha corretta. Serve solo a riconoscere l'evento che la
+/// ripete. Nulla anche nelle estrazioni salvate prima che ci fosse.
+/// </param>
+public sealed record PagamentoEstratto(
+    string? Causale, string? AreaId, bool GiaPagato, string? Citazione, DateOnly? ScadenzaDedotta, DateOnly? ScadenzaTrovata = null);
 
 /// <summary>
 /// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello

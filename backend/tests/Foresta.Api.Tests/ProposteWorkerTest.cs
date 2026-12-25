@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Foresta.Application;
 using Foresta.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,6 +121,29 @@ public class ProposteWorkerTest
         await scena.Correggi(id, new { testo = "…" });
         Assert.Equal(TipoEsito.Concluso, (await Elabora(scena, id)).Tipo);
         Assert.Empty(await Collegati(scena, id));
+    }
+
+    [Theory] // F-PAG-02, F-CAT-05: l'evento che ripete la scadenza non torna quando qualcuno la corregge
+    [InlineData("Scadenza 15/01/2027")]
+    [InlineData("Da pagare entro il 15 gennaio")] // Senza anno: in dubbio, si chiede.
+    public async Task Corretta_la_scadenza_quella_sbagliata_non_ricompare_tra_gli_eventi(string scritta)
+    {
+        await using var scena = await Scena.Prepara(Database);
+        scena.Ambiente.Modello.Cambia = risposta =>
+        {
+            var json = JsonNode.Parse(risposta)!;
+            json["pagamento"]!["scadenza"] = "2027-01-15";
+            json["pagamento"]!["citazione"] = $"Totale 84,30 euro\n{scritta}";
+            json["eventi"] = new JsonArray(new JsonObject { ["titolo"] = "Scadenza bolletta", ["inizio"] = "2027-01-15", ["interaGiornata"] = true, ["citazione"] = scritta });
+            return json.ToJsonString();
+        };
+        foreach (var (correzione, attesa) in new (object, string)[] { (new { scadenza = "2027-01-20" }, "2027-01-20"), (new { campiDaAzzerare = new[] { "scadenza" } }, "-") })
+        {
+            var id = await Elaborato(scena, $"Bolletta inventata\nTotale 84,30 euro\n{scritta}", Categoria.Documento);
+            Assert.Single(await Collegati(scena, id));
+            await scena.Correggi(id, correzione);
+            Assert.Equal([$"proposto 8430 {attesa}"], await Collegati(scena, id));
+        }
     }
 
     [Fact] // F-CAT-05
