@@ -109,6 +109,7 @@ public class ChatAgendaTest
         await Paga(scena, "Luce", 5_000, "2025-03-01");
         await Proponi(scena, [], [Bolletta(1_200, pagato: true, data: "2025-04-02")]);
         await Proponi(scena, [], [Bolletta(9_900, scadenza: "2025-05-02")]);
+        await Proponi(scena, [], [Bolletta(1_200, scadenza: "2025-06-02")]);
         var anno = Somma(testo: "luce", dal: "2025-01-01", al: "2025-12-31");
         var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Hai speso 50 euro.", "50,00 €"), anno);
         Assert.Equal(("Hai speso 50 euro.\n\nC'è una proposta da confermare, per 12,00 €, che non è compresa.", "50,00 €"), ((string)fine["testo"]!, (string)fine["evidenza"]!));
@@ -196,6 +197,34 @@ public class ChatAgendaTest
         }
 
         Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
+    }
+
+    [Fact] // F-PAG-07: come nel riepilogo, e come se si confermassero
+    public async Task Le_proposte_si_contano_in_euro_e_nel_giorno_in_cui_entrerebbero_nel_totale()
+    {
+        await using var scena = await Prepara();
+        var contenuto = await Proponi(scena, [], [Bolletta(1_200, scadenza: "2025-01-15", pagato: true, data: "2025-03-02")]);
+        await Proponi(scena, [], [Bolletta(500, scadenza: "2025-01-16", pagato: true, data: "2025-03-03") with { Valuta = "CHF" }]);
+        var mesi = new[] { ("2025-01-01", "2025-01-31"), ("2025-03-01", "2025-03-31") };
+        var (pagati, tutti) = (new List<string>(), new List<string>());
+        foreach (var m in mesi)
+        {
+            pagati.Add(Scritte(await Esito(scena, Somma("pagato", null, m.Item1, m.Item2))));
+            tutti.Add(Scritte(await Esito(scena, Somma("tutti", null, m.Item1, m.Item2))));
+        }
+
+        Assert.Equal(["-", "1 12,00 € 1"], pagati);
+        Assert.Equal(["1 12,00 € 1", "-"], tutti);
+        var riepilogo = await scena.Anna.Ok(HttpMethod.Get, $"{Pagamenti}/riepilogo?anno=2025&mese=3");
+        Assert.Equal((1, 1_200L), ((int)riepilogo["proposte"]!["numero"]!, (long)riepilogo["proposte"]!["totaleCentesimi"]!));
+
+        // Confermata, entra davvero lì.
+        var percorso = $"{Pagamenti}/{ServizioProposte.IdDi<Pagamento>(contenuto, 0)}";
+        await scena.Anna.Ok(HttpMethod.Post, $"{percorso}/conferma", new { esito = "pagato" }, etag: Etag(await scena.Anna.Ok(HttpMethod.Get, percorso)));
+        Assert.Equal("12,00 €", (string)(await Esito(scena, Somma("tutti", null, "2025-01-01", "2025-01-31")))["totale"]!);
+        Assert.Equal("12,00 €", (string)(await Esito(scena, Somma("pagato", null, "2025-03-01", "2025-03-31")))["totale"]!);
+
+        static string Scritte(JsonNode esito) => esito["proposteNonComprese"] is { } p ? $"{p["numero"]} {p["totale"]} {p["inAltreValute"]}" : "-";
     }
 
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti

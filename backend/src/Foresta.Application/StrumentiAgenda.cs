@@ -158,7 +158,8 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         var scelti = await Scegli(famigliaId, a.Stato, f, annulla);
 
         // Quelle che, confermate, finirebbero in questo totale.
-        var proposte = (await Proposte(famigliaId, f, oggi, annulla)).Where(p => Tutte(p, f.Parole) && (a.Stato == Tutti || p.PropostoPagato == (a.Stato == "pagato"))).ToList();
+        var proposte = (await (a.Stato == Tutti ? ProposteDiTutti(famigliaId, f, oggi, annulla) : Proposte(famigliaId, f, oggi, annulla)))
+            .Where(p => Tutte(p, f.Parole) && (a.Stato == Tutti || p.PropostoPagato == (a.Stato == "pagato"))).ToList();
         var senzaScadenza = a.Stato == "pagato" || (f.Dal is null && f.Al is null) ? 0
             : (await Elenco(famigliaId, (f with { Dal = null, Al = null }).Per(StatoPagamento.DaPagare), annulla)).Count(p => p.Scadenza is null && Tutte(p, f.Parole));
         var (totale, inSospeso) = (await Totale(famigliaId, scelti, annulla), await Totale(famigliaId, proposte, annulla));
@@ -192,7 +193,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
                     : new { dal = StrumentiChat.Scritta(periodo!.Dal), al = StrumentiChat.Scritta(periodo.Al), totale = StrumentiChat.Euro(prima.Centesimi), prima.Numero, nonSommatiInAltreValute = prima.AltreValute },
                 differenza = differenza is { } d ? StrumentiChat.Euro(Math.Abs(d)) : null,
                 andamento = differenza switch { null => null, > 0 => "aumentato", < 0 => "diminuito", 0 => "uguale" },
-                proposteNonComprese = proposte.Count == 0 ? null : new { numero = proposte.Count, totale = StrumentiChat.Euro(inSospeso.Centesimi), nota = "Da confermare: non sono nel totale e la risposta deve dirlo" },
+                proposteNonComprese = proposte.Count == 0 ? null : new { inSospeso.Numero, totale = StrumentiChat.Euro(inSospeso.Centesimi), inAltreValute = inSospeso.AltreValute, nota = "Da confermare: non sono nel totale e la risposta deve dirlo" },
                 daPagareSenzaScadenzaNonCompresi = senzaScadenza,
                 pagamenti = elencati.Select(p => Scheda(p, anagrafe, oggi)),
                 altriNonElencati = scelti.Concat(diPrima).Concat(proposte).DistinctBy(p => p.Id).Count() - elencati.Count,
@@ -200,7 +201,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
 
             // Tutti, anche quelli non elencati: se poi uno viene eliminato, il totale ne derivava.
             scelti.Concat(diPrima).Concat(proposte).DistinctBy(p => p.Id).Select(Letta),
-            new SommaLetta(dati, totale.Centesimi, proposte.Count, inSospeso.Centesimi));
+            new SommaLetta(dati, totale.Centesimi, inSospeso.Numero, inSospeso.Centesimi));
 
         static string Quanti(int numero) => numero == 1 ? "1 pagamento" : $"{numero.ToString(CultureInfo.InvariantCulture)} pagamenti";
     }
@@ -247,6 +248,12 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         var pagate = await Elenco(famigliaId, filtro with { Dal = f.Dal ?? Inizio, Al = f.Al ?? Fine, GiaPagateAncheSenzaData = f.Comprende(oggi) }, annulla);
         return [.. (await Elenco(famigliaId, filtro, annulla)).Where(p => !p.PropostoPagato), .. pagate];
     }
+
+    /// <summary>Come <see cref="Scegli"/> con `tutti`: la scadenza e, se manca, il giorno che prenderebbero confermandole.</summary>
+    private async Task<List<Pagamento>> ProposteDiTutti(string famigliaId, Filtri f, DateOnly oggi, CancellationToken annulla) =>
+        [.. (await Elenco(famigliaId, (f with { Dal = null, Al = null }).Per(StatoPagamento.Proposto), annulla)).Where(p =>
+            (f.Dal is null && f.Al is null)
+            || (p.Scadenza ?? (p.PropostoPagato ? p.DataDocumento ?? oggi : null)) is { } giorno && f.Comprende(giorno))];
 
     private async Task<List<Pagamento>> Elenco(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla) =>
         Entro([.. (await ricerca.Pagamenti(famigliaId, filtro, null, MassimoPagamenti + 1, annulla)).Select(p => p.Valore)]);
