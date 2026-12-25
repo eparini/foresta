@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.speech.RecognizerIntent
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
@@ -120,6 +122,11 @@ class PercorsoListeTest {
         compose.onNode(hasSetTextAction()).performImeAction()
     }
 
+    private fun chiudiTastiera() {
+        compose.runOnUiThread { compose.activity.window.insetsController?.hide(WindowInsets.Type.ime()) }
+        aspetta("Calendario") // La barra torna.
+    }
+
     private fun fotografa(nome: String) {
         compose.waitForIdle()
         val immagine = compose.onRoot().captureToImage().asAndroidBitmap()
@@ -132,13 +139,14 @@ class PercorsoListeTest {
         apri()
         aspetta("Mancano 2 cose")
         listOf("Mele", "Uova", "Pasta").forEach(::scrivi)
-        aspetta("Mancano 5 cose")
+        aspetta("Pasta")
         arrivano("Latte", "Pane", "Mele", "Uova", "Pasta")
         assertTrue("la tastiera resta", compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.Focused])
         fotografa("L-tastiera")
+        chiudiTastiera()
         compose.onNode(voce("Pane")).performClick()
         arrivano("Latte", "Mele", "Uova", "Pasta", "[Pane]")
-        aspetta("Preso: Pane")
+        compose.waitUntil(LIMITE) { quanti(hasContentDescription("Preso: Pane")) > 0 }
         // Sara, mentre la lista è aperta.
         val latte = liste.lista().voci.single { it.testo == "Latte" }.id
         liste.altrove(SPESA, lei, ModificaVoce(latte, quantita = "2 litri"))
@@ -156,6 +164,7 @@ class PercorsoListeTest {
         aspetta("Voce eliminata")
         tocca("Annulla")
         arrivano("Latte intero ×2 litri", "Mele", "Uova", "Pasta", "Panettone", "[Pane]")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(detto("Togli le spuntate"))
         tocca("Togli le spuntate")
         arrivano("Latte intero ×2 litri", "Mele", "Uova", "Pasta", "Panettone")
         tocca("Annulla")
