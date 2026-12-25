@@ -23,6 +23,7 @@ import app.foresta.famiglia.calendario.erroriDi
 import app.foresta.famiglia.calendario.giorniOccupati
 import app.foresta.famiglia.calendario.modificaDi
 import app.foresta.famiglia.calendario.moduloDi
+import app.foresta.famiglia.calendario.prossima
 import app.foresta.famiglia.calendario.ricorre
 import app.foresta.famiglia.comuni.Eliminato
 import app.foresta.famiglia.comuni.oggiARoma
@@ -202,6 +203,33 @@ class TempoEDenaroTest {
         )
         val anno = evento(Ripetizione.Ogni.anno)
         assertEquals(listOf(true, false, false), listOf("2030-01-31", "2030-02-28", "2026-01-31").map { anno.ricorre(giorno(it)) })
+    }
+
+    @Test
+    fun `F-CAL-04 si mostra la prima ricorrenza non ancora finita`() {
+        fun giorno(testo: String) = LocalDate.parse(testo)
+        fun evento(ogni: Ripetizione.Ogni?, inizio: String, finoAl: String? = null, fine: String? = null) =
+            voci.aggiungiEvento("Rata", giorno(inizio)) {
+                copy(ripetizione = ogni?.let { Ripetizione(it, finoAl?.let(::giorno)) }, giornoFine = fine?.let(::giorno))
+            }
+        val mese = evento(Ripetizione.Ogni.mese, "2026-08-31")
+        assertEquals(
+            listOf("2026-08-31", "2026-08-31", "2026-09-30", "2026-09-30", "2026-10-31", "2027-02-28", "2027-03-31"),
+            listOf("2026-01-01", "2026-08-31", "2026-09-01", "2026-09-30", "2026-10-01", "2027-02-10", "2027-03-01").map { mese.prossima(giorno(it)).toString() },
+        )
+        val settimana = evento(Ripetizione.Ogni.settimana, "2026-12-02", finoAl = "2026-12-20")
+        assertEquals(
+            listOf("2026-12-09", "2026-12-16", "2026-12-16", "2026-12-16"),
+            listOf("2026-12-03", "2026-12-10", "2026-12-17", "2027-06-01").map { settimana.prossima(giorno(it)).toString() },
+        )
+        // La ricorrenza dell'ultimo mese cadrebbe dopo la fine.
+        assertEquals(giorno("2026-11-30"), evento(Ripetizione.Ogni.mese, "2026-08-31", finoAl = "2026-12-10").prossima(giorno("2027-01-05")))
+        assertEquals(giorno("2027-05-04"), evento(Ripetizione.Ogni.anno, "2020-05-04").prossima(giorno("2026-12-25")))
+        // Un evento lungo è ancora in corso.
+        val lungo = evento(Ripetizione.Ogni.mese, "2026-10-30", fine = "2026-11-02")
+        assertEquals(giorno("2026-11-30"), lungo.prossima(giorno("2026-12-03")))
+        assertEquals(giorno("2026-12-30"), lungo.prossima(giorno("2026-12-04")))
+        assertEquals("non si ripete", giorno("2026-10-01"), evento(null, "2026-10-01").prossima(oggi))
     }
 
     private fun modulo(id: String?, salvato: SavedStateHandle = SavedStateHandle()) =
