@@ -409,6 +409,24 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal(vincente, (string)(await Leggi(bruno, $"{Pagamenti}/{Id(pagamento)}"))["ricevuta"]!["contenutoId"]!);
     }
 
+    [Fact] // F-ELI-02, F-PAG-05
+    public async Task Con_il_contenuto_nel_cestino_non_si_ripropone_e_non_si_collega()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        var id = await Proponi(scena, [], [Bolletta()]);
+        await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(id)}/scarta", etag: Etag(await Leggi(scena.Anna, Proposta(id))));
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
+        var scartata = await Leggi(scena.Anna, Proposta(id));
+        await scena.Anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(id)}/riproponi", etag: Etag(scartata));
+        Assert.Equal(Etag(scartata), Etag(await Leggi(scena.Anna, Proposta(id))));
+
+        var aMano = await scena.Anna.Crea(Pagamenti, new { causale = "Mio", importoCentesimi = 5, areaId = "area-casa" });
+        await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Put, $"{Pagamenti}/{Id(aMano)}/ricevuta", new { contenutoId = id }, etag: Etag(aMano));
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/ripristina");
+        Assert.NotNull((await scena.Anna.Ok(HttpMethod.Put, $"{Pagamenti}/{Id(aMano)}/ricevuta", new { contenutoId = id }, etag: Etag(aMano)))["ricevuta"]);
+        Assert.Equal("proposto", (string)(await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(id)}/riproponi", etag: Etag(scartata)))["stato"]!);
+    }
+
     [Fact] // SPEC 14: nei log mai titoli, importi o fornitori.
     public async Task Nei_log_non_c_e_nulla_dei_pagamenti()
     {

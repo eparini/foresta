@@ -356,6 +356,22 @@ public class AgendaTest(Ambiente ambiente)
         Assert.NotNull((await scena.Anna.Ok(HttpMethod.Get, percorso))["eliminatoIl"]);
     }
 
+    [Fact] // SPEC 14: nei log mai titoli né citazioni.
+    public async Task Nei_log_non_c_e_nulla_degli_eventi()
+    {
+        await using var scena = await Scena.Prepara("foresta-prove-agenda");
+        var evento = await scena.Anna.Crea(Eventi, new { titolo = "Segretissimo", giorno = "2027-01-10" });
+        var id = await Proponi(scena, [Festa("Riservata")], []);
+        await Calendario(scena.Anna, "dal=2027-01-01&al=2027-01-31");
+        await scena.Anna.Ok(HttpMethod.Patch, $"{Eventi}/{Id(evento)}", new { titolo = "Segretissimo due" }, etag: Etag(evento));
+        scena.Ambiente.Deposito.Guasto = (typeof(Evento), 2);
+        await scena.Anna.Invia(HttpMethod.Post, Eventi, new { titolo = "Segretissimo", giorno = "2027-01-10" }, Persona.NuovaChiave());
+        await Assert.ThrowsAsync<IOException>(() => scena.Ambiente.Services.GetRequiredService<ServizioProposte>().Allinea(scena.FamigliaId, id, [Festa("Riservata due")], [], Annulla));
+        await scena.Job();
+        Assert.Contains(scena.Ambiente.Log.Righe, r => r.Contains("IOException"));
+        Assert.DoesNotContain(scena.Ambiente.Log.Righe, r => r.Contains("egretissimo") || r.Contains("Riservata") || r.Contains("festa alle"));
+    }
+
     [Fact] // F-IMP-05
     public async Task Rimuovere_un_membro_senza_account_toglie_la_sua_etichetta()
     {

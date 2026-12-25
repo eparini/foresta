@@ -209,6 +209,31 @@ public class ProposteTest
         Assert.Empty(await Eventi(scena, id));
     }
 
+    [Fact] // F-IMP-05
+    public async Task Chi_viene_rimosso_mentre_si_propone_non_resta_tra_le_persone()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var luca = (string)(await scena.Anna.Crea("/v1/famiglia/membri", new { nome = "Luca", colore = "sole" }))["id"]!;
+        var id = await scena.Pronto("Avviso", ["x"]);
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Evento), () => scena.Anna.Ok(HttpMethod.Delete, $"/v1/famiglia/membri/{luca}"));
+        await Allinea(scena, id, [Festa() with { Dati = Festa().Dati with { PersoneIds = [scena.Chi.Membro!.Id, luca] } }]);
+        Assert.Equal([scena.Chi.Membro!.Id], (await Letta<Evento>(scena, Id<Evento>(id)))!.PersoneIds);
+    }
+
+    [Fact] // F-ELI-01, F-ELI-02
+    public async Task Una_proposta_ripristinata_mentre_si_elimina_il_contenuto_segue_il_contenuto()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa()], []);
+        var percorso = $"{AgendaTest.Eventi}/{Id<Evento>(id)}";
+        await scena.Anna.Ok(HttpMethod.Delete, percorso);
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Evento), () => scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}"));
+        Assert.NotNull((await scena.Anna.Ok(HttpMethod.Post, $"{percorso}/ripristina"))["eliminatoIl"]);
+        Assert.Empty(await Eventi(scena, id));
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/contenuti/{id}/ripristina");
+        Assert.Equal(["Proposto Festa della scuola"], await Eventi(scena, id));
+    }
+
     [Fact] // F-ELI-02, F-ELI-05
     public async Task Svuotare_il_cestino_toglie_le_proposte_e_lascia_i_confermati_senza_riferimento()
     {
