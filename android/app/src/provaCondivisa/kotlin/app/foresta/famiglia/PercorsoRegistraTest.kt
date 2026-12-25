@@ -121,6 +121,7 @@ class PercorsoRegistraTest {
         nascosta = true
         compose.waitUntil(20_000) {
             microfono.passa(1_000)
+            compose.waitForIdle()
             dipendenze.noteVocali.nota.value?.interruzione == Interruzione.NASCOSTA
         }
         nascosta = false

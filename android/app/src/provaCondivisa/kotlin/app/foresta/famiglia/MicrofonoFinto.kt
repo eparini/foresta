@@ -3,10 +3,15 @@ package app.foresta.famiglia
 import app.foresta.famiglia.registrazione.Microfono
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.yield
 
 /** Non sente nulla, e il tempo passa solo quando lo dice la prova: vedi [passa]. */
 class MicrofonoFinto : Microfono {
-    override val battito = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
+    private val colpi = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
+
+    /** Riparte dal looper, come dopo un'attesa vera: ciò che si lancia da qui si esegue subito. */
+    override val battito = colpi.onEach { yield() }
 
     @Volatile
     var ora = 1_000L
@@ -52,7 +57,7 @@ class MicrofonoFinto : Microfono {
 
     fun passa(millisecondi: Long) {
         ora += millisecondi
-        battito.tryEmit(Unit)
+        colpi.tryEmit(Unit)
     }
 
     override fun adesso() = ora
