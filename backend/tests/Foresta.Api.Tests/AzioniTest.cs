@@ -708,6 +708,43 @@ public class AzioniTest
         }
     }
 
+    [Theory] // F-CHA-05: chi perde la gara contro una persona non può più annullare, e la scheda resta com'era
+    [InlineData("crea_evento")]
+    [InlineData("crea_pagamento")]
+    [InlineData("crea_nota")]
+    [InlineData("correggi_contenuto")]
+    public async Task Superata_mentre_riprende_la_scheda_torna_come_prima(string tipo)
+    {
+        await using var scena = await Prepara();
+        var azione = await Nuova(scena, tipo, "Superata");
+        await Conferma(scena, azione);
+        var deposito = scena.Ambiente.Deposito;
+        var id = (await deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore.RisultatoId;
+        var (tipoRisultato, radice) = tipo switch
+        {
+            "crea_evento" => (typeof(Domain.Evento), "eventi"),
+            "crea_pagamento" => (typeof(Domain.Pagamento), "pagamenti"),
+            _ => (typeof(Contenuto), "contenuti"),
+        };
+        var passata = false;
+        (deposito.Conteso, deposito.Contese) = (tipoRisultato, 5);
+        deposito.Contesa = async restano =>
+        {
+            if (restano == 0)
+            {
+                (deposito.Conteso, deposito.Contesa, passata) = (null, null, true);
+                var etag = (string)(await scena.Anna.Ok(HttpMethod.Get, $"/v1/{radice}/{id}"))["etag"]!;
+                object corpo = tipo == "crea_pagamento" ? new { causale = "Di Anna" } : new { titolo = "Di Anna" };
+                Assert.True((await scena.Anna.Invia(HttpMethod.Patch, $"/v1/{radice}/{id}", corpo, etag: etag)).IsSuccessStatusCode);
+            }
+        };
+        await Superata(scena, azione, "annulla");
+        Assert.True(passata);
+        var scheda = (await deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore;
+        Assert.Equal((StatoAzione.Eseguita, null), (scheda.Stato, scheda.InCorso));
+        Assert.Contains("Di Anna", (await scena.Anna.Ok(HttpMethod.Get, $"/v1/{radice}/{id}")).ToJsonString());
+    }
+
     [Theory] // F-CHA-05, F-CHA-06: qualunque vinca, la scheda dice il vero
     [MemberData(nameof(Tipi))]
     public async Task Otto_richieste_insieme_lasciano_stato_e_risultato_d_accordo(string tipo)

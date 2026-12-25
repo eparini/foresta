@@ -106,6 +106,7 @@ public sealed class ServizioAzioni(
         var letta = await Trova(chi, azioneId, annulla);
         StatoAzione? applicato = null;
         var contese = 0;
+        Documento<AzioneChat>? contesa = null;
         for (var tentativo = 1; ; tentativo++)
         {
             if (applicato is null && await GiaEseguita(chi, letta.Valore, annulla)
@@ -123,6 +124,9 @@ public sealed class ServizioAzioni(
             // Da qui non ci si ferma a metà se l'app si scollega.
             if (applicato != verso)
             {
+                // Dopo una gara persa `InCorso` l'ha scritto questa richiesta, e il risultato non è cambiato: vale ciò che si
+                // sapeva prima. Se intanto la scheda l'ha scritta un altro, vale la sua.
+                azione = contesa?.Etag == letta.Etag ? contesa.Valore : azione;
                 if (await Segna(letta, azione with { InCorso = verso }) is { } segnata)
                 {
                     try
@@ -137,7 +141,8 @@ public sealed class ServizioAzioni(
                     }
                     catch (ConflittoScrittura) when (++contese < Riprese)
                     {
-                        // L'effetto può essere a metà e `InCorso` è scritto: si rilegge e si rifà, come farebbe la richiesta seguente.
+                        // Si rilegge e si rifà.
+                        contesa = new Documento<AzioneChat>(azione, segnata.Etag);
                     }
                     catch (RegolaViolata)
                     {
