@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# curl finto: ghcr.io e l'API. $FINTO/privato: pacchetti ancora privati.
+set -euo pipefail
+printf 'curl %s\n' "$*" >> "$FINTO/chiamate"
+indirizzo=${*: -1}
+case $indirizzo in
+  https://ghcr.io/token*) [ -f "$FINTO/privato" ] && echo '{"errors":[]}' || echo '{"token":"gettone-finto"}' ;;
+  https://ghcr.io/v2/*)
+    n=$(sed -E 's#.*/([^/]+)/manifests/(.*)#\1_\2#' <<< "$indirizzo")
+    if [ -f "$FINTO/registro/$n" ]; then printf 'HTTP/2 200\r\ndocker-content-digest: sha256:%064d\r\n' 7; else printf 'HTTP/2 404\r\n'; fi ;;
+  */v1/salute) printf '{"stato":"attivo","versione":"%s"}' "$(cat "$FINTO/versione")" ;;
+  */v1/famiglia) printf 401 ;;
+  *) exit 7 ;;
+esac

@@ -52,6 +52,44 @@ jobs:
               print("::error title=Prove backend::" + blocco.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
           FINE
 
+  # Script e modelli del deploy, con un Azure finto: nessuna credenziale, nessuna chiamata ad Azure.
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # deploy.sh confronta le versioni nella storia di Git.
+      - run: shellcheck -x deploy.sh infra/*.sh infra/prove/*.sh infra/prove/finti/*
+      # Anche un solo avviso di Bicep ferma la verifica.
+      - run: |
+          az bicep install --version v0.50.24
+          for modello in base app budget; do
+            az bicep build --file "infra/$modello.bicep" --stdout 2> avvisi.txt > /dev/null || { cat avvisi.txt; exit 1; }
+            if grep -E 'Warning|Error' avvisi.txt; then exit 1; fi
+          done
+          rm avvisi.txt
+      - run: infra/prove/deploy.sh
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+      - name: Contenitori e indici del deploy uguali a quelli del codice
+        run: dotnet run infra/schema/esporta.cs -- --verifica
+
+  # Si compilano e si provano, non si pubblicano.
+  immagini:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for programma in api worker job; do
+            docker build --quiet --file infra/immagini/Dockerfile --target "$programma" --tag "foresta-prova/$programma" backend
+          done
+      - run: |
+          for programma in api worker job; do infra/controlla-immagine.sh "foresta-prova/$programma" < /dev/null; done
+      - run: infra/prove/immagini.sh foresta-prova/api foresta-prova/worker foresta-prova/job
+
   # Le prove dell'API su Cosmos DB e Azurite: in memoria alcuni errori non si vedono.
   emulatori:
     runs-on: ubuntu-latest

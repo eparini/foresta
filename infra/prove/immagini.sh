@@ -70,6 +70,7 @@ bene "anteprima di una foto"
 
 # Le variabili hanno i nomi di app.bicep; i valori sono finti e nessun indirizzo esiste.
 variabili() { sed -e 's/#.*//' -e '/^$/d' "$qui/variabili.txt" | tr -d '\r'; }
+# shellcheck disable=SC2016 # In app.bicep c'è scritto proprio ${ruolo}.
 while IFS='=' read -r nome _; do
   grep -qF "$(sed -E 's/^Ai__(Estrazione|Visione)__/Ai__${ruolo}__/; s/__EmailCreatori__0$/__EmailCreatori__${i}/' <<< "$nome")" "$qui/../app.bicep" \
     || errore "$nome non è in app.bicep"
