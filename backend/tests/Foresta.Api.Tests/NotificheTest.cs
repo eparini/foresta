@@ -717,6 +717,49 @@ public class NotificheTest
         }
     }
 
+    [Theory] // F-CAL-08: il job passa ogni ora, e dopo mezzanotte il promemoria non vale più
+    [InlineData("22:40", 50, true)]
+    [InlineData("13:30", 600, false)]
+    public async Task Un_promemoria_rinviato_a_fine_giornata_parte_ancora(string ora, int minuti, bool resta)
+    {
+        await using var scena = await Prepara();
+        Assert.SkipWhen(scena.Ambiente.Memoria is null, "La coda di Azurite non segue l'orologio finto");
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var domani = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow()).AddDays(1);
+        await Vai(scena, domani, ora, scena.Anna, bruno);
+        await Telefono(bruno);
+        var id = await DaInviare(scena, brunoId, new VoceNotificata(TipoVoce.Evento, await Evento(scena.Anna, "Oggi", domani), domani, 0));
+        var (ciclo, annunci) = (scena.Ambiente.Services.GetRequiredService<CicloCoda>(), scena.Ambiente.Services.GetRequiredService<Annunci>());
+        await scena.Ambiente.Coda.Accoda(new LavoroNotifica(scena.FamigliaId, id), TimeSpan.Zero, Annulla);
+        scena.Ambiente.Invio.Cambia = (_, _) => throw new ServizioNonDisponibile { Motivo = "fcm_503", Attesa = TimeSpan.FromMinutes(minuti) };
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        scena.Ambiente.Invio.Cambia = null;
+        Assert.Equal(resta ? 1 : 0, await scena.Ambiente.InCoda());
+
+        // Il worker è acceso solo se c'è un messaggio, e il job passa a ogni ora: mai a ridosso della ripresa.
+        var (acceso, partito) = (0, 0);
+        for (var minuto = 1; minuto <= minuti + 20; minuto++)
+        {
+            Avanza(scena, 1);
+            if ((minuto + 5) % 60 == 0)
+            {
+                Assert.Empty((await annunci.Recupera(Annulla)).Falliti);
+            }
+
+            while (await ciclo.TrattaProssimo(Annulla))
+            {
+                // Finché ce n'è.
+            }
+
+            acceso += await scena.Ambiente.InCoda() > 0 ? 1 : 0;
+            partito = partito == 0 && Partiti(scena).Length > 0 ? minuto : partito;
+        }
+
+        Assert.InRange(partito, minuti, minuti + 2);
+        Assert.Equal(id, Assert.Single(Partiti(scena)).NotificaId);
+        Assert.InRange(acceso, 0, 90);
+    }
+
     [Fact] // SPEC 10: Retry-After
     public async Task L_attesa_chiesta_dal_servizio_si_rispetta_finche_la_notifica_vale()
     {
