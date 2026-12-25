@@ -391,7 +391,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
     /// <summary>Anche se poi quel contenuto è stato cancellato.</summary>
     private static bool DaContenuto(VoceAgenda voce) => voce.NataComeProposta || voce.ContenutoId is not null || voce.DaContenuto;
 
-    private static string Importo(Pagamento p) => p.Valuta == Pagamento.Euro ? StrumentiChat.Euro(p.ImportoCentesimi) : $"{StrumentiChat.Numero(p.ImportoCentesimi)} {p.Valuta}";
+    private static string Importo(Pagamento p) => StrumentiChat.Importo(p.ImportoCentesimi, p.Valuta);
 
     private static string? Ora(TimeOnly? ora) => ora?.ToString("HH:mm", CultureInfo.InvariantCulture);
 

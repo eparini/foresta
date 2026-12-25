@@ -146,9 +146,16 @@ public sealed partial class StrumentiAzioni(ServizioAzioni azioni, ServizioListe
             return new EsitoStrumento(JsonSerializer.Serialize(new { azione = "nessuna", nota = "È già così: non c'è nulla da cambiare" }, RispostaScritta.Formato), []);
         }
 
-        if (!await azioni.Registra(azione, annulla))
+        try
         {
-            return null;
+            if (!await azioni.Registra(azione, annulla))
+            {
+                return null;
+            }
+        }
+        catch (ConflittoScrittura)
+        {
+            return StrumentiChat.Errore(TroppeScritture);
         }
 
         if (!daContenuto)
@@ -161,6 +168,11 @@ public sealed partial class StrumentiAzioni(ServizioAzioni azioni, ServizioListe
             {
                 await azioni.Dimentica(azione);
                 return StrumentiChat.Errore(e.Codice == "limite_raggiunto" ? "Limite raggiunto: troppe liste, o troppe voci in questa lista" : "Intanto è cambiato: rileggi e riprova");
+            }
+            catch (ConflittoScrittura)
+            {
+                // Non si sa se è arrivata fino in fondo: la scheda resta, e confermarla o rinunciare la sistema.
+                return StrumentiChat.Errore($"{TroppeScritture}. Non riprovare: la persona può confermarla sulla scheda che mostra l'app") with { Azione = azione };
             }
         }
 
@@ -297,6 +309,8 @@ public sealed partial class StrumentiAzioni(ServizioAzioni azioni, ServizioListe
         List<string> campi = [.. Correggibili.Where(c => prima.Valore(c) != dopo.Valore(c))];
         return campi.Count == 0 ? null : Correzione.Di(contenuto, campi, dopo);
     }
+
+    private const string TroppeScritture = "Non riuscita: troppe scritture insieme";
 
     /// <summary>L'identificativo di ciò che nasce, scelto prima di scriverlo.</summary>
     private static string Risultato(AzioneChat azione) => Identificativo.DaChiave($"{azione.Id}:risultato");

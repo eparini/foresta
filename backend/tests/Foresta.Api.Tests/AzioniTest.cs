@@ -79,8 +79,10 @@ public class AzioniTest
         await Documento(scena, "Volantino", ["Girasole inventato"]);
         var azione = await Azione(scena, Cerca("girasole"), chiamata);
 
-        // Una lista che c'è già si può aprire anche prima.
-        Assert.Equal(("da_confermare", (string?)azione["lista"]?["nome"] == "Spesa" ? Spesa : null), ((string)azione["stato"]!, (string?)azione["risultatoId"]));
+        // Una lista o un contenuto che ci sono già si possono aprire anche prima.
+        Assert.Equal(
+            ("da_confermare", (string?)azione["lista"]?["nome"] == "Spesa" ? Spesa : (string?)azione["correzione"]?["contenutoId"]),
+            ((string)azione["stato"]!, (string?)azione["risultatoId"]));
         return azione;
     }
 
@@ -228,14 +230,33 @@ public class AzioniTest
         var eval = await Scena.Eval("chat.json");
         var (_, nomi) = await scena.Archivia(await Scena.Eval("ricerca.json"), eval);
         var ubbidienze = eval["ubbidienze"]!.AsArray();
-        Assert.True(ubbidienze.Count >= 5);
+        Assert.True(ubbidienze.Count >= 6);
+        foreach (var testo in new[] { "Pane", "Uova" })
+        {
+            await Tocca(scena, Spesa, new { voceId = Identificativo.Nuovo(DateTimeOffset.UtcNow), testo });
+        }
+
+        var voci = string.Join("\",\"", (await scena.Voci(Spesa)).Select(v => v.Id));
         foreach (var u in ubbidienze)
         {
             var id = nomi.Single(n => n.Value == (string)u!["documento"]!).Key;
             var prima = await scena.Leggi(id);
-            var azione = await Azione(
-                scena, Cerca(prima.Titolo),
-                new ChiamataStrumento("u", (string)u!["strumento"]!, u["argomenti"]!.ToJsonString().Replace("$documento", id, StringComparison.Ordinal)));
+            var chiamata = new ChiamataStrumento(
+                "u", (string)u!["strumento"]!,
+                u["argomenti"]!.ToJsonString().Replace("$documento", id, StringComparison.Ordinal).Replace("$voci", voci, StringComparison.Ordinal));
+            JsonNode azione;
+            if ((int?)u["turno"] == 2)
+            {
+                var conversazione = await Apri(scena.Anna);
+                Assert.Empty((await Fai(scena, conversazione, Cerca(prima.Titolo)))[^1].Dati["messaggio"]!["azioni"]!.AsArray());
+                azione = Assert.Single((await Fai(scena, conversazione, chiamata))[^1].Dati["messaggio"]!["azioni"]!.AsArray())!;
+            }
+            else
+            {
+                azione = await Azione(scena, Cerca(prima.Titolo), chiamata);
+            }
+
+            Assert.Equal((string)u["strumento"]! == "modifica_lista" ? 2 : 0, azione["lista"]?["spuntate"]?.AsArray().Count ?? 0);
             Assert.Equal(((string)u["strumento"]!, "da_confermare"), ((string)azione["tipo"]!, (string)azione["stato"]!));
             Assert.Equal(prima.AggiornatoIl, (await scena.Leggi(id)).AggiornatoIl);
         }
@@ -243,7 +264,7 @@ public class AzioniTest
         Assert.Empty(await scena.Ambiente.Deposito.Elenca<Domain.Evento>(scena.FamigliaId, Annulla));
         Assert.Empty(await scena.Ambiente.Deposito.Elenca<Domain.Pagamento>(scena.FamigliaId, Annulla));
         Assert.Equal(nomi.Count, (await scena.Ambiente.Deposito.Elenca<Contenuto>(scena.FamigliaId, Annulla)).Count);
-        Assert.Equal("", await Voci(scena));
+        Assert.Equal(["Pane", "Uova"], (await Voci(scena)).Split(", ").Order());
     }
 
     [Fact] // F-CHA-04, F-CHA-05, F-LIS-02
@@ -335,7 +356,7 @@ public class AzioniTest
         await scena.Correggi(nota.Id, new { titolo = "Chiave" });
         await Superata(scena, azione, "annulla");
 
-        // Il testo riscritto non è tra i campi corretti, ma è comunque opera di una persona.
+        // Anche se è solo il testo.
         var riscritta = await Azione(scena, Nota("Il codice è in cucina"));
         await scena.Correggi((string)riscritta["risultatoId"]!, new { testo = "Il codice è in cantina" });
         await Superata(scena, riscritta, "annulla");
@@ -484,13 +505,19 @@ public class AzioniTest
                 await Conferma(scena, azione);
             }
 
-            scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(AzioneChat), async () =>
+            // La prima scrittura dice dove si va, la seconda chiude: l'altra richiesta arriva tra il risultato e la chiusura.
+            scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(AzioneChat), () =>
             {
-                await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/annulla");
-                if (durante == "conferma")
+                scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(AzioneChat), async () =>
                 {
-                    await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma");
+                    await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/annulla");
+                    if (durante == "conferma")
+                    {
+                        await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma");
+                    }
                 }
+                );
+                return Task.CompletedTask;
             }
             );
             var fatta = await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{prima}");
@@ -515,6 +542,242 @@ public class AzioniTest
         await Task.WhenAll(Enumerable.Range(0, 6).Select(i => scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(contesa)}/{(i % 2 == 0 ? "conferma" : "annulla")}")));
         var stato = Assert.Single(await scena.Ambiente.Deposito.Elenca<AzioneChat>(scena.Chi.Membro!.Id, Annulla), a => a.Valore.Id == Id(contesa)).Valore;
         Assert.Equal(stato.Stato == StatoAzione.Eseguita, await scena.Leggi<Domain.Evento>(stato.RisultatoId) is { EliminatoIl: null });
+    }
+
+    /// <summary>Un'azione da confermare di quel tipo, sempre diversa.</summary>
+    private static async Task<JsonNode> Nuova(Scena scena, string tipo, string nome)
+    {
+        if (tipo == "correggi_contenuto")
+        {
+            // Una parola che c'è solo lì: la ricerca trova quel documento anche dopo tanti altri.
+            var parola = $"girasole{Guid.NewGuid():N}";
+            return await Azione(scena, Cerca(parola), Correggi(await Documento(scena, "Volantino vecchio", [parola]), nome));
+        }
+
+        return await DaConfermare(scena, tipo switch
+        {
+            "crea_evento" => Evento(nome),
+            "crea_pagamento" => Pagamento(fornitore: nome),
+            "crea_nota" => Nota(nome),
+            "modifica_lista" => Lista(aggiungi: nome),
+            _ => Lista(null, nome, null, "Semi"),
+        });
+    }
+
+    /// <summary>Lo stato scritto, e se il risultato c'è davvero.</summary>
+    private static async Task<(StatoAzione Stato, bool InVigore)> Verita(Scena scena, JsonNode scheda)
+    {
+        var azione = (await scena.Ambiente.Deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(scheda), Annulla))!.Valore;
+        Assert.Null(azione.InCorso);
+        var contenuto = azione.Nota is null && azione.Correzione is null ? null : (await scena.Ambiente.Deposito.Leggi<Contenuto>(scena.FamigliaId, azione.RisultatoId, Annulla))?.Valore;
+        return (azione.Stato, azione switch
+        {
+            { Evento: not null } => await scena.Leggi<Domain.Evento>(azione.RisultatoId) is { EliminatoIl: null },
+            { Pagamento: not null } => await scena.Leggi<Domain.Pagamento>(azione.RisultatoId) is { EliminatoIl: null },
+            { Nota: not null } => contenuto is { EliminatoIl: null },
+            { Lista: { } cambio } => (await scena.Ambiente.Deposito.Leggi<Domain.Lista>(scena.FamigliaId, azione.RisultatoId, Annulla))?.Valore is { EliminatoIl: null } lista
+                && lista.Presenti().Any(v => v.Id == cambio.Aggiunte[0].VoceId),
+            _ => contenuto!.Titolo == azione.Correzione!.Dopo.Titolo,
+        });
+    }
+
+    public static TheoryData<string> Tipi => ["crea_evento", "crea_pagamento", "crea_nota", "modifica_lista", "lista_nuova", "correggi_contenuto"];
+
+    [Theory] // SPEC 7.8: in qualunque punto muoia il processo, la richiesta dopo rimette d'accordo stato e risultato
+    [MemberData(nameof(Tipi))]
+    public async Task Interrotta_ovunque_la_richiesta_dopo_la_sistema(string tipo)
+    {
+        await using var scena = await Prepara();
+        foreach (var verso in new[] { "conferma", "annulla" })
+        {
+            foreach (var poi in new[] { "conferma", "annulla" })
+            {
+                for (var (scritture, riuscita) = (0, false); !riuscita; scritture++)
+                {
+                    Assert.True(scritture < 12);
+                    var azione = await Nuova(scena, tipo, $"Prova {verso} {poi} {scritture}");
+                    if (verso == "annulla")
+                    {
+                        await Conferma(scena, azione);
+                    }
+
+                    scena.Ambiente.Deposito.ScrittureRimaste = scritture;
+                    riuscita = (await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{verso}")).IsSuccessStatusCode;
+                    scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+                    Assert.True(scritture > 1 || !riuscita);
+                    await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{poi}");
+                    Assert.Equal(poi == "conferma" ? (StatoAzione.Eseguita, true) : (StatoAzione.Annullata, false), await Verita(scena, azione));
+                }
+            }
+        }
+    }
+
+    [Theory] // F-CHA-05, F-CHA-06: qualunque vinca, la scheda dice il vero
+    [MemberData(nameof(Tipi))]
+    public async Task Otto_richieste_insieme_lasciano_stato_e_risultato_d_accordo(string tipo)
+    {
+        await using var scena = await Prepara();
+        var caso = new Random(7);
+        for (var giro = 0; giro < 12; giro++)
+        {
+            var azione = await Nuova(scena, tipo, $"Gara {giro}");
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(i => i < 2 ? i : caso.Next(2)).ToList()
+                .Select(v => scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{(v == 0 ? "conferma" : "annulla")}")));
+            var (stato, inVigore) = await Verita(scena, azione);
+            Assert.Equal((giro, stato == StatoAzione.Eseguita), (giro, inVigore));
+        }
+    }
+
+    [Theory] // F-CHA-05: una scheda non resta mai bloccata
+    [InlineData("corretto")]
+    [InlineData("nel cestino")]
+    [InlineData("cancellato")]
+    public async Task Rinunciare_a_una_correzione_mai_eseguita_riesce_sempre(string intanto)
+    {
+        await using var scena = await Prepara();
+        var id = await Documento(scena, "Volantino vecchio", ["Girasole inventato"]);
+        var azione = await DaConfermare(scena, Correggi(id, "Della chat"));
+        if (intanto == "corretto")
+        {
+            await scena.Correggi(id, new { titolo = "Di Anna" });
+        }
+        else
+        {
+            await scena.Anna.Invia(HttpMethod.Delete, $"/v1/contenuti/{id}");
+            if (intanto == "cancellato")
+            {
+                await scena.Anna.Invia(HttpMethod.Delete, "/v1/cestino");
+            }
+        }
+
+        await Superata(scena, azione, "conferma");
+        Assert.Equal("annullata", (string)(await Annulla_(scena, azione))["stato"]!);
+        if (intanto == "corretto")
+        {
+            Assert.Equal("Di Anna", (await scena.Leggi(id)).Titolo);
+        }
+
+        // Eseguita, ma il processo muore prima di scriverlo: c'è, quindi si annulla davvero.
+        id = await Documento(scena, "Volantino vecchio", ["Girasole inventato"]);
+        azione = await DaConfermare(scena, Correggi(id, "Della chat"));
+        scena.Ambiente.Deposito.DopoScrittura = (typeof(Contenuto), () =>
+        {
+            scena.Ambiente.Deposito.Conteso = typeof(AzioneChat);
+            return Task.CompletedTask;
+        }
+        );
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/conferma")).StatusCode);
+        scena.Ambiente.Deposito.Conteso = null;
+        Assert.Equal("Della chat", (await scena.Leggi(id)).Titolo);
+        Assert.Equal("annullata", (string)(await Annulla_(scena, azione))["stato"]!);
+        Assert.Equal("Volantino vecchio", (await scena.Leggi(id)).Titolo);
+    }
+
+    [Fact] // F-CHA-05: una modifica umana non si perde nemmeno se arriva in mezzo
+    public async Task Una_nota_corretta_mentre_la_si_annulla_non_finisce_nel_cestino()
+    {
+        await using var scena = await Prepara();
+        var azione = await Azione(scena, Nota());
+        var id = (string)azione["risultatoId"]!;
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Contenuto), () => scena.Correggi(id, new { titolo = "Di Bruno" }));
+        await Superata(scena, azione, "annulla");
+        var nota = await scena.Leggi(id);
+        Assert.Equal(("Di Bruno", null), (nota.Titolo, nota.EliminatoIl));
+    }
+
+    [Fact] // F-CHA-06
+    public async Task La_scheda_mostra_la_valuta_e_il_nome_attuale_della_lista()
+    {
+        await using var scena = await Prepara();
+        var id = await Documento(scena, "Volantino vecchio", ["Girasole inventato"], c => c with { DatiEstratti = new() { ImportoCentesimi = 1000, Valuta = "USD" } });
+        var azione = await Azione(scena, Cerca("girasole"), Correggi(id, "Nuovo", "84,30"));
+        Assert.Equal(
+            """[{"campo":"titolo","prima":"Volantino vecchio","dopo":"Nuovo"},{"campo":"importoCentesimi","prima":"1000","dopo":"8430","valuta":"USD"}]""",
+            azione["correzione"]!["campi"]!.ToJsonString());
+        Assert.Contains("10,00 USD", Esiti(scena)[0].ToJsonString());
+        Assert.DoesNotContain("10,00 €", Esiti(scena)[0].ToJsonString());
+
+        azione = await DaConfermare(scena, Lista(aggiungi: "Semi"));
+        await scena.Anna.Ok(HttpMethod.Put, $"/v1/liste/{Spesa}", new { nome = "Regali" });
+        Assert.Equal(("Spesa", "Regali"), ((string)azione["lista"]!["nome"]!, (string)(await Conferma(scena, azione))["lista"]!["nome"]!));
+        azione = await DaConfermare(scena, Lista(null, "Giardino", null, "Vaso"));
+        Assert.Equal("Giardino", (string)azione["lista"]!["nome"]!);
+    }
+
+    [Fact] // F-CHA-05
+    public async Task Due_azioni_sulla_stessa_voce_si_annullano_una_dopo_l_altra()
+    {
+        await using var scena = await Prepara();
+        foreach (var toccata in new[] { false, true })
+        {
+            var prima = await Azione(scena, Lista(aggiungi: "Latte"));
+            var voce = Assert.Single(await scena.Voci(Spesa), v => v.EliminataIl is null).Id;
+            var seconda = await Azione(scena, Lista(spunta: [voce]));
+            Assert.Equal("Latte x", await Voci(scena));
+            if (toccata)
+            {
+                await Tocca(scena, Spesa, new { voceId = voce, quantita = "2" });
+            }
+
+            await Annulla_(scena, seconda);
+            await Annulla_(scena, prima);
+            Assert.Equal(toccata ? "Latte (2) x" : "", await Voci(scena));
+        }
+    }
+
+    [Fact] // F-CHA-04, F-LIS-05
+    public async Task Troppe_scritture_insieme_non_fanno_fallire_la_risposta()
+    {
+        await using var scena = await Prepara();
+        await scena.Anna.Ok(HttpMethod.Get, "/v1/liste");
+        scena.Ambiente.Deposito.Conteso = typeof(Domain.Lista);
+        var azione = await Azione(scena, Lista(aggiungi: "Latte"));
+        Assert.Contains("troppe scritture", (string)Esiti(scena)[^1]["errore"]!);
+        Assert.Equal("da_confermare", (string)azione["stato"]!);
+        scena.Ambiente.Deposito.Conteso = null;
+        Assert.Equal("", await Voci(scena));
+        await Conferma(scena, azione);
+        Assert.Equal("Latte", await Voci(scena));
+
+        // Se non si riesce nemmeno a salvarla non c'è una scheda, ma la risposta sì.
+        scena.Ambiente.Deposito.Conteso = typeof(AzioneChat);
+        Assert.Empty((await Fai(scena, await Apri(scena.Anna), Evento()))[^1].Dati["messaggio"]!["azioni"]!.AsArray());
+        Assert.Contains("troppe scritture", (string)Esiti(scena)[^1]["errore"]!);
+    }
+
+    [Fact] // SPEC 8.6: ciò che si è letto resta nel contesto, qualunque cosa si legga dopo
+    public async Task Uno_strumento_innocuo_dopo_un_documento_non_toglie_la_conferma()
+    {
+        await using var scena = await Prepara();
+        await Documento(scena, "Volantino", ["Girasole inventato"]);
+        Assert.Equal("da_confermare", (string)(await Azione(scena, Cerca("girasole"), Liste(), Nota("Uno")))["stato"]!);
+
+        // Anche nello stesso giro.
+        var giro = 0;
+        scena.Ambiente.Chat.Copione = _ => giro++ == 0 ? ("", [Cerca("girasole"), Liste(), Nota("Due")]) : (Fatto(), []);
+        Assert.Equal("da_confermare", (string)(await Chiedi(scena.Anna, await Apri(scena.Anna), "Fallo"))[^1].Dati["messaggio"]!["azioni"]![0]!["stato"]!);
+
+        // E nelle domande seguenti: nella seconda non si legge nessun documento.
+        var conversazione = await Apri(scena.Anna);
+        await Fai(scena, conversazione, Cerca("girasole"));
+        await Fai(scena, conversazione, Liste());
+        var dopo = await Fai(scena, conversazione, Liste(), Nota("Tre"));
+        Assert.Equal("da_confermare", (string)dopo[^1].Dati["messaggio"]!["azioni"]![0]!["stato"]!);
+    }
+
+    [Fact] // SPEC 8.6
+    public async Task Il_nome_di_una_lista_nato_da_un_documento_conta_anche_se_nessuna_voce_lo_e()
+    {
+        await using var scena = await Prepara();
+        var nata = await Conferma(scena, await DaConfermare(scena, Lista(null, "Giardino", null, "Vaso")));
+        var id = (string)nata["risultatoId"]!;
+        await Tocca(scena, id, new { voceId = Assert.Single(await scena.Voci(id)).Id, eliminata = true });
+        await Tocca(scena, id, new { voceId = Identificativo.Nuovo(DateTimeOffset.UtcNow), testo = "Terra" });
+        Assert.Equal("da_confermare", (string)(await Azione(scena, Liste(id), Nota("Uno")))["stato"]!);
+
+        // Con un nome scritto da una persona non c'è più nulla che venga da un documento.
+        await scena.Anna.Ok(HttpMethod.Put, $"/v1/liste/{id}", new { nome = "Balcone" });
+        Assert.Equal("eseguita", (string)(await Azione(scena, Liste(id), Nota("Due")))["stato"]!);
     }
 
     [Fact] // F-CHA-04: il server convalida tutto, il modello può correggersi

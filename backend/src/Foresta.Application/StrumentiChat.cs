@@ -265,7 +265,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         personaNonIndicata = contenuto.PersoneIds.Count == 0,
         aree = anagrafe.Aree.Where(a => contenuto.AreeIds.Contains(a.Id)).Select(a => a.Nome),
         contenuto.DatiEstratti.Fornitore,
-        importo = contenuto.DatiEstratti.ImportoCentesimi is { } centesimi ? Euro(centesimi) : null,
+        importo = contenuto.DatiEstratti.ImportoCentesimi is { } centesimi ? Importo(centesimi, contenuto.DatiEstratti.Valuta) : null,
         scadenza = Scritta(contenuto.DatiEstratti.Scadenza),
         daVerificare = contenuto.Stato == StatoContenuto.DaVerificare,
     };
@@ -276,6 +276,8 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
     internal static string Numero(long centesimi) => string.Create(Italiano, $"{centesimi / 100m:N2}");
 
     internal static string Euro(long centesimi) => $"{Numero(centesimi)} €";
+
+    internal static string Importo(long centesimi, string? valuta) => valuta is null or Pagamento.Euro ? Euro(centesimi) : $"{Numero(centesimi)} {valuta}";
 
     /// <summary>Nullo se tutti e due vanno bene.</summary>
     internal static string? RiferimentoSconosciuto(AnagrafeChat anagrafe, string? personaId, string? areaId) =>

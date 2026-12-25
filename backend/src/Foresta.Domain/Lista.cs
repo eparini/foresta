@@ -156,7 +156,7 @@ public sealed record Lista : IDocumento
             presenti++;
             if (!voci[posto].Spuntata)
             {
-                voci[posto] = voci[posto] with { SpuntataDa = membroId, SpuntataIl = adesso, OrdineSpunta = ++numero, Versione = numero, AzioneId = azioneId };
+                voci[posto] = voci[posto] with { SpuntataDa = membroId, SpuntataIl = adesso, OrdineSpunta = ++numero, Versione = numero, AzioneId = azioneId, AzionePrima = voci[posto].AzioneId };
             }
         }
 
@@ -183,7 +183,7 @@ public sealed record Lista : IDocumento
             }
             else if (voce.Spuntata)
             {
-                voci[posto] = voce with { SpuntataDa = null, SpuntataIl = null, OrdineSpunta = 0, Versione = ++numero };
+                voci[posto] = voce with { SpuntataDa = null, SpuntataIl = null, OrdineSpunta = 0, Versione = ++numero, AzioneId = voce.AzionePrima, AzionePrima = null };
             }
         }
 
@@ -239,6 +239,9 @@ public sealed record VoceLista
     /// <summary>L'azione della chat che l'ha cambiata per ultima. Nullo appena la tocca una persona: annullando resta com'è (F-CHA-05).</summary>
     public string? AzioneId { get; init; }
 
+    /// <summary>L'azione che l'aveva cambiata prima di quella che l'ha spuntata: annullata la spunta, la voce torna sua.</summary>
+    public string? AzionePrima { get; init; }
+
     /// <summary>L'ha aggiunta la chat mentre il testo di un contenuto era nel contesto. Resta anche se una persona la modifica (SPEC 8.6).</summary>
     public bool DaContenuto { get; init; }
 
@@ -267,7 +270,7 @@ public sealed record VoceLista
                 : nuova with { SpuntataDa = null, SpuntataIl = null, OrdineSpunta = 0 };
         }
 
-        return nuova == this ? this : nuova with { Versione = numero, AzioneId = null };
+        return nuova == this ? this : nuova with { Versione = numero, AzioneId = null, AzionePrima = null };
     }
 }
 

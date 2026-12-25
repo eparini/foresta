@@ -5,18 +5,21 @@ namespace Foresta.Application;
 /// <summary>Una scheda con ciò che serve per mostrarla adesso.</summary>
 /// <param name="RisultatoId">Nullo se non c'è o non c'è più.</param>
 /// <param name="TitoloContenuto">Solo per una correzione. Nullo se il contenuto non è disponibile.</param>
+/// <param name="NomeLista">Quello di adesso. Nullo se la lista non c'è.</param>
 /// <param name="Nomi">Di membri e aree, solo per una correzione.</param>
-public sealed record AzioneMostrata(AzioneChat Azione, string? RisultatoId, string? TitoloContenuto, IReadOnlyDictionary<string, string> Nomi);
+public sealed record AzioneMostrata(AzioneChat Azione, string? RisultatoId, string? TitoloContenuto, string? NomeLista, IReadOnlyDictionary<string, string> Nomi);
 
 /// <summary>
 /// Le azioni nate dalla chat (F-CHA-04…06). Il risultato e lo stato dell'azione stanno in contenitori diversi, quindi
-/// non cambiano insieme: ogni effetto si può ripetere, e lo stato si scrive per ultimo.
+/// non cambiano insieme: prima si scrive verso dove si va, poi si cambia il risultato, che si può ripetere, e per ultimo
+/// lo stato.
 /// </summary>
 public sealed class ServizioAzioni(
     IDeposito deposito, IRicercaContenuti ricercaContenuti, IRicercaAgenda agenda,
     ServizioContenuti contenuti, ServizioCestino cestino, ServizioListe liste, Etichette etichette, TimeProvider orologio)
 {
-    private const int Tentativi = 10;
+    /// <summary>Dopo averlo cambiato non si lascia il risultato in disaccordo con lo stato: più tentativi del solito.</summary>
+    private const int Tentativi = 40;
 
     /// <summary>
     /// La salva da confermare, insieme alla risposta da cui nasce: se la conversazione è stata eliminata, o la risposta
@@ -68,12 +71,14 @@ public sealed class ServizioAzioni(
         await Task.WhenAll(membri, aree, titoli, eventi, pagamenti, trovate);
         var perTitolo = await titoli;
         var nomi = (await membri).Select(m => (m.Valore.Id, m.Valore.Nome)).Concat((await aree).Select(a => (a.Valore.Id, a.Valore.Nome))).ToDictionary();
+        var perLista = (await trovate).OfType<Documento<Lista>>().ToDictionary(l => l.Valore.Id, l => l.Valore);
         var presenti = perTitolo.Keys.Concat(await eventi).Concat(await pagamenti)
-            .Concat((await trovate).OfType<Documento<Lista>>().Where(l => l.Valore.EliminatoIl is null).Select(l => l.Valore.Id)).ToHashSet();
+            .Concat(perLista.Values.Where(l => l.EliminatoIl is null).Select(l => l.Id)).ToHashSet();
         return
         [
             .. azioni.Select(a => new AzioneMostrata(
-                a, presenti.Contains(a.RisultatoId) ? a.RisultatoId : null, a.Correzione is null ? null : perTitolo.GetValueOrDefault(a.RisultatoId), nomi)),
+                a, presenti.Contains(a.RisultatoId) ? a.RisultatoId : null, a.Correzione is null ? null : perTitolo.GetValueOrDefault(a.RisultatoId),
+                a.Lista is null ? null : perLista.GetValueOrDefault(a.RisultatoId)?.Nome, nomi)),
         ];
 
         List<string> Ids(Func<AzioneChat, bool> quali) => [.. azioni.Where(quali).Select(a => a.RisultatoId).Distinct()];
@@ -89,46 +94,69 @@ public sealed class ServizioAzioni(
     }
 
     /// <summary>
-    /// Conferma e annulla possono arrivare insieme: decide chi scrive lo stato per primo, e l'altro, il cui effetto può
-    /// essere arrivato dopo, rimette il risultato d'accordo con quello.
+    /// Conferma e annulla possono arrivare insieme, e interrompersi ovunque. Se `InCorso` resta scritto, la richiesta
+    /// seguente rifà l'effetto. Chi, dopo il proprio effetto, trova l'azione cambiata da altri segue il loro verso; se
+    /// è l'opposto la riscrive, così anche chi è a metà si accorge che il risultato può essere cambiato sotto di lui.
     /// </summary>
     private async Task<AzioneChat> Porta(Chiamante chi, string azioneId, StatoAzione verso, CancellationToken annulla)
     {
         var letta = await Trova(chi, azioneId, annulla);
-        for (var tentativo = 1; letta.Valore.Stato != verso || tentativo > 1; tentativo++)
+        StatoAzione? applicato = null;
+        for (var tentativo = 1; ; tentativo++)
         {
             var azione = letta.Valore;
+            if (azione.InCorso is null && azione.Stato == verso && (applicato ?? verso) == verso)
+            {
+                return azione;
+            }
 
             // Da qui non ci si ferma a metà se l'app si scollega.
-            await Applica(chi, azione, verso, CancellationToken.None);
-            if (azione.Stato == verso)
+            if (applicato != verso)
             {
-                var adesso = await Trova(chi, azioneId, CancellationToken.None);
-                if (adesso.Etag == letta.Etag)
+                if (await Segna(letta, azione with { InCorso = verso }) is { } segnata)
                 {
-                    return azione;
-                }
+                    try
+                    {
+                        await Applica(chi, azione, verso, CancellationToken.None);
+                    }
+                    catch (RegolaViolata)
+                    {
+                        // Il risultato non è cambiato: resta ciò che si sapeva prima. Se intanto l'ha riscritta un altro, ci pensa lui.
+                        await Segna(segnata, azione);
+                        throw;
+                    }
 
-                letta = adesso;
-            }
-            else
-            {
-                try
-                {
-                    var nuova = azione with { Stato = verso, AggiornataIl = orologio.GetUtcNow() };
-                    await deposito.Scrivi(azione.MembroId, [new Scrittura.Sostituisci(nuova, letta.Etag)], CancellationToken.None);
-                    return nuova;
-                }
-                catch (ConflittoScrittura) when (tentativo < Tentativi)
-                {
-                    letta = await Trova(chi, azioneId, CancellationToken.None);
+                    (letta, applicato) = (segnata, verso);
                 }
             }
 
-            verso = letta.Valore.Stato;
+            if (applicato == verso && await Segna(letta, letta.Valore with { Stato = verso, InCorso = null, AggiornataIl = orologio.GetUtcNow() }) is { } conclusa)
+            {
+                return conclusa.Valore;
+            }
+
+            if (tentativo == Tentativi)
+            {
+                throw new ConflittoScrittura();
+            }
+
+            await Task.Delay(Random.Shared.Next(1, 10 * Math.Min(tentativo, 10)), CancellationToken.None);
+            letta = await Trova(chi, azioneId, CancellationToken.None);
+            verso = applicato is null ? verso : letta.Valore.InCorso ?? letta.Valore.Stato;
         }
+    }
 
-        return letta.Valore;
+    /// <summary>Nullo se intanto l'ha scritta un altro.</summary>
+    private async Task<Documento<AzioneChat>?> Segna(Documento<AzioneChat> letta, AzioneChat nuova)
+    {
+        try
+        {
+            return new Documento<AzioneChat>(nuova, (await deposito.Scrivi(nuova.MembroId, [new Scrittura.Sostituisci(nuova, letta.Etag)], CancellationToken.None))[0]);
+        }
+        catch (ConflittoScrittura)
+        {
+            return null;
+        }
     }
 
     private async Task<Documento<AzioneChat>> Trova(Chiamante chi, string azioneId, CancellationToken annulla)
@@ -162,9 +190,17 @@ public sealed class ServizioAzioni(
                     break;
                 default:
                     var correzione = azione.Correzione!;
+
+                    // Un annullamento interrotto può averla già tolta.
+                    var eseguita = azione is { Stato: StatoAzione.Eseguita, InCorso: not StatoAzione.Annullata };
+                    if (!esegui && !eseguita && await deposito.Leggi<Contenuto>(chi.FamigliaId, correzione.ContenutoId, annulla) is null)
+                    {
+                        break;
+                    }
+
                     await contenuti.Correggi(
                         chi, correzione.ContenutoId, esegui ? correzione.Dopo : null,
-                        c => esegui ? c.Correggi(correzione, azione.Id, orologio.GetUtcNow()) : c.AnnullaCorrezione(correzione, azione.Id, orologio.GetUtcNow()), annulla);
+                        c => esegui ? c.Correggi(correzione, azione.Id, orologio.GetUtcNow()) : c.AnnullaCorrezione(correzione, azione.Id, eseguita, orologio.GetUtcNow()), annulla);
                     break;
             }
         }
@@ -226,17 +262,18 @@ public sealed class ServizioAzioni(
     /// <summary>Finisce nel cestino, come se l'avesse eliminata chi annulla (F-ELI-01).</summary>
     private async Task TogliNota(Chiamante chi, NotaDaCreare nota, CancellationToken annulla)
     {
-        if (await deposito.Leggi<Contenuto>(chi.FamigliaId, nota.ContenutoId, annulla) is not { Valore: { EliminatoIl: null } contenuto })
+        if (await deposito.Leggi<Contenuto>(chi.FamigliaId, nota.ContenutoId, annulla) is not { Valore.EliminatoIl: null })
         {
             return;
         }
 
-        // Titolo e riassunto li scrive la catalogazione: ciò che ha cambiato una persona è tra i campi corretti.
-        if (contenuto.CampiCorretti.Except(ServizioContenuti.CorrettiInizio(nota.PersoneIds, nota.AreeIds)).Any() || contenuto.Testo != nota.Testo)
+        await cestino.Elimina(chi, nota.ContenutoId, false, annulla, contenuto =>
         {
-            throw RegolaViolata.AzioneSuperata();
-        }
-
-        await cestino.Elimina(chi, nota.ContenutoId, false, annulla);
+            // Titolo e riassunto li scrive la catalogazione: ciò che ha cambiato una persona è tra i campi corretti.
+            if (contenuto.CampiCorretti.Except(ServizioContenuti.CorrettiInizio(nota.PersoneIds, nota.AreeIds)).Any())
+            {
+                throw RegolaViolata.AzioneSuperata();
+            }
+        });
     }
 }

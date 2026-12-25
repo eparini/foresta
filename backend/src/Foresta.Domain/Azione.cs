@@ -28,6 +28,12 @@ public sealed record AzioneChat : IDocumento
     public int SchemaVersione { get; init; } = 1;
     public StatoAzione Stato { get; init; } = StatoAzione.DaConfermare;
 
+    /// <summary>
+    /// Verso dove la si sta portando: si scrive prima di toccare il risultato e si toglie insieme al nuovo stato. Se
+    /// c'è, del risultato non si sa nulla, e `Stato` è quello di prima.
+    /// </summary>
+    public StatoAzione? InCorso { get; init; }
+
     /// <summary>Il testo di un contenuto era nel contesto del modello: anche ciò che nasce qui ne può derivare (SPEC 8.6).</summary>
     public required bool DaContenuto { get; init; }
     public required DateTimeOffset CreataIl { get; init; }

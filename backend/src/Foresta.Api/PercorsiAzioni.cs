@@ -49,7 +49,7 @@ internal sealed record VistaAzione(string Id, TipoAzione Tipo, StatoAzione Stato
             Evento = a.Evento is { } e ? new(e.Titolo, e.Tipo, e.Giorno, e.Ora, e.GiornoFine, e.OraFine, e.Ripetizione, e.PersoneIds, e.AreeIds) : null,
             Pagamento = a.Pagamento is { } p ? new(p.Fornitore, p.Causale, p.ImportoCentesimi, p.Scadenza, p.PeriodoDa, p.PeriodoA, p.AreaId, p.PersoneIds) : null,
             Nota = a.Nota is { } n ? new(n.Testo, n.PersoneIds, n.AreeIds) : null,
-            Lista = a.Lista is { } l ? new(l.Nome, l.Nuova, l.Aggiunte.Select(v => new VistaVoceDaAggiungere(v.Testo, v.Quantita)), l.Spuntate.Select(v => v.Testo)) : null,
+            Lista = a.Lista is { } l ? new(mostrata.NomeLista ?? l.Nome, l.Nuova, l.Aggiunte.Select(v => new VistaVoceDaAggiungere(v.Testo, v.Quantita)), l.Spuntate.Select(v => v.Testo)) : null,
             Correzione = a.Correzione is { } c ? VistaCorrezione.Di(c, mostrata) : null,
         };
     }
@@ -80,12 +80,14 @@ internal sealed record VistaAzioneLista(string Nome, bool Nuova, IEnumerable<Vis
 
 internal sealed record VistaVoceDaAggiungere(string Testo, string? Quantita);
 
-internal sealed record VistaCampoCorretto(string Campo, string? Prima, string? Dopo);
+internal sealed record VistaCampoCorretto(
+    string Campo, string? Prima, string? Dopo, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Valuta);
 
 internal sealed record VistaCorrezione(string ContenutoId, string? Titolo, IEnumerable<VistaCampoCorretto> Campi)
 {
     public static VistaCorrezione Di(Correzione c, AzioneMostrata mostrata) => new(
-        c.ContenutoId, mostrata.TitoloContenuto, c.Campi.Select(campo => new VistaCampoCorretto(campo, Leggibile(campo, c.Prima, mostrata.Nomi), Leggibile(campo, c.Dopo, mostrata.Nomi))));
+        c.ContenutoId, mostrata.TitoloContenuto, c.Campi.Select(campo => new VistaCampoCorretto(campo, Leggibile(campo, c.Prima, mostrata.Nomi), Leggibile(campo, c.Dopo, mostrata.Nomi),
+            campo == "importoCentesimi" ? c.Prima.DatiEstratti.Valuta ?? c.Dopo.DatiEstratti.Valuta : null)));
 
     private static string? Leggibile(string campo, ValoriContenuto valori, IReadOnlyDictionary<string, string> nomi) => campo switch
     {

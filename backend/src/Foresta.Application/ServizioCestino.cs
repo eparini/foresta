@@ -8,7 +8,8 @@ public sealed class ServizioCestino(
 {
     /// <summary>F-ELI-01, F-ELI-02. Eliminare un file che si sta ancora caricando annulla l'invio.</summary>
     /// <param name="eliminaCollegati">F-ELI-04: anche gli eventi e i pagamenti confermati. Vale quando il contenuto viene eliminato, non se lo è già.</param>
-    public async Task Elimina(Chiamante chi, string contenutoId, bool eliminaCollegati, CancellationToken annulla)
+    /// <param name="controlla">Riceve la versione che si sta per eliminare, e lancia se non va eliminata.</param>
+    public async Task Elimina(Chiamante chi, string contenutoId, bool eliminaCollegati, CancellationToken annulla, Action<Contenuto>? controlla = null)
     {
         var eliminato = await Ripetizioni.SuConflitto(async () =>
         {
@@ -25,6 +26,7 @@ public sealed class ServizioCestino(
             }
             else if (letto.Valore.EliminatoIl is null)
             {
+                controlla?.Invoke(letto.Valore);
                 await Sostituisci(letto, letto.Valore.Elimina(chi.Membro!.Id, adesso), annulla, await collegati.Segna(chi.FamigliaId, contenutoId, eliminaCollegati, annulla));
             }
 
