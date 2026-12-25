@@ -82,7 +82,7 @@ class SchermateProposteTest(private val scala: Float) {
         c("Recita, lunedì 28 dicembre alle 16.30")
         c("Controlla la data: ho letto solo «la recita è lunedì alle 16 e mezza»")
         c("Poi ce n’è un’altra da confermare")
-        listOf("Conferma", "Scarta", "Modifica", "Vedi da dove arriva").forEach(::premi)
+        listOf("Aggiungi al calendario", "Scarta", "Modifica", "Vedi da dove arriva").forEach(::premi)
         assertEquals(listOf("CALENDARIO ${recita.id}", "SCARTA ${recita.id}", "modifica", "fonte ${nota.id}"), scelte)
         compose.fotografa("proposta-evento-$scala")
     }

@@ -108,7 +108,7 @@ fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -
     @Composable
     fun scelta(testo: Int, scelta: Scelta) = Azione(stringResource(testo)) { decidi(scelta) }
     val (titolo, scelte) = when (proposta) {
-        is Proposta.DiEvento -> titoloEvento(proposta.evento) to listOf(scelta(R.string.conferma, Scelta.CALENDARIO))
+        is Proposta.DiEvento -> titoloEvento(proposta.evento) to listOf(scelta(R.string.aggiungi_al_calendario, Scelta.CALENDARIO))
         is Proposta.DiPagamento -> {
             val pagamento = proposta.pagamento
             val daPagare = scelta(R.string.da_pagare, Scelta.DA_PAGARE)
