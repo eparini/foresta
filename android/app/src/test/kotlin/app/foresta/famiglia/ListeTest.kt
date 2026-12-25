@@ -12,6 +12,11 @@ import app.foresta.dati.Scarto
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
 import app.foresta.famiglia.ListeFinte.Companion.SPESA
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,6 +43,12 @@ class ListeTest {
     private val deposito = DepositoFinto("refresh")
     private val copia = BozzeFinte()
     private lateinit var foresta: Foresta
+    private var adesso = Instant.parse("2026-12-25T10:00:00Z")
+    private val orologio = object : Clock() {
+        override fun instant() = adesso
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId) = this
+    }
     private val mio get() = foresta.turno
 
     @Before
@@ -48,7 +59,7 @@ class ListeTest {
 
     /** L'app si chiude e si riapre: resta solo ciò che è sul telefono. */
     private fun processoNuovo() = runBlocking {
-        foresta = backend.foresta(deposito, copia)
+        foresta = backend.foresta(deposito, copia, orologio)
         foresta.avvia()
         if (foresta.lettura.value.dati == null) foresta.aggiorna()
         foresta.liste.apri(mio)
@@ -404,6 +415,8 @@ class ListeTest {
             assertEquals(1, inAttesa)
             assertEquals(listOf("Latte"), viste())
         }
+        assertEquals(emptyList<Scarto>(), scarti)
+        passano(Duration.ofSeconds(5))
         backend.davanti = null
         allinea()
         uguali()
@@ -446,5 +459,269 @@ class ListeTest {
         assertEquals(emptyList<String>(), backend.liste.voci())
         assertEquals(emptyList<String>(), viste())
         assertFalse(copia.scritte.values.any { "Regalo" in it })
+    }
+
+    private fun passano(quanto: Duration) {
+        adesso += quanto
+    }
+
+    private fun scritture() = backend.richieste.filter { it.method != "GET" && "/liste/" in it.url.encodedPath }
+        .map { "${it.method} ${it.url.encodedPath.removePrefix("/v1/liste/")} ${it.body?.utf8().orEmpty()}" }
+
+    @Test
+    fun `F-LIS-05 se il server chiede di aspettare tutto resta in coda e si ripete uguale, anche ad app chiusa`() {
+        allinea()
+        runBlocking { aggiungi("Latte"); aggiungi("Cerotti", id = FARMACIA) }
+        backend.richieste.clear()
+        backend.liste.respingi(2, 503, "scritture_in_corso", riprovaDopo = 40)
+        assertFalse(allinea())
+        assertEquals(1, scritture().size)
+        passano(Duration.ofSeconds(39))
+        backend.liste.aggiungi(SPESA, lei, "Pane")
+        assertFalse("non è ancora ora", allinea())
+        assertEquals("ma si vede ciò che fanno gli altri", listOf("Pane", "Latte"), viste())
+        processoNuovo()
+        assertFalse("nemmeno dopo aver riaperto l'app", invia())
+        assertEquals(1, scritture().size)
+        passano(Duration.ofSeconds(1))
+        assertFalse("il secondo no", invia())
+        processoNuovo()
+        passano(Duration.ofSeconds(40))
+        assertTrue(invia())
+        val fatte = scritture()
+        assertEquals(4, fatte.size)
+        assertEquals("sempre la stessa", 1, fatte.take(3).toSet().size)
+        assertTrue(fatte.last().startsWith("POST $FARMACIA"))
+        assertEquals(emptyList<Scarto>(), scarti)
+        assertEquals(listOf("Pane", "Latte"), backend.liste.voci())
+        allinea()
+        uguali()
+    }
+
+    @Test
+    fun `F-LIS-05 un 503 qualunque, su ogni scrittura, non fa perdere nulla`() {
+        allinea()
+        var nuova = ""
+        listOf<suspend () -> Unit>(
+            { nuova = foresta.liste.crea(mio, "Ferramenta") },
+            { foresta.liste.elimina(mio, FARMACIA) },
+            { foresta.liste.ripristina(mio, ListaVista(FARMACIA, "Farmacia", emptyList())) },
+        ).forEach { fai ->
+            runBlocking { fai() }
+            // Tante volte: qui non c'è un limite.
+            repeat(8) {
+                backend.liste.respingi(1, 503, "errore_interno")
+                assertFalse(invia())
+                assertFalse("senza Retry-After si aspetta lo stesso", invia())
+                assertEquals(1, inAttesa)
+                passano(Duration.ofSeconds(5))
+            }
+            assertTrue(invia())
+        }
+        assertEquals(emptyList<Scarto>(), scarti)
+        assertEquals(setOf("Spesa", "Farmacia", "Ferramenta"), backend.liste.tutte.map { it.nome }.toSet())
+        assertTrue(nuova.isNotEmpty())
+    }
+
+    @Test
+    fun `F-LIS-05 un'attesa di zero secondi non fa insistere senza sosta`() {
+        allinea()
+        runBlocking { aggiungi("Latte") }
+        backend.liste.respingi(20, 503, "scritture_in_corso", riprovaDopo = 0)
+        assertFalse(invia())
+        // OkHttp ripete da solo una volta.
+        val rimaste = backend.liste.respinte.size
+        assertTrue("$rimaste", rimaste >= 18)
+        assertFalse(invia())
+        assertEquals(rimaste, backend.liste.respinte.size)
+        backend.liste.respinte.clear()
+        passano(Duration.ofSeconds(1))
+        assertTrue(invia())
+        assertEquals(listOf("Latte"), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-LIS-05 un'ora spostata non ferma le liste`() {
+        allinea()
+        runBlocking { aggiungi("Latte") }
+        backend.liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 5)
+        assertFalse(invia())
+        passano(Duration.ofDays(-2))
+        assertTrue(invia())
+    }
+
+    @Test
+    fun `una lista data per eliminata, ma che c'è, non fa scartare nulla`() {
+        listOf(409 to "stato_non_compatibile", 404 to "non_trovato").forEach { (stato, codice) ->
+            backend.liste.daCapo()
+            allinea()
+            runBlocking { aggiungi("Latte") }
+            backend.liste.respingi(4, stato, codice)
+            repeat(4) { volta ->
+                assertFalse(invia())
+                assertEquals(3 - volta, backend.liste.respinte.size)
+                assertEquals(listOf("Latte"), viste())
+                processoNuovo()
+                passano(Duration.ofSeconds(5L * (volta + 1) - 1))
+                assertFalse(invia())
+                assertEquals("si aspetta un po' di più ogni volta", 3 - volta, backend.liste.respinte.size)
+                passano(Duration.ofSeconds(1))
+            }
+            assertTrue(invia())
+            assertEquals(emptyList<Scarto>(), scarti)
+            assertEquals(listOf("Latte"), backend.liste.voci())
+        }
+    }
+
+    @Test
+    fun `se il server insiste su una lista che c'è, dopo cinque volte si dice e si va avanti`() {
+        allinea()
+        runBlocking { aggiungi("Latte"); aggiungi("Cerotti", id = FARMACIA) }
+        backend.liste.respingi(5, 409, "stato_non_compatibile")
+        repeat(4) {
+            assertFalse(invia())
+            passano(Duration.ofMinutes(1))
+        }
+        assertTrue(invia())
+        assertEquals(listOf(Scarto(Scarto.Motivo.NON_ACCETTATA, "Spesa", listOf("Latte"))), scarti)
+        assertEquals(listOf("Cerotti"), backend.liste.voci(FARMACIA))
+        assertTrue("la lista resta", foresta.liste.stato.value.liste!!.any { it.id == SPESA })
+    }
+
+    @Test
+    fun `se non si riesce a rileggere la lista non si scarta nulla`() {
+        allinea()
+        runBlocking { aggiungi("Latte") }
+        backend.liste.respingi(1, 409, "stato_non_compatibile")
+        backend.primaDiRispondere = { if (it.method == "POST") backend.offline = true }
+        assertThrows(ErroreForesta.ReteAssente::class.java) { invia() }
+        assertEquals(1, inAttesa)
+        backend.primaDiRispondere = {}
+        backend.offline = false
+        assertTrue(invia())
+        assertEquals(listOf("Latte"), backend.liste.voci())
+    }
+
+    /** Il server non riconosce più la sessione: nessuno ha scelto di uscire. */
+    private fun scade() {
+        backend.revocaSessione()
+        assertThrows(ErroreForesta.SessioneFinita::class.java) { allinea() }
+        assertNull(foresta.liste.stato.value.liste)
+        assertEquals(0, inAttesa)
+    }
+
+    private val io = backend.io
+    private val casa = backend.famiglia!!
+
+    private fun rientra(utente: Char = 'U', famiglia: Char? = null) = runBlocking {
+        backend.io = io.copy(utenteId = if (utente == 'U') io.utenteId else BackendFinto.ulid(utente))
+        backend.famiglia = if (famiglia == null) casa else casa.copy(id = BackendFinto.ulid(famiglia))
+        foresta.accedi("token-inventato")
+        foresta.aggiorna()
+        foresta.lettura.value.errore?.let { throw it }
+        foresta.liste.apri(mio)
+    }
+
+    private fun lascia(vararg testi: String) {
+        allinea()
+        senzaRete { aggiungi(*testi) }
+    }
+
+    @Test
+    fun `F-LIS-05 se la sessione scade le modifiche ripartono quando la stessa persona rientra`() {
+        lascia("Latte", "Pane")
+        scade()
+        processoNuovo()
+        assertEquals("fuori non si vede nulla", 0, inAttesa)
+        passano(Duration.ofDays(30))
+        rientra()
+        assertEquals(2, inAttesa)
+        // È rientrato: i trenta giorni ricominciano, anche se non le ha ancora mandate.
+        processoNuovo()
+        scade()
+        passano(Duration.ofDays(29))
+        rientra()
+        assertTrue(allinea())
+        assertEquals(listOf("Latte", "Pane"), backend.liste.voci())
+        uguali()
+        scade()
+        rientra()
+        assertEquals("non ripartono due volte", 0, inAttesa)
+    }
+
+    @Test
+    fun `F-LIS-05 chi entra dopo non vede, non invia e non cancella le modifiche di un altro`() {
+        lascia("Regalo per Marco")
+        scade()
+        rientra(utente = 'Z')
+        assertEquals(0, inAttesa)
+        assertTrue(allinea())
+        assertEquals(emptyList<String>(), viste())
+        senzaRete { aggiungi("Pane") }
+        processoNuovo()
+        assertEquals("le sue", 1, inAttesa)
+        assertTrue(allinea())
+        assertEquals(listOf("Pane"), backend.liste.voci())
+        assertEquals(listOf("Pane"), viste())
+        assertEquals(emptyList<Scarto>(), scarti)
+        // Nemmeno uscendo.
+        senzaRete { aggiungi("Uova") }
+        runBlocking { foresta.esci(mio) }
+        rientra()
+        assertEquals(1, inAttesa)
+        assertTrue(allinea())
+        assertEquals(listOf("Pane", "Regalo per Marco"), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-LIS-05 la stessa persona in un'altra famiglia non le ritrova, tornando sì`() {
+        lascia("Latte")
+        scade()
+        rientra(famiglia = 'X')
+        assertTrue(allinea())
+        assertEquals(emptyList<String>(), backend.liste.voci())
+        senzaRete { aggiungi("Pane") }
+        // Cambia famiglia senza che la sessione finisca.
+        backend.famiglia = casa
+        runBlocking { foresta.aggiorna(); foresta.liste.apri(mio) }
+        assertEquals(listOf("Latte"), runBlocking { foresta.liste.invia(mio); backend.liste.voci() })
+        backend.famiglia = casa.copy(id = BackendFinto.ulid('X'))
+        runBlocking { foresta.aggiorna(); foresta.liste.apri(mio) }
+        assertEquals("quelle dell'altra aspettavano", 1, inAttesa)
+    }
+
+    @Test
+    fun `F-LIS-05 dopo trenta giorni si eliminano, chiunque entri o nessuno`() {
+        lascia("Regalo per Marco")
+        scade()
+        passano(Duration.ofDays(30) + Duration.ofSeconds(1))
+        assertTrue(copia.scritte.values.any { "Regalo" in it })
+        processoNuovo()
+        assertFalse("basta aprire l'app", copia.scritte.values.any { "Regalo" in it })
+        rientra()
+        assertEquals(0, inAttesa)
+        lascia("Regalo per Sara")
+        scade()
+        passano(Duration.ofDays(31))
+        rientra()
+        assertEquals("nemmeno per chi rientra", 0, inAttesa)
+        assertFalse(copia.scritte.values.any { "Regalo" in it })
+    }
+
+    @Test
+    fun `la lista eliminata mentre si era fuori si dice per nome`() {
+        lascia("Latte")
+        scade()
+        backend.liste.eliminaAltrove(SPESA)
+        rientra()
+        assertTrue(invia())
+        assertEquals(listOf(Scarto(Scarto.Motivo.LISTA_ELIMINATA, "Spesa", listOf("Latte"))), scarti)
+        // Anche ciò che c'è da dire aspetta chi l'ha fatto.
+        scade()
+        rientra(utente = 'Z')
+        assertEquals(emptyList<Scarto>(), scarti)
+        scade()
+        rientra()
+        assertEquals("Spesa", scarti.single().lista)
     }
 }

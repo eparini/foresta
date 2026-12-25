@@ -11,6 +11,7 @@ import app.foresta.dati.FormatoJson
 import app.foresta.dati.Liste
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.serialization.KSerializer
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
@@ -32,6 +33,11 @@ class ListeFinte(private val backend: BackendFinto) {
 
     private val liste = linkedMapOf<String, ListaFinta>()
     private var spunte = 0
+
+    /** Le risposte alle prossime scritture, che non vengono eseguite: stato, codice e `Retry-After`. */
+    val respinte = ConcurrentLinkedQueue<Triple<Int, String, Int?>>()
+
+    fun respingi(volte: Int, stato: Int, codice: String, riprovaDopo: Int? = null) = repeat(volte) { respinte += Triple(stato, codice, riprovaDopo) }
 
     init {
         daCapo()
@@ -129,6 +135,13 @@ class ListeFinte(private val backend: BackendFinto) {
     }
 
     internal fun esegui(r: RecordedRequest, percorso: List<String>): MockResponse {
+        if (r.method != "GET") {
+            respinte.poll()?.let { (stato, codice, riprovaDopo) ->
+                return MockResponse.Builder().code(stato).addHeader("Content-Type", "application/problem+json")
+                    .apply { if (riprovaDopo != null) addHeader("Retry-After", riprovaDopo) }
+                    .body("""{"title":"Errore","status":$stato,"codice":"$codice"}""").build()
+            }
+        }
         val io = Autore(backend.io.membroId!!, backend.famiglia!!.membri.first { it.id == backend.io.membroId }.nome)
         val id = percorso.getOrNull(1)
         return when ("${r.method} ${percorso.drop(2).joinToString("/")}".trim()) {

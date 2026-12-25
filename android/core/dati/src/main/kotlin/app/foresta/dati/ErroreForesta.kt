@@ -3,6 +3,7 @@ package app.foresta.dati
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Problema
 import java.io.IOException
+import java.time.Duration
 import kotlinx.serialization.SerializationException
 import retrofit2.Response
 
@@ -25,8 +26,14 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
      * Risposta di errore dell'API.
      *
      * @property esistenteId il contenuto che c'è già, solo per `file_gia_presente`.
+     * @property riprovaDopo quanto chiede di aspettare il server prima di ripetere, se lo dice.
      */
-    class Rifiutato(val stato: Int, override val codice: CodiceErrore, val esistenteId: String? = null) : ErroreForesta()
+    class Rifiutato(
+        val stato: Int,
+        override val codice: CodiceErrore,
+        val esistenteId: String? = null,
+        val riprovaDopo: Duration? = null,
+    ) : ErroreForesta()
 
     /** Risposta che non rispetta il contratto. */
     class Imprevisto(causa: Throwable) : ErroreForesta(causa)
@@ -70,7 +77,12 @@ internal suspend fun <T> esito(chiamata: suspend () -> Response<T>): T {
     }
     if (!risposta.isSuccessful) {
         val problema = problemaDi(risposta)
-        throw ErroreForesta.Rifiutato(risposta.code(), problema?.codice ?: CodiceErrore.errore_interno, problema?.contenutoEsistenteId)
+        throw ErroreForesta.Rifiutato(
+            risposta.code(),
+            problema?.codice ?: CodiceErrore.errore_interno,
+            problema?.contenutoEsistenteId,
+            risposta.headers()["Retry-After"]?.toLongOrNull()?.takeIf { it >= 0 }?.let(Duration::ofSeconds),
+        )
     }
     @Suppress("UNCHECKED_CAST")
     return risposta.body() ?: Unit as T // 204: il contratto lo prevede solo dove T è Unit.

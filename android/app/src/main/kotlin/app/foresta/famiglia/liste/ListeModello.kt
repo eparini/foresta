@@ -31,6 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * @property aperta nulla se non ce n'è nessuna, o se non si sono ancora lette.
+ * @property rimandate il server ha chiesto di aspettare: ciò che è in attesa riparte da solo.
  * @property dettate ciò che si è sentito, da rivedere prima di aggiungerlo.
  */
 data class StatoSchermoListe(
@@ -38,6 +39,7 @@ data class StatoSchermoListe(
     val aperta: ListaVista? = null,
     val errore: ErroreForesta? = null,
     val inCorso: Boolean = true,
+    val rimandate: Boolean = false,
     val dettate: List<String>? = null,
     @param:StringRes val avviso: Int? = null,
 )
@@ -54,7 +56,7 @@ class ListeModello(
     private val salvato: SavedStateHandle,
     iniziale: String? = null,
 ) : ViewModel() {
-    private data class Giro(val errore: ErroreForesta? = null, val finito: Boolean = false)
+    private data class Giro(val errore: ErroreForesta? = null, val finito: Boolean = false, val rimandate: Boolean = false)
 
     private val giro = MutableStateFlow(Giro())
     private val avviso = MutableStateFlow<Int?>(null)
@@ -65,7 +67,7 @@ class ListeModello(
 
     val stato: StateFlow<StatoSchermoListe> =
         combine(foresta.liste.stato, scelta, giro, dettate, avviso) { dati, scelta, giro, dettate, avviso ->
-            StatoSchermoListe(dati, aperta(dati, scelta), giro.errore, !giro.finito, dettate, avviso)
+            StatoSchermoListe(dati, aperta(dati, scelta), giro.errore, !giro.finito, giro.rimandate, dettate, avviso)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, StatoSchermoListe())
 
     private fun aperta(dati: StatoListe, scelta: String?) = dati.liste?.let { liste -> liste.find { it.id == scelta } ?: liste.firstOrNull() }
@@ -88,14 +90,15 @@ class ListeModello(
         val mio = foresta.turno
         var attesa = CADENZA
         while (true) {
+            var rimandate = false
             val errore = try {
                 foresta.liste.apri(mio) // Prima di tutto ciò che c'è sul telefono, che dice anche quale lista leggere.
-                foresta.liste.allinea(mio, aperta?.id)
+                rimandate = !foresta.liste.allinea(mio, aperta?.id)
                 null
             } catch (e: ErroreForesta) {
                 e
             }
-            giro.value = Giro(errore, finito = true)
+            giro.value = Giro(errore, finito = true, rimandate)
             attesa = if (errore == null) CADENZA else minOf(attesa * 2, ATTESA_MASSIMA)
             withTimeoutOrNull(attesa) { sveglia.receive() }
         }
@@ -103,7 +106,7 @@ class ListeModello(
 
     private fun manda(mio: Turno) = operazioni.ambito.launch {
         try {
-            foresta.liste.invia(mio)
+            val _ = foresta.liste.invia(mio)
         } catch (_: ErroreForesta) {
             // Resta in attesa.
         }

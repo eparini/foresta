@@ -48,9 +48,20 @@ internal data class Attesa(
     val aggiunge get() = nuova || voce?.eliminata == false
 }
 
-/** Le modifiche in attesa, nell'ordine in cui sono state fatte. */
+/**
+ * Le modifiche in attesa, nell'ordine in cui sono state fatte.
+ *
+ * @property nonPrimaDi in millisecondi: finché il server ha chiesto di aspettare non parte nulla.
+ * @property rifiuti quante volte di fila il server ha rifiutato le prime, anche se la loro lista c'è.
+ */
 @Serializable
-internal data class CodaListe(val prossima: Long = 1, val attese: List<Attesa> = emptyList(), val scarti: List<Scarto> = emptyList()) {
+internal data class CodaListe(
+    val prossima: Long = 1,
+    val attese: List<Attesa> = emptyList(),
+    val scarti: List<Scarto> = emptyList(),
+    val nonPrimaDi: Long? = null,
+    val rifiuti: Int = 0,
+) {
     /** Unisce [nuova] a una precedente solo se l'esito resta lo stesso. @param inVolo quelle forse già arrivate. */
     fun con(nuova: Attesa, inVolo: Set<Long>): CodaListe {
         val dove = attese.indexOfLast { it.listaId == nuova.listaId && (it.voceId == nuova.voceId || it.tipo != Attesa.Tipo.VOCE) }
@@ -71,9 +82,25 @@ internal data class CodaListe(val prossima: Long = 1, val attese: List<Attesa> =
     fun senza(quali: Set<Long>, perche: Scarto): CodaListe {
         val gia = scarti.find { it.motivo == perche.motivo && it.lista == perche.lista }
         val insieme = perche.copy(voci = (gia?.voci.orEmpty() + perche.voci).distinct())
-        return copy(attese = attese.filter { it.n !in quali }, scarti = scarti.filter { it != gia } + insieme)
+        return arrivate(quali).copy(scarti = scarti.filter { it != gia } + insieme)
     }
+
+    /** Il server ha risposto su queste: per le altre si ricomincia a contare. */
+    fun arrivate(quali: Set<Long>) = copy(attese = attese.filter { it.n !in quali }, nonPrimaDi = null, rifiuti = 0)
 }
+
+/**
+ * La coda di una persona in una famiglia. Se la sessione scade resta sul telefono finché non rientra, come i
+ * file da caricare (F-ACQ-15).
+ *
+ * @property nomi delle liste che riguarda, per dirli anche se intanto sono state eliminate.
+ * @property senzaPadroneDal in millisecondi: da quando quella persona, in quella famiglia, non è dentro.
+ */
+@Serializable
+internal data class CodaDi(val utente: Utente, val coda: CodaListe, val nomi: Map<String, String> = emptyMap(), val senzaPadroneDal: Long? = null)
+
+@Serializable
+internal class CodeSalvate(val code: List<CodaDi>)
 
 private fun Attesa.unita(nuova: Attesa, dopo: List<Attesa>): Attesa? {
     if (tipo == Attesa.Tipo.NOME && nuova.tipo == Attesa.Tipo.NOME) return copy(nome = nuova.nome)

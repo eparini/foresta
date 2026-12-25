@@ -19,12 +19,11 @@ class LavoroListe(contesto: Context, parametri: WorkerParameters, private val di
     override suspend fun doWork(): Result = try {
         val foresta = dipendenze.foresta
         foresta.avvia()
-        foresta.liste.invia(foresta.turno)
-        Result.success()
+        if (foresta.liste.invia(foresta.turno)) Result.success() else Result.retry()
     } catch (e: CancellationException) {
         throw e
     } catch (_: ErroreForesta.SessioneFinita) {
-        Result.success() // Non c'è più nessuno, e nemmeno le sue modifiche.
+        Result.success() // Ciò che aspetta riparte quando rientra chi l'ha fatto.
     } catch (_: Exception) {
         Result.retry() // WorkManager scriverebbe nei log l'eccezione.
     }

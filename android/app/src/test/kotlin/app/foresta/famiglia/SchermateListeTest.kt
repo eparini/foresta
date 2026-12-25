@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -187,6 +188,15 @@ class SchermateListeTest(private val scala: Float) {
         compose.fotografa("ListeOffline-$scala")
         c("Sei offline")
         c("2 modifiche partono appena torna la connessione")
+    }
+
+    @Test
+    fun `F-LIS-05 ciò che il server ha rimandato si dice senza parlare di errori`() {
+        mostra(con(spesa, inAttesa = 2).copy(rimandate = true))
+        c("2 modifiche in attesa: partono da sole tra poco")
+        stato = con(spesa, inAttesa = 2)
+        compose.waitForIdle()
+        compose.onNodeWithText("2 modifiche in attesa: partono da sole tra poco").assertDoesNotExist()
     }
 
     @Test

@@ -259,4 +259,44 @@ class ListeModelloTest {
         runBlocking { banco.foresta.esci(banco.foresta.turno) }
         assertEquals("non c'è più nessuno", Result.success(), lavoro())
     }
+
+    @Test
+    fun `F-LIS-05 finché il server chiede di aspettare non è un errore, poi parte da sola`() {
+        apri()
+        backend.liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 1)
+        scrivi("Latte")
+        banco.finche("rimandata") { stato.rimandate }
+        assertNull(stato.errore)
+        assertEquals(1, stato.dati.inAttesa)
+        assertEquals(listOf("Latte"), viste)
+        Thread.sleep(1_000)
+        passa(4_000)
+        banco.finche("arrivata") { !stato.rimandate && backend.liste.voci() == listOf("Latte") }
+        assertNull(stato.errore)
+    }
+
+    @Test
+    fun `F-LIS-05 anche il lavoro in background riprova se il server chiede di aspettare`() {
+        backend.liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 1)
+        runBlocking { banco.foresta.liste.crea(banco.foresta.turno, "Ferramenta") }
+        val lavoro = TestListenableWorkerBuilder<LavoroListe>(RuntimeEnvironment.getApplication()).setWorkerFactory(FabbricaLavori { banco.dipendenze })
+        assertEquals(Result.retry(), runBlocking { lavoro.build().doWork() })
+        Thread.sleep(1_000)
+        assertEquals(Result.success(), runBlocking { lavoro.build().doWork() })
+        assertTrue(backend.liste.tutte.any { it.nome == "Ferramenta" })
+    }
+
+    @Test
+    fun `F-LIS-05 scaduta la sessione, al rientro le modifiche si ritrovano senza aprire le liste`() {
+        val foresta = banco.foresta
+        backend.offline = true
+        runBlocking { foresta.liste.crea(foresta.turno, "Ferramenta") }
+        backend.offline = false
+        backend.revocaSessione()
+        runBlocking { foresta.aggiorna() }
+        assertEquals(0, foresta.liste.stato.value.inAttesa)
+        banco.gira()
+        runBlocking { foresta.accedi("token-inventato"); foresta.aggiorna() }
+        banco.finche("ritrovata") { foresta.liste.stato.value.inAttesa == 1 }
+    }
 }

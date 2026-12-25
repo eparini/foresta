@@ -798,6 +798,11 @@
         <item quantity="many">%1$d modifiche partono appena torna la connessione</item>
         <item quantity="other">%1$d modifiche partono appena torna la connessione</item>
     </plurals>
+    <plurals name="liste_rimandate">
+        <item quantity="one">%1$d modifica in attesa: parte da sola tra poco</item>
+        <item quantity="many">%1$d modifiche in attesa: partono da sole tra poco</item>
+        <item quantity="other">%1$d modifiche in attesa: partono da sole tra poco</item>
+    </plurals>
     <string name="voce_modifica">Modifica %1$s</string>
     <string name="voce_modifica_titolo">Modifica voce</string>
     <string name="voce_testo">Voce</string>

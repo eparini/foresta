@@ -89,9 +89,9 @@ class Foresta(
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
     private val copia = Copia(copia) { turno }
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) {
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
         _lettura.value = Lettura()
-        dimenticaCopia()
+        dimenticaCopia(uscito)
     }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
@@ -131,7 +131,10 @@ class Foresta(
     suspend fun avvia() = withContext(Dispatchers.IO) {
         sessione.leggiDeposito()
         val mio = turno
-        if (statoSessione.value is StatoSessione.Assente) copia.cancella()
+        if (statoSessione.value is StatoSessione.Assente) {
+            copia.cancella()
+            liste.controlla()
+        }
         if (mio.utente == null || lettura.value.dati != null) return@withContext
         val salvata = copia.leggi(mio, Copia.CASA, CasaSalvata.serializer()) ?: return@withContext
         val dati = salvata.dati.run { Dati(io, famiglia, conteggi, salvata.istante) }
@@ -397,15 +400,15 @@ class Foresta(
         pubblica(mio) { Lettura(letti) }
         withContext(Dispatchers.IO) {
             if (letti.famiglia == null) {
-                if (turno === mio) dimenticaCopia()
+                if (turno === mio) dimenticaCopia(uscito = null)
             } else {
                 copia.scrivi(mio, Copia.CASA, CasaSalvata.serializer(), CasaSalvata(letti.io, letti.famiglia, letti.conteggi), letti.lettiAlle)
             }
         }
     }
 
-    private fun dimenticaCopia() {
-        liste.dimentica()
+    private fun dimenticaCopia(uscito: Utente?) {
+        liste.dimentica(uscito)
         copia.cancella()
     }
 

@@ -176,6 +176,12 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
     var richieste by remember { mutableIntStateOf(0) }
     var annuncio by remember { mutableStateOf("") }
     val scorrimento = rememberLazyListState()
+    val attesa = when {
+        stato.dati.inAttesa == 0 -> null
+        stato.errore != null -> R.plurals.liste_in_attesa
+        stato.rimandate -> R.plurals.liste_rimandate
+        else -> null
+    }
     PaginaElenco(
         stringResource(R.string.liste),
         indietro = null,
@@ -201,8 +207,8 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
             return@PaginaElenco
         }
         blocco("liste") { Filtri(liste.map { it.nome }, liste.indexOfFirst { it.id == lista.id }, { azioni.apri(liste[it].id) }) }
-        if (stato.errore != null && stato.dati.inAttesa > 0) {
-            blocco("attesa") { Nota(pluralStringResource(R.plurals.liste_in_attesa, stato.dati.inAttesa, stato.dati.inAttesa)) }
+        if (attesa != null) {
+            blocco("attesa") { Nota(pluralStringResource(attesa, stato.dati.inAttesa, stato.dati.inAttesa)) }
         }
         if (lista.voci.isEmpty()) {
             blocco("vuota") { SchedaElenco { StatoVuoto(stringResource(R.string.lista_vuota)) } }
@@ -227,7 +233,7 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
         }
         blocco("resto") { Resto(lista, azioni.togliSpuntate) { cambiaLista = true } }
     }
-    MostraAggiunta(lista, richieste, scorrimento, primaDelleVoci = 1 + if (stato.errore != null && stato.dati.inAttesa > 0) 1 else 0)
+    MostraAggiunta(lista, richieste, scorrimento, primaDelleVoci = if (attesa == null) 1 else 2)
 
     if (nuova) FinestraLista(null, { nuova = false }, azioni.crea)
     if (cambiaLista && lista != null) {

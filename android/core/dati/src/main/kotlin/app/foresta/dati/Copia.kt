@@ -39,7 +39,20 @@ internal class Copia(private val deposito: DepositoBozze?, private val corrente:
         synchronized(serratura) { if (corrente() === mio) deposito?.scrivi(nome, testo) }
     }
 
-    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING, LISTE, CODA_LISTE).forEach { deposito?.cancella(it) } }
+    /** Di più persone: ogni parte dice di chi è, e chi la legge guarda solo la propria. */
+    fun <T> leggiDiTutti(nome: String, tipo: KSerializer<T>): T? = try {
+        synchronized(serratura) { deposito?.leggi(nome) }?.let { FormatoJson.decodeFromString(tipo, it) }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    /** @param dati nulli se non c'è più niente di nessuno. */
+    fun <T> scriviDiTutti(nome: String, tipo: KSerializer<T>, dati: T?): Unit = synchronized(serratura) {
+        if (dati == null) deposito?.cancella(nome) else deposito?.scrivi(nome, FormatoJson.encodeToString(tipo, dati))
+    }
+
+    /** Tranne [CODA_LISTE]: ciò che non è partito aspetta che chi l'ha fatto rientri. */
+    fun cancella() = synchronized(serratura) { listOf(CASA, BRIEFING, LISTE).forEach { deposito?.cancella(it) } }
 
     companion object {
         const val CASA = "casa"
