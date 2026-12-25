@@ -670,7 +670,8 @@ internal sealed class NucleiInMemoria(DepositoInMemoria deposito, FrammentiInMem
     public Task<IReadOnlyList<EliminazioneNucleo>> Eliminati(CancellationToken annulla) => deposito.Tutti<EliminazioneNucleo>(_ => true);
 
     public Task<IReadOnlyList<Esportazione>> EsportazioniInSospeso(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
-        deposito.Tutti<Esportazione>(e => (e.Stato == StatoEsportazione.InPreparazione && e.AggiornataIl <= istante) || (e.Stato == StatoEsportazione.Pronta && e.ScadeIl <= adesso));
+        deposito.Tutti<Esportazione>(e => (e.Stato == StatoEsportazione.InPreparazione && e.AggiornataIl <= istante) || (e.Stato == StatoEsportazione.Pronta && e.ScadeIl <= adesso)
+            || (e.Stato == StatoEsportazione.Errore && !e.Pulita));
 
     public IAsyncEnumerable<Contenuto> Contenuti(string famigliaId, CancellationToken annulla) => InOrdine<Contenuto>(famigliaId, c => c.Consultabile);
 
@@ -783,15 +784,23 @@ internal sealed class EsportazioniFragile(IArchivioEsportazioni vero) : IArchivi
     /// <summary>Prima di cominciare a scrivere. Può fallire.</summary>
     public Func<Task>? PrimaDiScrivere { get; set; }
 
+    /// <summary>Con il file completo, prima di salvarne l'esito.</summary>
+    public Func<Task>? DopoAverScritto { get; set; }
+
+    public bool EliminazioneGuasta { get; set; }
+
     public async Task<long> Scrivi(string percorso, Func<Stream, Task> scrivi, CancellationToken annulla)
     {
         await (PrimaDiScrivere?.Invoke() ?? Task.CompletedTask);
-        return await vero.Scrivi(percorso, scrivi, annulla);
+        var byteScritti = await vero.Scrivi(percorso, scrivi, annulla);
+        await (DopoAverScritto?.Invoke() ?? Task.CompletedTask);
+        return byteScritti;
     }
 
     public Task<UrlLettura> FirmaLettura(string percorso, string nome, DateTimeOffset scadeIl, CancellationToken annulla) => vero.FirmaLettura(percorso, nome, scadeIl, annulla);
 
-    public Task EliminaCartella(string cartella, CancellationToken annulla) => vero.EliminaCartella(cartella, annulla);
+    public Task EliminaCartella(string cartella, CancellationToken annulla) =>
+        EliminazioneGuasta ? Task.FromException(new IOException("segreto")) : vero.EliminaCartella(cartella, annulla);
 }
 
 /// <summary>Il token di prova è l'email: chi la scrive è quella persona.</summary>

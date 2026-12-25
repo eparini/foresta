@@ -49,8 +49,7 @@ public sealed class Esportatore(
         {
             if (fermo!.Tipo == TipoEsitoEsportazione.Fallita)
             {
-                // I file di tentativi conclusi senza riuscire a dirlo.
-                await archivio.EliminaCartella(PercorsiFile.CartellaEsportazione(lavoro.FamigliaId, lavoro.EsportazioneId), annulla);
+                await Svuota(lavoro);
             }
 
             return fermo;
@@ -74,13 +73,20 @@ public sealed class Esportatore(
             // Se si sta spegnendo il worker non è colpa dell'esportazione, ma il tentativo resta contato: non si può ripetere per sempre.
             var ultimo = esportazione.Tentativi >= Esportazione.MassimoTentativi;
             var salvata = await Aggiorna(lavoro, presa, x => ultimo ? x.SegnaErrore(orologio.GetUtcNow()) : x.Rilascia(orologio.GetUtcNow()));
+            if (salvata && ultimo)
+            {
+                await Svuota(lavoro);
+            }
+
             return !salvata ? new EsitoEsportazione(TipoEsitoEsportazione.Superata, Causa: e.GetType().Name)
                 : ultimo ? new EsitoEsportazione(TipoEsitoEsportazione.Fallita, Causa: e.GetType().Name)
                 : new EsitoEsportazione(TipoEsitoEsportazione.DaRiprovare, PrimaAttesa * esportazione.Tentativi, e.GetType().Name);
         }
 
+        // Eliminato durante l'ultimo file: il messaggio che lo cancella può essere ancora in coda, magari dietro a questo.
         // Se questo salvataggio si interrompe non si sa se è riuscito: il file resta, e ai resti pensa il job.
-        if (await Aggiorna(lavoro, presa, e => e.Concludi(dimensione, zip.Mancanti, orologio.GetUtcNow())))
+        if (!await Eliminato(deposito, lavoro.FamigliaId, CancellationToken.None)
+            && await Aggiorna(lavoro, presa, e => e.Concludi(dimensione, zip.Mancanti, orologio.GetUtcNow())))
         {
             return new EsitoEsportazione(TipoEsitoEsportazione.Pronta, File: zip.File, Mancanti: zip.Mancanti, Byte: dimensione);
         }
@@ -88,6 +94,22 @@ public sealed class Esportatore(
         await archivio.EliminaCartella(percorso, CancellationToken.None);
         return new EsitoEsportazione(TipoEsitoEsportazione.Superata, Causa: nameof(PresaPersa));
     }
+
+    /// <summary>I file di tentativi conclusi senza riuscire a dirlo. Se non ci si riesce, ci ripassa il job.</summary>
+    private async Task Svuota(LavoroEsportazione lavoro)
+    {
+        try
+        {
+            await archivio.EliminaCartella(PercorsiFile.CartellaEsportazione(lavoro.FamigliaId, lavoro.EsportazioneId), CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // L'esito è già salvato.
+        }
+    }
+
+    private static async Task<bool> Eliminato(IDeposito deposito, string famigliaId, CancellationToken annulla) =>
+        await deposito.Leggi<EliminazioneNucleo>(famigliaId, famigliaId, annulla) is not null;
 
     private Task<(Esportazione? Presa, EsitoEsportazione? Fermo)> Prendi(LavoroEsportazione lavoro, string presa, CancellationToken annulla) =>
         Ripetizioni.SuConflitto<(Esportazione?, EsitoEsportazione?)>(async () =>
@@ -303,10 +325,14 @@ public sealed class Esportatore(
             return await voce.OpenAsync(annulla);
         }
 
-        /// <summary>Il nucleo può essere eliminato mentre si prepara: ci si ferma al primo file, non alla fine.</summary>
+        /// <summary>
+        /// Il nucleo può essere eliminato mentre si prepara: ci si ferma al primo file, non alla fine. L'esportazione può
+        /// esserci ancora: la cancella un messaggio che aspetta proprio questo posto del worker.
+        /// </summary>
         private async Task RichiediPresa()
         {
-            if (await deposito.Leggi<Esportazione>(famigliaId, esportazione.Id, annulla) is not { Valore: var attuale } || !attuale.PresaDa(presa))
+            if (await Eliminato(deposito, famigliaId, annulla)
+                || await deposito.Leggi<Esportazione>(famigliaId, esportazione.Id, annulla) is not { Valore: var attuale } || !attuale.PresaDa(presa))
             {
                 throw new PresaPersa();
             }
@@ -342,14 +368,25 @@ public sealed class Esportatore(
             string.Concat(valore.ToString().Select((c, i) => char.IsUpper(c) && i > 0 ? $" {char.ToLowerInvariant(c)}" : $"{char.ToLowerInvariant(c)}"));
 
         /// <summary>Fuori dalla memoria e cancellato appena si chiude, anche se il processo muore.</summary>
-        private static FileStream Temporaneo() => new(
-            Path.Combine(Path.GetTempPath(), $"foresta-{Guid.NewGuid():N}.tmp"),
-            new FileStreamOptions
+        private static FileStream Temporaneo()
+        {
+            var percorso = Path.Combine(Path.GetTempPath(), $"foresta-{Guid.NewGuid():N}.tmp");
+            var aperto = new FileStream(
+                percorso,
+                new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.ReadWrite,
+                    Share = FileShare.None,
+                    Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous,
+                });
+            if (!OperatingSystem.IsWindows())
             {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.ReadWrite,
-                Share = FileShare.None,
-                Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous,
-            });
+                // Su Linux DeleteOnClose non vale per un processo ucciso. Tolto subito il nome, il file vive finché è aperto.
+                System.IO.File.Delete(percorso);
+            }
+
+            return aperto;
+        }
     }
 }

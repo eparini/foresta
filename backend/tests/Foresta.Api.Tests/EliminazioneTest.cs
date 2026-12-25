@@ -170,7 +170,7 @@ public class EliminazioneTest
     }
 
     [Theory] // Come per ogni rinnovo: la risposta può essersi persa
-    [InlineData(59, "famiglia_eliminata")]
+    [InlineData(20, "famiglia_eliminata")] // Con margine: l'orologio delle prove va avanti anche da solo.
     [InlineData(61, "sessione_non_valida")]
     public async Task Il_token_di_prima_vale_se_il_rinnovo_era_ancora_ripetibile(int secondi, string codice)
     {
@@ -316,6 +316,35 @@ public class EliminazioneTest
         await scena.Job();
         Assert.Empty((await Servizio(scena).CompletaTutte(Annulla)).Falliti);
         Assert.Empty(await Resti(scena, membri));
+    }
+
+    [Theory] // Il messaggio che elimina aspetta proprio il posto del worker che l'esportazione occupa
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_esportazione_nel_worker_si_ferma_anche_se_l_eliminazione_e_ancora_in_coda(bool allaFine)
+    {
+        await using var scena = await Prepara();
+        await Nota(scena.Anna, "resta");
+        await Consuma(scena.Ambiente);
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        var id = Id(await scena.Anna.Crea("/v1/esportazioni", new { }));
+        async Task DuranteLaScrittura()
+        {
+            await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+            Assert.True(await ciclo.TrattaProssimo(Annulla));
+
+            // Altrimenti questa prova non direbbe nulla.
+            Assert.NotNull(await scena.Ambiente.Deposito.Leggi<Esportazione>(scena.FamigliaId, id, Annulla));
+        }
+
+        scena.Ambiente.Esportazioni.PrimaDiScrivere = allaFine ? null : DuranteLaScrittura;
+        scena.Ambiente.Esportazioni.DopoAverScritto = allaFine ? DuranteLaScrittura : null;
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        Assert.NotEqual(StatoEsportazione.Pronta, (await scena.Ambiente.Deposito.Leggi<Esportazione>(scena.FamigliaId, id, Annulla))!.Valore.Stato);
+        Assert.DoesNotContain(await Residui(scena.Ambiente, scena.FamigliaId), r => r.EndsWith(".zip", StringComparison.Ordinal));
+
+        await Servizio(scena).Completa(scena.FamigliaId, Annulla);
+        Assert.Empty(await Resti(scena, [scena.Chi.Membro!]));
     }
 
     [Fact]
