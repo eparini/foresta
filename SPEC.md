@@ -490,7 +490,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 - Un pagamento ha sempre un importo. Finché quello del documento è in dubbio non nasce nessuna proposta.
 - I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
 - Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
-- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare.
+- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare. Se il pagamento uguale è già stato segnato pagato a mano negli ultimi 60 giorni e non ha una ricevuta, viene proposto per primo [A]: collegarla non cambia chi e quando ha pagato.
 - Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
 - Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
 
