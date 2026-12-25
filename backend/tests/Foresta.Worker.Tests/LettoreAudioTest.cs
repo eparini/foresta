@@ -441,6 +441,7 @@ public class LettoreAudioTest
     [InlineData("Totale euro ottanta e trenta", "Totale euro 80 e 30", "8030")]
     [InlineData("Totale euro ottanta virgola trenta", "Totale euro 80,30", "8030")]
     [InlineData("Totale euro ottanta, euro venti di mora", "Totale € 80, € 20 di mora", "2000 8000")]
+    [InlineData("devi pagare ottantaquattro e trenta euro", "devi pagare 84 e 30 euro", "3000 8430")]
     [InlineData("ho pagato venti e trenta euro", "ho pagato 20 e 30 euro", "3000")]
     [InlineData("Sono ottanta euro. Ci vediamo tra trenta giorni", "Sono 80 euro. Ci vediamo tra 30 giorni", "8000")]
     [InlineData("ottanta euro\ntrenta", "80 euro\n30", "8000")]

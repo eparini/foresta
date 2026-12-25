@@ -54,11 +54,11 @@ public sealed partial class DettoAVoce
     private static readonly Dictionary<string, int> Scritti = new(Enumerable.Range(1, 999).SelectMany(Modi).Append(KeyValuePair.Create("zero", 0)), StringComparer.Ordinal);
 
     /// <summary>Il primo numero può anche essere un'altra cosa: "la fattura dodici e ottanta euro di mora".</summary>
-    private static readonly HashSet<string> Deboli = [Verbo, "conto", "bolletta", "fattura", "rata"];
+    private static readonly HashSet<string> Deboli = [Verbo, "conto", "bolletta", "fattura", "rata", "paga", "pago", "paghi", "paghiamo", "pagare"];
 
     /// <summary>
     /// Se una di queste parole viene prima, "ottantaquattro e trenta euro" è un importo solo. Un plurale non basta, e
-    /// nemmeno chi paga: "sono venti e trenta euro" e "ho pagato venti e trenta euro" possono essere due.
+    /// nemmeno una spesa già fatta: "sono venti e trenta euro" e "ho pagato venti e trenta euro" possono essere due.
     /// </summary>
     private static readonly HashSet<string> Segni =
     [
