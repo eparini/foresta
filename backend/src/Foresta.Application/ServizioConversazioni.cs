@@ -8,8 +8,7 @@ namespace Foresta.Application;
 public sealed record PaginaConversazioni(IReadOnlyList<Conversazione> Voci, string? Cursore);
 
 /// <summary>Ciò che i messaggi citano, com'è al momento della lettura. Manca chi non è più disponibile (F-ELI-03).</summary>
-/// <param name="Voci">Titoli di eventi e pagamenti.</param>
-public sealed record Citati(IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, string> Voci);
+public sealed record Citati(IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, VoceAgenda> Voci);
 
 public sealed record PaginaMessaggi(Conversazione Conversazione, IReadOnlyList<MessaggioChat> Messaggi, string? Cursore, Citati Citati);
 
@@ -86,12 +85,12 @@ public sealed class ServizioConversazioni(
         await Task.WhenAll(fonti, eventi, pagamenti);
         return new Citati(
             (await fonti).Where(c => c.Consultabile).ToDictionary(c => c.Id),
-            (await eventi).Concat(await pagamenti).ToDictionary(v => v.Voce, v => v.Titolo));
+            (await eventi).Concat(await pagamenti).ToDictionary(v => v.Citata, v => v.Voce));
 
-        async Task<List<(VoceCitata Voce, string Titolo)>> Alcune<T>(TipoVoce tipo) where T : VoceAgenda
+        async Task<List<(VoceCitata Citata, VoceAgenda Voce)>> Alcune<T>(TipoVoce tipo) where T : VoceAgenda
         {
             var quali = Ids(voci, tipo);
-            return quali.Count == 0 ? [] : [.. (await agenda.Alcune<T>(chi.FamigliaId, quali, annulla)).Select(v => (new VoceCitata(tipo, v.Id), v.Nome))];
+            return quali.Count == 0 ? [] : [.. (await agenda.Alcune<T>(chi.FamigliaId, quali, annulla)).Select(v => (new VoceCitata(tipo, v.Id), (VoceAgenda)v))];
         }
     }
 

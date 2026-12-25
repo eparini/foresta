@@ -39,10 +39,16 @@ internal sealed record VistaFonte(
         new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, contenuto is not null);
 }
 
-internal sealed record VistaVoceCitata(TipoVoce Tipo, string Id, string? Titolo, bool Disponibile)
+/// <param name="Giorno">Dell'evento, della scadenza o, se manca, del pagamento.</param>
+internal sealed record VistaVoceCitata(
+    TipoVoce Tipo, string Id, string? Titolo, DateOnly? Giorno, long? ImportoCentesimi, string? Valuta, bool DaConfermare, bool Disponibile)
 {
-    public static VistaVoceCitata Di(VoceCitata citata, IReadOnlyDictionary<VoceCitata, string> titoli) =>
-        new(citata.Tipo, citata.Id, titoli.GetValueOrDefault(citata), titoli.ContainsKey(citata));
+    public static VistaVoceCitata Di(VoceCitata citata, IReadOnlyDictionary<VoceCitata, VoceAgenda> voci) => voci.GetValueOrDefault(citata) switch
+    {
+        Evento e => new(citata.Tipo, citata.Id, e.Nome, e.Giorno, null, null, e.DaDecidere, true),
+        Pagamento p => new(citata.Tipo, citata.Id, p.Nome, p.Scadenza ?? p.PagatoIl, p.ImportoCentesimi, p.Valuta, p.DaDecidere, true),
+        _ => new(citata.Tipo, citata.Id, null, null, null, null, false, false),
+    };
 }
 
 /// <summary>`EventoChat` nel contratto: ci sono solo i campi del suo tipo.</summary>

@@ -282,14 +282,22 @@ public sealed record Pagamento : VoceAgenda
     /// <summary>F-PAG-03: calcolato, mai salvato.</summary>
     public bool InRitardo(DateOnly oggi) => Stato == StatoPagamento.DaPagare && Scadenza < oggi;
 
+    /// <summary>[A] SPEC 7.6: quanto può essere vecchio, all'arrivo della ricevuta, un pagamento già segnato pagato a mano.</summary>
+    public const int GiorniPagatoAMano = 60;
+
     /// <summary>
-    /// F-PAG-05: solo una ricevuta si abbina. Due bollette uguali di mesi diversi sono due pagamenti.
+    /// F-PAG-05: solo una ricevuta si abbina. Due bollette uguali di mesi diversi sono due pagamenti. Un pagamento già
+    /// segnato pagato a mano aspetta solo la ricevuta; se è nato lui stesso da una ricevuta, ce l'ha già.
     /// </summary>
     public bool SiAbbinaA(Pagamento altro) =>
         DaDecidere && PropostoPagato && EliminatoIl is null && ContenutoId is not null && FornitoreNormalizzato is not null
-        && altro is { Stato: StatoPagamento.DaPagare, EliminatoIl: null, RicevutaContenutoId: null }
+        && altro is { EliminatoIl: null, RicevutaContenutoId: null }
+        && (altro.Stato == StatoPagamento.DaPagare || (altro is { Stato: StatoPagamento.Pagato, PropostoPagato: false, PagatoConAbbinamento: false } && PagatoDaPoco(altro)))
         && altro.Id != Id && altro.ContenutoId != ContenutoId
         && altro.FornitoreNormalizzato == FornitoreNormalizzato && altro.ImportoCentesimi == ImportoCentesimi && altro.Valuta == Valuta;
+
+    /// <summary>Si conta dall'arrivo della ricevuta: ciò che si propone non cambia mentre la proposta aspetta.</summary>
+    private bool PagatoDaPoco(Pagamento altro) => altro.PagatoIl?.AddDays(GiorniPagatoAMano) >= DateOnly.FromDateTime(CreatoIl.UtcDateTime);
 
     /// <summary>
     /// Falso se è ancora da decidere, vero se questa stessa decisione è già stata presa.
@@ -308,11 +316,16 @@ public sealed record Pagamento : VoceAgenda
     public Pagamento Scarta(string membroId, DateTimeOffset adesso) =>
         Decidi(EsitoProposta.Scarta, membroId, adesso) with { Stato = StatoPagamento.Scartato };
 
-    /// <summary>F-PAG-05. I due pagamenti vanno salvati nella stessa transazione.</summary>
+    /// <summary>
+    /// F-PAG-05. I due pagamenti vanno salvati nella stessa transazione. Se l'altro è già pagato riceve solo la
+    /// ricevuta: chi e quando restano com'erano, anche annullando.
+    /// </summary>
     public (Pagamento Proposta, Pagamento Abbinato) Abbina(Pagamento altro, string membroId, DateTimeOffset adesso, string pagatoDa, DateOnly pagatoIl) =>
         SiAbbinaA(altro)
             ? (Decidi(EsitoProposta.Abbina, membroId, adesso) with { Stato = StatoPagamento.Scartato, AbbinatoA = altro.Id },
-                altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id, PagatoConAbbinamento = true })
+                altro.Stato == StatoPagamento.Pagato
+                    ? altro with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id }
+                    : altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id, PagatoConAbbinamento = true })
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>Annulla la decisione. Un abbinamento va annullato anche sull'altro pagamento.</summary>

@@ -141,9 +141,10 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
             }).Select(g => new GruppoSpesa(
                 g.Key, per == Raggruppamento.Fornitore ? g.Select(p => p.Fornitore).Max(StringComparer.Ordinal) : null, g.Sum(p => p.ImportoCentesimi)))];
 
-    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla) =>
+    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, DateOnly pagatiDal, CancellationToken annulla) =>
         Cerca<Pagamento>(k => k.Partizione == famigliaId, p =>
-            p is { EliminatoIl: null, Stato: StatoPagamento.DaPagare, RicevutaContenutoId: null, FornitoreNormalizzato: { } f } && fornitori.Contains(f));
+            p is { EliminatoIl: null, RicevutaContenutoId: null, FornitoreNormalizzato: { } f }
+            && (p.Stato == StatoPagamento.DaPagare || (p.Stato == StatoPagamento.Pagato && p.PagatoIl >= pagatiDal)) && fornitori.Contains(f));
 
     public Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda =>
         Cerca<T>(k => k.Partizione == famigliaId, v => v.ContenutoId == contenutoId || (v as Pagamento)?.RicevutaContenutoId == contenutoId);

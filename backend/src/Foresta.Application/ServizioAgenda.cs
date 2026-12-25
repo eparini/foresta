@@ -99,11 +99,17 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
             return new Dictionary<string, string>();
         }
 
-        var candidati = await ricerca.SenzaRicevuta(famigliaId, [.. proposte.Select(p => p.FornitoreNormalizzato!).Distinct()], annulla);
+        var pagatiDal = DateOnly.FromDateTime(proposte.Min(p => p.CreatoIl).UtcDateTime).AddDays(-Pagamento.GiorniPagatoAMano);
+        var candidati = await ricerca.SenzaRicevuta(famigliaId, [.. proposte.Select(p => p.FornitoreNormalizzato!).Distinct()], pagatiDal, annulla);
         return proposte.Select(p => (p.Id, Altro: Scegli(p, candidati)?.Valore.Id)).Where(c => c.Altro is not null).ToDictionary(c => c.Id, c => c.Altro!);
     }
 
-    /// <summary>Se sono più di uno, quello che scade prima.</summary>
+    /// <summary>
+    /// Se sono più di uno, prima quelli già segnati pagati a mano (SPEC 7.6), dal più vicino alla data della ricevuta;
+    /// poi quello che scade prima.
+    /// </summary>
     private static Documento<Pagamento>? Scegli(Pagamento proposta, IEnumerable<Documento<Pagamento>> candidati) =>
-        candidati.Where(c => proposta.SiAbbinaA(c.Valore)).OrderBy(c => c.Valore.Scadenza ?? DateOnly.MaxValue).ThenBy(c => c.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
+        candidati.Where(c => proposta.SiAbbinaA(c.Valore))
+            .OrderBy(c => c.Valore.PagatoIl is { } giorno ? Math.Abs(giorno.DayNumber - (proposta.DataDocumento ?? Roma.Giorno(proposta.CreatoIl)).DayNumber) : int.MaxValue)
+            .ThenBy(c => c.Valore.Scadenza ?? DateOnly.MaxValue).ThenBy(c => c.Valore.Id, StringComparer.Ordinal).FirstOrDefault();
 }

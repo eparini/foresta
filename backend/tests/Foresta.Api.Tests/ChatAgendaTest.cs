@@ -68,6 +68,7 @@ public class ChatAgendaTest
         const string Nota = "Hai speso 227,50 €.\n\nNel totale ci sono 2 pagamenti (filtro: pagati dal 1 gennaio 2025 al 31 dicembre 2025, con «bolli»).";
         Assert.Equal((Nota, "227,50 €", 0), ((string)fine["testo"]!, (string)fine["evidenza"]!, fine["fonti"]!.AsArray().Count));
         Assert.Equal([$"pagamento {bollo} Bollo auto true", $"pagamento {moto} Bollo moto true"], fine["voci"]!.AsArray().Select(v => $"{v!["tipo"]} {v["id"]} {v["titolo"]} {v["disponibile"]}"));
+        Assert.Equal(["2025-05-20 18750 EUR false", "2025-06-01 4000 EUR false"], fine["voci"]!.AsArray().Select(v => $"{v!["giorno"]} {v["importoCentesimi"]} {v["valuta"]} {v["daConfermare"]!.ToJsonString()}"));
         var esito = Assert.Single(Esiti(scena));
         Assert.Equal(("227,50 €", 2), ((string)esito["totale"]!, (int)esito["numero"]!));
 
@@ -497,6 +498,7 @@ public class ChatAgendaTest
         var chiamata = evento ? Eventi("visita", "2027-01-01", "2027-01-31") : Somma();
         var fine = await Rispondi(scena, conversazione, Risposta("C'è una visita inventata.", null, id), chiamata);
         Assert.Equal((id, true), (Id(fine["voci"]![0]), (bool)fine["voci"]![0]!["disponibile"]!));
+        Assert.Equal(evento ? ("2027-01-20", null, null) : ("2025-05-05", 1_000, "EUR"), Dati(fine["voci"]![0]!));
 
         // Si può citare di nuovo senza rileggerla.
         fine = await Rispondi(scena, conversazione, Risposta("Sempre la visita.", null, id));
@@ -512,11 +514,18 @@ public class ChatAgendaTest
         Assert.Equal(6, messaggi.Count);
         var voce = messaggi.Single(m => ((string)m!["testo"]!).StartsWith("C'è una visita inventata.", StringComparison.Ordinal))!["voci"]![0]!;
         Assert.True(!(bool)voce["disponibile"]! && voce["titolo"] is null && Id(voce) == id);
+        Assert.Equal((null, null, null), Dati(voce));
         Assert.All(messaggi, m => Assert.Equal((string)m!["autore"]! == "foresta", m.AsObject().ContainsKey("voci")));
 
         await scena.Anna.Ok(HttpMethod.Post, $"{percorso}/ripristina");
         await Rispondi(scena, conversazione, Risposta("Eccola.", null));
         Assert.Equal(6, Precedenti(scena).Count);
+
+        static (string?, int?, string?) Dati(JsonNode voce)
+        {
+            Assert.All(new[] { "giorno", "importoCentesimi", "valuta", "daConfermare" }, c => Assert.True(voce.AsObject().ContainsKey(c)));
+            return ((string?)voce["giorno"], (int?)voce["importoCentesimi"], (string?)voce["valuta"]);
+        }
     }
 
     [Fact] // F-ELI-03: anche un pagamento entrato solo in un totale, e mai citato
@@ -605,6 +614,7 @@ public class ChatAgendaTest
         var festa = ServizioProposte.IdDi<Domain.Evento>((await scena.Ambiente.Deposito.Elenca<Domain.Evento>(scena.FamigliaId, Annulla)).Single(e => e.Valore.DaDecidere).Valore.ContenutoId!, 0);
         var fine = await Rispondi(scena, await Apri(scena.Anna), Risposta("Il 20 gennaio, da confermare.", "20 gennaio 2027", festa), Eventi("festa", "2027-01-01", "2027-02-10"));
         Assert.Equal(("20 gennaio 2027", "Festa della scuola"), ((string)fine["evidenza"]!, (string)fine["voci"]![0]!["titolo"]!));
+        Assert.Equal(("2027-01-20", true), ((string)fine["voci"]![0]!["giorno"]!, (bool)fine["voci"]![0]!["daConfermare"]!));
     }
 
     [Fact] // F-PAG-03

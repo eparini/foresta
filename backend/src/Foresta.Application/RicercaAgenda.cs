@@ -81,8 +81,8 @@ public interface IRicercaAgenda
     /// <summary>Totali in euro, senza ordine.</summary>
     Task<IReadOnlyList<GruppoSpesa>> Raggruppa(string famigliaId, FiltroPagamenti filtro, Raggruppamento per, CancellationToken annulla);
 
-    /// <summary>Pagamenti `da_pagare` senza ricevuta di questi fornitori (F-PAG-05).</summary>
-    Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla);
+    /// <summary>Pagamenti senza ricevuta di questi fornitori: `da_pagare`, oppure pagati da quel giorno in poi (F-PAG-05).</summary>
+    Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, DateOnly pagatiDal, CancellationToken annulla);
 
     /// <summary>Quali di queste voci ci sono ancora: non eliminate, anche se scartate.</summary>
     Task<IReadOnlyList<string>> NonEliminate<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda;
