@@ -40,6 +40,9 @@ public sealed partial class TestoCercabile
 
     private static readonly string[] Giorni = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
 
+    private static readonly string[] Numeri =
+        ["un", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici"];
+
     /// <summary>Un giorno appena passato si propone insieme al prossimo.</summary>
     private const int GiorniAppenaPassati = 90;
 
@@ -517,6 +520,19 @@ public sealed partial class TestoCercabile
             }
         }
 
+        if (parola is "tra" or "fra" && FraQuanto().Match(testo, inizio) is { Success: true } fra)
+        {
+            var scritto = fra.Groups["quanti"].Value;
+            var quanti = int.TryParse(scritto, NumberStyles.None, CultureInfo.InvariantCulture, out var cifre) ? cifre : 1 + Math.Max(0, Array.IndexOf(Numeri, scritto));
+            dedotte.Add((inizio, inizio + fra.Length, false, da => fra.Groups["unita"].Value[0] switch
+            {
+                'g' => da.AddDays(quanti),
+                's' => da.AddDays(7 * quanti),
+                _ => da.AddMonths(quanti),
+            }));
+            return inizio + fra.Length;
+        }
+
         var giorno = parola.Length == 3 ? -1 : Giorno(parola);
         int? aggiunti = parola switch { "oggi" or "stasera" => 0, "domani" => 1, "dopodomani" => 2, _ => null };
         var dopo = fine + 1 < testo.Length && Carattere(fine) is ',' or '.' ? SaltaSpazio(fine + 1) : SaltaSpazio(fine);
@@ -661,6 +677,12 @@ public sealed partial class TestoCercabile
     private static partial Regex Ore();
 
     /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
+    /// <summary>"tra 10 giorni", "fra due settimane", "tra un mese". Non i giorni lavorativi, né "tra un mese e mezzo".</summary>
+    [GeneratedRegex(
+        @"\G[tf]ra (?<quanti>[1-9][0-9]{0,2}|una?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici) (?<unita>giorn[oi]|settiman[ae]|mes[ei])\b(?! (?:lavorativ|ferial|e mezz|o ))",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex FraQuanto();
+
     [GeneratedRegex(@"^(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2})(?:,[0-9]{2})?$", RegexOptions.CultureInvariant)]
     private static partial Regex ImportoCanonico();
 

@@ -33,9 +33,11 @@ public sealed record Estratto(IReadOnlyList<EventoEstratto> Eventi, PagamentoEst
                 DataDocumento: ricevuta ? contenuto.DataDocumento : null),
         ];
 
-        var eventi = Eventi.Where(e => pagamenti.Length == 0 || !DelPagamento(e, scadenza)).Select(e => new PropostaEvento(
+        // F-CAL-03: conta il giorno in cui il contenuto è arrivato, non oggi, così rielaborarlo dà lo stesso risultato.
+        var aggiunto = Roma.Giorno(contenuto.CreatoIl);
+        var eventi = Eventi.Where(e => e.Giorno >= aggiunto && (pagamenti.Length == 0 || !DelPagamento(e, scadenza))).Select(e => new PropostaEvento(
             new NuovoEvento(e.Titolo, e.Giorno, Ora: e.Ora, PersoneIds: contenuto.PersoneIds, AreeIds: contenuto.AreeIds), e.Citazione, e.DataCerta)).ToList();
-        if (pagamenti.Length == 0 && Pagamento is not null && contenuto.Categoria == Categoria.Nota && scadenza is { } giorno)
+        if (pagamenti.Length == 0 && Pagamento is not null && contenuto.Categoria == Categoria.Nota && scadenza is { } giorno && giorno >= aggiunto)
         {
             // SPEC 8.3: su una nota non si fanno domande, quindi senza un importo certo la scadenza andrebbe persa.
             eventi.Add(new PropostaEvento(

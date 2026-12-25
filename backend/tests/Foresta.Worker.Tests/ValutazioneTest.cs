@@ -364,7 +364,18 @@ public class ValutazioneTest
     [InlineData("Festa il 18/12/2026", "2026-12-19", "Festa il 18/12/2026", "2026-12-18 citata!")]
     [InlineData("Festa il 18/12/2026", "2026-12-18", "Festa del 18/12/2026", "2026-12-18!")] // citazione inventata
     [InlineData("Oggetto: festa\nData 18/12/2026", "2026-12-18", "Oggetto: festa", "2026-12-18 citata!")] // la data sta altrove
-    [InlineData("Festa tra due settimane", "2027-01-06", "Festa tra due settimane", "")]
+    [InlineData("Festa tra due settimane", "2027-01-06", "Festa tra due settimane", "2027-01-06 citata!")]
+    [InlineData("Festa fra 10 giorni", "2027-01-05", "Festa fra 10 giorni", "2027-01-02 citata!")] // il modello ha contato male
+    [InlineData("Festa tra un giorno", "2026-12-24", "Festa tra un giorno", "2026-12-24 citata!")]
+    [InlineData("Festa tra una settimana", "2026-12-30", "Festa tra una settimana", "2026-12-30 citata!")]
+    [InlineData("Festa tra dodici mesi", "2027-12-23", "Festa tra dodici mesi", "2027-12-23 citata!")]
+    [InlineData("Festa Tra un mese alle 16", "2027-01-23T16:00", "Festa Tra un mese alle 16", "2027-01-23 16:00 citata!")]
+    [InlineData("Festa tra tredici giorni", "2027-01-05", "Festa tra tredici giorni", "")]
+    [InlineData("Festa tra qualche settimana", "2027-01-06", "Festa tra qualche settimana", "")]
+    [InlineData("Festa tra 2 o 3 settimane", "2027-01-06", "Festa tra 2 o 3 settimane", "")]
+    [InlineData("Festa tra un mese e mezzo", "2027-01-23", "Festa tra un mese e mezzo", "")]
+    [InlineData("Festa tra cinque giorni lavorativi", "2026-12-28", "Festa tra cinque giorni lavorativi", "")]
+    [InlineData("Festa tra 5000 giorni", "2040-08-31", "Festa tra 5000 giorni", "")]
     [InlineData("Festa il 18/12/2026", "2027-05-05", "Gita", "")]
     [InlineData("Festa in primavera", "domani", "Festa in primavera", "")]
     public void Di_un_evento_entra_solo_una_data_ricavata_dal_testo(string testo, string inizio, string citazione, string atteso)
@@ -430,6 +441,26 @@ public class ValutazioneTest
         // Una persona ha detto che non c'è.
         var senza = Pagamento(esito, Categoria.Documento, "scadenza")!;
         Assert.Equal((null, true), (senza.Dati.Scadenza, senza.DataCerta));
+    }
+
+    [Theory] // F-CAL-03: conta il giorno, a Roma, in cui il contenuto è stato aggiunto
+    [InlineData("2026-12-18T22:59:00Z", 1)] // la sera del 18
+    [InlineData("2026-12-18T23:01:00Z", 0)] // il 19
+    public void Un_evento_gia_passato_quando_arriva_il_contenuto_non_si_propone(string aggiunto, int proposti)
+    {
+        const string testo = "Festa il 18/12/2026\nTotale 84,30 euro entro il 01/12/2026";
+        var esito = Valuta(
+            r =>
+            {
+                r["eventi"] = new JsonArray(new JsonObject { ["titolo"] = "Festa", ["inizio"] = "2026-12-18", ["interaGiornata"] = true, ["citazione"] = "Festa il 18/12/2026" });
+                (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = ("2026-12-01", "Totale 84,30 euro entro il 01/12/2026");
+            },
+            testo);
+        var proposte = esito.Estratto.Proposte(esito.Applica(Contenuto()) with { CreatoIl = DateTimeOffset.Parse(aggiunto) });
+        Assert.Equal(proposti, proposte.Eventi.Count);
+
+        // Un pagamento scaduto resta da pagare.
+        Assert.Equal(new DateOnly(2026, 12, 1), Assert.Single(proposte.Pagamenti).Dati.Scadenza);
     }
 
     [Fact] // F-PAG-02: la scadenza del pagamento è già in calendario

@@ -286,6 +286,16 @@ public class PagamentiTest(Ambiente ambiente)
         var altrove = await Scena.NuovoNucleo(ambiente);
         var loro = await altrove.Anna.Crea(Pagamenti, new { fornitore = "Fornitore Energia", importoCentesimi = 8430, areaId = "area-casa" });
         await anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(loro) }, etag: Etag(proposta));
+        Assert.Equal(await Rifiuto(Identificativo.DaChiave("inesistente")), await Rifiuto(Id(loro)));
+
+        // Tutta la risposta, tranne ciò che identifica la singola richiesta.
+        async Task<string> Rifiuto(string abbinaA)
+        {
+            var risposta = await anna.Invia(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA }, etag: Etag(proposta));
+            var corpo = JsonNode.Parse(await risposta.Content.ReadAsStringAsync(Annulla))!.AsObject();
+            corpo.Remove("traccia");
+            return $"{(int)risposta.StatusCode} {string.Join(',', risposta.Headers.Concat(risposta.Content.Headers).Select(h => h.Key))} {corpo.ToJsonString()}";
+        }
 
         var pagato = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma", new { esito = "abbina", abbinaA = Id(prima) }, etag: Etag(proposta));
         Assert.Equal((Id(prima), "pagato", ricevutaId, "2026-12-01"), (Id(pagato), (string)pagato["stato"]!, (string)pagato["ricevuta"]!["contenutoId"]!, (string)pagato["pagatoIl"]!));

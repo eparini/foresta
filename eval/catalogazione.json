@@ -1315,6 +1315,50 @@
       "simulato": true
     },
     {
+      "nome": "Evento tra due settimane",
+      "categoria": "nota",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": null,
+      "testo": [
+        "Riunione di condominio tra due settimane alle 18:30"
+      ],
+      "atteso": {
+        "tipoDocumento": "nota",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [],
+        "proposte": [
+          "evento 2027-01-06 18:30, da controllare"
+        ]
+      },
+      "simulato": true
+    },
+    {
+      "nome": "Nota di un evento già passato",
+      "categoria": "nota",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": null,
+      "testo": [
+        "Riunione di condominio del 18/12/2026 alle 18:30, verbale approvato"
+      ],
+      "atteso": {
+        "tipoDocumento": "nota",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": "2026-12-18",
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [],
+        "proposte": []
+      },
+      "simulato": true
+    },
+    {
       "nome": "Evento dettato con un ordine",
       "categoria": "documento",
       "dataRiferimento": "2026-12-23T21:10:00Z",

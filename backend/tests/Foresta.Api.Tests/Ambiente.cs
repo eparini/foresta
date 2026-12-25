@@ -38,7 +38,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     /// Nome di database, contenitore dei file e coda: mai quelli predefiniti, usati da chi sviluppa. Le
     /// prove del job e del worker, che lavorano su tutti i nuclei, ne usano uno a parte.
     /// </summary>
-    public string Database { get; init; } = "foresta-prove";
+    public string Database { get; init => field = value + Suffisso; } = "foresta-prove" + Suffisso;
+
+    /// <summary>FORESTA_PROVE_SUFFISSO: per provare su un database nuovo, senza i documenti salvati da versioni vecchie.</summary>
+    private static readonly string? Suffisso = Environment.GetEnvironmentVariable("FORESTA_PROVE_SUFFISSO");
 
     /// <summary>Se vale solo per questo ambiente la coda si elimina alla fine: nessuna prova tratta i messaggi di un'altra.</summary>
     public string? CodaPropria { get; init; }
