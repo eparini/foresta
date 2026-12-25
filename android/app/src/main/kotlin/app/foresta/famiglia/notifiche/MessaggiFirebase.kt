@@ -1,5 +1,6 @@
 package app.foresta.famiglia.notifiche
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import androidx.work.CoroutineWorker
@@ -16,6 +17,7 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.launch
 
 /** Firebase lascia pochi secondi: qui non si chiama il server, lo fa [LavoroNotifica]. */
+@SuppressLint("MissingFirebaseInstanceTokenRefresh") // I token sono deprecati: al loro posto c'è `onRegistered`.
 class MessaggiFirebase : FirebaseMessagingService() {
     private val dipendenze: Dipendenze get() = (application as ConDipendenze).dipendenze
 
