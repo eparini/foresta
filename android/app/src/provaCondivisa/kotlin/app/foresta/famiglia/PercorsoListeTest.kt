@@ -39,6 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.ModificaVoce
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.DepositoBozze
 import app.foresta.design.TemaForesta
@@ -66,9 +67,14 @@ class PercorsoListeTest {
     /** Sull'emulatore quella vera, con il Keystore. */
     private val copia: DepositoBozze by lazy { if (conRobolectric) BozzeFinte() else BozzeCifrate(compose.activity.application, "prova") }
 
+    /** Lo stesso per le modifiche in attesa. */
+    private val cartella by lazy { File(compose.activity.application.noBackupFilesDir, "prova-liste") }
+    private fun modifiche() = if (conRobolectric) ArchivioListe(cartella, CifraFinta()) else ArchivioListe(cartella)
+
     @After
     fun chiudi() {
-        listOf("casa", "briefing", "liste", "coda-liste").forEach(copia::cancella)
+        listOf("casa", "briefing", "liste").forEach(copia::cancella)
+        cartella.deleteRecursively()
         backend.close()
     }
 
@@ -83,7 +89,7 @@ class PercorsoListeTest {
 
     private fun apri(scala: Float = 1f): Dipendenze {
         val dipendenze = Dipendenze(
-            backend.foresta(deposito, copia), GoogleFinto(), BozzeFinte(), compose.activity.application,
+            backend.foresta(deposito, copia, modificheListe = modifiche()), GoogleFinto(), BozzeFinte(), compose.activity.application,
             voce = VoceFinta(), postino = PostinoFinto(), pianificaListe = {},
         )
         compose.activity.mostraSempre {
@@ -234,5 +240,56 @@ class PercorsoListeTest {
         compose.onNode(hasSetTextAction() and hasText("Nome")).performTextInput("Regali")
         tocca("Crea")
         compose.waitUntil(LIMITE) { quanti(detto("Regali")) > 0 && liste.tutte.any { it.nome == "Regali" } }
+    }
+
+    @Test
+    fun ilServerChiedeDiAspettare() { // F-LIS-05
+        apri()
+        aspetta("Qui non c’è ancora niente")
+        liste.respingi(1, 503, "scritture_in_corso", riprovaDopo = 6)
+        scrivi("Mele")
+        aspetta("1 modifica in attesa")
+        aspetta("Mele")
+        assertEquals(0, quanti(detto("Sei offline")))
+        assertEquals(emptyList<String>(), liste.voci())
+        fotografa("L-rimandata")
+        arrivano("Mele")
+        sparisce("1 modifica in attesa")
+    }
+
+    @Test
+    fun scadutaLaSessioneSiRitrovaTutto() { // F-LIS-05
+        liste.aggiungi(SPESA, lei, "Latte")
+        apri()
+        aspetta("Manca 1 cosa")
+        backend.offline = true
+        scrivi("Mele")
+        aspetta("1 modifica parte")
+        backend.revocaSessione()
+        backend.offline = false
+        aspetta("La sessione è finita")
+        assertEquals(listOf("Latte"), liste.voci())
+        tocca("Accedi con Google")
+        // Parte da sola: nessuno ha riaperto le liste.
+        tocca("Liste")
+        arrivano("Latte", "Mele")
+        aspetta("Mele")
+    }
+
+    @Test
+    fun laConfermaNonCambiaLista() { // F-LIS-01
+        liste.aggiungi(SPESA, lei, "Latte")
+        apri()
+        tocca("Farmacia")
+        aspetta("Qui non c’è ancora niente")
+        tocca("Modifica lista")
+        tocca("Elimina lista")
+        aspetta("Eliminare «Farmacia»?")
+        liste.eliminaAltrove(ListeFinte.FARMACIA)
+        aspetta("«Farmacia» è stata eliminata")
+        tocca("Chiudi")
+        sparisce("è stata eliminata")
+        assertEquals(0, quanti(detto("Eliminare «")))
+        assertEquals(listOf("Spesa"), liste.tutte.map { it.nome })
     }
 }
