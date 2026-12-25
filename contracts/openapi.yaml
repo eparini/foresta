@@ -497,6 +497,14 @@ paths:
         - name: lottoId
           in: query
           schema: { $ref: '#/components/schemas/Ulid' }
+        - name: autoreId
+          in: query
+          description: Solo i contenuti aggiunti da questo membro (F-HOM-02)
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: aggiuntiDal
+          in: query
+          description: Giorno di `creatoIl` a Roma, estremo compreso. A differenza di `dal` non guarda la data del documento
+          schema: { type: string, format: date }
         - name: notificaId
           in: query
           description: Solo i contenuti di una notifica ricevuta (F-NOT-03)
@@ -2545,7 +2553,7 @@ components:
           nullable: true
           description: Presente se è uno solo, da aprire direttamente
           allOf: [{ $ref: '#/components/schemas/Ulid' }]
-        dal: { type: string, format: date }
+        dal: { type: string, format: date, description: 'Se sono più di uno, l''elenco è `GET /contenuti?autoreId=&aggiuntiDal=`' }
 
     Dispositivo:
       type: object
