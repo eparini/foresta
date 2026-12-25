@@ -75,7 +75,7 @@
       "additionalProperties": false,
       "required": ["testo", "stato", "personaId", "areaId", "dal", "al", "confronta"],
       "properties": {
-        "testo": { "type": ["string", "null"], "description": "Parole del fornitore o della causale: contano solo i pagamenti che le hanno tutte. Null per tutti" },
+        "testo": { "type": ["string", "null"], "description": "Parole intere del fornitore o della causale, al singolare o al plurale: contano solo i pagamenti che le hanno tutte. Null per tutti" },
         "stato": { "type": "string", "enum": ["pagato", "da_pagare", "tutti"], "description": "tutti: pagati e da pagare insieme, per scadenza" },
         "personaId": { "type": ["string", "null"], "description": "Id di un membro. Solo i pagamenti che la indicano, non quelli di tutta la famiglia" },
         "areaId": { "type": ["string", "null"], "description": "Id di un'area" },

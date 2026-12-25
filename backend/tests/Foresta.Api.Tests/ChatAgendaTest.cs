@@ -130,6 +130,61 @@ public class ChatAgendaTest
         Assert.Contains("C'è una proposta da confermare", (string)fine["testo"]!);
     }
 
+    [Theory] // F-CHA-01: nel dubbio non si somma
+    [InlineData("bollo", "Bollo auto", "Bolli MOTO")]
+    [InlineData("BOLLI", "Bollo auto", "Bolli MOTO")]
+    [InlineData("bolletta", "Bollette luce")]
+    [InlineData("mensa", "Mensa scolastica")]
+    [InlineData("mensile", "Abbonamento mensile")]
+    [InlineData("gas", "Conguaglio gas")]
+    [InlineData("gasolio", "Gasolio")]
+    [InlineData("auto", "Bollo auto", "Lavaggio dell'auto")]
+    [InlineData("rata", "Rate mutuo")]
+    [InlineData("caffe", "CAFFÈ al bar")]
+    [InlineData("Caffè", "CAFFÈ al bar")]
+    [InlineData("corse", "Corsa campestre")]
+    [InlineData("corso", "Corsi di nuoto")]
+    [InlineData("luce", "Bollette luce")]
+    [InlineData("bollo mensa")]
+    [InlineData("boll")]
+    public async Task Si_sommano_solo_i_pagamenti_con_le_parole_intere(string testo, params string[] attesi)
+    {
+        await using var scena = await Prepara();
+        foreach (var causale in new[]
+        {
+            "Bollo auto", "Bolli MOTO", "Bollette luce", "Mensa scolastica", "Abbonamento mensile", "Conguaglio gas", "Gasolio", "Autostrada",
+            "Lavaggio dell'auto", "Rate mutuo", "CAFFÈ al bar", "Corsa campestre", "Corsi di nuoto", "Regalo a Luca",
+        })
+        {
+            await Paga(scena, causale, 100, "2025-05-05");
+        }
+
+        var esito = await Esito(scena, Somma(testo: testo));
+        Assert.Equal(attesi.Order(), Titoli(esito).Order());
+        Assert.Equal(attesi.Length, (int)esito["numero"]!);
+    }
+
+    [Theory]
+    [InlineData("spesa", "spese", true)]
+    [InlineData("banca", "banche", true)]
+    [InlineData("farmacia", "farmacie", true)]
+    [InlineData("farmacia", "farmaci", false)]
+    [InlineData("farmaco", "farmaci", true)]
+    [InlineData("parco", "parchi", true)]
+    [InlineData("stipendio", "stipendi", true)]
+    [InlineData("assicurazione", "assicurazioni", true)]
+    [InlineData("dentista", "dentisti", true)]
+    [InlineData("canale", "canali", true)]
+    [InlineData("patente", "patenti", true)]
+    [InlineData("tassa", "tassi", false)]
+    [InlineData("tasse", "tassi", false)]
+    [InlineData("poste", "posti", false)]
+    [InlineData("porta", "porto", false)]
+    [InlineData("gas", "gasolio", false)]
+    [InlineData("ore", "ori", false)]
+    public void La_stessa_parola_al_singolare_e_al_plurale(string una, string altra, bool stessa) =>
+        Assert.Equal((stessa, stessa), (TerminiRicerca.StessaParola(una, altra), TerminiRicerca.StessaParola(altra, una)));
+
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti
     [InlineData(true)]
     [InlineData(false)]

@@ -47,8 +47,8 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
 
     private sealed record ArgomentiSomma(string? Testo, string Stato, string? PersonaId, string? AreaId, string? Dal, string? Al, string? Confronta);
 
-    /// <param name="Radici">Vuoto se non si cerca per parole.</param>
-    private sealed record Filtri(IReadOnlyList<string> Radici, string? PersonaId, string? AreaId, DateOnly? Dal, DateOnly? Al)
+    /// <param name="Parole">Vuoto se non si cerca per parole.</param>
+    private sealed record Filtri(IReadOnlyList<string> Parole, string? PersonaId, string? AreaId, DateOnly? Dal, DateOnly? Al)
     {
         public FiltroPagamenti Per(StatoPagamento stato) => new() { Stato = stato, Dal = Dal, Al = Al, MembroId = PersonaId, AreaId = AreaId };
 
@@ -99,8 +99,8 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
             .Concat((await scadenze).Concat((await daConfermare).Select(p => p.Valore).Where(p => p.Scadenza >= dal && p.Scadenza <= al && (f.AreaId is null || p.AreaId == f.AreaId)))
                 .Select(p => (Voce: (VoceAgenda)p, Giorni: new List<DateOnly> { p.Scadenza!.Value })))
             .Where(v => v.Giorni.Count > 0 && (f.PersonaId is null || v.Voce.PersoneIds.Count == 0 || v.Voce.PersoneIds.Contains(f.PersonaId)))
-            .Select(v => (v.Voce, v.Giorni, Parole: Corrispondenze(v.Voce, f.Radici)))
-            .Where(v => f.Radici.Count == 0 || v.Parole > 0)
+            .Select(v => (v.Voce, v.Giorni, Parole: Corrispondenze(v.Voce, f.Parole)))
+            .Where(v => f.Parole.Count == 0 || v.Parole > 0)
             .OrderByDescending(v => v.Parole).ThenBy(v => v.Giorni[0]).ThenBy(v => (v.Voce as Evento)?.Ora).ThenBy(v => v.Voce.Id, StringComparer.Ordinal).ToList();
         var mostrate = trovate.Take(MassimoVoci).ToList();
         return Esito(
@@ -129,7 +129,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
             trovati.AddRange(stato == StatoPagamento.Proposto ? await Proposte(famigliaId, f, oggi, annulla) : await Elenco(famigliaId, f.Per(stato), annulla));
         }
 
-        var scelti = trovati.Select(p => (Pagamento: p, Parole: Corrispondenze(p, f.Radici))).Where(p => f.Radici.Count == 0 || p.Parole > 0)
+        var scelti = trovati.Select(p => (Pagamento: p, Parole: Corrispondenze(p, f.Parole))).Where(p => f.Parole.Count == 0 || p.Parole > 0)
             .OrderByDescending(p => p.Parole).Select(p => p.Pagamento).ToList();
         var mostrati = scelti.Take(MassimoVoci).ToList();
         return Esito(
@@ -158,9 +158,9 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         var scelti = await Scegli(famigliaId, a.Stato, f, annulla);
 
         // Quelle che, confermate, finirebbero in questo totale.
-        var proposte = (await Proposte(famigliaId, f, oggi, annulla)).Where(p => Tutte(p, f.Radici) && (a.Stato == Tutti || p.PropostoPagato == (a.Stato == "pagato"))).ToList();
+        var proposte = (await Proposte(famigliaId, f, oggi, annulla)).Where(p => Tutte(p, f.Parole) && (a.Stato == Tutti || p.PropostoPagato == (a.Stato == "pagato"))).ToList();
         var senzaScadenza = a.Stato == "pagato" || (f.Dal is null && f.Al is null) ? 0
-            : (await Elenco(famigliaId, (f with { Dal = null, Al = null }).Per(StatoPagamento.DaPagare), annulla)).Count(p => p.Scadenza is null && Tutte(p, f.Radici));
+            : (await Elenco(famigliaId, (f with { Dal = null, Al = null }).Per(StatoPagamento.DaPagare), annulla)).Count(p => p.Scadenza is null && Tutte(p, f.Parole));
         var (totale, inSospeso) = (await Totale(famigliaId, scelti, annulla), await Totale(famigliaId, proposte, annulla));
 
         List<Pagamento> diPrima = [];
@@ -229,7 +229,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
             ];
         }
 
-        return Entro([.. trovati.Where(p => Tutte(p, f.Radici))]);
+        return Entro([.. trovati.Where(p => Tutte(p, f.Parole))]);
     }
 
     /// <summary>
@@ -260,8 +260,8 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
     private static Filtri Leggi(AnagrafeChat anagrafe, string? testo, string? personaId, string? areaId, string? dal, string? al)
     {
         var pulito = Riscontri.Pulisci(testo ?? "").Trim();
-        var radici = TerminiRicerca.Di(pulito).Select(t => Riscontri.Normalizza(TerminiRicerca.Radice(t))).ToList();
-        if (testo is not null && (radici.Count == 0 || pulito.Length > CaratteriTesto))
+        var parole = TerminiRicerca.Di(pulito).Select(Riscontri.Normalizza).ToList();
+        if (testo is not null && (parole.Count == 0 || pulito.Length > CaratteriTesto))
         {
             throw new NonValido($"testo: parole da cercare, al massimo {CaratteriTesto} caratteri, oppure null");
         }
@@ -272,24 +272,37 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
         }
 
         return StrumentiChat.Data(dal, out var inizio) && StrumentiChat.Data(al, out var fine) && !(inizio > fine)
-            ? new Filtri(radici, personaId, areaId, inizio, fine)
+            ? new Filtri(parole, personaId, areaId, inizio, fine)
             : throw new NonValido("dal e al: date AAAA-MM-GG, in ordine");
     }
 
-    /// <summary>Quante delle parole cercate ci sono nel titolo, o in fornitore e causale.</summary>
-    private static int Corrispondenze(VoceAgenda voce, IReadOnlyList<string> radici)
+    /// <summary>
+    /// Quante delle parole cercate ci sono nel titolo, o in fornitore e causale. Basta che comincino allo stesso modo: qui si
+    /// elenca, e una voce in più si vede.
+    /// </summary>
+    private static int Corrispondenze(VoceAgenda voce, IReadOnlyList<string> cercate)
     {
-        if (radici.Count == 0)
+        if (cercate.Count == 0)
         {
             return 0;
         }
 
-        var parole = Parola().Matches(Riscontri.Normalizza(voce switch { Evento e => e.Titolo, Pagamento p => $"{p.Fornitore} {p.Causale}", _ => "" })).Select(p => p.Value).ToList();
-        return radici.Count(r => parole.Any(p => p.StartsWith(r, StringComparison.Ordinal)));
+        var parole = Parole(voce);
+        return cercate.Select(TerminiRicerca.Radice).Count(r => parole.Any(p => p.StartsWith(r, StringComparison.Ordinal)));
     }
 
-    /// <summary>Per una somma: con una parola sola in comune, "bollo auto" comprenderebbe anche l'assicurazione dell'auto.</summary>
-    private static bool Tutte(Pagamento pagamento, IReadOnlyList<string> radici) => Corrispondenze(pagamento, radici) == radici.Count;
+    private static List<string> Parole(VoceAgenda voce) =>
+        [.. Parola().Matches(Riscontri.Normalizza(voce switch { Evento e => e.Titolo, Pagamento p => $"{p.Fornitore} {p.Causale}", _ => "" })).Select(p => p.Value)];
+
+    /// <summary>
+    /// Per una somma, dove una voce in più non si vede: tutte le parole, o "bollo auto" comprenderebbe anche
+    /// l'assicurazione dell'auto, e intere, o "gas" comprenderebbe il gasolio.
+    /// </summary>
+    private static bool Tutte(Pagamento pagamento, IReadOnlyList<string> cercate)
+    {
+        var parole = Parole(pagamento);
+        return cercate.All(c => parole.Any(p => TerminiRicerca.StessaParola(c, p)));
+    }
 
     private static EsitoStrumento Esito(object risultato, IEnumerable<VoceLetta> voci, SommaLetta? somma = null) =>
         new(JsonSerializer.Serialize(risultato, RispostaScritta.Formato), []) { Voci = [.. voci], Somma = somma };
