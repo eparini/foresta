@@ -93,10 +93,10 @@ class PrimoPianoTest {
         finche("segnale tolto") { gestore.activeNotifications.none { it.id == SEGNALE } }
     }
 
-    private fun aggiungi() = runBlocking {
+    private fun aggiungi(testo: String = "testo") = runBlocking {
         val lotto = nuovoUlid()
         val turno = app.dipendenze.foresta.turno
-        app.dipendenze.caricamenti.copia(turno, lotto, Origine.condivisione, Sorgente("Prova.txt", null) { "testo".byteInputStream() })
+        app.dipendenze.caricamenti.copia(turno, lotto, Origine.condivisione, Sorgente("Prova.txt", null) { testo.byteInputStream() })
         app.dipendenze.caricamenti.conferma(turno, lotto)
     }
 
@@ -142,6 +142,21 @@ class PrimoPianoTest {
         finche("arrivato") { finto.caricamenti.accettati.size == 1 }
         notificheAPosto()
         assertEquals(emptyMap<Int, String>(), avvisi())
+    }
+
+    /** Se Android li raggruppasse, scartarne uno li toglierebbe tutti. Non lo fa perché `setSilent` li mette già in un gruppo. */
+    @Test
+    fun gliAvvisiDeiCaricamentiRestanoSeparati() { // F-ACQ-13
+        aggiungi()
+        finche("arrivato") { finto.caricamenti.accettati.size == 1 }
+        aggiungi()
+        finche("doppione") { avvisi().keys == setOf(Notifiche.DOPPIONI) }
+        app.rete = false
+        finto.offline = true
+        aggiungi("un altro testo")
+        finche("fermo") { avvisi().keys == setOf(Notifiche.DOPPIONI, Notifiche.FERMO) }
+        assertEquals(emptyList<String>(), gestore.raggruppate())
+        assertEquals(setOf(Notifiche.DOPPIONI, Notifiche.FERMO), avvisi().keys)
     }
 
     private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes(atLeastOneRootRequired = false).size
