@@ -73,7 +73,7 @@ fun FasciaSuperiore(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (indietro != null) PulsanteIcona(Icone.indietro, "Indietro", indietro)
-        Text(titolo, Modifier.weight(1f).semantics { heading() }, style = Stili.titoloSchermata)
+        TestoStretto(titolo, Stili.titoloSchermata, Modifier.weight(1f), intestazione = true)
         azioni()
     }
 }
@@ -202,18 +202,22 @@ fun MeseCalendario(
     scegli: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val minimo = with(LocalDensity.current) { Stili.navigazione.fontSize.value.dp.toSp() }
+    // I nomi crescono tutti insieme, finché ci sta il più largo.
+    val massimo = minOf(Stili.navigazione.fontSize.value, minimo.value * 1.5f).sp
     val primo = mese.atDay(1).with(DayOfWeek.MONDAY)
     val settimane = ((mese.atEndOfMonth().toEpochDay() - primo.toEpochDay()) / 7 + 1).toInt()
     Column(modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.carta).padding(8.dp)) {
         Row(Modifier.clearAndSetSemantics {}) {
             DayOfWeek.entries.forEach {
                 Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    Text(
+                    BasicText(
                         it.getDisplayName(TextStyle.SHORT, Locale.ITALIAN),
-                        style = Stili.navigazione,
-                        color = Colori.muschio,
+                        Modifier.padding(horizontal = 2.dp),
+                        style = Stili.navigazione.copy(color = Colori.muschio),
                         maxLines = 1,
                         softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minimo, massimo, 0.25.sp),
                     )
                 }
             }

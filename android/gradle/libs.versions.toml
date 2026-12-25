@@ -20,6 +20,7 @@ work = "2.12.0"
 androidxTestRunner = "1.7.0"
 androidxTestJunit = "1.3.0"
 scannerDocumenti = "16.0.0"
+firebaseMessaging = "26.0.3"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -47,6 +48,7 @@ credentials = { module = "androidx.credentials:credentials", version.ref = "cred
 credentials-play-services = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 scanner-documenti = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "scannerDocumenti" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }

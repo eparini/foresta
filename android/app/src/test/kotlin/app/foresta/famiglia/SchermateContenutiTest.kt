@@ -1,31 +1,33 @@
 package app.foresta.famiglia
 
-import java.io.File
-import app.foresta.famiglia.caricamento.MotivoFerma
-import app.foresta.famiglia.caricamento.ScansioneFerma
-import app.foresta.dati.Utente
-import app.foresta.dati.Foresta
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.performScrollTo
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -37,26 +39,42 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.ContenutoSintesi
 import app.foresta.contratto.models.DatiEstratti
+import app.foresta.contratto.models.DecisioneDaPrendere
 import app.foresta.contratto.models.Elaborazione
 import app.foresta.contratto.models.ErroreElaborazione
+import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCalendario
+import app.foresta.dati.BriefingLetto
+import app.foresta.dati.CausaCaricamento
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Fermo
+import app.foresta.dati.FileInCarico
 import app.foresta.dati.FiltroContenuti
+import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.Mancanti
+import app.foresta.dati.StatoCaricamento
+import app.foresta.dati.Utente
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.archivio.Archivio
 import app.foresta.famiglia.archivio.ArchivioContenuto
+import app.foresta.famiglia.archivio.ArchivioNovitaContenuto
 import app.foresta.famiglia.archivio.FiltriRicerca
 import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.Ricerca
@@ -64,10 +82,23 @@ import app.foresta.famiglia.archivio.RicercaContenuto
 import app.foresta.famiglia.archivio.Sezione
 import app.foresta.famiglia.archivio.SezioneContenuto
 import app.foresta.famiglia.archivio.VersoArchivio
+import app.foresta.famiglia.caricamento.AzioniCarico
+import app.foresta.famiglia.caricamento.AzioniScanner
+import app.foresta.famiglia.caricamento.FinestraScanner
+import app.foresta.famiglia.caricamento.Impedimento
+import app.foresta.famiglia.caricamento.MotivoFerma
+import app.foresta.famiglia.caricamento.PannelloCondividi
+import app.foresta.famiglia.caricamento.Rifiutato
+import app.foresta.famiglia.caricamento.ScansioneFerma
+import app.foresta.famiglia.caricamento.StatoCondividi
+import app.foresta.famiglia.caricamento.StatoScanner
+import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Nota
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pillola
 import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.Cestino
 import app.foresta.famiglia.contenuti.CestinoContenuto
 import app.foresta.famiglia.contenuti.Correggi
@@ -76,6 +107,9 @@ import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioContenuto
 import app.foresta.famiglia.contenuti.ErroriCorreggi
+import app.foresta.famiglia.contenuti.NotaModello
+import app.foresta.famiglia.contenuti.PannelloVerifica
+import app.foresta.famiglia.contenuti.ScriviNota
 import app.foresta.famiglia.contenuti.ScriviNotaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.StatoNota
@@ -84,26 +118,20 @@ import app.foresta.famiglia.contenuti.moduloDi
 import app.foresta.famiglia.contenuti.risposta
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.Aggiungi
-import app.foresta.famiglia.caricamento.AzioniCarico
-import app.foresta.famiglia.caricamento.AzioniScanner
-import app.foresta.famiglia.caricamento.FinestraScanner
-import app.foresta.famiglia.caricamento.StatoScanner
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import app.foresta.dati.CausaCaricamento
-import app.foresta.dati.Fermo
-import app.foresta.dati.FileInCarico
-import app.foresta.dati.StatoCaricamento
-import app.foresta.famiglia.caricamento.Impedimento
-import app.foresta.famiglia.caricamento.PannelloCondividi
-import app.foresta.famiglia.caricamento.Rifiutato
-import app.foresta.famiglia.caricamento.StatoCondividi
 import app.foresta.famiglia.nucleo.AggiungiContenuto
-import app.foresta.famiglia.nucleo.StatoAggiungi
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
+import app.foresta.famiglia.nucleo.InvitoNotifiche
+import app.foresta.famiglia.nucleo.StatoAggiungi
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.proposte.EsitoProposta
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.ProposteContenuto
+import app.foresta.famiglia.proposte.Scelta
+import app.foresta.famiglia.proposte.StatoProposte
+import app.foresta.famiglia.proposte.VersoProposte
+import app.foresta.famiglia.proposte.proposta
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -113,8 +141,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import app.foresta.famiglia.contenuti.PannelloVerifica
-import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -156,7 +182,7 @@ class SchermateContenutiTest(private val scala: Float) {
     private val inLettura = finto.contenuti.aggiungi("Pagella", stato = StatoContenuto.in_elaborazione)
     private val inArrivo = finto.contenuti.aggiungi("Contratto", stato = StatoContenuto.in_caricamento)
     private val fallito = finto.contenuti.aggiungi("Foto mossa", stato = StatoContenuto.errore) {
-        copy(elaborazione = Elaborazione(null, null, ErroreElaborazione.file_illeggibile))
+        copy(elaborazione = Elaborazione(false, null, null, ErroreElaborazione.file_illeggibile))
     }
     private val eliminato = finto.contenuti.aggiungi("Volantino") {
         copy(
@@ -173,41 +199,195 @@ class SchermateContenutiTest(private val scala: Float) {
     private fun c(testo: String) = compose.onNodeWithText(testo, substring = true).assertExists()
     private fun nonC(testo: String) = compose.onNodeWithText(testo, substring = true).assertDoesNotExist()
 
+    /** Scritto, o letto da TalkBack. */
+    private fun detto(testo: String) = hasText(testo, substring = true) or hasContentDescription(testo, substring = true)
+    private val natale = LocalDate.of(2026, 12, 25)
+
+    /** Un briefing con tutto: le decisioni sono dei contenuti dati. */
+    private fun briefing(vararg daVerificare: Contenuto, cambia: Briefing.() -> Briefing = { this }) = letto(
+        Briefing(
+            natale, OffsetDateTime.now(ZoneOffset.UTC), null, daVerificare.map { DecisioneDaPrendere(contenuto = it.sintesi()) }, 0,
+            listOf(evento), listOf(bolletta), listOf(Novita(Autore(giulia.id, "Giulia"), 3, setOf("area-casa"), null, natale)),
+        ).cambia(),
+    )
+    private fun letto(briefing: Briefing) = Letto(BriefingLetto(briefing, Instant.parse("2026-12-25T09:00:00Z")))
+    private val evento = VoceCalendario(
+        TipoVoce.evento, ulid('V'), "Pranzo dai nonni", natale, "12:30", null, null, false, null, null, null, false, emptySet(), emptySet(),
+    )
+    private val bolletta = VoceCalendario(
+        TipoVoce.pagamento, ulid('W'), "Bolletta della luce", natale.plusDays(3), null, null, null, false, 8_430, "EUR", StatoPagamento.da_pagare,
+        false, emptySet(), setOf("area-casa"),
+    )
+    private val senzaVoci: Briefing.() -> Briefing = { copy(agenda = emptyList(), pagamenti = emptyList(), novita = emptyList()) }
+
     @Composable
-    private fun CasaCon(incerti: StatoElenco, arrivi: StatoElenco, risposto: ContenutoSintesi? = null, azione: StatoAzione = fermo) =
-        HomeContenuto(lettura, incerti, arrivi, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, {}, {}, {}), { _, _ -> }, {})
+    private fun CasaCon(
+        stato: Letto<BriefingLetto>,
+        risposto: ContenutoSintesi? = null,
+        azione: StatoAzione = fermo,
+        invito: InvitoNotifiche? = null,
+        decise: StatoProposte = StatoProposte(),
+    ) = HomeContenuto(
+        lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, nessuna, {}, {}, {}), { _, _ -> }, {}, natale, invito, decise,
+    ) { ProposteContenuto(it, decise, fermo, null, { _, _ -> }, {}, {}, nessuna) }
+    private val nessuna = VersoProposte({}, {}, null)
 
     @Test
-    fun `F-CAT-03 Home con la domanda e gli ultimi arrivi`() {
-        verifica { CasaCon(StatoElenco(FiltroContenuti(), listOf(incerto.sintesi())), pieno) }
+    fun `F-HOM-02 Home con la domanda, l'agenda, i pagamenti e le novità`() {
+        verifica { CasaCon(briefing(incerto)) }
+        compose.fotografa("H-Briefing-$scala")
+        val ordine = listOf("Per chi è questa circolare?", "Pranzo dai nonni", "Bolletta della luce", "Giulia ha aggiunto 3 contenuti")
+            .map { compose.onNode(detto(it)).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(ordine.sorted(), ordine)
+        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28, 84 euro e 30")).assert(hasClickAction())
+        compose.onNode(hasContentDescription("Pranzo dai nonni, oggi, tutta la famiglia, alle 12.30")).assert(hasClickAction())
+        nonC("niente da segnalare")
+        c("Ciao, Ema")
+        c("Chiedi a Foresta")
+    }
+
+    @Test
+    fun `F-HOM-02 chi è stato rimosso non diventa tutta la famiglia`() {
+        val rimossa = ulid('R')
+        val agenda = listOf(
+            evento.copy(personeIds = setOf(rimossa)),
+            evento.copy(titolo = "Recita", personeIds = setOf(giulia.id, rimossa)),
+            evento.copy(titolo = "Cena", personeIds = finto.famiglia!!.membri.map { it.id }.toSet()),
+        )
+        verifica { CasaCon(briefing { copy(agenda = agenda, pagamenti = listOf(bolletta.copy(personeIds = setOf(rimossa)))) }) }
+        listOf(
+            "Pranzo dai nonni, oggi, Persona rimossa, alle 12.30", "Recita, oggi, Giulia e Persona rimossa, alle 12.30",
+            "Cena, oggi, tutta la famiglia, alle 12.30", "Bolletta della luce, scade lunedì 28, Persona rimossa, 84 euro e 30",
+        ).forEach { compose.onNode(hasContentDescription(it)).assertExists() }
+    }
+
+    @Test
+    fun `F-HOM-02 una decisione alla volta, le altre in coda`() {
+        val altro = finto.contenuti.aggiungi("Modulo", domande = listOf(DomandaFinta("areeIds", "Di quale area?")))
+        verifica { CasaCon(briefing(incerto, altro) { copy(altreDecisioni = 2) }) }
         c("Per chi è questa circolare?")
-        c("Per tutta la famiglia")
-        c("Pagella")
+        nonC("Di quale area?")
+        c("1 altro da verificare")
+        c("Poi ce ne sono altre 2 da confermare") // Oltre a quelle elencate.
+    }
+
+    @Test
+    fun `F-HOM-02 un importo in un'altra valuta non diventa euro`() {
+        verifica { CasaCon(briefing { copy(pagamenti = listOf(bolletta.copy(valuta = "CHF"))) }) }
+        compose.onNode(hasContentDescription("Bolletta della luce, scade lunedì 28, 84 CHF e 30")).assertExists()
+        compose.onNode(hasText("84,30\u00A0CHF"), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `F-HOM-06 senza nulla lo dice in una riga`() {
+        verifica { CasaCon(briefing(cambia = senzaVoci)) }
+        compose.fotografa("H-Niente-$scala")
+        c("Oggi non c’è niente da segnalare")
+    }
+
+    @Test
+    fun `F-HOM-04 un briefing di ieri lo dice, e non mostra ciò che è passato`() {
+        verifica {
+            CasaCon(briefing { copy(giorno = natale.minusDays(1), introduzione = "Ieri era ieri", agenda = listOf(evento.copy(giorno = natale.minusDays(1), titolo = "Passato"), evento)) }.copy(errore = rete))
+        }
+        compose.fotografa("H-Vecchio-$scala")
+        c("Questo briefing è di ieri")
+        c("Sei offline")
+        compose.onNode(detto("Pranzo dai nonni, oggi")).assertExists()
+        compose.onNode(detto("Passato")).assertDoesNotExist()
+        nonC("Ieri era ieri")
+    }
+
+    @Test
+    fun `F-HOM-01 l'introduzione del modello è solo testo`() {
+        verifica { CasaCon(briefing { copy(introduzione = "Giornata\npiena: https://esempio.invalid  **tocca**") }) }
+        val frase = compose.onNodeWithText("Giornata piena: https://esempio.invalid **tocca**")
+        frase.assert(hasClickAction().not())
+        val stili = frase.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertTrue(stili.getLinkAnnotations(0, stili.length).isEmpty())
+    }
+
+    @Test
+    fun `F-HOM-05 una proposta si decide dalla home, e l'esito resta sopra la prossima decisione`() {
+        val evento = finto.voci.aggiungiEvento("Recita", natale.plusDays(3), da = incerto)
+        val stato = briefing { copy(decisioni = listOf(DecisioneDaPrendere(evento = evento), DecisioneDaPrendere(contenuto = incerto.sintesi()))) }
+        var decise by mutableStateOf(StatoProposte())
+        verifica { CasaCon(stato, decise = decise) }
+        compose.fotografa("H-Proposta-$scala")
+        c("Recita, lunedì 28")
+        nonC("Per chi è questa circolare?")
+        val proposta = stato.dati!!.briefing.decisioni[0].proposta() as Proposta.DiEvento
+        decise = StatoProposte(EsitoProposta.Mia(proposta, Scelta.CALENDARIO), setOf(proposta.versione))
+        compose.waitForIdle()
+        c("aggiunto al calendario")
+        c("Per chi è questa circolare?")
+        nonC("Recita, lunedì 28")
+    }
+
+    @Test
+    fun `F-NOT-05 le notifiche si chiedono dal briefing, senza decisioni in sospeso`() {
+        var scelte = ""
+        val invito = InvitoNotifiche({ scelte += "attiva " }, { scelte += "no" })
+        var stato by mutableStateOf(briefing())
+        verifica { CasaCon(stato, invito = invito) }
+        compose.fotografa("H-Notifiche-$scala")
+        compose.onNodeWithText("Attiva").performClick()
+        compose.onNodeWithText("Non ora").performClick()
+        assertEquals("attiva no", scelte)
+        stato = briefing(incerto)
+        compose.waitForIdle()
+        nonC("Non ora")
     }
 
     @Test
     fun `Home dopo una risposta, con un avviso`() =
-        verifica { CasaCon(vuoto, pieno, incerto.sintesi(), StatoAzione(avviso = R.string.errore_versione)) }
+        verifica { CasaCon(briefing(cambia = senzaVoci), incerto.sintesi(), StatoAzione(avviso = R.string.errore_versione)) }
 
     @Test
     fun `Home senza rete dice la causa e si riprova`() {
-        verifica { CasaCon(StatoElenco(FiltroContenuti(), errore = rete), StatoElenco(FiltroContenuti(), errore = rete)) }
+        verifica { CasaCon(Letto(errore = rete)) }
         compose.onNodeWithText("Riprova").assert(hasClickAction())
-    }
-
-    @Test
-    fun `Home senza rete tiene le voci di prima`() {
-        verifica { CasaCon(vuoto, pieno.copy(errore = rete, lettiAlle = Instant.parse("2026-12-24T09:00:00Z"))) }
-        c("Pagella")
+        c("Chiedi a Foresta")
     }
 
     private fun archivio(elenco: StatoElenco): @Composable () -> Unit =
-        { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}), {}, {}) }
+        { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}, {}), {}, {}) }
 
     @Test
     fun `F-SEZ-01 Archivio`() {
         verifica(archivio(pieno))
         listOf("Giulia", "Casa", "Note", "Pagella").forEach { assertTrue(it, compose.onAllNodes(hasText(it, substring = true)).fetchSemanticsNodes().isNotEmpty()) }
+    }
+
+    @Test
+    fun `F-HOM-02 le novità di chi non è più in famiglia`() {
+        val filtro = FiltroContenuti(autoreId = ulid('Z'), aggiuntiDal = natale.minusDays(1))
+        verifica { ArchivioNovitaContenuto(lettura, pieno.copy(filtro = filtro), natale, {}, {}, {}, {}) }
+        c("Aggiunti da qualcuno, da ieri")
+        nonC(ulid('Z'))
+    }
+
+    @Test
+    fun `F-ACQ-05 gli appunti si leggono solo quando la finestra è attiva`() {
+        RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("", "Codice inventato"))
+        var attiva by mutableStateOf(false)
+        val finestra = object : WindowInfo {
+            override val isWindowFocused get() = attiva
+        }
+        val foresta = finto.foresta(DepositoFinto())
+        val operazioni = Operazioni(foresta)
+        val modello = NotaModello(foresta, operazioni, Bozze(BozzeFinte(), operazioni.ambito))
+        compose.mostra(scala) {
+            CompositionLocalProvider(LocalWindowInfo provides finestra) { ScriviNota(modello, lettura, incolla = true) {} }
+        }
+        compose.waitUntil(LIMITE) { modello.stato.value.pronta }
+        compose.waitForIdle()
+        assertEquals("", modello.testo.text.toString())
+        nonC("Negli appunti non")
+        compose.runOnIdle { attiva = true }
+        compose.waitForIdle()
+        assertEquals("Codice inventato", modello.testo.text.toString())
     }
 
     @Test
@@ -274,7 +454,7 @@ class SchermateContenutiTest(private val scala: Float) {
 
     @Test
     fun `F-ACQ-14 Dettaglio di una lettura rinviata`() = verifica(
-        dettaglio(inLettura.copy(elaborazione = Elaborazione(null, OffsetDateTime.now(ZoneOffset.UTC).plusHours(9), null))),
+        dettaglio(inLettura.copy(elaborazione = Elaborazione(false, null, OffsetDateTime.now(ZoneOffset.UTC).plusHours(9), null))),
     )
 
     @Test

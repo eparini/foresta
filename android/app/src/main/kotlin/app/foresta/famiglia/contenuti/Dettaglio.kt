@@ -44,6 +44,7 @@ import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.Famiglia
+import app.foresta.contratto.models.Pagamento
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
@@ -65,12 +66,16 @@ import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DialogoConferma
+import app.foresta.famiglia.comuni.Eliminato
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
+import app.foresta.famiglia.comuni.Pillola
+import app.foresta.famiglia.comuni.PilloleMultiple
 import app.foresta.famiglia.comuni.PulsanteLargo
+import app.foresta.famiglia.comuni.RigaDato
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.TitoloConAzione
@@ -79,9 +84,14 @@ import app.foresta.famiglia.comuni.giorno
 import app.foresta.famiglia.comuni.giornoDetto
 import app.foresta.famiglia.comuni.importo
 import app.foresta.famiglia.comuni.importoLetto
+import app.foresta.famiglia.comuni.periodo
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.membri.NonCePiu
+import app.foresta.famiglia.proposte.Proposta
+import app.foresta.famiglia.proposte.Proposte
+import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.proposte.VersoProposte
 import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -135,6 +145,8 @@ class DettaglioModello(
                 riletture.cambiato()
             }
         }
+        // Gli elementi collegati fanno parte del contenuto (F-SEZ-04).
+        viewModelScope.launch { foresta.voci.cambiamenti.collect { riletture.cambiato() } }
     }
 
     fun visibile(davanti: Boolean) = riletture.davanti(davanti, inCorso = lavoro?.isActive == true, aspetta = aspetta())
@@ -181,12 +193,15 @@ class DettaglioModello(
 
     fun ripristina() = esegui { foresta.contenuti.ripristina(it, id) }
 
-    fun elimina() {
+    fun segnaPagato(pagamento: Pagamento) = esegui { foresta.voci.segnaPagato(it, pagamento.id, pagamento.etag) }
+
+    /** @param collegati anche gli eventi e i pagamenti confermati nati da qui (F-ELI-04). */
+    fun elimina(collegati: Boolean = false) {
         // Un invio in corso non passa dal cestino: non c'è nulla da ripristinare.
         val nelCestino = _stato.value.contenuto?.stato != StatoContenuto.in_caricamento
         esegui { mio ->
-            foresta.contenuti.elimina(mio, id)
-            if (nelCestino) operazioni.eliminato(id)
+            foresta.contenuti.elimina(mio, id, collegati)
+            if (nelCestino) operazioni.eliminato(Eliminato(Eliminato.Tipo.CONTENUTO, id))
             _stato.update { it.copy(concluso = true) }
         }
     }
@@ -231,6 +246,8 @@ fun Dettaglio(
     condividiTesto: (String) -> Unit,
     subito: Boolean = false,
     mostra: () -> Unit,
+    proposte: ProposteModello,
+    versoProposte: VersoProposte,
 ) {
     val azione by statoDi(modello)
     LifecycleResumeEffect(modello) {
@@ -275,6 +292,12 @@ fun Dettaglio(
                 }
             },
             avviso = { NonAggiornati(stato.errore, stato.lettoAlle) },
+            collegati = AzioniCollegati(
+                evento = { id -> contenuto.collegati.eventi.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiEvento(it)) } },
+                pagamento = { id -> contenuto.collegati.pagamenti.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiPagamento(it)) } },
+                segnaPagato = modello::segnaPagato,
+                proposte = { Proposte(proposte, it, lettura.dati?.io?.membroId, versoProposte) },
+            ),
         )
     }
 }
@@ -290,11 +313,13 @@ fun DettaglioContenuto(
     rispondi: (String) -> Unit,
     riprova: () -> Unit,
     ripristina: () -> Unit,
-    elimina: () -> Unit,
+    elimina: (Boolean) -> Unit,
     usa: (Uso) -> Unit,
     avviso: @Composable () -> Unit = {},
+    collegati: AzioniCollegati = AzioniCollegati(),
 ) {
     var chiede by rememberSaveable { mutableStateOf(false) }
+    var ancheCollegati by rememberSaveable { mutableStateOf(false) }
     val eliminato = contenuto.eliminatoIl != null
     val caricato = contenuto.stato != StatoContenuto.in_caricamento
     Pagina(
@@ -310,6 +335,11 @@ fun DettaglioContenuto(
         },
     ) {
         Situazione(contenuto, azione, rispondi, correggi, riprova)
+        if (contenuto.elaborazione.incompleta) {
+            SchedaElenco { Riga(stringResource(R.string.incompleta), dettaglio = stringResource(R.string.incompleta_testo)) }
+        }
+        // Una decisione per schermata: prima la domanda sul contenuto.
+        if (!eliminato && contenuto.stato != StatoContenuto.da_verificare) Decisioni(contenuto, azione, collegati)
         Presentazione(contenuto, anteprima, famiglia)
         contenuto.testo?.let { testo ->
             SelectionContainer {
@@ -317,21 +347,24 @@ fun DettaglioContenuto(
             }
         }
         if (caricato) DatiLetti(contenuto, correggi.takeUnless { eliminato })
+        ElementiCollegati(contenuto, famiglia, collegati)
         if (!eliminato) {
             AzioneDistruttiva(
                 stringResource(if (caricato) R.string.sposta_nel_cestino else R.string.annulla_invio),
-                { chiede = true },
+                { ancheCollegati = false; chiede = true },
                 Modifier.fillMaxWidth(),
             )
         }
     }
     if (chiede) {
+        val nati = NatiDaQui(contenuto)
         DialogoConferma(
             stringResource(if (caricato) R.string.elimina_titolo else R.string.annulla_invio_titolo),
             stringResource(if (caricato) R.string.elimina_testo else R.string.annulla_invio_testo),
             stringResource(if (caricato) R.string.sposta_nel_cestino else R.string.annulla_invio),
             !azione.inCorso,
-            elimina,
+            { elimina(ancheCollegati && !nati.nessuno) },
+            scelta = if (nati.nessuno) null else { { PilloleMultiple(listOf(Pillola(anche(nati), ancheCollegati) { ancheCollegati = it })) } },
         ) { chiede = false }
     }
 }
@@ -435,35 +468,6 @@ private fun DatiLetti(contenuto: Contenuto, correggi: (() -> Unit)?) {
         righe.forEachIndexed { indice, (nome, valore, letto) ->
             if (indice > 0) Divisorio()
             RigaDato(stringResource(nome), valore, letto)
-        }
-    }
-}
-
-@Composable
-private fun periodo(da: LocalDate?, a: LocalDate?, oggi: LocalDate): String? = when {
-    da != null && a != null -> stringResource(R.string.periodo_da_a, data(da, oggi), data(a, oggi))
-    da != null -> stringResource(R.string.periodo_da, data(da, oggi))
-    a != null -> stringResource(R.string.periodo_a, data(a, oggi))
-    else -> null
-}
-
-@Composable
-private fun RigaDato(nome: String, valore: String, letto: String?) {
-    val lettura = if (letto == null) {
-        Modifier.semantics(mergeDescendants = true) {}
-    } else {
-        Modifier.clearAndSetSemantics { contentDescription = "$nome, $letto" }
-    }
-    val riga = Modifier.fillMaxWidth().then(lettura).heightIn(min = 52.dp).padding(vertical = 10.dp)
-    if (LocalDensity.current.fontScale >= SCALA_A_CAPO) {
-        Column(riga) {
-            Text(nome, color = Colori.muschio)
-            Text(valore, style = Stili.voce)
-        }
-    } else {
-        Row(riga, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(nome, color = Colori.muschio)
-            Text(valore, Modifier.weight(1f), style = Stili.voce, textAlign = TextAlign.End)
         }
     }
 }

@@ -2,39 +2,47 @@ package app.foresta.famiglia
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import androidx.work.Configuration
+import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.Caricamenti
 import app.foresta.dati.Cifra
-import app.foresta.dati.cifraCaricamenti
-import app.foresta.famiglia.caricamento.connesso
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoCifrato
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
 import app.foresta.dati.Turno
+import app.foresta.dati.cifraCaricamenti
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.CredentialManagerGoogle
 import app.foresta.famiglia.caricamento.AvvisoScanner
-import app.foresta.famiglia.chat.AvvisoVoce
-import app.foresta.famiglia.chat.ChatModello
-import app.foresta.famiglia.chat.RiconoscimentoVocale
-import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.caricamento.FabbricaLavori
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.ScannerDocumenti
 import app.foresta.famiglia.caricamento.ScannerGoogle
 import app.foresta.famiglia.caricamento.ScansioniFerme
 import app.foresta.famiglia.caricamento.avviaMlKit
+import app.foresta.famiglia.caricamento.connesso
 import app.foresta.famiglia.caricamento.pianificaCaricamenti
+import app.foresta.famiglia.chat.AvvisoVoce
+import app.foresta.famiglia.chat.ChatModello
+import app.foresta.famiglia.chat.RiconoscimentoVocale
+import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.notifiche.Meta
+import app.foresta.famiglia.notifiche.NotificheFamiglia
+import app.foresta.famiglia.notifiche.Postino
+import app.foresta.famiglia.notifiche.PostinoFirebase
+import app.foresta.famiglia.notifiche.Ricezione
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
 import java.io.File
 import java.time.Clock
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +54,42 @@ sealed interface Verso {
 
     /** Vale solo per chi l'ha chiesto. [pagina] come in `RottaContenuto`. */
     class Contenuto(val mio: Turno, val id: String, val pagina: Int? = null) : Verso
+
+    /** Da una notifica: vale solo per il membro a cui era arrivata. */
+    class Notifica(val membroId: String, val meta: Meta) : Verso {
+        fun intento(contesto: Context): Intent {
+            val (dove, id) = when (meta) {
+                Meta.Home -> "home" to null
+                is Meta.Contenuto -> "contenuto" to meta.id
+                is Meta.Gruppo -> "gruppo" to meta.notificaId
+                is Meta.Voce -> meta.tipo.value to meta.id
+            }
+            return Intent(contesto, MainActivity::class.java).setAction(AZIONE_NOTIFICA)
+                .putExtra("membroId", membroId).putExtra("dove", dove).putExtra("id", id)
+                .putExtra("giorno", (meta as? Meta.Voce)?.giorno?.toString())
+        }
+
+        companion object {
+            /** Chiunque può aprire l'app con questa azione: porta solo identificativi, e ciò che si vede resta di chi è dentro. */
+            const val AZIONE_NOTIFICA = "app.foresta.famiglia.NOTIFICA"
+
+            fun da(intento: Intent): Notifica? {
+                val id = intento.getStringExtra("id")
+                val dove = intento.getStringExtra("dove")
+                val meta = when {
+                    id == null -> Meta.Home
+                    dove == "contenuto" -> Meta.Contenuto(id)
+                    dove == "gruppo" -> Meta.Gruppo(id)
+                    else -> Meta.Voce(
+                        TipoVoce.entries.find { it.value == dove } ?: return null,
+                        id,
+                        runCatching { LocalDate.parse(intento.getStringExtra("giorno")) }.getOrNull() ?: return null,
+                    )
+                }
+                return Notifica(intento.getStringExtra("membroId") ?: return null, meta)
+            }
+        }
+    }
 
     companion object {
         /** Non porta dati: chiunque può aprire l'app con questa azione. */
@@ -68,6 +112,7 @@ class Dipendenze(
     val pagine: ApriPagine = ApriSulTelefono(contesto),
     /** Si chiede ogni volta: il fuso del telefono può cambiare mentre l'app è aperta. */
     val orologioLocale: () -> Clock = Clock::systemDefaultZone,
+    postino: Postino = PostinoFirebase(contesto),
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -79,6 +124,7 @@ class Dipendenze(
     val avvisoVoce = AvvisoVoce(contesto)
     val scansioniFerme = ScansioniFerme(File(contesto.noBackupFilesDir, "scansioni"), foresta, scanner, orologioLocale)
     val notifiche = Notifiche(contesto, caricamenti, connesso)
+    val ricezione = Ricezione(contesto, foresta, postino, NotificheFamiglia(contesto, orologioLocale))
     val verso = MutableStateFlow<Verso?>(null)
 
     init {
@@ -98,6 +144,7 @@ class Dipendenze(
             combine(foresta.statoSessione, foresta.utente, ::Pair).collect { caricamenti.riprendi(persona = notifiche.aperture.value > 0) }
         }
         notifiche.osserva(operazioni.ambito)
+        ricezione.osserva(operazioni.ambito, notifiche.aperture)
     }
 
     suspend fun riprovaCaricamenti() = try {
@@ -125,7 +172,7 @@ class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
 
     override val dipendenze by lazy {
         Dipendenze(
-            Foresta(BuildConfig.INDIRIZZO_API, DepositoCifrato(this)),
+            Foresta(BuildConfig.INDIRIZZO_API, DepositoCifrato(this), copia = BozzeCifrate(this, "copia")),
             CredentialManagerGoogle(this),
             BozzeCifrate(this),
             this,

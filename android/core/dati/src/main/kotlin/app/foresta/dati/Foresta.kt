@@ -64,6 +64,7 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
  * Accesso ai dati di Foresta: sessione, profilo, nucleo. Tiene una copia in memoria di ciò che ha
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
  *
+ * @param copia dove resta ciò che serve ad aprire l'app senza rete (F-HOM-04). Nullo se non deve restare.
  * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
 class Foresta(
@@ -72,6 +73,7 @@ class Foresta(
     private val orologio: Clock = Clock.systemUTC(),
     client: OkHttpClient = OkHttpClient(),
     pausa: suspend (Long) -> Unit = { delay(it) },
+    copia: DepositoBozze? = null,
 ) {
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
@@ -86,7 +88,11 @@ class Foresta(
     private fun retrofit(client: Call.Factory) =
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { _lettura.value = Lettura() }
+    private val copia = Copia(copia) { turno }
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) {
+        _lettura.value = Lettura()
+        this.copia.cancella()
+    }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
     val turno: Turno get() = sessione.corrente
@@ -96,6 +102,9 @@ class Foresta(
 
     val contenuti = Contenuti(this, client)
     val conversazioni = Conversazioni(this, pausa)
+    val giornata = Giornata(this, this.copia, orologio)
+    val avvisi = Avvisi(this)
+    val voci = Voci(this)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -117,7 +126,16 @@ class Foresta(
     /** L'`utenteId` di chi ha scelto di uscire, da qualunque schermata. Non quando la sessione scade da sola. */
     val uscite: SharedFlow<String> = _uscite.asSharedFlow()
 
-    suspend fun avvia() = withContext(Dispatchers.IO) { sessione.leggiDeposito() }
+    /** Dopo, [lettura] ha già ciò che si era letto l'ultima volta. */
+    suspend fun avvia() = withContext(Dispatchers.IO) {
+        sessione.leggiDeposito()
+        val mio = turno
+        if (statoSessione.value is StatoSessione.Assente) copia.cancella()
+        if (mio.utente == null || lettura.value.dati != null) return@withContext
+        val salvata = copia.leggi(mio, Copia.CASA, CasaSalvata.serializer()) ?: return@withContext
+        val dati = salvata.dati.run { Dati(io, famiglia, conteggi, salvata.istante) }
+        pubblica(mio) { if (this.dati == null) copy(dati = dati) else this }
+    }
 
     suspend fun accedi(idToken: String) = withContext(Dispatchers.IO) { sessione.accedi(idToken) }
 
@@ -261,7 +279,7 @@ class Foresta(
     }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
-    private suspend fun <T> aTurno(mio: Turno, operazione: suspend () -> T): T = mio.modifiche.withLock {
+    internal suspend fun <T> aTurno(mio: Turno, operazione: suspend () -> T): T = mio.modifiche.withLock {
         richiedi(mio)
         try {
             operazione()
@@ -373,9 +391,16 @@ class Foresta(
         return Dati(io, famiglia, conteggi, orologio.instant())
     }
 
-    private fun sostituisci(mio: Turno, letti: Dati) {
+    private suspend fun sostituisci(mio: Turno, letti: Dati) {
         mio.confronta(_lettura.value.dati?.famiglia, letti.famiglia)
         pubblica(mio) { Lettura(letti) }
+        withContext(Dispatchers.IO) {
+            if (letti.famiglia == null) {
+                if (turno === mio) copia.cancella()
+            } else {
+                copia.scrivi(mio, Copia.CASA, CasaSalvata.serializer(), CasaSalvata(letti.io, letti.famiglia, letti.conteggi), letti.lettiAlle)
+            }
+        }
     }
 
     private suspend fun leggiConteggi(mio: Turno): Conteggi? = try {

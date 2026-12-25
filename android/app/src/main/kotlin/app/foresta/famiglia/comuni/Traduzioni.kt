@@ -49,6 +49,18 @@ fun scadenza(istante: OffsetDateTime, oggi: LocalDate = LocalDate.now()): String
     }
 }
 
+/** "alle 14.20", "ieri alle 14.20", "il 18 dicembre alle 14.20". */
+@Composable
+fun momento(istante: Instant, oggi: LocalDate = LocalDate.now()): String {
+    val ora = stringResource(R.string.alle, orario(istante))
+    val giorno = istante.atZone(ZoneId.systemDefault()).toLocalDate()
+    return when (ChronoUnit.DAYS.between(giorno, oggi)) {
+        0L -> ora
+        1L -> stringResource(R.string.ieri) + " " + ora
+        else -> stringResource(R.string.il_giorno, data(giorno, oggi)) + " " + ora
+    }
+}
+
 fun OffsetDateTime.giorno(): LocalDate = atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
 
 /** "oggi", "domani", "ieri", "18 dicembre": da solo, non dopo un verbo. */

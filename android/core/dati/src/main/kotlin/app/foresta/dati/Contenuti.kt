@@ -38,6 +38,11 @@ data class FiltroContenuti(
     val dal: LocalDate? = null,
     val al: LocalDate? = null,
     val cestino: Boolean = false,
+    /** Solo quelli di una notifica ricevuta (F-NOT-03). */
+    val notificaId: String? = null,
+    val autoreId: String? = null,
+    /** Il giorno in cui sono stati aggiunti, a Roma. [dal] guarda invece la data del documento. */
+    val aggiuntiDal: LocalDate? = null,
 )
 
 /**
@@ -79,6 +84,9 @@ class Contenuti internal constructor(
             dal = filtro.dal,
             al = filtro.al,
             cestino = filtro.cestino,
+            notificaId = filtro.notificaId,
+            autoreId = filtro.autoreId,
+            aggiuntiDal = filtro.aggiuntiDal,
             cursore = cursore,
             limite = limite,
         )
@@ -100,9 +108,9 @@ class Contenuti internal constructor(
     /** F-CAT-06. */
     suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
 
-    /** F-ELI-02. */
-    suspend fun elimina(mio: Turno, id: String): Unit =
-        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id) } }
+    /** F-ELI-02. Con [collegati] anche gli eventi e i pagamenti confermati nati da qui; il ripristino li riporta (F-ELI-04). */
+    suspend fun elimina(mio: Turno, id: String, collegati: Boolean = false): Unit =
+        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id, collegati) } }
 
     /** [Caricamenti] non deve ricreare ciò che si sta togliendo. */
     internal var eliminando: suspend (id: String, elimina: suspend () -> Unit) -> Unit = { _, elimina -> elimina() }

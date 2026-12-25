@@ -68,6 +68,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.scanner.documenti)
     implementation(libs.work.runtime)
+    implementation(libs.firebase.messaging)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

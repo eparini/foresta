@@ -42,7 +42,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.foresta.contratto.models.InvitoRicevuto
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.dati.ErroreForesta
 import app.foresta.dati.FiltroContenuti
+import app.foresta.dati.FiltroVoci
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.StatoSessione
@@ -57,6 +60,8 @@ import app.foresta.famiglia.accesso.Invito
 import app.foresta.famiglia.accesso.InvitoModello
 import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.archivio.Archivio
+import app.foresta.famiglia.archivio.ArchivioNovita
+import app.foresta.famiglia.archivio.InArrivoModello
 import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.Ricerca
 import app.foresta.famiglia.archivio.RicercaModello
@@ -67,6 +72,10 @@ import app.foresta.famiglia.aree.Area
 import app.foresta.famiglia.aree.AreaModello
 import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeModello
+import app.foresta.famiglia.chat.Chat
+import app.foresta.famiglia.chat.ChatModello
+import app.foresta.famiglia.chat.Cronologia
+import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.comuni.AnnullaEliminazione
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.Barra
@@ -82,13 +91,10 @@ import app.foresta.famiglia.contenuti.Correggi
 import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
-import app.foresta.famiglia.chat.Chat
-import app.foresta.famiglia.chat.ChatModello
-import app.foresta.famiglia.chat.Cronologia
-import app.foresta.famiglia.chat.CronologiaModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
+import app.foresta.famiglia.contenuti.Riletture
 import app.foresta.famiglia.contenuti.ScriviNota
 import app.foresta.famiglia.contenuti.Uso
 import app.foresta.famiglia.contenuti.VerificaModello
@@ -98,14 +104,21 @@ import app.foresta.famiglia.membri.Membro
 import app.foresta.famiglia.membri.MembroModello
 import app.foresta.famiglia.membri.NuovoMembro
 import app.foresta.famiglia.membri.NuovoMembroModello
+import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.nucleo.Aggiungi
 import app.foresta.famiglia.nucleo.AggiungiModello
+import app.foresta.famiglia.nucleo.BriefingModello
+import app.foresta.famiglia.nucleo.Gruppo
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
+import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -167,8 +180,25 @@ class RadiceModello(
         operazioni.ambito.launch { esciDaForesta(mio, foresta, google) }
     }
 
-    fun aggiornaSeVecchi() {
-        viewModelScope.launch { foresta.aggiorna(seVecchi = true) }
+    fun aggiornaSeVecchi(): Job = viewModelScope.launch { foresta.aggiorna(seVecchi = true) }
+
+    private var riprove: Job? = null
+
+    /** Finché l'app è davanti e manca la rete si riprova da soli: senza, "Sei offline" resterebbe fino alla prossima schermata. */
+    fun davanti(davanti: Boolean) {
+        riprove?.cancel()
+        if (!davanti) return
+        riprove = viewModelScope.launch {
+            while (true) {
+                foresta.lettura.first { it.errore is ErroreForesta.ReteAssente }
+                var attesa = Riletture.ATTESA_MINIMA
+                while (foresta.lettura.value.errore is ErroreForesta.ReteAssente) {
+                    delay(attesa)
+                    attesa = minOf(attesa * 2, Riletture.ATTESA_MASSIMA)
+                    aggiornaSeVecchi().join() // Se intanto si esce dall'app, la lettura in corso arriva in fondo.
+                }
+            }
+        }
     }
 }
 
@@ -196,7 +226,7 @@ fun Radice(dipendenze: Dipendenze) {
         is StatoRadice.SenzaInvito -> Passo("attesa") {
             Attesa(viewModel { InvitoModello(foresta, operazioni, google) }, s.email)
         }
-        is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice::aggiornaSeVecchi) }
+        is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice) }
     }
     val avvisi by operazioni.avvisi.collectAsStateWithLifecycle()
     avvisi.firstOrNull()?.let { avviso -> FinestraAvviso(avviso) { operazioni.letto(avviso) } }
@@ -248,6 +278,10 @@ internal data class RottaArea(val id: String? = null)
 @Serializable
 internal data object RottaArchivio
 
+/** L'Archivio con le sole novità di una persona (F-HOM-02). @property dal `YYYY-MM-DD`. */
+@Serializable
+internal data class RottaNovita(val autoreId: String, val dal: String)
+
 @Serializable
 internal data object RottaRicerca
 
@@ -266,6 +300,10 @@ internal data class RottaSezione(
         else -> Raccolta.DaVerificare
     }
 }
+
+/** I contenuti di una notifica (F-NOT-03). */
+@Serializable
+internal data class RottaGruppo(val notificaId: String)
 
 /** [pagina] da 1, se si arriva da una fonte che la dice (F-CHA-02). */
 @Serializable
@@ -296,20 +334,28 @@ internal data object RottaCronologia
 private const val DURATA = 200
 
 @Composable
-private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
+private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
     val foresta = dipendenze.foresta
     val navigazione = rememberNavController()
     val voce by navigazione.currentBackStackEntryAsState()
     LifecycleResumeEffect(voce?.id) {
-        aggiorna()
+        radice.aggiornaSeVecchi()
         onPauseOrDispose {}
+    }
+    LifecycleResumeEffect(radice) {
+        radice.davanti(true)
+        onPauseOrDispose { radice.davanti(false) }
     }
     val lettura by foresta.lettura.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     // Due tocchi veloci non devono togliere anche la home né aprire due volte la stessa schermata.
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
-    fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
+    fun apri(rotta: Any) = navigazione.apri(rotta)
     fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
+    fun apriVoce(tipo: TipoVoce, id: String, giorno: LocalDate) = when (tipo) {
+        TipoVoce.evento -> versoCalendario(::apri).evento(id, giorno)
+        TipoVoce.pagamento -> versoCalendario(::apri).pagamento(id)
+    }
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
     val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
@@ -322,6 +368,12 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         when (dove) {
             is Verso.Aggiungi -> apri(RottaAggiungi)
             is Verso.Contenuto -> if (dove.mio === foresta.turno) apriContenuto(dove.id, dove.pagina)
+            is Verso.Notifica -> if (dove.membroId == foresta.lettura.value.dati?.io?.membroId) when (val meta = dove.meta) {
+                Meta.Home -> navigazione.popBackStack<RottaHome>(inclusive = false)
+                is Meta.Contenuto -> apriContenuto(meta.id)
+                is Meta.Gruppo -> apri(RottaGruppo(meta.notificaId))
+                is Meta.Voce -> apriVoce(meta.tipo, meta.id, meta.giorno)
+            }
         }
     }
 
@@ -334,18 +386,19 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
         ) {
             composable<RottaHome> {
                 Home(
+                    viewModel { BriefingModello(foresta) },
                     viewModel { VerificaModello(foresta, dipendenze.operazioni) },
-                    viewModel(key = "incerti") { ElencoModello(foresta, filtroDi(Raccolta.DaVerificare), pagina = 10) },
-                    viewModel(key = "ultimi") { ElencoModello(foresta, FiltroContenuti(), pagina = 10) },
+                    viewModel { ProposteModello(foresta, dipendenze.operazioni) },
                     lettura,
                     VersoHome(
                         impostazioni = { apri(RottaImpostazioni) },
                         aggiungiMembro = { apri(RottaNuovoMembro()) },
-                        aggiungi = { apri(RottaAggiungi) },
                         contenuto = ::apriContenuto,
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
-                        archivio = { apri(RottaArchivio) },
+                        voce = { apriVoce(it.tipo, it.id, it.giorno) },
+                        proposte = versoProposte(::apri, ::apriContenuto),
+                        novita = { apri(RottaNovita(it.autore.membroId, it.dal.toString())) },
                         chiedi = { apri(RottaChat()) },
                         parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
                     ),
@@ -363,7 +416,18 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         note = { apri(RottaSezione(note = true)) },
                         contenuto = ::apriContenuto,
                         aggiungi = { apri(RottaAggiungi) },
+                        pagamenti = { apri(RottaPagamenti()) },
                     ),
+                )
+            }
+            composable<RottaNovita> { voce ->
+                val (autoreId, dal) = voce.toRoute<RottaNovita>()
+                val filtro = FiltroContenuti(autoreId = autoreId, aggiuntiDal = LocalDate.parse(dal))
+                ArchivioNovita(
+                    viewModel { ElencoModello(foresta, filtro) },
+                    lettura,
+                    togli = { navigazione.scheda(RottaArchivio) },
+                    ::apriContenuto,
                 )
             }
             composable<RottaSezione> { voce ->
@@ -376,7 +440,14 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     ::apriContenuto,
                     aggiungi = { apri(RottaAggiungi) },
                     modifica = { apri(rotta.membroId?.let(::RottaMembro) ?: RottaArea(rotta.areaId)) },
+                    arrivo = viewModel { InArrivoModello(foresta, FiltroVoci(rotta.membroId, rotta.areaId)) },
+                    versoArrivo = versoCalendario(::apri),
+                    pagamenti = { apri(RottaPagamenti(rotta.membroId, rotta.areaId)) },
                 )
+            }
+            composable<RottaGruppo> { voce ->
+                val filtro = FiltroContenuti(notificaId = voce.toRoute<RottaGruppo>().notificaId)
+                Gruppo(viewModel { ElencoModello(foresta, filtro) }, lettura, indietro, ::apriContenuto)
             }
             composable<RottaRicerca> {
                 Ricerca(
@@ -398,6 +469,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     condividiTesto = contesto::condividi,
                     subito = pagina != null,
                     mostra = { apri(RottaVisore(id, pagina)) },
+                    proposte = viewModel { ProposteModello(foresta, dipendenze.operazioni) },
+                    versoProposte = versoProposte(::apri, contenuto = null),
                 )
             }
             composable<RottaVisore> { voce ->
@@ -437,11 +510,13 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     indietro,
                     cronologia = { apri(RottaCronologia) },
                     fonte = ::apriContenuto,
+                    apriVoce = { apri(rottaDi(it)) },
                 )
             }
             composable<RottaCronologia> {
                 Cronologia(viewModel { CronologiaModello(foresta, dipendenze.operazioni) }, chat, indietro)
             }
+            tempoEDenaro(dipendenze, ::apri, indietro, ::apriContenuto)
             composable<RottaCestino> {
                 Cestino(
                     viewModel { CestinoModello(foresta, dipendenze.operazioni) },
@@ -520,7 +595,8 @@ private fun ConBarra(
     val annulla = viewModel(key = "annulla") { CestinoModello(dipendenze.foresta, operazioni).also { it.davanti(false) } }
     val scheda = when {
         attuale == null || attuale.hasRoute<RottaHome>() -> Scheda.HOME
-        attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
+        attuale.hasRoute<RottaCalendario>() -> Scheda.CALENDARIO
+        attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaNovita>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
         else -> null
     }
     val conBarra = scheda != null || attuale?.hasRoute<RottaAggiungi>() == true
@@ -545,10 +621,8 @@ private fun ConBarra(
                         vai = {
                             when (it) {
                                 Scheda.HOME -> navigazione.popBackStack<RottaHome>(inclusive = false)
-                                Scheda.ARCHIVIO -> navigazione.navigate(RottaArchivio) {
-                                    popUpTo<RottaHome>()
-                                    launchSingleTop = true
-                                }
+                                Scheda.CALENDARIO -> navigazione.scheda(RottaCalendario)
+                                Scheda.ARCHIVIO -> navigazione.scheda(RottaArchivio)
                             }
                         },
                         aggiungi = { navigazione.navigate(RottaAggiungi) { launchSingleTop = true } },
@@ -557,6 +631,24 @@ private fun ConBarra(
             }
         }
     }
+}
+
+/**
+ * Un doppio tocco non apre due volte la stessa schermata. Un'altra voce dello stesso tipo invece è una schermata
+ * nuova: `launchSingleTop` da solo cambierebbe l'identificativo e terrebbe il modello di quella di prima.
+ */
+private fun NavHostController.apri(rotta: Any) {
+    val aperta = try {
+        getBackStackEntry(rotta)
+    } catch (_: IllegalArgumentException) {
+        null // Non è tra quelle aperte.
+    }
+    navigate(rotta) { launchSingleTop = aperta != null && aperta == currentBackStackEntry }
+}
+
+private fun NavHostController.scheda(rotta: Any) = navigate(rotta) {
+    popUpTo<RottaHome>()
+    launchSingleTop = true
 }
 
 private fun Context.condividi(testo: String) {

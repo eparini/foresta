@@ -76,10 +76,12 @@ fun EsitoCopia.rifiutato(nome: String, @StringRes illeggibile: Int = R.string.ri
  * @return vero se va chiesto adesso. Da quel momento non si chiede più.
  */
 fun Context.chiediNotifiche(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-    if (ContextCompat.checkSelfPermission(this, PERMESSO_NOTIFICHE) == PackageManager.PERMISSION_GRANTED) return false
-    val preferenze = getSharedPreferences("notifiche", Context.MODE_PRIVATE)
-    if (preferenze.getBoolean("chieste", false)) return false
-    preferenze.edit { putBoolean("chieste", true) }
+    if (!notificheDaChiedere()) return false
+    getSharedPreferences("notifiche", Context.MODE_PRIVATE).edit { putBoolean("chieste", true) }
     return true
 }
+
+/** Come [chiediNotifiche], senza che da quel momento valga come chiesto. */
+fun Context.notificheDaChiedere(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    ContextCompat.checkSelfPermission(this, PERMESSO_NOTIFICHE) != PackageManager.PERMISSION_GRANTED &&
+    !getSharedPreferences("notifiche", Context.MODE_PRIVATE).getBoolean("chieste", false)

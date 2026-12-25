@@ -85,9 +85,18 @@ class FileAperti(private val contesto: Context) {
     }
 
     fun svuota() {
-        cartella.deleteRecursively()
-        visore.deleteRecursively()
+        cartella.eliminaTutto()
+        visore.eliminaTutto()
     }
+}
+
+/**
+ * Chi esce mentre un file è aperto fa partire due pulizie della stessa cartella: qui ciò che è già sparito
+ * va bene, mentre `deleteRecursively` pretende che la cartella ci sia ancora quando la apre.
+ */
+internal fun File.eliminaTutto() {
+    listFiles().orEmpty().forEach { it.eliminaTutto() }
+    delete()
 }
 
 /** Il nome viene da fuori: non deve poter uscire dalla cartella né confondere chi lo legge. */

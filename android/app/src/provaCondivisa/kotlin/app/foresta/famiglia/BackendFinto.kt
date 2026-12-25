@@ -3,6 +3,7 @@ package app.foresta.famiglia
 import android.content.Context
 import app.foresta.contratto.models.AccessoGoogle as CorpoGoogle
 import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.Caricamento
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
@@ -18,6 +19,7 @@ import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.ModificaArea
 import app.foresta.contratto.models.ModificaContenuto
 import app.foresta.contratto.models.ModificaMembro
+import app.foresta.contratto.models.Notifica
 import app.foresta.contratto.models.NuovaArea
 import app.foresta.contratto.models.NuovaFamiglia
 import app.foresta.contratto.models.NuovoContenuto
@@ -31,6 +33,7 @@ import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
 import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.Cifra
+import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoToken
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
@@ -42,6 +45,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.URI
+import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
@@ -78,6 +82,8 @@ class BackendFinto : AutoCloseable {
     val contenuti = ContenutiFinti(this)
     val caricamenti = CaricamentiFinti(this)
     val chat = ChatFinta(this)
+    val voci = VociFinte(this)
+    val giornata = GiornataFinta(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
@@ -88,6 +94,11 @@ class BackendFinto : AutoCloseable {
     /** Le connessioni cadono, come senza rete. */
     @Volatile
     var offline = false
+
+    /** Le richieste arrivate mentre non rispondeva. */
+    @Volatile
+    var cadute = 0
+        private set
 
     /** In aereo: nessuna connessione si apre e le richieste non partono, mentre con [offline] non si sa. */
     @Volatile
@@ -192,7 +203,10 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun esito(request: RecordedRequest): MockResponse {
-        if (offline || spento) return caduta
+        if (offline || spento) {
+            cadute++
+            return caduta
+        }
         davanti?.let { return MockResponse.Builder().code(it).body("<html>").build() }
         richieste += request
         val risposta = rispondi(request)
@@ -216,7 +230,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC()) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -224,6 +238,8 @@ class BackendFinto : AutoCloseable {
             pause += it
             durantePausa()
         },
+        copia = copia,
+        orologio = orologio,
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -314,6 +330,7 @@ class BackendFinto : AutoCloseable {
         if (r.headers["Authorization"] != sessione?.accesso?.let { "Bearer $it" }) return problema(401, "sessione_non_valida")
         if (chiamata == "POST auth/esci") {
             sessione = null
+            giornata.dispositivi.clear()
             return VUOTA
         }
         if (chiamata == "GET io") return json(Io.serializer(), io)
@@ -332,12 +349,19 @@ class BackendFinto : AutoCloseable {
             }
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
+        if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
+        if (percorso[0] == "dispositivi") {
+            if (r.method == "PUT") giornata.registra(percorso[1], r) else giornata.dispositivi.remove(percorso[1])
+            return VUOTA
+        }
         if (percorso[0] == "inviti") return rispostaInvito(percorso[1], percorso[2])
         val nucleo = famiglia ?: return problema(404, "non_trovato")
         if (percorso[0] == "contenuti" || percorso[0] == "cestino") return suiContenuti(r, percorso)
         val id = percorso.getOrNull(2)
         return when ("${r.method} ${percorso.take(2).joinToString("/")}") {
             "GET famiglia" -> json(Famiglia.serializer(), nucleo)
+            "GET notifiche/${percorso.getOrNull(1)}" -> json(Notifica.serializer(), giornata.notifica(percorso[1]))
+            "GET briefing" -> json(Briefing.serializer(), giornata.briefing())
             "GET archivio/conteggi" -> json(Conteggi.serializer(), conteggi ?: contenuti.conta())
             "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
             "DELETE famiglia/membri" -> {
@@ -369,6 +393,7 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun crea(chiamata: String, r: RecordedRequest): MockResponse = when (chiamata) {
+        "POST eventi", "POST pagamenti" -> voci.esegui(r, listOf(chiamata.removePrefix("POST ")))
         "POST contenuti" ->
             json(ContenutoCreato.serializer(), ContenutoCreato(contenuti.crea(leggi(NuovoContenuto.serializer(), r)), null), 201)
         "POST famiglia" -> {
@@ -426,12 +451,15 @@ class BackendFinto : AutoCloseable {
         val id = percorso.getOrNull(1)
         return when ("${r.method} ${listOfNotNull(percorso[0], id?.let { "id" }, percorso.getOrNull(2)).joinToString("/")}") {
             "GET contenuti" -> json(PaginaContenuti.serializer(), contenuti.elenca(r.url))
-            "GET contenuti/id" -> json(Contenuto.serializer(), contenuti.leggi(id!!))
+            "GET contenuti/id" -> json(Contenuto.serializer(), contenuti.leggi(id!!).copy(collegati = voci.collegati(id)))
             "PATCH contenuti/id" -> json(
                 Contenuto.serializer(),
                 contenuti.modifica(id!!, r.headers["If-Match"], leggi(ModificaContenuto.serializer(), r)),
             )
-            "DELETE contenuti/id" -> VUOTA.also { contenuti.elimina(id!!) }
+            "DELETE contenuti/id" -> VUOTA.also {
+                contenuti.elimina(id!!)
+                voci.eliminaCon(id, r.url.queryParameter("eliminaCollegati") == "true")
+            }
             "GET contenuti/id/file" -> json(
                 UrlLettura.serializer(),
                 UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
@@ -439,7 +467,7 @@ class BackendFinto : AutoCloseable {
             "POST contenuti/id/completa" -> json(Contenuto.serializer(), caricamenti.completa(id!!), 202)
             "POST contenuti/id/caricamento" -> json(Caricamento.serializer(), caricamenti.rinnova(id!!))
             "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)
-            "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!))
+            "POST contenuti/id/ripristina" -> json(Contenuto.serializer(), contenuti.ripristina(id!!).also { voci.ripristinaCon(id) })
             "DELETE cestino" -> MockResponse.Builder().code(202).build().also { contenuti.svuota() }
             else -> problema(404, "non_trovato")
         }

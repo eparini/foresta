@@ -1,15 +1,22 @@
 package app.foresta.famiglia.nucleo
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.compose.ui.unit.dp
 import app.foresta.contratto.models.Invito
 import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.Ruolo
@@ -17,10 +24,6 @@ import app.foresta.dati.Caricamenti
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.StatoCaricamento
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import app.foresta.design.Icone
 import app.foresta.design.componenti.Avatar
 import app.foresta.design.componenti.Divisorio
@@ -39,6 +42,10 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 class ImpostazioniModello(
     private val foresta: Foresta,
@@ -65,8 +72,20 @@ fun Impostazioni(
     apriCestino: () -> Unit,
 ) {
     val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
-    ImpostazioniContenuto(lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso)
+    val contesto = LocalContext.current
+    var accese by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(contesto) {
+        accese = NotificationManagerCompat.from(contesto).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    ImpostazioniContenuto(
+        lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche,
+    )
 }
+
+/** F-IMP-08, F-NOT-05: i canali si regolano nella pagina di Android. */
+private fun Context.apriNotifiche() =
+    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
 
 /** F-IMP-02, F-IMP-07, F-IMP-08. Le voci non ancora pronte non si mostrano. */
 @Composable
@@ -80,6 +99,8 @@ fun ImpostazioniContenuto(
     apriCestino: () -> Unit,
     esci: () -> Unit,
     inSospeso: Int = 0,
+    notificheAccese: Boolean = true,
+    apriNotifiche: () -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -122,6 +143,13 @@ fun ImpostazioniContenuto(
                 valore = dati.conteggi?.cestino?.toString(),
                 altezza = 52.dp,
                 premi = apriCestino,
+            )
+            Divisorio()
+            RigaApribile(
+                stringResource(R.string.notifiche),
+                valore = stringResource(if (notificheAccese) R.string.notifiche_attive else R.string.notifiche_spente),
+                altezza = 52.dp,
+                premi = apriNotifiche,
             )
             Divisorio()
             RigaApribile(stringResource(R.string.esci), altezza = 52.dp, premi = { esce = true })

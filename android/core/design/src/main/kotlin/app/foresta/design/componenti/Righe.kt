@@ -37,7 +37,7 @@ import app.foresta.design.Icone
 import app.foresta.design.Stili
 
 /** Oltre questa scala il valore va a capo sotto il titolo: DESIGN.md, sezione 8. */
-private const val SCALA_A_CAPO = 1.5f
+internal const val SCALA_A_CAPO = 1.5f
 
 @Composable
 fun SchedaElenco(modifier: Modifier = Modifier, contenuto: @Composable ColumnScope.() -> Unit) {
