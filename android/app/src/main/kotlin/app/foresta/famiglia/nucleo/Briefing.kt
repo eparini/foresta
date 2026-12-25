@@ -1,8 +1,12 @@
 package app.foresta.famiglia.nucleo
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.models.Area
@@ -100,6 +104,7 @@ fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: ((
     val valoreLetto = if (centesimi != null) importoLetto(centesimi, voce.valuta) else ora?.let { stringResource(R.string.alle, it) }
     Riga(
         voce.titolo,
+        if (apri == null) Modifier else Modifier.semantics { role = Role.Button },
         dettaglio = dettaglio,
         valore = valore,
         urgente = pagamento && urgente(voce.giorno, voce.inRitardo, oggi),
@@ -115,6 +120,7 @@ private fun icona(voce: VoceCalendario, aree: List<Area>): IconaVoce =
 @Composable
 fun RigaNovita(novita: Novita, famiglia: Famiglia, apri: () -> Unit) = Riga(
     pluralStringResource(R.plurals.ha_aggiunto, novita.quanti, novita.autore.nome, novita.quanti),
+    Modifier.semantics { role = Role.Button },
     dettaglio = famiglia.aree.filter { it.id in novita.areeIds }.joinToString { it.nome }.ifEmpty { null },
     premi = apri,
 ) { IconaSuFondo(IconaVoce.DOCUMENTO) }

@@ -36,6 +36,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -179,7 +180,8 @@ fun HomeContenuto(
         d.contenuto?.let { it.domandaVerifica != null } ?: decise.daMostrare(listOfNotNull(d.proposta())).isNotEmpty()
     }
     val solo = famiglia.membri.size == 1 && dati.amministratore
-    Column(Modifier.fillMaxSize().background(Colori.radura).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+    val schermata = stringResource(R.string.home)
+    Column(Modifier.fillMaxSize().semantics { paneTitle = schermata }.background(Colori.radura).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
         Box(Modifier.background(Colori.alba).lontanoDaiBordi()) {
             FasciaHome(giornoPerEsteso(oggi), briefing?.frase(oggi) ?: stringResource(R.string.home_saluto, io.nome)) {
                 val descrizione = stringResource(R.string.impostazioni)

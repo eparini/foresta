@@ -31,7 +31,7 @@ fun ComposeContentTestRule.mostra(scala: Float, schermata: @Composable () -> Uni
     }
 }
 
-/** Aree da 48 dp, un nome per ogni comando, nessun testo tagliato. */
+/** Aree da 48 dp, un nome e un ruolo per ogni comando, nessun testo tagliato. */
 fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> Unit) {
     mostra(scala, schermata)
     val minimo = with(density) { 48.dp.toPx() } - 1
@@ -42,6 +42,8 @@ fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> U
             nodo.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
         assertTrue("comando senza nome: ${nodo.config}", nome.any { it.isNotBlank() })
         assertTrue("$nome alto ${nodo.touchBoundsInRoot.height}", nodo.touchBoundsInRoot.height >= minimo)
+        // TalkBack dice che cosa è: "pulsante", "casella", "scheda".
+        assertTrue("$nome senza ruolo", SemanticsProperties.Role in nodo.config || SemanticsProperties.EditableText in nodo.config)
         assertTrue("$nome largo ${nodo.touchBoundsInRoot.width}", nodo.touchBoundsInRoot.width >= minimo)
     }
     onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)

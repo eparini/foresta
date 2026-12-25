@@ -16,9 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -285,7 +287,9 @@ private fun quanti(numero: Int) = pluralStringResource(R.plurals.quanti_pagament
 
 /** La somma del server in grande, quanti sono e che cosa non comprende. */
 @Composable
-private fun Totale(centesimi: Long, spiegazione: String, altreValute: Int) = Column(Modifier.padding(horizontal = 4.dp)) {
+private fun Totale(centesimi: Long, spiegazione: String, altreValute: Int) = Column(
+    Modifier.padding(horizontal = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, // Cambia con i filtri.
+) {
     val letto = importoLetto(centesimi, null)
     Text(importo(centesimi, null), Modifier.clearAndSetSemantics { contentDescription = letto }, style = Stili.numero)
     Text(spiegazione, color = Colori.muschio)
@@ -329,7 +333,7 @@ private val MeseAnno = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)
 private fun Scorri(testo: String, prima: Pair<Int, () -> Unit>, dopo: Pair<Int, () -> Unit>?) =
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         PulsanteIcona(Icone.indietro, stringResource(prima.first), prima.second, fondo = Colori.carta)
-        TitoloSezione(testo, Modifier.weight(1f))
+        TitoloSezione(testo, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         if (dopo == null) Spacer(Modifier.size(48.dp)) else PulsanteIcona(Icone.avanti, stringResource(dopo.first), dopo.second, fondo = Colori.carta)
     }
 

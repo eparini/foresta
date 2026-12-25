@@ -36,6 +36,7 @@ import app.foresta.design.Stili
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.RigaErrore
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Annunciato
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.NonAggiornati
@@ -204,7 +205,7 @@ fun LazyListScope.voci(
         return
     }
     if (voci.isEmpty()) {
-        blocco("vuoto", vuoto)
+        blocco("vuoto") { Annunciato(Modifier.fillMaxWidth(), vuoto) } // Anche quando un filtro o una ricerca non trovano nulla.
         return
     }
     val altrePagine = elenco.cursore != null

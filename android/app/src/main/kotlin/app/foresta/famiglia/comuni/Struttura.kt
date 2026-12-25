@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -142,6 +143,7 @@ fun Cornice(
     Column(
         modifier
             .fillMaxSize()
+            .semantics { paneTitle = titolo } // TalkBack dice che si è cambiata schermata, o mese.
             .background(Colori.radura)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
@@ -187,7 +189,7 @@ fun DatiMancanti(lettura: Lettura, riprova: () -> Unit, righe: Int = 4) =
     DatiMancanti(lettura.errore, lettura.inCorso, riprova, righe)
 
 @Composable
-fun DatiMancanti(errore: ErroreForesta?, inCorso: Boolean, riprova: () -> Unit, righe: Int = 4) {
+fun DatiMancanti(errore: ErroreForesta?, inCorso: Boolean, riprova: () -> Unit, righe: Int = 4) = Annunciato {
     if (errore == null || inCorso) {
         RigheInCaricamento(righe)
     } else {
@@ -200,6 +202,11 @@ fun DatiMancanti(errore: ErroreForesta?, inCorso: Boolean, riprova: () -> Unit, 
         }
     }
 }
+
+/** Ciò che cambia da solo, o per un comando che sta altrove: TalkBack lo legge quando cambia. */
+@Composable
+fun Annunciato(modifier: Modifier = Modifier, contenuto: @Composable () -> Unit) =
+    Box(modifier.semantics { liveRegion = LiveRegionMode.Polite }) { contenuto() }
 
 @Composable
 fun PulsanteLargo(
@@ -228,7 +235,7 @@ fun AzioneTesto(testo: String, premi: () -> Unit, modifier: Modifier = Modifier,
 /** Esito negativo di un'azione, vicino al comando. TalkBack lo legge appena compare. */
 @Composable
 fun Avviso(@StringRes testo: Int?, modifier: Modifier = Modifier) {
-    Box(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    Annunciato(modifier) {
         if (testo != null) Text(stringResource(testo), style = Stili.dettaglio, color = Colori.bacca)
     }
 }

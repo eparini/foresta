@@ -213,6 +213,11 @@ fun PagamentoContenuto(
                         stringResource(R.string.pagato_da, pagamento.pagatoDa?.nome ?: stringResource(R.string.qualcuno)),
                         dettaglio = pagamento.pagatoIl?.let { giornoIntero(it, oggi) },
                         valore = valore,
+                        lettura = listOfNotNull(
+                            stringResource(R.string.pagato_da, pagamento.pagatoDa?.nome ?: stringResource(R.string.qualcuno)),
+                            pagamento.pagatoIl?.let { giornoIntero(it, oggi) },
+                            importoLetto(pagamento.importoCentesimi, pagamento.valuta),
+                        ).joinToString(),
                     )
                 }
                 PulsanteLargo(stringResource(R.string.torna_da_pagare), fai.segnaDaPagare, stile = StilePulsante.CHIARO, abilitato = !azione.inCorso)
