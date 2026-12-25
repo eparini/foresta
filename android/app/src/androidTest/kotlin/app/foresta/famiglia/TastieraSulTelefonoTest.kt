@@ -1,5 +1,6 @@
 package app.foresta.famiglia
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -86,12 +88,12 @@ class TastieraSulTelefonoTest {
     }
 
     /** L'intestazione deve restare dov'era, e il campo stare sopra la tastiera. [inFondo]: ci deve stare appoggiato. */
-    private fun prova(nome: String, inFondo: Boolean = false, ultimo: Boolean = false) {
+    private fun prova(nome: String, inFondo: Boolean = false, ultimo: Boolean = false, sopra: SemanticsMatcher = hasContentDescription("Indietro") or hasContentDescription("Chiudi")) {
         val campo = hasSetTextAction()
         aspetta(campo)
         fun scelto() = compose.onAllNodes(campo).run { if (ultimo) onLast() else onFirst() }
         if (ultimo) scelto().performScrollTo() // Il più basso è quello che la tastiera coprirebbe.
-        val indietro = compose.onNode(hasContentDescription("Indietro") or hasContentDescription("Chiudi")).fetchSemanticsNode().boundsInRoot
+        val indietro = compose.onNode(sopra).fetchSemanticsNode().boundsInRoot
         val fascia = Rect(indietro.left.toInt(), indietro.top.toInt(), indietro.right.toInt(), indietro.bottom.toInt())
         strumenti.runOnMainSync { aperta()!!.window.insetsController!!.hide(WindowInsets.Type.ime()) }
         schermo.finche("$nome: tastiera chiusa") { tastiera() == 0 }
@@ -106,16 +108,34 @@ class TastieraSulTelefonoTest {
         assertTrue("$nome: l'intestazione si è mossa", uguali)
         val nodo = scelto().fetchSemanticsNode()
         assertTrue("$nome: è lui che si scrive", nodo.config[SemanticsProperties.Focused])
-        val sopra = dopo.height - tastiera() - nodo.boundsInRoot.bottom
+        val spazio = dopo.height - tastiera() - nodo.boundsInRoot.bottom
         val dp = app.resources.displayMetrics.density
-        assertTrue("$nome: il campo è sotto la tastiera di ${-sopra}", sopra >= 0)
-        if (inFondo) assertTrue("$nome: tra campo e tastiera ci sono ${sopra / dp} dp", sopra < 40 * dp)
+        assertTrue("$nome: il campo è sotto la tastiera di ${-spazio}", spazio >= 0)
+        if (inFondo) assertTrue("$nome: tra campo e tastiera ci sono ${spazio / dp} dp", spazio < 40 * dp)
     }
 
     @Test
     fun inChatLIntestazioneRestaEIlCampoStaSullaTastiera() { // F-CHA-01
         tocca(hasText("Chiedi a Foresta"))
         prova("chat", inFondo = true)
+    }
+
+    @Test
+    fun nelleListeIlCampoStaSullaTastieraEIlSegnoTraLoro() { // F-LIS-03, F-ACQ-06
+        tocca(hasText("Liste"))
+        aspetta(hasText("Qui non c’è ancora niente"))
+        val testata = hasContentDescription("Nuova lista")
+        prova("lista", inFondo = true, sopra = testata)
+        strumenti.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
+        strumenti.runOnMainSync { app.dipendenze.noteVocali.inizia() }
+        val segno = hasText("Sto registrando una nota vocale") and hasClickAction()
+        aspetta(segno)
+        prova("lista-nota", sopra = testata)
+        val riga = compose.onNode(segno).fetchSemanticsNode().boundsInRoot
+        val campo = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val fondo = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot.bottom - tastiera()
+        assertTrue("il segno $riga è tra il campo $campo e la tastiera a $fondo", riga.top >= campo.bottom && riga.bottom <= fondo)
+        strumenti.runOnMainSync { app.dipendenze.noteVocali.butta() }
     }
 
     @Test
