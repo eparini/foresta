@@ -386,7 +386,7 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
     }
 
     /// <summary>L'importo di un pagamento è quello del database, non uno scritto in fornitore o causale, nemmeno in un'altra valuta.</summary>
-    private static string SenzaImporti(string? nome) => nome is null || ConDecimali().IsMatch(nome) ? "" : nome;
+    private static string SenzaImporti(string? nome) => nome is null || ConImporto().IsMatch(Riscontri.Normalizza(nome)) ? "" : nome;
 
     /// <summary>Anche se poi quel contenuto è stato cancellato.</summary>
     private static bool DaContenuto(VoceAgenda voce) => voce.NataComeProposta || voce.ContenutoId is not null;
@@ -399,8 +399,13 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
 
     private static string Giorno(DateOnly giorno) => $"{giorno.Day} {TestoCercabile.Mesi[giorno.Month - 1]} {giorno.Year:0000}";
 
-    [GeneratedRegex(@"\d[.,]\d{2}(?!\d)", RegexOptions.CultureInvariant)]
-    private static partial Regex ConDecimali();
+    private const string Valute =
+        "(?:aud|bgn|brl|cad|chf|cny|czk|dkk|eur|gbp|huf|inr|jpy|nok|nzd|pln|ron|rub|sek|sfr|try|usd|"
+        + "coron[ae]|dollar[oi]|euro|fiorin[oi]|franch[oi]|lir[ae]|rubl[oi]|sterlin[ae]|yen|yuan|zloty)";
+
+    /// <summary>Due decimali, o un numero accanto a una valuta: [A] quelle che è più facile incontrare.</summary>
+    [GeneratedRegex(@"\d[.,]\d{2}(?!\d)|\d[\s.,-]{0,3}(?:\p{Sc}|" + Valute + @"\b)|(?:\p{Sc}|\b" + Valute + @")[\s.]{0,2}\d", RegexOptions.CultureInvariant)]
+    private static partial Regex ConImporto();
 
     [GeneratedRegex(@"[\p{L}\p{Nd}]+", RegexOptions.CultureInvariant)]
     private static partial Regex Parola();

@@ -78,14 +78,15 @@ public static partial class TerminiRicerca
 
     /// <summary>
     /// Una parola in "e" di solito è già un plurale ("rate", "tasse"). Queste no. [A] L'elenco è corto: chi manca si trova
-    /// solo com'è scritto.
+    /// solo com'è scritto. Limite noto: conta solo come è scritta, e "conto" trova anche il signor Conti, "luce" le luci di Natale.
     /// </summary>
     private static readonly HashSet<string> SingolariInE = new(
         """
-        ante cane canone carne chiave classe dente estate luce mese nave neve notte paese pane parte patente pesce ponte rete sale siepe
+        alimentare bidone cane canone carne cellulare chiave classe costume dente dolce esame estate fiore furgone luce mese nave neve
+        noce notte ordine paese pallone pane pantalone pesce ponte rete sale sapone siepe televisore utente
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
-    [GeneratedRegex(@"(?:ione|.{2}[dtl]ore|.{3}(?:ale|ile|ente|ice)|.{2}[^i]ante)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:ione|.{2}iere|.{2}[dtl]ore|.{3}(?:ale|ile|ente|ice)|.{2}[^i]ante)\z", RegexOptions.CultureInvariant)]
     private static partial Regex FineSingolare();
 
     [GeneratedRegex(@"(?<parola>[\p{L}\p{Nd}]+)(?<apostrofo>'(?=[\p{L}\p{Nd}]))?")]
