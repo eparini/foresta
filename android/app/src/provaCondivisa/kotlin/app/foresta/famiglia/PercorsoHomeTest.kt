@@ -8,26 +8,32 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoEvento
+import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.BozzeCifrate
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.ErroreForesta
@@ -243,6 +249,107 @@ class PercorsoHomeTest {
         dopo.operazioni.ambito.launch { dopo.foresta.esci(dopo.foresta.turno) }
         aspetta("Accedi con Google")
         compose.waitUntil(LIMITE) { copia.leggi("briefing") == null && copia.leggi("casa") == null }
+    }
+
+    private fun Dipendenze.apre(meta: Meta) {
+        this.verso.value = Verso.Notifica(ulid('E'), meta)
+        compose.waitUntil(LIMITE) { this.verso.value == null }
+        compose.waitForIdle()
+    }
+
+    /** Con la [prima] aperta arriva la notifica della [seconda]: schermata, comandi e ritorno sono di quella che si vede. */
+    private fun daVoceAVoce(prima: Meta, seconda: Meta, titoli: Pair<String, String>, comando: String, resto: () -> Unit = {}) {
+        val dipendenze = apri()
+        aspetta("Ciao, Ema")
+        dipendenze.apre(prima)
+        aspetta(titoli.first)
+        dipendenze.apre(seconda)
+        aspetta(titoli.second)
+        sparisce(titoli.first)
+        tocca(comando)
+        compose.waitUntil(LIMITE) { quanti(hasText(titoli.second) and hasSetTextAction()) == 1 }
+        assertEquals(0, quanti(detto(titoli.first)))
+        resto()
+        tocca("Indietro")
+        aspetta(comando)
+        aspetta(titoli.second)
+        dipendenze.apre(seconda) // Di nuovo la stessa: non se ne apre un'altra.
+        tocca("Indietro")
+        aspetta(titoli.first)
+        sparisce(titoli.second)
+        tocca("Indietro")
+        aspetta("Ciao, Ema")
+    }
+
+    @Test
+    fun daUnContenutoAUnAltro() { // F-NOT-03
+        val (uno, due) = listOf("Pagella inventata", "Referto inventato").map { backend.contenuti.aggiungi(it) }
+        daVoceAVoce(Meta.Contenuto(uno.id), Meta.Contenuto(due.id), uno.titolo to due.titolo, "Correggi")
+    }
+
+    @Test
+    fun daUnEventoAUnAltro() { // F-NOT-03, F-CAL-02
+        val giorno = oggiInventato().plusDays(20)
+        val (uno, due) = listOf("Dentista inventato", "Saggio inventato").map { backend.voci.aggiungiEvento(it, giorno) }
+        fun meta(id: String) = Meta.Voce(TipoVoce.evento, id, giorno)
+        daVoceAVoce(meta(uno.id), meta(due.id), uno.titolo to due.titolo, "Modifica")
+    }
+
+    @Test
+    fun daUnPagamentoAUnAltro() { // F-NOT-03, F-PAG-04
+        val giorno = oggiInventato().plusDays(20)
+        val (uno, due) = listOf("Gas inventato", "Acqua inventata").map { backend.voci.aggiungiPagamento(it, 1_000, giorno) }
+        fun meta(id: String) = Meta.Voce(TipoVoce.pagamento, id, giorno)
+        daVoceAVoce(meta(uno.id), meta(due.id), uno.causale!! to due.causale!!, "Modifica")
+    }
+
+    @Test
+    fun ilPagamentoCollegatoSiApre() { // F-PAG-05
+        val luce = backend.voci.aggiungiPagamento("Bolletta inventata", 8_430, oggiInventato().plusDays(20), "Energia inventata")
+        val proposta = backend.voci.aggiungiPagamento("Ricevuta trovata", 8_430, null, "Energia inventata", ricevuta())
+        val dipendenze = apri()
+        aspetta("Sembra la ricevuta di «Bolletta inventata»")
+        tocca("Collega")
+        aspetta("ricevuta collegata")
+        dipendenze.apre(Meta.Voce(TipoVoce.pagamento, proposta.id, oggiInventato()))
+        tocca("Collegato a un altro pagamento")
+        aspetta("Bolletta inventata")
+        aspetta("Torna da pagare")
+        sparisce("Collegato a un altro pagamento")
+        assertEquals(StatoPagamento.pagato, backend.voci.pagamento(luce.id).stato)
+        tocca("Indietro")
+        aspetta("Collegato a un altro pagamento")
+    }
+
+    @Test
+    fun daUnGruppoAUnAltro() { // F-NOT-03
+        val (uno, due) = listOf("Pagella inventata", "Referto inventato").map { backend.contenuti.aggiungi(it, autore = sara) }
+        val dipendenze = apri()
+        aspetta("Ciao, Ema")
+        fun gruppo(contenuto: Contenuto) = Meta.Gruppo(backend.giornata.avvisa(Autore(sara.id, "Sara"), contenuto))
+        dipendenze.apre(gruppo(uno))
+        aspetta(uno.titolo)
+        dipendenze.apre(gruppo(due))
+        aspetta(due.titolo)
+        sparisce(uno.titolo)
+        tocca("Indietro")
+        aspetta(uno.titolo)
+        sparisce(due.titolo)
+    }
+
+    @Test
+    fun ilDoppioToccoApreUnaSchermataSola() {
+        backend.voci.aggiungiPagamento("Gas inventato", 1_000, oggiInventato())
+        apri()
+        val riga = detto("Gas inventato") and hasClickAction()
+        compose.waitUntil(LIMITE) { quanti(riga) == 1 }
+        compose.onNode(riga).performTouchInput {
+            click()
+            click()
+        }
+        aspetta("Elimina pagamento")
+        tocca("Indietro")
+        aspetta("Ciao, Ema")
     }
 
     @Test

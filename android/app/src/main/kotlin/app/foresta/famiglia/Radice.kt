@@ -350,7 +350,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
     val contesto = LocalContext.current
     // Due tocchi veloci non devono togliere anche la home né aprire due volte la stessa schermata.
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
-    fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
+    fun apri(rotta: Any) = navigazione.apri(rotta)
     fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
     fun apriVoce(tipo: TipoVoce, id: String, giorno: LocalDate) = when (tipo) {
         TipoVoce.evento -> versoCalendario(::apri).evento(id, giorno)
@@ -631,6 +631,19 @@ private fun ConBarra(
             }
         }
     }
+}
+
+/**
+ * Un doppio tocco non apre due volte la stessa schermata. Un'altra voce dello stesso tipo invece è una schermata
+ * nuova: `launchSingleTop` da solo cambierebbe l'identificativo e terrebbe il modello di quella di prima.
+ */
+private fun NavHostController.apri(rotta: Any) {
+    val aperta = try {
+        getBackStackEntry(rotta)
+    } catch (_: IllegalArgumentException) {
+        null // Non è tra quelle aperte.
+    }
+    navigate(rotta) { launchSingleTop = aperta != null && aperta == currentBackStackEntry }
 }
 
 private fun NavHostController.scheda(rotta: Any) = navigate(rotta) {
