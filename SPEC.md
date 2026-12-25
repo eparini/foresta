@@ -496,7 +496,7 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 
 ### 7.7 Lista
 
-Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda.
+Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda. A sessione scaduta le modifiche non inviate restano sul telefono, legate a quella persona in quella famiglia, per 30 giorni [A]; uscendo si perdono, e la conferma lo dice.
 
 ### 7.8 Azione della chat
 
