@@ -100,7 +100,7 @@ class SchermateProposteTest(private val scala: Float) {
     @Test
     fun `F-PAG-05 la ricevuta di un pagamento aperto si collega con la prima scelta`() {
         mostra(listOf(ricevuta()), altro = Letto(bolletta))
-        c("Sembra la ricevuta di «Bolletta della luce». Scade lunedì 28 dicembre. Se la colleghi, lo segno come pagato.")
+        c("Sembra la ricevuta di «Bolletta della luce». Scade lunedì 28. Se la colleghi, lo segno come pagato.")
         premi("Collega")
         assertEquals("ABBINA", scelte.single().substringBefore(' '))
         compose.fotografa("proposta-ricevuta-$scala")
