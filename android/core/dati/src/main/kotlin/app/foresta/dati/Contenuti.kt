@@ -120,11 +120,8 @@ class Contenuti internal constructor(
     fun aPezzi(mio: Turno, id: String, file: FileContenuto) = FileRemoto(foresta, client, mio, id, file.byte)
 
     /** F-ACQ-04, F-ACQ-05. A parità di [chiave] il corpo deve essere identico, `dataRiferimento` compresa. */
-    suspend fun creaNota(mio: Turno, chiave: String, corpo: NuovoContenuto): Contenuto = avvisando(mio) {
-        foresta.cambia(mio, conConteggi = true) {
-            foresta.crea(mio) { contenuti.creaContenuto(chiave, corpo) }.contenuto.also { annuncia(mio, Cambiamento(it.id, it)) }
-        }
-    }
+    suspend fun creaNota(mio: Turno, chiave: String, corpo: NuovoContenuto): Contenuto =
+        avvisando(mio, null, { Cambiamento(it.id, it) }) { foresta.crea(mio) { contenuti.creaContenuto(chiave, corpo) }.contenuto }
 
     /** F-CAT-05, F-CAT-03. */
     suspend fun modifica(mio: Turno, id: String, etag: String, corpo: ModificaContenuto): Contenuto =
@@ -175,20 +172,35 @@ class Contenuti internal constructor(
         id: String?,
         cambiamento: (T) -> Cambiamento,
         chiamata: suspend Api.() -> Response<T>,
-    ): T {
+    ): T = avvisando(mio, id, cambiamento) { foresta.chiamaERileggi(mio, chiamata) }
+
+    /**
+     * Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. Chi mostra contenuti rilegge
+     * solo dopo che le copie superate sono sparite: altrimenti sparirebbe anche ciò che ha appena riletto.
+     *
+     * @param id il contenuto che cambia. Nullo se è nuovo, o se non è uno solo.
+     */
+    private suspend fun <T> avvisando(mio: Turno, id: String?, cambiamento: (T) -> Cambiamento, modifica: suspend () -> T): T {
         var superate = id
+        var avviso = Cambiamento(null)
         try {
-            return avvisando(mio) {
-                foresta.cambia(mio, conConteggi = true) {
-                    foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
+            return foresta.cambia(mio, conConteggi = true) {
+                modifica().also {
+                    foresta.richiedi(mio)
+                    avviso = cambiamento(it)
                 }
             }
         } catch (e: ErroreForesta) {
             if (e.senzaEffetto && e !is ErroreForesta.Rifiutato) superate = null // Mai partita: ciò che si era letto vale ancora.
             throw e
         } finally {
-            // Un contenuto porta con sé eventi e pagamenti, e un elenco del calendario non dice da dove vengono.
-            superate?.let { foresta.dimentica(mio, setOf(it), Risposta.Tipo.VOCI, briefing = true) }
+            try {
+                // Un contenuto porta con sé eventi e pagamenti, e un elenco del calendario non dice da dove vengono.
+                superate?.let { foresta.dimentica(mio, setOf(it), Risposta.Tipo.VOCI, briefing = true) }
+            } finally {
+                // Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima.
+                if (foresta.turno === mio) _cambiamenti.tryEmit(avviso)
+            }
         }
     }
 
@@ -201,14 +213,6 @@ class Contenuti internal constructor(
     internal fun annuncia(mio: Turno, cambiamento: Cambiamento) {
         foresta.richiedi(mio)
         _cambiamenti.tryEmit(cambiamento)
-    }
-
-    /** Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. */
-    private suspend fun <T> avvisando(mio: Turno, blocco: suspend () -> T): T = try {
-        blocco()
-    } catch (e: ErroreForesta) {
-        if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null))
-        throw e
     }
 }
 
