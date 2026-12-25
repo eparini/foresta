@@ -327,10 +327,10 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     private fun pagamenti(vista: VistaPagamenti, dati: DatiPagamenti?, errore: ErroreForesta? = null) = verifica {
         val verso = VersoProposte({}, {}, { _, _ -> })
         PagamentiContenuto(
-            lettura, SceltePagamenti(vista, YearMonth.of(2026, 12)), Letto(dati, errore = errore),
+            lettura, SceltePagamenti(vista, YearMonth.of(2026, 12), FiltroVoci(giulia.id, "area-casa")), Letto(dati, errore = errore),
             AzioniPagamenti({ fatto += "$it" }, { fatto += "$it" }, { fatto += "$it" }, {}, { fatto += "altri" }, { fatto += "riprova" }),
             {},
-            VersoPagamenti({ fatto += it }, { fatto += "nuovo" }, verso),
+            VersoPagamenti({ fatto += it }, { fatto += "nuovo ${it.membroId} ${it.areaId}" }, verso),
         ) { ProposteContenuto(it, StatoProposte(), fermo, null, { _, s -> fatto += "$s" }, {}, {}, verso) }
     }
 
@@ -347,7 +347,7 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         c("Bolletta della luce, Scade lunedì 28 dicembre, 84 euro e 30")
         premi("Già pagato")
         premi("Nuovo pagamento")
-        assertEquals(listOf("PAGATO", "nuovo"), fatto)
+        assertEquals(listOf("PAGATO", "nuovo ${giulia.id} area-casa"), fatto)
         compose.fotografa("pagamenti-$scala")
     }
 

@@ -529,4 +529,12 @@ class TempoEDenaroTest {
         banco.finche("riletto") { modello.stato.value.contenuto!!.collegati.pagamenti.single().stato == StatoPagamento.pagato }
         assertNotEquals(p.etag, voci.pagamento(p.id).etag)
     }
+
+    @Test
+    fun `un pagamento nuovo non nasce in un'area archiviata`() {
+        banco.backend.cambiaAreaAltrove("area-auto") { copy(archiviata = true) }
+        kotlinx.coroutines.runBlocking { banco.foresta.aggiorna() }
+        fun area(id: String) = ModificaPagamentoModello(banco.foresta, banco.operazioni, SavedStateHandle(), null, FiltroVoci(areaId = id)) { oggi }.stato.value.modulo!!.area
+        assertEquals("area-casa" to null, area("area-casa") to area("area-auto"))
+    }
 }

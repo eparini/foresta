@@ -165,6 +165,23 @@ class PercorsoTempoEDenaroTest {
     }
 
     @Test
+    fun ilPagamentoNuovoParteDaCioCheSiGuarda() { // F-PAG-04
+        backend.conFamiglia(giulia)
+        apri()
+        tocca("Archivio")
+        tocca("Pagamenti e spese")
+        tocca("Filtra")
+        tocca("Giulia")
+        tocca("Bollette")
+        tocca("Nuovo pagamento")
+        scrivi("Per che cosa", "Luce")
+        scrivi("Importo", "84,30")
+        tocca("Salva")
+        cerca(riga("Luce"))
+        assertEquals(setOf(giulia.id) to "area-bollette", voci.tuttiPagamenti.single().run { personeIds to areaId })
+    }
+
+    @Test
     fun unaRicevutaSiCollegaESiAnnullaPoiSiPaga() { // F-PAG-02, F-PAG-04, F-PAG-05, F-PAG-07, F-PAG-10
         backend.conFamiglia(giulia)
         val luce = voci.aggiungiPagamento("Bolletta della luce", 8_430, oggi.plusDays(3), "Energia inventata", area = "area-bollette")

@@ -53,9 +53,9 @@ internal data class RottaPagamenti(val membroId: String? = null, val areaId: Str
 @Serializable
 internal data class RottaPagamento(val id: String)
 
-/** Senza [id] il pagamento è nuovo. */
+/** Senza [id] il pagamento è nuovo, e parte dalla persona e dall'area che si stavano guardando. */
 @Serializable
-internal data class RottaModificaPagamento(val id: String? = null)
+internal data class RottaModificaPagamento(val id: String? = null, val membroId: String? = null, val areaId: String? = null)
 
 @Serializable
 internal data class RottaRicevuta(val id: String)
@@ -136,7 +136,7 @@ internal fun NavGraphBuilder.tempoEDenaro(
             indietro,
             VersoPagamenti(
                 pagamento = { apri(RottaPagamento(it)) },
-                nuovo = { apri(RottaModificaPagamento()) },
+                nuovo = { apri(RottaModificaPagamento(membroId = it.membroId, areaId = it.areaId)) },
                 proposte = versoProposte(apri, contenuto),
             ),
         )
@@ -159,9 +159,9 @@ internal fun NavGraphBuilder.tempoEDenaro(
     }
     composable<RottaModificaPagamento> { voce ->
         val lettura by lettura()
-        val id = voce.toRoute<RottaModificaPagamento>().id
+        val (id, membroId, areaId) = voce.toRoute<RottaModificaPagamento>()
         ModificaPagamento(
-            viewModel { ModificaPagamentoModello(foresta, operazioni, createSavedStateHandle(), id, oggi = oggi) },
+            viewModel { ModificaPagamentoModello(foresta, operazioni, createSavedStateHandle(), id, FiltroVoci(membroId, areaId), oggi) },
             lettura,
             indietro,
         )

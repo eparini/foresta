@@ -150,7 +150,11 @@ class ModificaPagamentoModello(
         importo.scrivi(modulo.importo)
     }
 
-    override fun vuoto() = ModuloPagamento(area = filtro.areaId, persone = setOfNotNull(filtro.membroId))
+    /** Un'area archiviata si può guardare, ma non prende pagamenti nuovi. */
+    override fun vuoto() = ModuloPagamento(area = filtro.areaId?.takeIf(::attiva), persone = setOfNotNull(filtro.membroId))
+
+    private fun attiva(area: String) = foresta.lettura.value.dati?.famiglia?.aree?.any { it.id == area && !it.archiviata } != false
+
     override fun moduloDi(base: Pagamento) = app.foresta.famiglia.pagamenti.moduloDi(base)
     override fun convalida(modulo: ModuloPagamento) = erroriDi(modulo, oggi())
 
