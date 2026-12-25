@@ -927,6 +927,7 @@ paths:
       summary: Annulla un'azione eseguita, o rinuncia a una da confermare (F-CHA-05)
       description: |
         Riporta tutto a prima dell'azione. Ripeterla su un'azione già `annullata` non cambia nulla.
+        Rinunciare a un'azione mai eseguita riesce sempre, anche se ciò che doveva cambiare è cambiato o non c'è più.
         `409 azione_superata` se nel frattempo qualcuno ha modificato ciò che l'azione aveva creato
         o cambiato: una modifica umana non si perde. Nelle liste si annullano solo le voci che nessuno
         ha più toccato, senza errore.
@@ -2981,7 +2982,7 @@ components:
       type: object
       required: [nome, nuova, aggiunte, spuntate]
       properties:
-        nome: { type: string }
+        nome: { type: string, description: 'Nome attuale della lista, anche se è cambiato dopo la proposta' }
         nuova: { type: boolean, description: 'La lista nasce con questa azione' }
         aggiunte:
           type: array
@@ -3016,6 +3017,7 @@ components:
         campo: { type: string, description: 'Nome del campo di `ModificaContenuto`' }
         prima: { type: string, nullable: true, description: 'Testo da mostrare: nomi al posto degli identificativi, date `YYYY-MM-DD`, importi in centesimi' }
         dopo: { type: string, nullable: true }
+        valuta: { type: string, nullable: true, description: 'Codice ISO 4217 di `prima` e `dopo`. Presente solo per gli importi' }
     ListaIdValore:
       type: string
       description: ULID creato dall'app, oppure `lista-…` per le liste iniziali
