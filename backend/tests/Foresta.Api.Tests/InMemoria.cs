@@ -16,6 +16,11 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         await Task.Yield();
+        if (id.Trim().Length == 0 || id.Length > 255 || id.IndexOfAny(['/', '\\', '?', '#']) >= 0)
+        {
+            throw new ArgumentException("Cosmos DB non lo accetta", nameof(id));
+        }
+
         lock (dati)
         {
             return dati.TryGetValue((SchemaDatabase.ContenitoreDi(typeof(T)), partizione, id), out var d) && d.Tipo == typeof(T) ? Converti<T>(d) : null;
