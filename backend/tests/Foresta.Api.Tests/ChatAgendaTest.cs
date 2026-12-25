@@ -339,6 +339,8 @@ public class ChatAgendaTest
             Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", falsa, id), Elenca("conto")))["evidenza"]);
         }
 
+        var altro = await Paga(scena, "Prova", 200, "2025-08-08", fornitore: "Conto 888 €");
+        Assert.Null((string?)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "888 €", altro), Elenca("conto")))["evidenza"]);
         Assert.Equal("1,00 €", (string)(await Rispondi(scena, await Apri(scena.Anna), Risposta("Ecco", "1,00 €", id), Elenca("conto")))["evidenza"]!);
     }
 
