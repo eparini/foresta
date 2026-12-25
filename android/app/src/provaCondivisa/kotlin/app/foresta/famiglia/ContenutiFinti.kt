@@ -4,6 +4,7 @@ import android.content.Context
 import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.CampoAzzerabile
 import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.Collegati
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.DatiEstratti
@@ -81,7 +82,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             dataDocumento = null,
             haAnteprima = false,
             domandaVerifica = domande.firstOrNull()?.contratto(),
-            elaborazione = Elaborazione(PassoElaborazione.lettura_testo.takeIf { stato == StatoContenuto.in_elaborazione }, null, null),
+            elaborazione = Elaborazione(false, PassoElaborazione.lettura_testo.takeIf { stato == StatoContenuto.in_elaborazione }, null, null),
             lottoId = null,
             creatoDa = Autore(chi.id, chi.nome),
             creatoIl = quando,
@@ -96,6 +97,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
             campiCorretti = emptyList(),
             testo = titolo.takeIf { nota },
             file = FileContenuto("$titolo.pdf", "application/pdf", 1_200, 1, true).takeIf { !nota },
+            collegati = Collegati(emptyList(), emptyList()),
             aggiornatoIl = quando,
         ).cambia()
         voci[nuovo.id] = Voce(nuovo, domande)
@@ -161,6 +163,9 @@ class ContenutiFinti(private val backend: BackendFinto) {
             (c.eliminatoIl != null) == cestino && visibile(c) &&
                 url.queryParameter("categoria").let { it == null || it == c.categoria.value } &&
                 url.queryParameter("tipoDocumento").let { it == null || it == c.tipoDocumento?.value } &&
+                url.queryParameter("autoreId").let { it == null || it == c.creatoDa.membroId } &&
+                url.queryParameter("aggiuntiDal").let { it == null || c.creatoIl.atZoneSameInstant(ROMA).toLocalDate() >= LocalDate.parse(it) } &&
+                url.queryParameter("notificaId").let { it == null || c.id in backend.giornata.gruppo(it) } &&
                 url.queryParameter("lottoId").let { it == null || it == c.lottoId } &&
                 url.queryParameter("membroId").let { it == null || it in c.personeIds } &&
                 url.queryParameter("areaId").let { it == null || it in c.areeIds } &&
@@ -335,7 +340,7 @@ class ContenutiFinti(private val backend: BackendFinto) {
     }
 
     private companion object {
-        val IN_CODA = Elaborazione(PassoElaborazione.in_coda, null, null)
+        val IN_CODA = Elaborazione(false, PassoElaborazione.in_coda, null, null)
         val ROMA: ZoneId = ZoneId.of("Europe/Rome")
     }
 }
@@ -349,7 +354,14 @@ class BozzeFinte : DepositoBozze {
 
     /** Le scritture cominciate. */
     val iniziate = AtomicInteger()
-    override fun leggi(nome: String) = scritte[nome]
+
+    /** Per fermare o osservare una lettura. */
+    @Volatile
+    var primaDiLeggere: (String) -> Unit = {}
+    override fun leggi(nome: String): String? {
+        primaDiLeggere(nome)
+        return scritte[nome]
+    }
     override fun scrivi(nome: String, testo: String) {
         iniziate.incrementAndGet()
         lente.await()

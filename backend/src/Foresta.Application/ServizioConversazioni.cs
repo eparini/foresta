@@ -7,9 +7,11 @@ namespace Foresta.Application;
 
 public sealed record PaginaConversazioni(IReadOnlyList<Conversazione> Voci, string? Cursore);
 
-/// <param name="Fonti">I contenuti citati com'erano al momento della lettura, per identificativo.</param>
-public sealed record PaginaMessaggi(
-    Conversazione Conversazione, IReadOnlyList<MessaggioChat> Messaggi, string? Cursore, IReadOnlyDictionary<string, Contenuto> Fonti);
+/// <summary>Ciò che i messaggi citano, com'è al momento della lettura. Manca chi non è più disponibile (F-ELI-03).</summary>
+/// <param name="Voci">Titoli di eventi e pagamenti.</param>
+public sealed record Citati(IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, string> Voci);
+
+public sealed record PaginaMessaggi(Conversazione Conversazione, IReadOnlyList<MessaggioChat> Messaggi, string? Cursore, Citati Citati);
 
 /// <param name="Ripetuta">La domanda era già stata fatta con la stessa chiave: la risposta è conclusa e non si ripaga.</param>
 /// <param name="Precedenti">Domande e risposte complete, dalla più vecchia. Vuoto se è ripetuta.</param>
@@ -18,7 +20,7 @@ public sealed record DomandaAccolta(
 
 /// <summary>Cronologia personale della chat (F-CHA-03). Il membro viene solo dalla sessione: è la partizione.</summary>
 public sealed class ServizioConversazioni(
-    IDeposito deposito, IRicercaConversazioni ricerca, IRicercaContenuti contenuti, ImpostazioniChat impostazioni, TimeProvider orologio)
+    IDeposito deposito, IRicercaConversazioni ricerca, IRicercaContenuti contenuti, IRicercaAgenda agenda, ImpostazioniChat impostazioni, TimeProvider orologio)
 {
     private const int CaratteriDomanda = 2000;
 
@@ -71,17 +73,29 @@ public sealed class ServizioConversazioni(
             conversazione,
             pagina,
             voci.Count <= massimo ? null : ScriviCursore(conversazioneId, pagina[^1].Numero.ToString(CultureInfo.InvariantCulture)),
-            await Fonti(chi, pagina, annulla));
+            await Citati(chi, pagina, annulla));
     }
 
-    /// <summary>Solo contenuti che si possono aprire adesso: chi manca non è più disponibile (F-ELI-03).</summary>
-    public async Task<IReadOnlyDictionary<string, Contenuto>> Fonti(Chiamante chi, IEnumerable<MessaggioChat> messaggi, CancellationToken annulla)
+    public async Task<Citati> Citati(Chiamante chi, IReadOnlyCollection<MessaggioChat> messaggi, CancellationToken annulla)
     {
         var ids = messaggi.SelectMany(m => m.Fonti).Select(f => f.ContenutoId).Distinct().ToList();
-        return ids.Count == 0
-            ? new Dictionary<string, Contenuto>()
-            : (await contenuti.Alcuni(chi.FamigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id);
+        var fonti = ids.Count == 0 ? Task.FromResult<IReadOnlyList<Contenuto>>([]) : contenuti.Alcuni(chi.FamigliaId, ids, annulla);
+        var voci = messaggi.SelectMany(m => m.Voci).ToHashSet();
+        var eventi = Alcune<Evento>(TipoVoce.Evento);
+        var pagamenti = Alcune<Pagamento>(TipoVoce.Pagamento);
+        await Task.WhenAll(fonti, eventi, pagamenti);
+        return new Citati(
+            (await fonti).Where(c => c.Consultabile).ToDictionary(c => c.Id),
+            (await eventi).Concat(await pagamenti).ToDictionary(v => v.Voce, v => v.Titolo));
+
+        async Task<List<(VoceCitata Voce, string Titolo)>> Alcune<T>(TipoVoce tipo) where T : VoceAgenda
+        {
+            var quali = Ids(voci, tipo);
+            return quali.Count == 0 ? [] : [.. (await agenda.Alcune<T>(chi.FamigliaId, quali, annulla)).Select(v => (new VoceCitata(tipo, v.Id), v.Nome))];
+        }
     }
+
+    private static List<string> Ids(IEnumerable<VoceCitata> voci, TipoVoce tipo) => [.. voci.Where(v => v.Tipo == tipo).Select(v => v.Id)];
 
     /// <summary>
     /// Prima sparisce per tutti, poi si eliminano i messaggi e per ultima la conversazione: se si interrompe, la
@@ -216,7 +230,7 @@ public sealed class ServizioConversazioni(
     /// salvarla, si sa comunque da che cosa può derivare ciò che la persona ha visto (F-ELI-02, F-ELI-03).
     /// </summary>
     /// <returns>Falso se non è più attesa.</returns>
-    public Task<bool> SegnaVisti(MessaggioChat risposta, IReadOnlyList<ContenutoVisto> visti, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
+    public Task<bool> SegnaVisti(MessaggioChat risposta, IReadOnlyList<ContenutoVisto> visti, IReadOnlyList<VoceCitata> voci, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
     {
         if (await deposito.Leggi<MessaggioChat>(risposta.MembroId, risposta.Id, annulla) is not { } salvata
             || salvata.Valore.Attuale(orologio.GetUtcNow()).Stato != StatoMessaggio.InCorso)
@@ -224,7 +238,7 @@ public sealed class ServizioConversazioni(
             return false;
         }
 
-        await deposito.Scrivi(risposta.MembroId, [new Scrittura.Sostituisci(salvata.Valore with { Visti = visti }, salvata.Etag)], annulla);
+        await deposito.Scrivi(risposta.MembroId, [new Scrittura.Sostituisci(salvata.Valore with { Visti = visti, VociViste = voci }, salvata.Etag)], annulla);
         return true;
     });
 
@@ -255,7 +269,7 @@ public sealed class ServizioConversazioni(
 
     /// <summary>
     /// Le risposte che non possono tornare al modello, con le loro domande (F-ELI-02, F-ELI-03): quelle che hanno visto
-    /// un contenuto che adesso non si può aprire, e a catena quelle che possono derivarne senza citarlo. Si ricalcola
+    /// un contenuto che adesso non si può aprire, o un evento o un pagamento eliminato, e a catena quelle che possono derivarne senza citarlo. Si ricalcola
     /// ogni volta su tutta la conversazione: se il contenuto torna dal cestino rientrano.
     /// </summary>
     private async Task<IReadOnlyList<int>> Escluse(Conversazione conversazione, CancellationToken annulla)
@@ -263,16 +277,27 @@ public sealed class ServizioConversazioni(
         var risposte = await ricerca.Provenienze(conversazione.MembroId, conversazione.Id, annulla);
         var visti = risposte.SelectMany(r => r.Visti).ToHashSet();
         var consultabili = visti.Count == 0 ? [] : (await contenuti.Consultabili(conversazione.FamigliaId, visti, annulla)).ToHashSet();
+        var voci = risposte.SelectMany(r => r.Voci).ToHashSet();
+        var eventi = NonEliminate<Evento>(TipoVoce.Evento);
+        var pagamenti = NonEliminate<Pagamento>(TipoVoce.Pagamento);
+        await Task.WhenAll(eventi, pagamenti);
+        var presenti = (await eventi).Concat(await pagamenti).ToHashSet();
         var escluse = new List<int>();
         foreach (var risposta in risposte)
         {
-            if (!risposta.Visti.All(consultabili.Contains) || escluse.Except(risposta.Escluse).Any())
+            if (!risposta.Visti.All(consultabili.Contains) || !risposta.Voci.All(presenti.Contains) || escluse.Except(risposta.Escluse).Any())
             {
                 escluse.Add(risposta.Numero);
             }
         }
 
         return escluse;
+
+        async Task<List<VoceCitata>> NonEliminate<T>(TipoVoce tipo) where T : VoceAgenda
+        {
+            var ids = Ids(voci, tipo);
+            return ids.Count == 0 ? [] : [.. (await agenda.NonEliminate<T>(conversazione.FamigliaId, ids, annulla)).Select(id => new VoceCitata(tipo, id))];
+        }
     }
 
     private async Task<IReadOnlyList<(MessaggioChat, MessaggioChat)>> Precedenti(

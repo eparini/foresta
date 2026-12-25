@@ -23,6 +23,15 @@ public sealed record FiltroContenuti
     /// <summary>Compreso.</summary>
     public DateOnly? Al { get; init; }
     public string? LottoId { get; init; }
+
+    /// <summary>Solo tra questi. Nullo per non filtrare, vuoto per non trovare nulla.</summary>
+    public IReadOnlyCollection<string>? Ids { get; init; }
+
+    /// <summary>Chi l'ha aggiunto.</summary>
+    public string? AutoreId { get; init; }
+
+    /// <summary>Giorno di `creatoIl` a Roma, compreso. <see cref="Dal"/> guarda invece la data del documento.</summary>
+    public DateOnly? AggiuntiDal { get; init; }
     public bool Cestino { get; init; }
 
     /// <summary>Ultima voce della pagina precedente.</summary>
@@ -36,17 +45,25 @@ public sealed record Posizione(DateTimeOffset Istante, string Id);
 public sealed record Conteggi(
     IReadOnlyDictionary<string, int> PerArea, IReadOnlyDictionary<string, int> PerMembro, int Note, int DaVerificare, int Cestino);
 
+public sealed record ContenutoAggiunto(string Id, string AutoreId, DateTimeOffset CreatoIl, IReadOnlyList<string> PersoneIds, IReadOnlyList<string> AreeIds);
+
 public sealed record RiferimentoContenuto(string FamigliaId, string Id);
 
 public sealed record ContenutoIndicizzabile(string FamigliaId, string Id, string Etag, bool NelCestino, DateTimeOffset AggiornatoIl);
 
-/// <summary>Query sul contenitore `contenuti`. Le ultime sette riguardano tutti i nuclei: solo per il job.</summary>
+/// <summary>Query sul contenitore `contenuti`. Quelle senza `famigliaId` riguardano tutti i nuclei: solo per il job.</summary>
 public interface IRicercaContenuti
 {
     /// <summary>Dal più recente, a parità di istante per identificativo decrescente.</summary>
     Task<IReadOnlyList<Documento<Contenuto>>> Cerca(string famigliaId, FiltroContenuti filtro, CancellationToken annulla);
 
     Task<Conteggi> Conta(string famigliaId, CancellationToken annulla);
+
+    /// <summary>
+    /// F-HOM-02. Quelli che `lettore` vede ma non ha aggiunto lui, dal giorno `dal` a Roma, senza ordine: gli stessi che
+    /// <see cref="Cerca"/> trova chiedendoli per autore.
+    /// </summary>
+    Task<IReadOnlyList<ContenutoAggiunto>> AggiuntiDagliAltri(string famigliaId, string lettore, DateOnly dal, CancellationToken annulla);
 
     /// <summary>
     /// Un file attivo con quello SHA-256, diverso da `escluso`. Tra quelli `in_caricamento` contano solo i file di
@@ -78,6 +95,15 @@ public interface IRicercaContenuti
 
     /// <summary>Contenuti con un <see cref="RiordinoFile"/> nato entro `istante`.</summary>
     Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un <see cref="CollegatiDaAllineare"/> non concluso, nato entro `istante`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un'<see cref="EstrazioneContenuto"/> da allineare da prima di `istante`.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> ProposteInSospeso(DateTimeOffset istante, CancellationToken annulla);
+
+    /// <summary>Contenuti con un'<see cref="EstrazioneContenuto"/>.</summary>
+    Task<IReadOnlyList<RiferimentoContenuto>> ConEstrazione(CancellationToken annulla);
 
     /// <summary>Tutti i contenuti già elaborati, anche con un errore, cestino compreso.</summary>
     Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla);

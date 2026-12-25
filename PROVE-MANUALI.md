@@ -40,3 +40,34 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] TalkBack nel lettore: un PDF con testo e uno scansionato (F-SEZ-04)
 - [ ] Uscita e accesso con un altro account: nessuna conversazione dell'altro (F-CHA-03)
 - [ ] Conversazione eliminata: non torna dopo il riavvio, i contenuti citati restano (F-CHA-03)
+
+## Fase 3
+
+- [ ] Evento che si ripete ogni mese dal 31: guardare febbraio (F-CAL-04)
+- [ ] Evento e pagamento eliminati, poi "Annulla", anche con TalkBack (F-ELI-01)
+- [ ] Bolletta confermata "da pagare", poi la sua ricevuta: "Collega", controllare il pagamento, "Annulla" (F-PAG-05)
+- [ ] Due telefoni decidono la stessa proposta: il secondo vede la decisione del primo, senza errore (F-HOM-05)
+- [ ] Testo del telefono al massimo: calendario, pagamenti e barra in basso
+- [ ] Spese dell'anno in corso e di un anno finito a confronto (F-PAG-07)
+- [ ] Contenuto con elementi confermati spostato nel cestino, nei due modi, poi ripristinato (F-ELI-04)
+- [ ] Due pagamenti uguali e una ricevuta: pagato il primo da un altro telefono, "Collega" nomina il secondo (F-PAG-05)
+- [ ] Evento spostato da un altro telefono e aperto dal calendario non ancora aggiornato: il giorno è quello nuovo (F-CAL-02)
+- [ ] In chat, evento e pagamento citati: si aprono; eliminati e riaperta la conversazione, risultano non disponibili (F-CHA-02)
+- [ ] In chat, un totale di spesa: è uguale a quello della schermata Pagamenti con gli stessi filtri (F-CHA-01, F-PAG-07)
+- [ ] Lo stesso totale con una proposta in sospeso: la risposta dice che non è compresa (F-CHA-01)
+- [ ] In aereo la Home si apre con il briefing di prima e si aggiorna al ritorno della rete (F-HOM-04)
+- [ ] Home aperta, modalità aereo, uscire e rientrare dopo mezzo minuto: compare "Sei offline". Tolta la modalità aereo, l'avviso sparisce da solo entro mezzo minuto (F-HOM-04)
+- [ ] Spegnere un canale da Impostazioni: arriva solo l'altro (F-NOT-05)
+
+Con Firebase configurato per l'invio (richiede l'autorizzazione del committente):
+
+- [ ] Un altro membro aggiunge un contenuto: arriva la notifica, l'autore non la riceve, il tocco lo apre (F-NOT-01, F-NOT-03)
+- [ ] Più contenuti entro 2 minuti: una notifica sola, il tocco apre l'elenco (F-NOT-02)
+- [ ] Due o più notifiche insieme: il tocco su una apre la sua voce e le altre restano (F-NOT-03)
+- [ ] Telefono bloccato con PIN, impostazioni predefinite: la notifica non compare; da sbloccato si legge il titolo (F-NOT-04)
+- [ ] Telefono fermo da un'ora e app chiusa: la notifica arriva (F-NOT-01)
+- [ ] Uscita e accesso con un altro account: nessuna notifica né briefing del primo (F-HOM-04, F-NOT-01)
+
+## Fase 5
+
+- [ ] In aereo, calendario e pagamenti già letti restano visibili con "Sei offline"

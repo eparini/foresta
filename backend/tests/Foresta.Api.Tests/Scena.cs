@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Foresta.Application;
@@ -119,6 +120,41 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
         return (persone, nomi);
 
         static T Valore<T>(JsonNode? nodo) => nodo.Deserialize<T>(FormatoJson.Opzioni)!;
+    }
+
+    /// <summary>
+    /// Crea eventi e pagamenti di `eval/`. Gli anni sono spostati di quanti ne sono passati da `oggi`: le domande
+    /// dicono "l'anno scorso".
+    /// </summary>
+    /// <returns>I nomi per identificativo.</returns>
+    public async Task<Dictionary<string, string>> ArchiviaVoci(JsonNode eval)
+    {
+        var anni = Roma.Giorno(Ambiente.Orologio.GetUtcNow()).Year - DateOnly.Parse((string)eval["oggi"]!, CultureInfo.InvariantCulture).Year;
+        var nomi = new Dictionary<string, string>();
+        foreach (var p in eval["pagamenti"]!.AsArray())
+        {
+            var creato = await Anna.Crea("/v1/pagamenti", new
+            {
+                fornitore = (string)p!["fornitore"]!,
+                causale = (string)p["causale"]!,
+                importoCentesimi = (int)p["importoCentesimi"]!,
+                areaId = (string)p["area"]!,
+                scadenza = Data(p["scadenza"]),
+                pagato = Data(p["pagatoIl"]) is { } pagatoIl ? new { pagatoIl } : null,
+            });
+            nomi[(string)creato["id"]!] = (string)p["id"]!;
+        }
+
+        foreach (var e in eval["eventi"]!.AsArray())
+        {
+            var creato = await Anna.Crea("/v1/eventi", new { titolo = (string)e!["titolo"]!, giorno = Data(e["giorno"]), ora = (string?)e["ora"] });
+            nomi[(string)creato["id"]!] = (string)e["id"]!;
+        }
+
+        return nomi;
+
+        string? Data(JsonNode? nodo) => nodo is null ? null
+            : DateOnly.Parse((string)nodo!, CultureInfo.InvariantCulture).AddYears(anni).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

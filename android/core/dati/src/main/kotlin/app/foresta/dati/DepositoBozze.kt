@@ -4,7 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 
-/** Testi scritti e non ancora inviati. Le chiamate sono bloccanti; un telefono guasto si comporta come un deposito vuoto. */
+/** Testi scritti e non ancora inviati, o letti l'ultima volta. Le chiamate sono bloccanti; un telefono guasto si comporta come un deposito vuoto. */
 interface DepositoBozze {
     fun leggi(nome: String): String?
     fun scrivi(nome: String, testo: String)
@@ -12,9 +12,9 @@ interface DepositoBozze {
 }
 
 /** Cifrate, e in una cartella che Android non copia nei backup né su un altro telefono (SPEC 11). */
-class BozzeCifrate(contesto: Context) : DepositoBozze {
-    private val cartella = File(contesto.noBackupFilesDir, "bozze")
-    private val cifrario = Cifrario("foresta.bozze")
+class BozzeCifrate(contesto: Context, nome: String = "bozze") : DepositoBozze {
+    private val cartella = File(contesto.noBackupFilesDir, nome)
+    private val cifrario = Cifrario("foresta.$nome")
 
     private fun file(nome: String): AtomicFile {
         require(nome.all { it.isLetterOrDigit() || it == '-' })

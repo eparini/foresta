@@ -23,9 +23,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import mockwebserver3.MockResponse
 import okio.Buffer
@@ -149,6 +152,38 @@ class PercorsoChatTest {
         assertEquals("il visore si apre solo se lo si chiede", 0, quanti(hasText(" di 3", substring = true)))
         tocca(hasContentDescription("Indietro"))
         aspetta(hasText("È il 12."))
+    }
+
+    @Test
+    fun eventiEPagamentiCitatiSiAprono() { // F-CHA-01, F-CHA-02, F-CHA-03
+        val festa = backend.voci.aggiungiEvento("Festa della scuola", LocalDate.of(2027, 6, 12))
+        val quota = backend.voci.aggiungiPagamento("Quota della festa", 1_500)
+        backend.chat.risponde = {
+            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(VoceCitata(TipoVoce.evento, festa.id, festa.titolo, true), VoceCitata(TipoVoce.pagamento, quota.id, quota.causale, true)))
+        }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Quando è la festa?")
+        tocca(hasContentDescription("Invia"))
+        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        aspetta(hasText("Segna pagato"))
+        tocca(hasContentDescription("Indietro"))
+        tocca(hasText("Festa della scuola") and hasText("Evento"))
+        tocca(hasText("Elimina evento"))
+        // Eliminato da qui: tornando alla risposta non si apre più.
+        aspetta(hasText("Evento non disponibile"))
+        assertEquals(0, quanti(hasText("Evento non disponibile") and hasClickAction()))
+
+        // Lo stesso dalla cronologia.
+        tocca(hasContentDescription("Conversazioni precedenti"))
+        tocca(hasText("Nuova conversazione"))
+        aspetta(hasText("Per esempio"))
+        tocca(hasContentDescription("Conversazioni precedenti"))
+        tocca(hasText("Quando è la festa?"))
+        aspetta(hasText("Evento non disponibile"))
+        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        aspetta(hasText("Segna pagato"))
     }
 
     @Test

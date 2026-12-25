@@ -38,7 +38,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     /// Nome di database, contenitore dei file e coda: mai quelli predefiniti, usati da chi sviluppa. Le
     /// prove del job e del worker, che lavorano su tutti i nuclei, ne usano uno a parte.
     /// </summary>
-    public string Database { get; init; } = "foresta-prove";
+    public string Database { get; init => field = value + Suffisso; } = "foresta-prove" + Suffisso;
+
+    /// <summary>FORESTA_PROVE_SUFFISSO: per provare su un database nuovo, senza i documenti salvati da versioni vecchie.</summary>
+    private static readonly string? Suffisso = Environment.GetEnvironmentVariable("FORESTA_PROVE_SUFFISSO");
 
     /// <summary>Se vale solo per questo ambiente la coda si elimina alla fine: nessuna prova tratta i messaggi di un'altra.</summary>
     public string? CodaPropria { get; init; }
@@ -88,12 +91,14 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(s => new DepositoFragile(
                     new DepositoCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database))));
                 servizi.AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
+                servizi.AddSingleton<IRicercaAgenda>(s => new AgendaCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
                 servizi.AddSingleton<IArchivioFrammenti>(s => new FrammentiFragile(
                     new FrammentiCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database), testoItaliano: false),
                     (DepositoFragile)s.GetRequiredService<IDeposito>()));
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
+                servizi.AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
             }
             else
             {
@@ -102,13 +107,17 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IDeposito>(fragile);
                 servizi.AddSingleton<IArchivioFrammenti>(new FrammentiFragile(new FrammentiInMemoria(), fragile));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
+                servizi.AddSingleton<IRicercaAgenda>(deposito);
                 servizi.AddSingleton<IRicercaConversazioni>(deposito);
+                servizi.AddSingleton<IRicercaNotifiche>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
                 servizi.AddSingleton<ICodaLavori>(coda);
                 servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
 
+            servizi.AddSingleton<ICodaNotifiche>(s => (CodaFragile)s.GetRequiredService<ICodaElaborazione>());
+            servizi.AddSingleton<IInvioNotifiche>(new InvioFinto());
             AggiungiWorker(servizi, Valori);
         });
     }
@@ -166,6 +175,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal DepositoFragile Deposito => (DepositoFragile)Services.GetRequiredService<IDeposito>();
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
+
+    internal InvioFinto Invio => (InvioFinto)Services.GetRequiredService<IInvioNotifiche>();
 
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
 

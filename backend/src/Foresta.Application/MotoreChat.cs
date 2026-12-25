@@ -16,7 +16,7 @@ public abstract record EventoChat
     /// <param name="Contenuto">Nullo se non è più disponibile.</param>
     public sealed record Fonte(FonteMessaggio Citata, Contenuto? Contenuto) : EventoChat;
 
-    public sealed record Fine(MessaggioChat Messaggio, IReadOnlyDictionary<string, Contenuto> Fonti) : EventoChat;
+    public sealed record Fine(MessaggioChat Messaggio, Citati Citati) : EventoChat;
 
     public sealed record Errore(string Codice) : EventoChat;
 }
@@ -26,7 +26,7 @@ public abstract record EventoChat
 /// <param name="Motivo">Codice del fornitore o tipo dell'errore.</param>
 public sealed record EsitoChat(
     string? Codice, string? Motivo, int Giri, int Strumenti, int StrumentiRifiutati, long Token, long Costo, long CostoPossibile,
-    int Letti, int Fonti, int FontiScartate, bool EvidenzaScartata);
+    int Letti, int VociLette, int Fonti, int FontiScartate, int Voci, int VociScartate, bool EvidenzaScartata);
 
 /// <summary>
 /// Prepara una risposta (F-CHA-01, F-CHA-02, SPEC 8.5). Il modello sceglie che cosa cercare e come scriverlo; nucleo,
@@ -43,13 +43,15 @@ public sealed class MotoreChat(
 {
     private const int FontiMassime = 20;
     private const int TentativiSalvataggio = 3;
-    private static readonly string[] Giorni = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+    internal static readonly string[] Giorni = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 
     /// <summary>Ciò che si accumula mentre si prepara la risposta: serve ai log anche se non riesce.</summary>
     private sealed class Lavoro(ContoAi conto)
     {
         public ContoAi Conto { get; } = conto;
         public List<PezzoLetto> Letti { get; } = [];
+        public List<VoceLetta> VociLette { get; } = [];
+        public List<SommaLetta> Somme { get; } = [];
         public int Giri { get; set; }
         public int Strumenti { get; set; }
         public int Rifiutati { get; set; }
@@ -58,11 +60,13 @@ public sealed class MotoreChat(
         public long PossibileRicerche { get; set; }
         public int Fonti { get; set; }
         public int FontiScartate { get; set; }
+        public int Voci { get; set; }
+        public int VociScartate { get; set; }
         public bool EvidenzaScartata { get; set; }
 
         public EsitoChat Esito(string? codice, string? motivo) => new(
             codice, motivo, Giri, Strumenti, Rifiutati, Token, Conto.Totale + CostoRicerche, Conto.Possibile + PossibileRicerche,
-            Letti.Select(l => l.Contenuto.Id).Distinct().Count(), Fonti, FontiScartate, EvidenzaScartata);
+            Letti.Select(l => l.Contenuto.Id).Distinct().Count(), VociViste(this).Count, Fonti, FontiScartate, Voci, VociScartate, EvidenzaScartata);
     }
 
     /// <summary>Prima di salvare una domanda: che si possa almeno iniziare a rispondere.</summary>
@@ -118,7 +122,7 @@ public sealed class MotoreChat(
                 };
 
                 // Una parte del testo può essere già stata mostrata: anche ciò che la persona scrive dopo può derivarne.
-                conclusa = accolta.Risposta.Fallito(codice) with { Visti = Visti(lavoro) };
+                conclusa = accolta.Risposta.Fallito(codice) with { Visti = Visti(lavoro), VociViste = VociViste(lavoro) };
             }
 
             if (await Salva(conclusa) is { } errore)
@@ -136,13 +140,13 @@ public sealed class MotoreChat(
 
         try
         {
-            var fonti = await conversazioni.Fonti(chi, [conclusa], CancellationToken.None);
+            var citati = await conversazioni.Citati(chi, [conclusa], CancellationToken.None);
             foreach (var citata in conclusa.Fonti)
             {
-                emetti(new EventoChat.Fonte(citata, fonti.GetValueOrDefault(citata.ContenutoId)));
+                emetti(new EventoChat.Fonte(citata, citati.Contenuti.GetValueOrDefault(citata.ContenutoId)));
             }
 
-            emetti(new EventoChat.Fine(conclusa, fonti));
+            emetti(new EventoChat.Fine(conclusa, citati));
             return lavoro.Esito(null, motivo);
         }
         catch (Exception e)
@@ -171,6 +175,7 @@ public sealed class MotoreChat(
         var precedenti = Precedenti(contesto, accolta);
         var turni = precedenti.SelectMany(p => Turni(p.Domanda, p.Risposta)).Append(new TurnoChat.Persona(accolta.Domanda.Testo)).ToList();
         var visti = precedenti.SelectMany(p => p.Risposta.Visti).GroupBy(v => v.ContenutoId).ToDictionary(g => g.Key, g => g.SelectMany(v => v.Pagine).ToHashSet());
+        var voci = precedenti.SelectMany(p => p.Risposta.VociViste).ToHashSet();
         var conclusiva = false;
         while (true)
         {
@@ -188,7 +193,13 @@ public sealed class MotoreChat(
             lavoro.Token += esito.Token;
             if (esito.Chiamate.Count == 0)
             {
-                return await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, lavoro, oggi, annulla);
+                var (conclusa, aggiunta) = await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, voci, lavoro, oggi, annulla);
+                if (aggiunta.Length > 0)
+                {
+                    emetti(new EventoChat.Testo(aggiunta));
+                }
+
+                return conclusa;
             }
 
             if (conclusiva)
@@ -199,7 +210,7 @@ public sealed class MotoreChat(
             var esiti = new List<EsitoStrumento>();
             foreach (var chiamata in esito.Chiamate)
             {
-                esiti.Add(await Esegui(chi, anagrafe, visti.Keys, chiamata, lavoro, emetti, annulla));
+                esiti.Add(await Esegui(chi, anagrafe, oggi, visti.Keys, chiamata, lavoro, emetti, annulla));
             }
 
             turni.Add(new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(e => e.Json)]));
@@ -214,7 +225,7 @@ public sealed class MotoreChat(
                 continue;
             }
 
-            var giaLetti = Visti(lavoro).Count;
+            var giaLetti = Visti(lavoro).Count + VociViste(lavoro).Count;
             foreach (var letto in esiti.SelectMany(e => e.Letti))
             {
                 lavoro.Letti.Add(letto);
@@ -229,8 +240,13 @@ public sealed class MotoreChat(
                 }
             }
 
-            // Prima di richiamare il modello: da qui il testo che si mostra può venire da questi contenuti.
-            if (Visti(lavoro) is var letti && letti.Count > giaLetti && !await conversazioni.SegnaVisti(accolta.Risposta, letti, annulla))
+            lavoro.VociLette.AddRange(esiti.SelectMany(e => e.Voci));
+            lavoro.Somme.AddRange(esiti.Select(e => e.Somma).OfType<SommaLetta>());
+            voci.UnionWith(VociViste(lavoro));
+
+            // Prima di richiamare il modello: da qui il testo che si mostra può venire da questi contenuti e da queste voci.
+            var (letti, vociLette) = (Visti(lavoro), VociViste(lavoro));
+            if (letti.Count + vociLette.Count > giaLetti && !await conversazioni.SegnaVisti(accolta.Risposta, letti, vociLette, annulla))
             {
                 throw new RegolaViolata("non_trovato");
             }
@@ -238,7 +254,7 @@ public sealed class MotoreChat(
     }
 
     private async Task<EsitoStrumento> Esegui(
-        Chiamante chi, AnagrafeChat anagrafe, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
+        Chiamante chi, AnagrafeChat anagrafe, DateOnly oggi, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
     {
         if (lavoro.Strumenti >= impostazioni.Strumenti)
         {
@@ -246,12 +262,12 @@ public sealed class MotoreChat(
         }
 
         lavoro.Strumenti++;
-        if (chiamata.Nome is StrumentiChat.Cerca or StrumentiChat.Leggi)
+        if (StrumentiChat.Esiste(chiamata.Nome))
         {
             emetti(new EventoChat.Strumento(chiamata.Nome));
         }
 
-        var esito = await strumenti.Esegui(chi, anagrafe, visti, chiamata, annulla);
+        var esito = await strumenti.Esegui(chi, anagrafe, oggi, visti, chiamata, annulla);
         lavoro.Rifiutati += esito.Rifiutata ? 1 : 0;
         lavoro.CostoRicerche += esito.Costo;
         lavoro.PossibileRicerche += esito.CostoPossibile;
@@ -276,46 +292,85 @@ public sealed class MotoreChat(
     private static IEnumerable<TurnoChat> Turni(MessaggioChat domanda, MessaggioChat risposta) =>
     [
         new TurnoChat.Persona(domanda.Testo),
-        new TurnoChat.Foresta(new RispostaScritta(risposta.Testo, risposta.Evidenza, [.. risposta.Fonti.Select(f => new FonteScritta(f.ContenutoId, f.Pagina))]).InJson()),
+        new TurnoChat.Foresta(new RispostaScritta(risposta.Testo, risposta.Evidenza, [.. risposta.Fonti.Select(f => new FonteScritta(f.ContenutoId, f.Pagina))], [.. risposta.Voci.Select(v => v.Id)]).InJson()),
     ];
 
     /// <summary>Tutto ciò che si può controllare si controlla qui: del modello resta solo il testo.</summary>
-    private async Task<MessaggioChat> Concludi(
+    /// <returns>La risposta e ciò che il codice ha aggiunto in fondo al testo.</returns>
+    private async Task<(MessaggioChat Risposta, string Aggiunta)> Concludi(
         Chiamante chi,
         DomandaAccolta accolta,
         List<(MessaggioChat Domanda, MessaggioChat Risposta)> precedenti,
         RispostaScritta scritta,
         Dictionary<string, HashSet<int>> visti,
+        HashSet<VoceCitata> vociViste,
         Lavoro lavoro,
         DateOnly oggi,
         CancellationToken annulla)
     {
         var citate = scritta.Fonti.Where(f => visti.ContainsKey(f.Id)).GroupBy(f => f.Id)
             .Select(g => new FonteMessaggio(g.Key, g.Select(f => f.Pagina).FirstOrDefault(p => p is { } n && visti[g.Key].Contains(n)))).ToList();
+        var vociScritte = (scritta.Voci ?? []).Distinct().ToList();
+        var vociCitate = vociScritte.SelectMany(id => vociViste.Where(v => v.Id == id)).ToList();
         var risposta = accolta.Risposta with
         {
             Stato = StatoMessaggio.Completo,
             Testo = scritta.Testo,
             Fonti = citate,
+            Voci = vociCitate,
             Visti = Visti(lavoro),
-            TestoDiContenuti = lavoro.Letti.Count > 0 || precedenti.Any(p => p.Risposta.TestoDiContenuti),
+            VociViste = VociViste(lavoro),
+            TestoDiContenuti = lavoro.Letti.Count > 0 || lavoro.VociLette.Any(v => v.DaContenuto) || precedenti.Any(p => p.Risposta.TestoDiContenuti),
             Modello = modello.Modello,
             VersionePrompt = modello.VersionePrompt,
         };
 
-        // Rilette: tra la ricerca e la risposta un contenuto può essere finito nel cestino.
-        var disponibili = await conversazioni.Fonti(chi, [risposta], annulla);
-        var fonti = citate.Where(f => disponibili.ContainsKey(f.ContenutoId)).Take(FontiMassime).ToList();
+        // Rilette: tra la ricerca e la risposta un contenuto può essere finito nel cestino, o un evento essere stato eliminato.
+        var disponibili = await conversazioni.Citati(chi, [risposta], annulla);
+        var voci = vociCitate.Where(disponibili.Voci.ContainsKey).Take(FontiMassime).ToList();
+        var fonti = citate.Where(f => disponibili.Contenuti.ContainsKey(f.ContenutoId)).Take(FontiMassime).ToList();
         var ids = fonti.Select(f => f.ContenutoId).ToHashSet();
-        var evidenza = Evidenza.Verifica(scritta.Evidenza, [.. lavoro.Letti.Where(l => ids.Contains(l.Contenuto.Id))], oggi);
+        var evidenza = Evidenza.VerificaDati(
+            scritta.Evidenza,
+            [
+                .. lavoro.Letti.Where(l => ids.Contains(l.Contenuto.Id)).Select(l => l.Dati),
+                .. lavoro.VociLette.Where(v => voci.Contains(v.Voce)).Select(v => v.Dati),
+                .. lavoro.Somme.Select(s => s.Dati),
+            ],
+            oggi);
         lavoro.Fonti = fonti.Count;
         lavoro.FontiScartate = scritta.Fonti.Select(f => f.Id).Distinct().Count() - fonti.Count;
+        lavoro.Voci = voci.Count;
+        lavoro.VociScartate = vociScritte.Count - voci.Count;
         lavoro.EvidenzaScartata = scritta.Evidenza is not null && evidenza is null;
-        return risposta with { Fonti = fonti, Evidenza = evidenza };
+        var note = NoteSomme.Per(scritta.Testo, evidenza, lavoro.Somme, ImportiNoti(lavoro, fonti.Select(f => disponibili.Contenuti[f.ContenutoId]), oggi), oggi);
+        var aggiunta = note.Length == 0 ? "" : $"\n\n{note}";
+        return (risposta with { Testo = scritta.Testo + aggiunta, Fonti = fonti, Voci = voci, Evidenza = evidenza }, aggiunta);
+    }
+
+    /// <summary>Restituiti dagli strumenti, o nella scheda di una fonte citata senza rileggerla.</summary>
+    private static HashSet<long> ImportiNoti(Lavoro lavoro, IEnumerable<Contenuto> citati, DateOnly oggi)
+    {
+        if (lavoro.Somme.Count == 0)
+        {
+            return [];
+        }
+
+        var contenuti = lavoro.Letti.Select(l => l.Contenuto).Concat(citati).DistinctBy(c => c.Id).ToList();
+        var testi = lavoro.Letti.Select(l => l.Testo).Concat(contenuti.SelectMany(c => new[] { c.Titolo, c.Riassunto ?? "" }));
+        return
+        [
+            .. testi.SelectMany(t => new TestoCercabile(t, oggi).Importi).Select(i => i.Centesimi),
+            .. contenuti.Select(c => c.DatiEstratti.ImportoCentesimi).OfType<long>(),
+            .. lavoro.VociLette.SelectMany(v => v.Dati.Importi),
+            .. lavoro.Somme.SelectMany(s => s.Dati.Importi.Append(s.Proposte.Centesimi)),
+        ];
     }
 
     private static List<ContenutoVisto> Visti(Lavoro lavoro) =>
         [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))];
+
+    private static List<VoceCitata> VociViste(Lavoro lavoro) => [.. lavoro.VociLette.Select(v => v.Voce).Distinct()];
 
     /// <returns>Nullo se è salvata.</returns>
     private async Task<(string Codice, string? Motivo)?> Salva(MessaggioChat conclusa)

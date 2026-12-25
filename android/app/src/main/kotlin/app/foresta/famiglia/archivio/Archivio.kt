@@ -41,14 +41,21 @@ import app.foresta.design.Icone
 import app.foresta.design.Stili
 import app.foresta.design.componenti.Azione
 import app.foresta.design.componenti.IconaSuFondo
+import app.foresta.design.componenti.Pulsante
+import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StatoVuoto
+import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.AvatarGrande
+import app.foresta.famiglia.comuni.LocalOggi
+import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.PaginaElenco
+import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.TitoloConAzione
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.blocco
+import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.voce
 import app.foresta.famiglia.contenuti.ElencoModello
@@ -57,6 +64,7 @@ import app.foresta.famiglia.contenuti.RigaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.statoElenco
 import app.foresta.famiglia.contenuti.voci
+import java.time.LocalDate
 
 /** Dove porta l'Archivio. */
 class VersoArchivio(
@@ -67,12 +75,47 @@ class VersoArchivio(
     val note: () -> Unit,
     val contenuto: (String) -> Unit,
     val aggiungi: () -> Unit,
+    val pagamenti: () -> Unit,
 )
 
 @Composable
 fun Archivio(voci: ElencoModello, lettura: Lettura, vai: VersoArchivio) {
     val elenco by statoElenco(voci)
     ArchivioContenuto(lettura, elenco, vai, voci::aggiorna, voci::altre)
+}
+
+/** F-HOM-02: l'Archivio con le sole novità di una persona. Il filtro si vede e si toglie. */
+@Composable
+fun ArchivioNovita(voci: ElencoModello, lettura: Lettura, togli: () -> Unit, apri: (String) -> Unit) {
+    val elenco by statoElenco(voci)
+    ArchivioNovitaContenuto(lettura, elenco, LocalOggi.current(), togli, apri, voci::aggiorna, voci::altre)
+}
+
+@Composable
+fun ArchivioNovitaContenuto(
+    lettura: Lettura,
+    elenco: StatoElenco,
+    oggi: LocalDate,
+    togli: () -> Unit,
+    apri: (String) -> Unit,
+    riprova: () -> Unit,
+    altre: () -> Unit,
+) {
+    val famiglia = lettura.dati?.famiglia ?: return
+    val filtro = elenco.filtro ?: return
+    PaginaElenco(stringResource(R.string.archivio), null, avviso = { ElencoNonAggiornato(lettura, elenco) }) {
+        blocco("filtro") {
+            // Chi è uscito dalla famiglia non ha più un nome qui.
+            val chi = famiglia.membri.find { it.id == filtro.autoreId }?.nome ?: stringResource(R.string.qualcuno).replaceFirstChar(Char::lowercase)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Nota(stringResource(R.string.filtro_novita, chi, giornoVicino(filtro.aggiuntiDal ?: oggi, oggi)))
+                Pulsante(stringResource(R.string.togli_filtri), togli, stile = StilePulsante.CHIARO)
+            }
+        }
+        voci(elenco, riprova, altre, vuoto = { StatoVuoto(stringResource(R.string.gruppo_vuoto)) }) { voce ->
+            RigaContenuto(voce, famiglia, { apri(voce.id) })
+        }
+    }
 }
 
 /** F-SEZ-01, F-SEZ-05. */
@@ -99,6 +142,11 @@ fun ArchivioContenuto(lettura: Lettura, elenco: StatoElenco, vai: VersoArchivio,
                 fun riquadro(area: Area) =
                     Riquadro(area.nome, area.icona.voce, conteggi?.let { it.perArea[area.id] ?: 0 }) { vai.area(area.id) }
                 Riquadri(scelte.map(::riquadro) + note + altro.map(::riquadro))
+            }
+        }
+        blocco("pagamenti") {
+            SchedaElenco {
+                RigaApribile(stringResource(R.string.pagamenti_e_spese), premi = vai.pagamenti) { IconaSuFondo(IconaVoce.REDDITI) }
             }
         }
         blocco("ultimi") { TitoloSezione(stringResource(R.string.ultimi_arrivi)) }

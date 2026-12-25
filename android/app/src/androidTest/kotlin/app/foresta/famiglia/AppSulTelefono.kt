@@ -20,6 +20,8 @@ class AppSulTelefono : Application(), Configuration.Provider, ConDipendenze {
         private set
     lateinit var scanner: ScannerFinto
         private set
+    lateinit var postino: PostinoFinto
+        private set
     override lateinit var dipendenze: Dipendenze
         private set
 
@@ -34,8 +36,9 @@ class AppSulTelefono : Application(), Configuration.Provider, ConDipendenze {
         rete = true
         finto = BackendFinto().conFamiglia()
         scanner = ScannerFinto(this)
+        postino = PostinoFinto()
         val foresta = finto.foresta(DepositoFinto("refresh"))
-        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifraCaricamenti(), scanner = scanner)
+        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifraCaricamenti(), scanner = scanner, postino = postino)
     }
 
     override val workManagerConfiguration: Configuration

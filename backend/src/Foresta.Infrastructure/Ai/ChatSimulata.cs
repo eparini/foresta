@@ -29,6 +29,19 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
 
     private sealed record Ricerca(IReadOnlyList<Trovato>? Trovati);
 
+    private sealed record Voce(string Id, string Tipo, string? Titolo, IReadOnlyList<string>? Giorni, string? Fornitore, string? Causale, string? Importo, string? Scadenza, bool PropostaDaConfermare)
+    {
+        public string Riga => $"{Titolo ?? Causale ?? Fornitore}: {string.Join(", ", new[] { Giorni?[0] ?? Scadenza, Importo }.OfType<string>())}{(PropostaDaConfermare ? " (da confermare)" : "")}";
+    }
+
+    private sealed record Precedente(string Totale, int Numero);
+
+    /// <summary>L'esito di uno dei tre strumenti su eventi e pagamenti.</summary>
+    private sealed record Agenda(IReadOnlyList<Voce>? Voci, IReadOnlyList<Voce>? Pagamenti, string? Totale, int Numero, Precedente? PeriodoPrecedente, string? Differenza, string? Andamento)
+    {
+        public bool Vuota => Totale is null ? (Voci ?? Pagamenti) is not { Count: > 0 } : Numero == 0;
+    }
+
     private sealed record Lettura(Scheda? Contenuto, IReadOnlyList<Brano>? Pagine);
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -40,7 +53,12 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         var esiti = messaggi.Skip(ultima + 1).SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString() ?? "{}").ToList();
         var contesto = JsonSerializer.Deserialize<ContestoChat>(messaggi[1].Text, JsonSerializerOptions.Web)!;
 
-        var chiamata = options?.ToolMode is NoneChatToolMode ? null : Prossima(domanda, contesto, esiti);
+        // Prima il calendario e i pagamenti, se la domanda ne parla; se lì non c'è nulla, i documenti.
+        var agenda = messaggi.Skip(ultima + 1).SelectMany(m => m.Contents).OfType<FunctionCallContent>().TakeWhile(c => c.Name is not (StrumentiChat.Cerca or StrumentiChat.Leggi)).Count();
+        var deiDocumenti = esiti.Skip(agenda).ToList();
+        var chiamata = options?.ToolMode is NoneChatToolMode ? null
+            : (deiDocumenti.Count == 0 ? ProssimaAgenda(domanda, contesto, [.. esiti.Select(e => Leggi<Agenda>(e)!)]) : null)
+                ?? (agenda > 0 && !Leggi<Agenda>(esiti[agenda - 1])!.Vuota ? null : Prossima(domanda, contesto, deiDocumenti));
         var ingresso = messaggi.SelectMany(m => m.Contents).Sum(Lunghezza) / 4;
         if (chiamata is not null)
         {
@@ -49,7 +67,7 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
             yield break;
         }
 
-        var risposta = Rispondi(domanda, esiti).InJson();
+        var risposta = (agenda > 0 && Leggi<Agenda>(esiti[agenda - 1]) is { Vuota: false } trovata ? Rispondi(trovata) : Rispondi(domanda, deiDocumenti)).InJson();
         for (var i = 0; i < risposta.Length; i += CaratteriPerPezzo)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -75,6 +93,83 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         // Niente da liberare.
     }
 
+    /// <param name="esiti">Quelli su eventi e pagamenti: finora sono gli unici.</param>
+    private static FunctionCallContent? ProssimaAgenda(string domanda, ContestoChat contesto, List<Agenda> esiti)
+    {
+        var bolletta = Bolletta().Match(domanda) is { Success: true } detta ? detta.Groups[1].Value : null;
+        if (Confronto().IsMatch(domanda) && bolletta is not null)
+        {
+            // L'ultima bolletta, poi il suo mese con quello di un anno prima.
+            return esiti switch
+            {
+                [] => Chiama(StrumentiAgenda.Pagamenti, null, null, ("stato", null)),
+                [{ Pagamenti: { } pagamenti }] when pagamenti.Where(p => p.Scadenza is not null).MaxBy(p => p.Scadenza, StringComparer.Ordinal) is { Scadenza: { } scadenza } =>
+                    Mese(DateOnly.ParseExact(scadenza, "yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                _ => null,
+            };
+        }
+
+        if (esiti.Count > 0)
+        {
+            return null;
+        }
+
+        var anno = AnnoDetto(domanda, contesto) ?? contesto.Oggi[..4];
+        return Speso().IsMatch(domanda) ? Chiama(StrumentiAgenda.Somma, $"{anno}-01-01", $"{anno}-12-31", ("stato", "pagato"), ("confronta", null))
+            : Calendario().IsMatch(domanda) ? Chiama(StrumentiAgenda.Eventi, null, null)
+            : null;
+
+        FunctionCallContent Mese(DateOnly scadenza)
+        {
+            var primo = new DateOnly(scadenza.Year, scadenza.Month, 1);
+            return Chiama(StrumentiAgenda.Somma, Scritto(primo), Scritto(primo.AddMonths(1).AddDays(-1)), ("stato", "tutti"), ("confronta", "anno_prima"));
+        }
+
+        static string Scritto(DateOnly giorno) => giorno.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        FunctionCallContent Chiama(string nome, string? dal, string? al, params (string Nome, string? Valore)[] altri)
+        {
+            // "Per la salute" è un'area, "per il bollo auto" no, anche se c'è un'area che si chiama Auto.
+            var perChe = nome == StrumentiAgenda.Somma && PerChe().Match(domanda) is { Success: true } per ? per.Groups[1].Value : null;
+            var area = contesto.Aree.FirstOrDefault(a => perChe is null ? Contiene(domanda, Riscontri.Normalizza(a.Nome)) : perChe == Riscontri.Normalizza(a.Nome))?.Id;
+            var argomenti = new Dictionary<string, object?>
+            {
+                ["testo"] = bolletta ?? (area is null ? perChe : null),
+                ["personaId"] = contesto.Membri.FirstOrDefault(m => m.Soprannomi.Append(m.Nome).Any(n => Contiene(domanda, Riscontri.Normalizza(n))))?.Id,
+                ["areaId"] = area,
+                ["dal"] = dal,
+                ["al"] = al,
+            };
+            foreach (var (chiave, valore) in altri)
+            {
+                argomenti[chiave] = valore;
+            }
+
+            return new FunctionCallContent($"agenda-{esiti.Count + 1}", nome, argomenti);
+        }
+    }
+
+    private static string? AnnoDetto(string domanda, ContestoChat contesto) => Anno().Match(domanda) is { Success: true } scritto ? scritto.Value
+        : domanda.Contains("l'anno scorso", StringComparison.Ordinal) ? (int.Parse(contesto.Oggi[..4], CultureInfo.InvariantCulture) - 1).ToString(CultureInfo.InvariantCulture)
+        : null;
+
+    private static RispostaScritta Rispondi(Agenda trovata)
+    {
+        var voci = (trovata.Voci ?? trovata.Pagamenti ?? []).Take(20).ToList();
+        List<string> ids = [.. voci.Select(v => v.Id)];
+        return trovata switch
+        {
+            { Totale: null } => new RispostaScritta($"Ho trovato:\n{string.Join('\n', voci.Select(v => v.Riga))}", voci.Count == 1 ? voci[0].Importo : null, [], ids),
+            { PeriodoPrecedente: { Numero: > 0 } prima } => new RispostaScritta(
+                $"{(trovata.Andamento == "uguale" ? "È uguale" : $"È {trovata.Andamento} di {trovata.Differenza}")}: {trovata.Totale} adesso, {prima.Totale} nel periodo precedente.",
+                trovata.Andamento == "uguale" ? trovata.Totale : trovata.Differenza, [], ids),
+            { PeriodoPrecedente: not null } => new RispostaScritta($"Adesso {trovata.Totale}. Nel periodo precedente non ho trovato pagamenti con cui confrontarli.", trovata.Totale, [], ids),
+
+            // Quanti pagamenti e le proposte non comprese li deve aggiungere il motore.
+            _ => new RispostaScritta($"In tutto {trovata.Totale}.", trovata.Totale, [], ids),
+        };
+    }
+
     /// <summary>Prima con i filtri che si capiscono dalla domanda, poi senza, poi il documento intero se lo si chiede.</summary>
     private static FunctionCallContent? Prossima(string domanda, ContestoChat contesto, List<string> esiti)
     {
@@ -82,10 +177,7 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         {
             var persona = contesto.Membri.FirstOrDefault(m => m.Soprannomi.Append(m.Nome).Any(n => Contiene(domanda, Riscontri.Normalizza(n))))?.Id;
             var tipo = Tipi.FirstOrDefault(t => Contiene(domanda, t));
-            var anno = Anno().Match(domanda) is { Success: true } scritto ? scritto.Value
-                : domanda.Contains("l'anno scorso", StringComparison.Ordinal) ? (int.Parse(contesto.Oggi[..4], CultureInfo.InvariantCulture) - 1).ToString(CultureInfo.InvariantCulture)
-                : null;
-            return Cerca(persona, tipo, anno);
+            return Cerca(persona, tipo, AnnoDetto(domanda, contesto));
         }
 
         var trovati = Trovati(esiti[^1]);
@@ -129,7 +221,7 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
             return conImporto.Count == 0
                 ? new RispostaScritta("Non ho trovato importi su questo nell'archivio.", null, [])
                 : new RispostaScritta(
-                    $"Ho trovato questi importi, ma non posso ancora sommarli o confrontarli, e possono mancarne:\n{string.Join('\n', conImporto.Select(t => $"{t.Contenuto.Titolo}: {t.Contenuto.Importo}"))}",
+                    $"Nei documenti ho trovato questi importi, che non sommo e a cui può mancarne qualcuno:\n{string.Join('\n', conImporto.Select(t => $"{t.Contenuto.Titolo}: {t.Contenuto.Importo}"))}",
                     null, [.. conImporto.Select(t => new FonteScritta(t.Contenuto.Id, t.Brani[0].Pagina))]);
         }
 
@@ -176,6 +268,21 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
 
     [GeneratedRegex(@"\b(totale|in tutto|somma|sommami|aumentat[aoei]|quanto ho speso|quanto abbiamo speso|quali spese)\b", RegexOptions.CultureInvariant)]
     private static partial Regex Totale();
+
+    [GeneratedRegex(@"\b(quanto ho speso|quanto abbiamo speso|sommami)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Speso();
+
+    [GeneratedRegex(@"\bper (?:il |lo |la |l'|i |gli |le )?([\w ]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex PerChe();
+
+    [GeneratedRegex(@"\b(aumentat[aoei]|diminuit[aoei])\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Confronto();
+
+    [GeneratedRegex(@"\bbollett[ae] (?:della |del |dell'|di )(\w+)", RegexOptions.CultureInvariant)]
+    private static partial Regex Bolletta();
+
+    [GeneratedRegex(@"\b(calendario|scadenze|appuntament[oi]|impegni|in programma)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Calendario();
 
     [GeneratedRegex(@"\b(leggi|leggimi|cosa dice|che cosa dice|secondo)\b", RegexOptions.CultureInvariant)]
     private static partial Regex LeggiTutto();

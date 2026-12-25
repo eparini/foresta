@@ -9,6 +9,7 @@ import app.foresta.dati.documento
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.contenuti.eliminaTutto
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.Uso
 import app.foresta.famiglia.R
@@ -96,7 +97,7 @@ class VisoreModello(
             } finally {
                 aperto?.pagine?.chiudi()
                 aperto = null
-                cartella.deleteRecursively()
+                cartella.eliminaTutto()
             }
         }
     }

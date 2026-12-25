@@ -44,6 +44,9 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
         Aggiungi("ARRAY_CONTAINS(c.areeIds, @areaId)", "@areaId", filtro.AreaId);
         Aggiungi("ARRAY_CONTAINS(@stati, c.stato)", "@stati", filtro.Stati.Count == 0 ? null : filtro.Stati.Select(s => Nome<StatoContenuto>(s)).ToArray());
         Aggiungi("c.lottoId = @lottoId", "@lottoId", filtro.LottoId);
+        Aggiungi("ARRAY_CONTAINS(@ids, c.id)", "@ids", filtro.Ids);
+        Aggiungi("c.creatoDa = @autoreId", "@autoreId", filtro.AutoreId);
+        Aggiungi("c.creatoIl >= @aggiuntiDal", "@aggiuntiDal", filtro.AggiuntiDal is { } aggiuntiDal ? Testo(Roma.InizioDi(aggiuntiDal)) : null);
         if (filtro.Dal is { } dal)
         {
             parametri["@dalIstante"] = Testo(Roma.InizioDi(dal));
@@ -76,6 +79,17 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
             }
         }
     }
+
+    public Task<IReadOnlyList<ContenutoAggiunto>> AggiuntiDagliAltri(string famigliaId, string lettore, DateOnly dal, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT c.id, c.creatoDa, c.creatoIl, c.personeIds, c.areeIds {Attivi} AND c.stato != 'in_caricamento' AND c.creatoDa != @lettore AND c.creatoIl >= @dal")
+                .WithParameter("@lettore", lettore).WithParameter("@dal", Testo(Roma.InizioDi(dal))),
+            new PartitionKey(famigliaId),
+            r => new ContenutoAggiunto(
+                r.GetProperty("id").GetString()!, r.GetProperty("creatoDa").GetString()!, r.GetProperty("creatoIl").GetDateTimeOffset(), Elenco(r, "personeIds"), Elenco(r, "areeIds")),
+            annulla);
+
+    private static IReadOnlyList<string> Elenco(JsonElement riga, string campo) => [.. riga.GetProperty(campo).EnumerateArray().Select(v => v.GetString()!)];
 
     public async Task<Conteggi> Conta(string famigliaId, CancellationToken annulla)
     {
@@ -148,6 +162,17 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
 
     public Task<IReadOnlyList<RiferimentoContenuto>> DaRiordinare(DateTimeOffset istante, CancellationToken annulla) =>
         DiTutti("FROM c WHERE c.tipo = 'riordino' AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti("FROM c WHERE c.tipo = 'collegati' AND c.fatto = false AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> ProposteInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti("FROM c WHERE c.tipo = 'estrazione' AND c.daAllineareDal != null AND c.daAllineareDal <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> ConEstrazione(CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition("SELECT c.famigliaId, c.contenutoId AS id FROM c WHERE c.tipo = 'estrazione'"),
+            null, r => new RiferimentoContenuto(r.GetProperty("famigliaId").GetString()!, Id(r)), annulla);
 
     public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         Contenitore.Cerca(

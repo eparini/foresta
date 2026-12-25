@@ -26,6 +26,8 @@ import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
@@ -71,11 +73,13 @@ class SchermateChatTest(private val scala: Float) {
         indietro = {},
         cronologia = { toccate += "cronologia" },
         fonte = { id, pagina -> toccate += "$id $pagina" },
+        voce = { toccate += "${it.tipo} ${it.id}" },
         invia = { toccate += "invia" },
         parla = { val _ = toccate.add("parla") }.takeIf { voce },
         riprova = { toccate += "riprova" },
         richiedi = { toccate += "richiedi ${it.id}" },
         rileggi = { toccate += "rileggi" },
+        nuova = { toccate += "nuova" },
         altri = { toccate += "altri" },
         proponi = { toccate += it },
     )
@@ -100,6 +104,28 @@ class SchermateChatTest(private val scala: Float) {
         assertEquals(listOf("${bollo.contenutoId} 2"), toccate)
         compose.onNode(hasText("Contenuto non disponibile") and hasClickAction()).assertDoesNotExist()
         c("Contenuto non disponibile")
+    }
+
+    @Test
+    fun `F-CHA-01 F-CHA-02 eventi e pagamenti citati si aprono, quelli spariti no`() {
+        val voci = listOf(
+            VoceCitata(TipoVoce.evento, ulid('E'), "Festa della scuola", true),
+            VoceCitata(TipoVoce.pagamento, ulid('P'), "Bollo auto", true),
+            VoceCitata(TipoVoce.evento, ulid('X'), null, false),
+            VoceCitata(TipoVoce.pagamento, ulid('Y'), null, false),
+        )
+        verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = listOf(bollo), voci = voci))) }
+        compose.fotografa("ChatVoci-$scala")
+        val pulsante = SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)
+        // Per TalkBack titolo e tipo sono un elemento solo.
+        compose.onNode(hasText("Festa della scuola") and hasText("Evento") and pulsante).performClick()
+        compose.onNode(hasText("Bollo auto") and hasText("Pagamento") and pulsante).performClick()
+        assertEquals(listOf("evento ${ulid('E')}", "pagamento ${ulid('P')}"), toccate)
+        listOf("Evento non disponibile", "Pagamento non disponibile").forEach {
+            compose.onNode(hasText(it) and hasText("È stato eliminato o scartato")).assertExists()
+            compose.onNode(hasText(it) and hasClickAction()).assertDoesNotExist()
+        }
+        compose.onNode(hasText("Ricevuta del bollo auto 2025") and hasClickAction()).assertExists()
     }
 
     @Test
@@ -145,6 +171,23 @@ class SchermateChatTest(private val scala: Float) {
         nonC("qualcun altro")
         compose.onNodeWithText("Riprova").performClick() // Fallisce se ce n'è più di uno.
         assertEquals(listOf("riprova"), toccate)
+    }
+
+    @Test
+    fun `F-CHA-03 una conversazione eliminata altrove, senza domande in sospeso, si dice e se ne apre un'altra`() {
+        val errore = ErroreForesta.Rifiutato(404, CodiceErrore.non_trovato)
+        var stato by mutableStateOf(StatoChat(conversazioneId = ulid('C'), letta = false, errore = errore))
+        verifica { Mostra(stato) }
+        fun unSoloRiquadro() {
+            c("Hai eliminato questa conversazione")
+            listOf("qualcun altro", "Non riesco", "Riprova").forEach { nonC(it) }
+        }
+        unSoloRiquadro()
+        stato = conMessaggi(domanda, risposta).copy(errore = errore, lettiAlle = Instant.parse("2026-12-24T09:00:00Z"))
+        compose.waitForIdle()
+        unSoloRiquadro()
+        compose.onNodeWithText("Nuova conversazione").performClick()
+        assertEquals(listOf("nuova"), toccate)
     }
 
     @Test

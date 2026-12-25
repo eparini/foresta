@@ -98,12 +98,13 @@ class AppDiProva : Application(), ConDipendenze {
         dipendenze = nuove()
     }
     val cifra = CifraFinta()
+    val postino = PostinoFinto()
     lateinit var scanner: ScannerFinto
     var orologio: Clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
     private fun nuove(): Dipendenze {
         scanner = ScannerFinto(this) { orologio }
         val foresta = finto.foresta(deposito)
-        return Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio })
+        return Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino)
     }
     /** Quella che vede il telefono. */
     @Volatile
@@ -802,6 +803,7 @@ class CondividiTest {
 
     @Test
     fun `F-ACQ-13 senza il permesso delle notifiche si carica lo stesso, e si chiede una volta sola`() {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false) // Android lo fa da solo.
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         fun chiesti(): List<String> {
             var chiesti = emptyList<String>()
@@ -814,6 +816,8 @@ class CondividiTest {
         tocca("Aggiungi 1 file")
         aspetta("Puoi chiudere")
         assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), chiesti())
+        repeat(20) { shadowOf(app.mainLooper).idle().also { Thread.sleep(5) } }
+        assertEquals("senza permesso il telefono non si registra", emptyList<String>(), app.postino.chiamate)
         chiudiPannello()
         condividi(invio("Circolare gita.pdf"))
         tocca("Aggiungi 1 file")
@@ -823,6 +827,37 @@ class CondividiTest {
         reteCeLavora()
         finche("arrivati") { finto.caricamenti.accettati.size == 2 && copie().isEmpty() }
         assertEquals(emptyList<String>(), titoli())
+    }
+
+    /** La domanda di Android copre l'app senza nasconderla: `onStart` non arriva. */
+    private fun permetti(scena: ActivityScenario<*>) {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+        scena.moveToState(Lifecycle.State.STARTED)
+        shadowOf(app.mainLooper).idle()
+        assertEquals(emptyList<String>(), app.postino.chiamate)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)
+        scena.moveToState(Lifecycle.State.RESUMED)
+        finche("la registrazione") { app.postino.chiamate == listOf("iscrivi") }
+    }
+
+    @Test
+    fun `F-NOT-01 appena si danno le notifiche il telefono si registra, dal pannello e dall'app`() {
+        val gestore = shadowOf(app.getSystemService(NotificationManager::class.java))
+        gestore.setNotificationsEnabled(false)
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        condividi(invio("Ricetta.jpg"))
+        aspetta("Aggiungi 1 file")
+        permetti(pannello!!)
+        pannello!!.close()
+        app.postino.chiamate.clear()
+        app.riavvia()
+        runBlocking {
+            app.dipendenze.foresta.avvia()
+            app.dipendenze.foresta.aggiorna()
+        }
+        gestore.setNotificationsEnabled(false)
+        ActivityScenario.launch(MainActivity::class.java).use(::permetti)
     }
 
     /** Con il servizio vero lo prova `PrimoPianoTest`, sul telefono. */

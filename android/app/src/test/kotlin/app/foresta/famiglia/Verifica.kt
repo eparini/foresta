@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import android.graphics.Bitmap
@@ -52,9 +53,18 @@ fun ComposeContentTestRule.verifica(scala: Float, schermata: @Composable () -> U
                 val largo = (0 until it.lineCount).maxOf { riga -> it.getLineRight(riga) - it.getLineLeft(riga) }
                 assertTrue("tagliato: ${it.layoutInput.text}", largo <= it.size.width + 1)
                 assertTrue("tagliato sotto: ${it.layoutInput.text}", it.multiParagraph.height <= it.size.height + 1)
+                assertTrue("parola spezzata: ${it.layoutInput.text}", !it.spezzaUnaParola())
                 assertTrue("riga nascosta: ${it.layoutInput.text}", !it.multiParagraph.didExceedMaxLines)
             }
         }
+}
+
+/** Le sillabe con il trattino vanno bene, un taglio dove capita no. Un indirizzo o il nome di un file non sono parole. */
+private fun TextLayoutResult.spezzaUnaParola() = layoutInput.style.hyphens != Hyphens.Auto && (0 until lineCount - 1).any { riga ->
+    val testo = layoutInput.text.text
+    val fine = getLineEnd(riga)
+    val parola = testo.take(fine).takeLastWhile { !it.isWhitespace() } + testo.drop(fine).takeWhile { !it.isWhitespace() }
+    testo[fine - 1].isLetter() && testo[fine].isLetter() && parola.length <= 26
 }
 
 /** Per guardarla: vedi [cartellaSchermate]. */

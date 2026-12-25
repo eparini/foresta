@@ -64,6 +64,9 @@ public sealed record FonteMessaggio(string ContenutoId, int? Pagina);
 /// <summary>Un contenuto che gli strumenti hanno restituito, con le pagine lette.</summary>
 public sealed record ContenutoVisto(string ContenutoId, IReadOnlyList<int> Pagine);
 
+/// <summary>Un evento o un pagamento usato per una risposta.</summary>
+public sealed record VoceCitata(TipoVoce Tipo, string Id);
+
 public sealed record MessaggioChat : IDocumento
 {
     /// <summary>Oltre, una risposta rimasta in corso è persa: per esempio il server si è riavviato.</summary>
@@ -84,12 +87,18 @@ public sealed record MessaggioChat : IDocumento
     public string? Evidenza { get; init; }
     public IReadOnlyList<FonteMessaggio> Fonti { get; init; } = [];
 
+    /// <summary>Eventi e pagamenti citati, come `Fonti`.</summary>
+    public IReadOnlyList<VoceCitata> Voci { get; init; } = [];
+
     /// <summary>
     /// Che cosa hanno restituito gli strumenti per questa risposta: solo questo si può citare. Se poi uno di questi
     /// contenuti finisce nel cestino, questa risposta e ciò che può derivarne non tornano al modello. Si scrive già
     /// mentre la risposta è in corso, prima di mostrarne il testo.
     /// </summary>
     public IReadOnlyList<ContenutoVisto> Visti { get; init; } = [];
+
+    /// <summary>Come `Visti`, per eventi e pagamenti: anche quelli entrati solo in una somma.</summary>
+    public IReadOnlyList<VoceCitata> VociViste { get; init; } = [];
 
     /// <summary>
     /// `Numero` delle risposte precedenti già tolte dal contesto quando è arrivata la domanda, perché un loro contenuto
@@ -113,5 +122,5 @@ public sealed record MessaggioChat : IDocumento
         Stato == StatoMessaggio.InCorso && adesso - CreatoIl > AttesaMassima ? Fallito("errore_interno") : this;
 
     public MessaggioChat Fallito(string codice) =>
-        this with { Stato = StatoMessaggio.Errore, CodiceErrore = codice, Testo = "", Evidenza = null, Fonti = [] };
+        this with { Stato = StatoMessaggio.Errore, CodiceErrore = codice, Testo = "", Evidenza = null, Fonti = [], Voci = [] };
 }

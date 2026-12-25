@@ -262,6 +262,67 @@ public sealed record RiordinoFile : IDocumento
 }
 
 /// <summary>
+/// Nasce insieme all'eliminazione, al ripristino e alla cancellazione di un contenuto: eventi e pagamenti stanno in
+/// altri contenitori e si adeguano subito dopo. Se qualcosa si interrompe in mezzo, il job riprende da qui.
+/// </summary>
+public sealed record CollegatiDaAllineare : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "collegati";
+    public int SchemaVersione { get; init; } = 1;
+    public required DateTimeOffset CreatoIl { get; init; }
+
+    /// <summary>F-ELI-04: chi ha eliminato il contenuto ha scelto di eliminare anche ciò che è confermato.</summary>
+    public bool AncheConfermati { get; init; }
+    public bool Fatto { get; init; }
+
+    /// <summary>TTL di Cosmos DB, in secondi: -1 significa mai, finché c'è da fare.</summary>
+    public int Ttl { get; init; } = -1;
+
+    public static string IdDi(string contenutoId) => $"collegati-{contenutoId}";
+
+    public CollegatiDaAllineare Concludi() => this with { Fatto = true, Ttl = 24 * 60 * 60 };
+}
+
+/// <summary>
+/// Ciò che il modello ha trovato in un contenuto e che diventa una proposta (F-CAL-03, F-PAG-02), già controllato. Si
+/// conserva perché le proposte seguono le correzioni di una persona senza richiamare il modello. Persone, aree, importo
+/// e date certe stanno solo nel contenuto.
+/// </summary>
+public sealed record EstrazioneContenuto : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "estrazione";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>Nullo se il contenuto è stato catalogato prima che gli eventi si conservassero: per averli va rielaborato.</summary>
+    public IReadOnlyList<EventoEstratto>? Eventi { get; init; }
+    public PagamentoEstratto? Pagamento { get; init; }
+
+    /// <summary>Da quando le proposte possono non corrispondere più al contenuto. Nullo se corrispondono.</summary>
+    public DateTimeOffset? DaAllineareDal { get; init; }
+
+    public static string IdDi(string contenutoId) => $"estrazione-{contenutoId}";
+}
+
+/// <param name="Citazione">Nulla se non si ritrova nel testo.</param>
+/// <param name="DataCerta">SPEC 8.3: giorno, mese e anno scritti nel punto citato.</param>
+public sealed record EventoEstratto(string Titolo, DateOnly Giorno, TimeOnly? Ora, string? Citazione, bool DataCerta);
+
+/// <param name="AreaId">Nulla se quella scelta dal modello non c'è nel nucleo.</param>
+/// <param name="ScadenzaDedotta">Quando la scadenza non è certa, e quindi nel contenuto manca.</param>
+/// <param name="ScadenzaTrovata">
+/// Quella del modello, anche se nel contenuto manca o qualcuno l'ha corretta. Serve solo a riconoscere l'evento che la
+/// ripete. Nulla anche nelle estrazioni salvate prima che ci fosse.
+/// </param>
+public sealed record PagamentoEstratto(
+    string? Causale, string? AreaId, bool GiaPagato, string? Citazione, DateOnly? ScadenzaDedotta, DateOnly? ScadenzaTrovata = null);
+
+/// <summary>
 /// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello
 /// stesso file entrano in conflitto e la seconda trova la prima (F-ACQ-10).
 /// </summary>

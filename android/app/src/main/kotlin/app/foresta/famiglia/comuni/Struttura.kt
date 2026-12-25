@@ -81,11 +81,12 @@ fun Pagina(
     titolo: String,
     indietro: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    azioni: @Composable RowScope.() -> Unit = {},
     lettura: Lettura? = null,
     avviso: @Composable () -> Unit = { if (lettura != null) DatiNonAggiornati(lettura) },
     piede: @Composable (ColumnScope.() -> Unit)? = null,
     contenuto: @Composable ColumnScope.() -> Unit,
-) = Cornice(titolo, indietro, modifier, avviso = avviso, piede = piede) {
+) = Cornice(titolo, indietro, modifier, azioni, avviso, piede) {
     Column(
         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -177,7 +178,7 @@ fun DatiNonAggiornati(lettura: Lettura) {
 fun NonAggiornati(errore: ErroreForesta?, lettiAlle: Instant?) {
     if (errore == null || lettiAlle == null) return
     val testo = if (errore is ErroreForesta.ReteAssente) R.string.offline else R.string.non_aggiornati
-    RigaOffline(stringResource(testo, orario(lettiAlle)))
+    RigaOffline(stringResource(testo, momento(lettiAlle)))
 }
 
 /** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */
@@ -243,19 +244,20 @@ fun TitoloSezione(testo: String, modifier: Modifier = Modifier) = Text(
 @Composable
 fun TitoloConAzione(testo: String, azione: Azione?) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     TitoloSezione(testo, Modifier.weight(1f))
-    if (azione != null) {
-        Box(
-            Modifier
-                .minimumInteractiveComponentSize()
-                .clip(Forme.casella)
-                .clickable(role = Role.Button, onClick = azione.premi)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(azione.testo, style = Stili.dettaglio, textDecoration = TextDecoration.Underline)
-        }
-    }
+    if (azione != null) AzioneSottolineata(azione)
+}
+
+@Composable
+fun AzioneSottolineata(azione: Azione, modifier: Modifier = Modifier) = Box(
+    modifier
+        .minimumInteractiveComponentSize()
+        .clip(Forme.casella)
+        .clickable(role = Role.Button, onClick = azione.premi)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 4.dp),
+    contentAlignment = Alignment.Center,
+) {
+    Text(azione.testo, style = Stili.dettaglio, textDecoration = TextDecoration.Underline)
 }
 
 /** Oltre questa scala del testo ciò che sta di fianco va sotto: DESIGN 8. */
@@ -359,6 +361,7 @@ fun PilloleMultiple(voci: List<Pillola>, modifier: Modifier = Modifier, abilitat
 /**
  * @param confermabile falso mentre un'altra azione è in corso: `ModelloAzioni` ne accetta una alla
  * volta e la conferma andrebbe persa senza che nessuno se ne accorga.
+ * @param scelta qualcosa da decidere insieme alla conferma, sotto il testo.
  */
 @Composable
 fun DialogoConferma(
@@ -367,13 +370,19 @@ fun DialogoConferma(
     conferma: String,
     confermabile: Boolean,
     confermato: () -> Unit,
+    scelta: @Composable (() -> Unit)? = null,
     chiudi: () -> Unit,
 ) = AlertDialog(
     onDismissRequest = chiudi,
     confirmButton = { AzioneDistruttiva(conferma, { chiudi(); confermato() }, abilitata = confermabile) },
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(titolo, Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
-    text = { Text(testo, Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(testo, style = Stili.testo, color = Colori.bosco)
+            scelta?.invoke()
+        }
+    },
     shape = Forme.scheda,
     containerColor = Colori.carta,
 )

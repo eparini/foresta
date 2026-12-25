@@ -58,6 +58,8 @@ import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
 import app.foresta.dati.radice
@@ -66,6 +68,7 @@ import app.foresta.design.Forme
 import app.foresta.design.IconaVoce
 import app.foresta.design.Icone
 import app.foresta.design.Stili
+import app.foresta.design.componenti.Azione
 import app.foresta.design.componenti.Divisorio
 import app.foresta.design.componenti.DomandaChat
 import app.foresta.design.componenti.IconaSuFondo
@@ -75,6 +78,7 @@ import app.foresta.design.componenti.Riga
 import app.foresta.design.componenti.RigaErrore
 import app.foresta.design.componenti.RispostaChat
 import app.foresta.design.componenti.SchedaElenco
+import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
@@ -92,16 +96,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
-/** I comandi della chat. [fonte] apre un contenuto, alla pagina se è nota. [parla] è nullo se il telefono non sa ascoltare. */
+/** I comandi della chat. [fonte] apre un contenuto, alla pagina se è nota, [voce] un evento o un pagamento. [parla] è nullo se il telefono non sa ascoltare. */
 class AzioniChat(
     val indietro: () -> Unit,
     val cronologia: () -> Unit,
     val fonte: (String, Int?) -> Unit,
+    val voce: (VoceCitata) -> Unit,
     val invia: () -> Unit,
     val parla: (() -> Unit)?,
     val riprova: () -> Unit,
     val richiedi: (Messaggio) -> Unit,
     val rileggi: () -> Unit,
+    val nuova: () -> Unit,
     val altri: () -> Unit,
     val proponi: (String) -> Unit,
 )
@@ -117,6 +123,7 @@ fun Chat(
     indietro: () -> Unit,
     cronologia: () -> Unit,
     fonte: (String, Int?) -> Unit,
+    apriVoce: (VoceCitata) -> Unit,
 ) {
     LifecycleResumeEffect(modello) {
         modello.davanti(true)
@@ -163,11 +170,13 @@ fun Chat(
             indietro = indietro,
             cronologia = cronologia,
             fonte = fonte,
+            voce = apriVoce,
             invia = modello::invia,
             parla = parla.takeIf { disponibile },
             riprova = modello::riprova,
             richiedi = modello::richiedi,
             rileggi = modello::rileggi,
+            nuova = modello::nuova,
             altri = modello::altri,
             proponi = modello::proponi,
         ),
@@ -188,7 +197,7 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     azioni.indietro,
     azioni = { PulsanteIcona(Icone.cronologia, stringResource(R.string.chat_cronologia), azioni.cronologia) },
     avviso = {
-        if (stato.errore != null && stato.lettiAlle != null) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
+        if (stato.errore != null && stato.lettiAlle != null && !stato.eliminata) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
     },
     // Dal basso: chi è in fondo ci resta mentre la risposta cresce, chi è risalito a rileggere non viene spostato.
     dalBasso = true,
@@ -199,6 +208,9 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     },
 ) {
     val visibili = stato.visibili
+    if (stato.eliminata) {
+        blocco("eliminata") { StatoVuoto(stringResource(R.string.chat_eliminata), azione = Azione(stringResource(R.string.cronologia_nuova), azioni.nuova)) }
+    }
     stato.arrivo?.let { arrivo ->
         if (arrivo.interrotta) blocco("interrotta") { Interrotta(arrivo, azioni.riprova) }
         if (!arrivo.interrotta || arrivo.testo.isNotEmpty()) blocco(RISPOSTA) { RispostaInArrivo(arrivo, azioni.fonte) }
@@ -212,14 +224,14 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
                 Risposta(
                     messaggio,
                     appenaFinita = messaggio.id == stato.conclusa,
-                    azioni.fonte,
+                    azioni,
                     richiedi = { azioni.richiedi(messaggio) }.takeIf { stato.puoChiedere && stato.arrivo == null && messaggio.id == visibili.last().id },
                 )
             }
         }
     }
     when {
-        !stato.letta -> if (stato.arrivo?.interrotta != false)
+        !stato.letta -> if (stato.arrivo?.interrotta != false && !stato.eliminata)
             blocco("attesa") { DatiMancanti(stato.errore, stato.leggo, azioni.rileggi) }
         stato.cursore != null -> piuVecchi(stato, azioni.altri)
         stato.vuota -> blocco("vuota") { Esempi(azioni.proponi) }
@@ -283,6 +295,8 @@ private fun fase(arrivo: InArrivo): Int = when {
     arrivo.cerca -> when (arrivo.strumento) {
         StrumentoChat.leggi_contenuto -> R.string.chat_leggo
         StrumentoChat.cerca_contenuti -> R.string.chat_cerco
+        StrumentoChat.cerca_eventi -> R.string.chat_cerco_eventi
+        StrumentoChat.cerca_pagamenti, StrumentoChat.somma_pagamenti -> R.string.chat_cerco_pagamenti
         null -> R.string.chat_lavoro
     }
     arrivo.testo.isNotEmpty() -> R.string.chat_scrivo
@@ -291,15 +305,15 @@ private fun fase(arrivo: InArrivo): Int = when {
 
 /** Il testo è testo e basta: niente link, immagini, HTML o markdown (SPEC 8.6). */
 @Composable
-private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, fonte: (String, Int?) -> Unit, richiedi: (() -> Unit)?) {
+private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, azioni: AzioniChat, richiedi: (() -> Unit)?) {
     val semantica = if (appenaFinita) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
     if (messaggio.stato != StatoMessaggio.errore) {
         // In corso è la risposta a una domanda fatta da un altro telefono.
         val testo = messaggio.testo.ifEmpty { stringResource(R.string.chat_lavoro) }
-        return RispostaChat(testo, semantica, messaggio.evidenza) { Fonti(messaggio.fonti, fonte) }
+        return RispostaChat(testo, semantica, messaggio.evidenza) { Citati(messaggio, azioni) }
     }
     Column(semantica, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (messaggio.testo.isNotEmpty()) RispostaChat(messaggio.testo) { Fonti(messaggio.fonti, fonte) }
+        if (messaggio.testo.isNotEmpty()) RispostaChat(messaggio.testo) { Citati(messaggio, azioni) }
         SchedaElenco {
             val titolo = stringResource(R.string.chat_non_riuscita)
             val causa = stringResource(causa(messaggio.codiceErrore))
@@ -339,6 +353,32 @@ private fun causa(codice: CodiceErrore?): Int = when (codice) {
     CodiceErrore.dati_non_validi -> R.string.chat_domanda_non_valida
     CodiceErrore.non_trovato -> R.string.chat_sparita
     else -> R.string.errore_server
+}
+
+/** Ciò che è servito per rispondere: i contenuti letti, poi eventi e pagamenti trovati (F-CHA-01, F-CHA-02). */
+@Composable
+private fun Citati(messaggio: Messaggio, azioni: AzioniChat) {
+    Fonti(messaggio.fonti, azioni.fonte)
+    messaggio.voci.orEmpty().forEach { VoceUsata(it, azioni.voce) }
+}
+
+@Composable
+private fun VoceUsata(voce: VoceCitata, apri: (VoceCitata) -> Unit) = Column {
+    Divisorio()
+    val disponibile = voce.disponibile && voce.titolo != null
+    val evento = voce.tipo == TipoVoce.evento
+    Riga(
+        if (disponibile) voce.titolo.orEmpty() else stringResource(if (evento) R.string.chat_evento_sparito else R.string.chat_pagamento_sparito),
+        if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
+        dettaglio = stringResource(
+            when {
+                !disponibile -> R.string.chat_voce_sparita_testo
+                evento -> R.string.evento
+                else -> R.string.pagamento
+            },
+        ),
+        premi = { apri(voce) }.takeIf { disponibile },
+    ) { IconaSuFondo(if (evento) IconaVoce.FESTA else IconaVoce.REDDITI) }
 }
 
 /** F-CHA-02. Se la fonte dice la pagina, il documento si apre lì. */

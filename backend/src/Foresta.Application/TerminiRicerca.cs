@@ -47,6 +47,48 @@ public static partial class TerminiRicerca
         return radice.Length >= RadiceMinima ? radice : termine;
     }
 
+    /// <summary>
+    /// Se sono la stessa parola, al singolare o al plurale. A differenza di <see cref="Radice"/> serve a scegliere che
+    /// cosa sommare: nel dubbio no, così "corse" trova "corsa" ma non "corsi", e "bollo" non trova "bolletta".
+    /// </summary>
+    /// <param name="una">Come la scrive <see cref="Riscontri.Normalizza"/>.</param>
+    public static bool StessaParola(string una, string altra) => una == altra || Plurali(una).Contains(altra) || Plurali(altra).Contains(una);
+
+    private static IEnumerable<string> Plurali(string singolare)
+    {
+        if (singolare.Length < 3 || !singolare.All(char.IsLetter))
+        {
+            return [];
+        }
+
+        var (uno, due) = (singolare[..^1], singolare[..^2]);
+        return singolare switch
+        {
+            [.., 'c' or 'g', 'i', 'a'] => [$"{due}e", $"{uno}e"],
+            [.., 'c' or 'g', 'a'] => [$"{uno}he"],
+            [.., 'i', 's', 't', 'a'] => [$"{uno}i", $"{uno}e"],
+            [.., 'a'] => [$"{uno}e"],
+            [.., 'i', 'o'] => [uno, $"{uno}i"],
+            [.., 'c' or 'g', 'o'] => [$"{uno}i", $"{uno}hi"],
+            [.., 'o'] => [$"{uno}i"],
+            [.., 'e'] when SingolariInE.Contains(singolare) || FineSingolare().IsMatch(singolare) => [$"{uno}i"],
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// Una parola in "e" di solito è già un plurale ("rate", "tasse"). Queste no. [A] L'elenco è corto: chi manca si trova
+    /// solo com'è scritto. Limite noto: conta solo come è scritta, e "conto" trova anche il signor Conti, "luce" le luci di Natale.
+    /// </summary>
+    private static readonly HashSet<string> SingolariInE = new(
+        """
+        alimentare bidone cane canone carne cellulare chiave classe costume dente dolce esame estate fiore furgone luce mese nave neve
+        noce notte ordine paese pallone pane pantalone pesce ponte rete sale sapone siepe televisore utente
+        """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+
+    [GeneratedRegex(@"(?:ione|.{2}iere|.{2}[dtl]ore|.{3}(?:ale|ile|ente|ice)|.{2}[^i]ante)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex FineSingolare();
+
     [GeneratedRegex(@"(?<parola>[\p{L}\p{Nd}]+)(?<apostrofo>'(?=[\p{L}\p{Nd}]))?")]
     private static partial Regex Parola();
 }

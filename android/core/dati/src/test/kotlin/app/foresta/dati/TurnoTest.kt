@@ -1,16 +1,23 @@
 package app.foresta.dati
 
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.ConfermaPagamento
 import app.foresta.contratto.models.ModificaArea
 import app.foresta.contratto.models.ModificaContenuto
+import app.foresta.contratto.models.ModificaEvento
 import app.foresta.contratto.models.ModificaMembro
+import app.foresta.contratto.models.ModificaPagamento
 import app.foresta.contratto.models.NuovaArea
 import app.foresta.contratto.models.NuovaFamiglia
 import app.foresta.contratto.models.NuovaNota
 import app.foresta.contratto.models.NuovoContenuto
+import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.NuovoInvito
 import app.foresta.contratto.models.NuovoMembro
+import app.foresta.contratto.models.NuovoPagamento
 import app.foresta.contratto.models.Origine
+import app.foresta.contratto.models.StatoPagamento
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -31,6 +38,7 @@ import org.junit.Test
 
 private const val IO_STESSO = "01JFRX0000000000000000000B"
 private const val ALTRO = "01JFRX0000000000000000000C"
+private val OGGI = LocalDate.of(2026, 12, 25)
 
 /** Dove si trova ciò che ha chiesto A quando A esce ed entra B. */
 private enum class Punto {
@@ -193,6 +201,29 @@ class TurnoTest {
             "elimina" to { contenuti.elimina(it, ALTRO) },
             "ripristina" to { contenuti.ripristina(it, ALTRO) },
             "svuotaCestino" to { contenuti.svuotaCestino(it) },
+            "calendario" to { voci.calendario(it, OGGI, OGGI) },
+            "evento" to { voci.evento(it, ALTRO) },
+            "creaEvento" to { voci.creaEvento(it, "k", NuovoEvento("Gita", OGGI, personeIds = insieme)) },
+            "modificaEvento" to { voci.modificaEvento(it, ALTRO, "\"1\"", ModificaEvento(personeIds = insieme)) },
+            "eliminaEvento" to { voci.eliminaEvento(it, ALTRO) },
+            "ripristinaEvento" to { voci.ripristinaEvento(it, ALTRO) },
+            "confermaEvento" to { voci.confermaEvento(it, ALTRO, "\"1\"") },
+            "scartaEvento" to { voci.scartaEvento(it, ALTRO, "\"1\"") },
+            "riproponiEvento" to { voci.riproponiEvento(it, ALTRO, "\"1\"") },
+            "pagamenti" to { voci.pagamenti(it, StatoPagamento.da_pagare) },
+            "riepilogo" to { voci.riepilogo(it, 2026) },
+            "pagamento" to { voci.pagamento(it, ALTRO) },
+            "creaPagamento" to { voci.creaPagamento(it, "k", NuovoPagamento(100, "a", causale = "Gita", personeIds = insieme)) },
+            "modificaPagamento" to { voci.modificaPagamento(it, ALTRO, "\"1\"", ModificaPagamento(personeIds = insieme)) },
+            "eliminaPagamento" to { voci.eliminaPagamento(it, ALTRO) },
+            "ripristinaPagamento" to { voci.ripristinaPagamento(it, ALTRO) },
+            "confermaPagamento" to { voci.confermaPagamento(it, ALTRO, "\"1\"", ConfermaPagamento.Esito.abbina, ALTRO) },
+            "scartaPagamento" to { voci.scartaPagamento(it, ALTRO, "\"1\"") },
+            "riproponiPagamento" to { voci.riproponiPagamento(it, ALTRO, "\"1\"") },
+            "segnaPagato" to { voci.segnaPagato(it, ALTRO, "\"1\"") },
+            "segnaDaPagare" to { voci.segnaDaPagare(it, ALTRO, "\"1\"") },
+            "collegaRicevuta" to { voci.collegaRicevuta(it, ALTRO, "\"1\"", ALTRO) },
+            "scollegaRicevuta" to { voci.scollegaRicevuta(it, ALTRO, "\"1\"") },
             "scarica" to { contenuti.scarica(it, ALTRO) { dati -> dati.readBytes() } },
         )
     }
@@ -242,7 +273,10 @@ class TurnoTest {
 
     @Test
     fun `la sessione cambia mentre si prepara il corpo`() =
-        prova(Punto.CORPO, setOf("creaMembro", "modificaMembro", "ordinaAree", "creaNota", "modificaContenuto"))
+        prova(Punto.CORPO, setOf(
+            "creaMembro", "modificaMembro", "ordinaAree", "creaNota", "modificaContenuto",
+            "creaEvento", "modificaEvento", "creaPagamento", "modificaPagamento",
+        ))
 
     @Test
     fun `la sessione cambia prima che la richiesta parta`() = prova(Punto.PARTENZA)

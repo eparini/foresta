@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.foresta.famiglia.Dipendenze
+import app.foresta.famiglia.notifiche.LavoroNotifica
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -74,10 +75,10 @@ class LavoroCaricamenti(contesto: Context, parametri: WorkerParameters, private 
 /** I lavori hanno bisogno di ciò che dura quanto l'app. */
 class FabbricaLavori(private val dipendenze: () -> Dipendenze) : WorkerFactory() {
     override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
-        if (workerClassName == LavoroCaricamenti::class.java.name) {
-            LavoroCaricamenti(appContext, workerParameters, dipendenze())
-        } else {
-            null
+        when (workerClassName) {
+            LavoroCaricamenti::class.java.name -> LavoroCaricamenti(appContext, workerParameters, dipendenze())
+            LavoroNotifica::class.java.name -> LavoroNotifica(appContext, workerParameters, dipendenze())
+            else -> null
         }
 }
 

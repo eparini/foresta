@@ -132,7 +132,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 - **F-CAL-01** Calendario condiviso con vista mese e vista agenda, filtrabile per tipo (tutto, eventi, pagamenti), persona e area.
 - **F-CAL-02** Eventi creati a mano, dalla chat o confermando una proposta.
-- **F-CAL-03** Le date trovate dall'AI, in documenti o note, sono sempre proposte.
+- **F-CAL-03** Le date trovate dall'AI, in documenti o note, sono sempre proposte. Un evento già finito il giorno in cui il contenuto è stato aggiunto non si propone [A]: riempirebbe il briefing di decisioni inutili. Resta leggibile nel documento e si può creare a mano.
 - **F-CAL-04** Eventi con orario o per l'intera giornata; ripetizione settimanale, mensile o annuale [A].
 - **F-CAL-05** Promemoria degli eventi: 1 giorno prima e il giorno stesso.
 - **F-CAL-06** Promemoria dei pagamenti: 5 giorni prima, 1 giorno prima e il giorno stesso.
@@ -176,14 +176,14 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-NOT-01** Quando un membro aggiunge un contenuto, gli altri membri con account ricevono una notifica. L'autore no.
 - **F-NOT-02** Gli inserimenti dello stesso autore entro 2 minuti diventano una sola notifica: "Ema ha aggiunto 8 contenuti".
 - **F-NOT-03** Un tocco apre il contenuto, o l'elenco del gruppo.
-- **F-NOT-04** La versione visibile sulla schermata bloccata non contiene titoli, importi o dati sanitari. A telefono sbloccato i promemoria mostrano il titolo.
+- **F-NOT-04** A telefono bloccato con PIN, impronta o simili la notifica non compare, qualunque sia l'impostazione di Android sui contenuti sensibili [A]. Android 15 non permette in modo affidabile un testo generico da bloccato e il titolo da sbloccato. A telefono sbloccato i promemoria mostrano il titolo, mai l'importo.
 - **F-NOT-05** Canali Android separati: nuovi contenuti, promemoria. Ognuno li gestisce dalle impostazioni del telefono.
 
 ### 4.11 Eliminazione ed esportazione
 
 - **F-ELI-01** Ogni membro con account può modificare o eliminare qualsiasi contenuto, evento o pagamento.
 - **F-ELI-02** L'eliminazione sposta nel cestino per 30 giorni. Poi la cancellazione è definitiva e riguarda file, testo, frammenti e proposte collegate.
-- **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat.
+- **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat. Le risposte già scritte nella cronologia restano leggibili; la fonte risulta non disponibile e non si apre.
 - **F-ELI-05** Il cestino si può svuotare subito, con conferma.
 - **F-ELI-04** Se il contenuto ha eventi o pagamenti confermati, l'app chiede se eliminare anche quelli.
 - **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e un indice CSV [A].
@@ -433,16 +433,17 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
   "stato": "proposto",
   "tipo": "evento",
   "titolo": "Festa di Natale della scuola",
-  "inizio": "2026-12-18T16:30:00",
-  "fine": null,
-  "interaGiornata": false,
+  "giorno": "2026-12-18",
+  "ora": "16:30",
+  "giornoFine": null,
+  "oraFine": null,
   "fusoOrario": "Europe/Rome",
   "ripetizione": null,
   "personeIds": ["01JFRG…"],
   "areeIds": ["area-scuola"],
   "contenutoId": "01JFRX…",
-  "pagamentoId": null,
   "citazione": "festa venerdì 18 alle 16.30",
+  "dataCerta": false,
   "decisoDa": null,
   "decisoIl": null,
   "eliminatoIl": null
@@ -450,7 +451,9 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 ```
 
 - `stato`: `proposto`, `confermato`, `scartato`.
-- `tipo`: `evento`, `scadenza`, `pagamento`, `promemoria`.
+- `tipo`: `evento`, `scadenza`, `promemoria`. Le scadenze dei pagamenti in calendario non sono eventi: si calcolano dal pagamento, così le due voci non possono divergere.
+- Senza `ora` dura l'intera giornata. `dataCerta` è falso se la data è stata dedotta, per esempio "venerdì prossimo": l'app invita a controllarla.
+- Una ripetizione vale per tutta la serie: niente eccezioni per una sola ricorrenza [A]. Il 31 e il 29 febbraio, dove non esistono, diventano l'ultimo giorno del mese.
 - L'orario locale con fuso evita errori al cambio dell'ora legale.
 
 ### 7.6 Pagamento
@@ -481,6 +484,13 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 ```
 
 Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e correggibile, così i totali per area non contano due volte lo stesso importo.
+
+- Un pagamento ha sempre un importo. Finché quello del documento è in dubbio non nasce nessuna proposta.
+- I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
+- Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
+- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare.
+- Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
+- Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
 
 ---
 
@@ -580,7 +590,7 @@ La citazione del pagamento può essere fatta di più pezzi uniti da "…", perch
 
 Le note non diventano mai `da_verificare`: senza persona o area restano note generiche, e un importo o una scadenza non verificabili si scartano.
 
-In una nota vale solo una data intera e certa. Una data senza anno o relativa si scarta sempre: la fase 3 la proporrà come evento da confermare.
+In una nota vale solo una data intera e certa. Una data senza anno o relativa si scarta sempre: diventa un evento da confermare, se il codice sa ricavarne il giorno.
 
 ### 8.4 Astrazione dei modelli
 
@@ -613,6 +623,9 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - `famigliaId` e `membroId` li inserisce il server dalla sessione. Il modello non può indicarli.
 - Massimo 8 chiamate a strumenti per turno e tetto di token configurabile.
 - Le citazioni sono identificativi restituiti dagli strumenti. Il server scarta quelle inventate.
+- Una somma sceglie i pagamenti per parole intere, al singolare o al plurale, mai per parti di parola: "bollo" non comprende le bollette. Il codice scrive nella risposta quanti pagamenti ha contato e con quale filtro.
+- Le proposte in sospeso non entrano nei totali, e la frase che lo dice la scrive il codice.
+- Se una risposta che usa una somma contiene un importo in euro che non viene dagli strumenti né dalle fonti citate, il codice aggiunge il totale del database. Limite noto: percentuali e importi in lettere scritti dal modello non si riconoscono; il prompt li vieta e `eval/` li misura.
 - Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che possono derivarne. Le interazioni nate dopo l'eliminazione restano; se il contenuto è ripristinato, rientrano tutte (F-ELI-03).
 
 ### 8.6 Difesa da istruzioni nei documenti
@@ -653,11 +666,13 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /contenuti/{id}/riprova` | Nuova elaborazione |
 | `DELETE /contenuti/{id}`, `POST /contenuti/{id}/ripristina` | Cestino |
 | `DELETE /cestino` | Svuota il cestino |
-| `GET /eventi`, `POST /eventi`, `PATCH/DELETE /eventi/{id}` | Calendario |
-| `POST /eventi/{id}/conferma`, `POST /eventi/{id}/scarta` | Proposte |
-| `GET /pagamenti`, `POST /pagamenti`, `PATCH/DELETE /pagamenti/{id}` | Pagamenti |
-| `POST /pagamenti/{id}/conferma`, `/scarta`, `/pagato` | Stato |
-| `PUT /pagamenti/{id}/ricevuta` | Collega ricevuta |
+| `GET /calendario` | Eventi, ricorrenze e scadenze dei pagamenti in un intervallo |
+| `POST /eventi`, `GET/PATCH/DELETE /eventi/{id}`, `POST /eventi/{id}/ripristina` | Eventi |
+| `POST /eventi/{id}/conferma`, `/scarta`, `/riproponi` | Proposte e annullamento |
+| `GET/POST /pagamenti`, `GET/PATCH/DELETE /pagamenti/{id}`, `POST /pagamenti/{id}/ripristina` | Pagamenti |
+| `POST /pagamenti/{id}/conferma`, `/scarta`, `/riproponi` | Proposte, abbinamento e annullamento |
+| `PUT/DELETE /pagamenti/{id}/pagato` | Pagato o da pagare |
+| `PUT/DELETE /pagamenti/{id}/ricevuta` | Collega o scollega la ricevuta |
 | `GET /pagamenti/riepilogo` | Totali per area, fornitore, periodo |
 | `GET/POST /liste`, `PATCH/DELETE /liste/{id}` | Liste |
 | `PUT/DELETE /liste/{id}/voci/{voceId}` | Voci, con identificativo creato dall'app |
@@ -665,13 +680,16 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `GET/POST /conversazioni`, `GET/DELETE /conversazioni/{id}` | Cronologia personale |
 | `POST /conversazioni/{id}/messaggi` | Risposta in streaming (SSE) |
 | `POST /azioni/{id}/conferma`, `/annulla` | Azioni proposte dalla chat |
-| `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Token Firebase |
+| `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Telefono da avvisare (Firebase Installation ID) |
+| `GET /notifiche/{id}` | Dettagli di una notifica ricevuta |
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
 
 **Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione` (dalla fase 4), `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
 
-Confermare un evento di tipo `pagamento` e confermare il pagamento collegato sono la stessa operazione, eseguita in una transazione applicativa idempotente: le due voci non devono mai divergere.
+Una decisione su una proposta vale per tutti: ripeterla non cambia nulla, una diversa risponde `409 gia_deciso`. Confermare un pagamento con scadenza lo mostra anche in calendario, senza creare un evento.
+
+Eliminare un evento o un pagamento si annulla per 30 giorni, poi la cancellazione è definitiva. Non compaiono nella schermata Cestino, che elenca i contenuti [A].
 
 ---
 
@@ -688,8 +706,9 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
-- **Token Firebase** non validi vengono eliminati.
-- **Briefing:** le voci sono scelte dal codice. Il modello può scrivere solo la frase introduttiva; se fallisce, si usa un testo fisso.
+- **Dispositivi** che Firebase dichiara non più registrati vengono eliminati. Uscire dalla sessione elimina il dispositivo.
+- **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
+- **Briefing:** le voci sono scelte dal codice. La frase introduttiva è un testo fisso dell'app: il modello potrà scriverla solo se il committente vorrà pagarla [A].
 - Il briefing si ricalcola anche su richiesta quando i dati sono cambiati.
 
 ---
@@ -852,3 +871,4 @@ Confermate dal committente il 23 dicembre 2026.
 9. Limiti: 50 MB per file, 60 minuti per audio, 30 file per invio.
 10. Esportazione ed eliminazione del nucleo riservate all'amministratore.
 11. Gli inviti si condividono a mano: Foresta non invia email.
+12. Se un documento viene eliminato, le vecchie risposte della chat che lo citano restano leggibili, senza collegamento al documento (25 dicembre 2026).

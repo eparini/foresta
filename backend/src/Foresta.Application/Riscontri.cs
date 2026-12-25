@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Foresta.Application;
 
@@ -69,6 +70,16 @@ public static class Riscontri
 
     /// <summary>Forma in cui si confrontano i testi: maiuscole, accenti, spazi e apostrofi non contano.</summary>
     public static string Normalizza(string testo) => TestoNormale.Di(testo).Testo;
+
+    /// <summary>
+    /// Su cosa si confrontano due fornitori. Un nome senza lettere né cifre resta com'è scritto, ed esponenti e
+    /// frazioni, che altrove valgono tutti lo stesso segno, restano diversi tra loro.
+    /// </summary>
+    public static string Fornitore(string nome)
+    {
+        var normale = Normalizza(Regex.Replace(nome, @"\p{No}", c => $"<{(int)c.Value[0]:x}>", RegexOptions.CultureInvariant));
+        return normale.Any(char.IsLetterOrDigit) ? normale : Riga(nome, 200);
+    }
 }
 
 /// <summary>`Vuoto` è almeno una riga vuota.</summary>

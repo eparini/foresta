@@ -15,7 +15,11 @@ internal static partial class Intestazioni
     }
 
     public static string SeCorrisponde(this HttpContext contesto) =>
-        contesto.Request.Headers.IfMatch.ToString() is { Length: > 0 } etag ? etag : throw new RegolaViolata("versione_mancante");
+        contesto.SeCorrispondeOppureNulla() ?? throw new RegolaViolata("versione_mancante");
+
+    /// <summary>Per le decisioni: si pretende solo se la proposta è ancora da decidere.</summary>
+    public static string? SeCorrispondeOppureNulla(this HttpContext contesto) =>
+        contesto.Request.Headers.IfMatch.ToString() is { Length: > 0 } etag ? etag : null;
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{16,64}\z")]
     private static partial Regex FormatoChiave();

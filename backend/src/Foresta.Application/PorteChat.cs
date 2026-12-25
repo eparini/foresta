@@ -35,8 +35,9 @@ public sealed record ImpostazioniChat
 
 /// <summary>Da che cosa può derivare una risposta. Solo numeri e identificativi.</summary>
 /// <param name="Visti">Identificativi dei contenuti restituiti dagli strumenti.</param>
+/// <param name="Voci">Eventi e pagamenti restituiti dagli strumenti.</param>
 /// <param name="Escluse">Come <see cref="MessaggioChat.Escluse"/>.</param>
-public sealed record Provenienza(int Numero, IReadOnlyList<string> Visti, IReadOnlyList<int> Escluse);
+public sealed record Provenienza(int Numero, IReadOnlyList<string> Visti, IReadOnlyList<VoceCitata> Voci, IReadOnlyList<int> Escluse);
 
 /// <summary>Query sul contenitore `conversazioni`. Le ultime due riguardano tutti i membri: solo per il job.</summary>
 public interface IRicercaConversazioni

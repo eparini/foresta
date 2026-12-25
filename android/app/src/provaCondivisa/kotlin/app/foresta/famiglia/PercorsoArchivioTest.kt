@@ -91,7 +91,7 @@ class PercorsoArchivioTest {
         }
         c.aggiungi("Ricetta del pediatra", stato = StatoContenuto.in_elaborazione, aree = setOf("area-salute"), quando = adesso().minusHours(8))
         c.aggiungi("Foto scontrino", Categoria.immagine, StatoContenuto.errore, quando = adesso().minusHours(7)) {
-            copy(elaborazione = Elaborazione(null, null, ErroreElaborazione.file_illeggibile))
+            copy(elaborazione = Elaborazione(false, null, null, ErroreElaborazione.file_illeggibile))
         }
         c.aggiungi(
             "Circolare gita scolastica",
@@ -175,7 +175,6 @@ class PercorsoArchivioTest {
         archivio()
         apri()
         aspetta("Per chi è?")
-        aspetta("Ricetta del pediatra")
         fotografa("A-Home")
         tocca("Giulia")
         aspetta("Risposta salvata")
@@ -244,13 +243,10 @@ class PercorsoArchivioTest {
         assertEquals(Origine.scritta, creata.origine)
         assertEquals(setOf(giulia.id), creata.personeIds)
 
-        // Android dà gli appunti solo alla finestra attiva, e una sua finestra può passarci davanti per un momento.
-        val appunti = compose.activity.getSystemService(ClipboardManager::class.java)
-        compose.waitUntil(LIMITE) {
-            compose.runOnUiThread {
-                appunti.setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
-                compose.activity.hasWindowFocus() && appunti.primaryClip != null
-            }
+        // Una volta sola: ogni copia fa comparire una finestra di Android, e l'app aspetta che se ne vada.
+        compose.runOnUiThread {
+            compose.activity.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("", "Codice del cancello: inventato"))
         }
         tocca("Incolla")
         aspetta(hasText("Codice del cancello: inventato", substring = true))
@@ -304,6 +300,7 @@ class PercorsoArchivioTest {
             domande = listOf(DomandaFinta("importoCentesimi", "Sono 45 euro?")),
         ) { copy(datiEstratti = datiEstratti.copy(importoCentesimi = 4_500, valuta = "EUR")) }.id
         apri()
+        tocca("Archivio")
         tocca("Ricevuta della palestra")
         aspetta("Cosa ho letto")
         tocca("Correggi")
@@ -327,6 +324,7 @@ class PercorsoArchivioTest {
         archivio()
         val id = backend.contenuti.aggiungi(
             "Verbale di assemblea",
+            persone = setOf(ulid('E')), // Riguarda chi legge: nella Home viene prima (F-HOM-03).
             domande = listOf(
                 DomandaFinta(
                     "dataDocumento",
@@ -426,6 +424,7 @@ class PercorsoArchivioTest {
     fun ilTestoDiUnFileIllegibileSiRiprova() { // F-CAT-06
         archivio()
         apri()
+        tocca("Archivio")
         tocca("Foto scontrino")
         aspetta("Non l’ho letto")
         fotografa("A-Errore")

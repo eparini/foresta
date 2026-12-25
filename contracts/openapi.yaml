@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Foresta API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Contratto della fase 1 (Archivio). Approvato il 23 dicembre 2026.
 
@@ -10,6 +10,9 @@ info:
 
     Dalla versione 1.1.0 copre anche la fase 2 (Chat): domande sui contenuti, fonti e cronologia
     personale. Le azioni dalla chat arrivano con la fase 4.
+
+    Dalla versione 1.2.0 copre anche la fase 3 (Tempo e denaro): calendario, proposte, pagamenti,
+    riepiloghi, briefing e notifiche. Giorni e ore di eventi e scadenze sono locali, a Roma.
 
     **Convenzioni**
 
@@ -37,6 +40,10 @@ tags:
   - name: Contenuti
   - name: Cestino
   - name: Chat
+  - name: Home
+  - name: Calendario
+  - name: Pagamenti
+  - name: Notifiche
   - name: Servizio
 
 paths:
@@ -490,6 +497,18 @@ paths:
         - name: lottoId
           in: query
           schema: { $ref: '#/components/schemas/Ulid' }
+        - name: autoreId
+          in: query
+          description: Solo i contenuti aggiunti da questo membro (F-HOM-02)
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: aggiuntiDal
+          in: query
+          description: Giorno di `creatoIl` a Roma, estremo compreso. A differenza di `dal` non guarda la data del documento
+          schema: { type: string, format: date }
+        - name: notificaId
+          in: query
+          description: Solo i contenuti di una notifica ricevuta (F-NOT-03)
+          schema: { $ref: '#/components/schemas/Ulid' }
         - name: cestino
           in: query
           description: Se `true`, solo i contenuti nel cestino
@@ -592,6 +611,13 @@ paths:
       description: |
         Ripeterla non cambia nulla. Un contenuto `in_caricamento` viene invece eliminato subito:
         è l'annullamento dell'invio.
+        Le proposte ancora da decidere spariscono con il contenuto e tornano se viene ripristinato.
+        Eventi e pagamenti confermati restano, salvo `eliminaCollegati` (F-ELI-04).
+      parameters:
+        - name: eliminaCollegati
+          in: query
+          description: Elimina anche gli eventi e i pagamenti confermati nati da qui. Il ripristino li riporta
+          schema: { type: boolean, default: false }
       responses:
         '204': { description: Contenuto nel cestino }
         '401': { $ref: '#/components/responses/NonAutenticato' }
@@ -843,6 +869,631 @@ paths:
         '429': { $ref: '#/components/responses/TroppeRichieste' }
         '503': { $ref: '#/components/responses/NonDisponibile' }
 
+  /calendario:
+    get:
+      tags: [Calendario]
+      operationId: leggiCalendario
+      summary: Voci confermate in un intervallo (F-CAL-01)
+      description: |
+        Eventi e scadenze dei pagamenti `da_pagare` e `pagato`, in un solo elenco ordinato per giorno e ora;
+        senza ora vengono prima. Un evento che si ripete compare una volta per ogni ricorrenza.
+        Le voci dei pagamenti si calcolano dal pagamento, non sono eventi: le due cose non possono divergere.
+        Le proposte non ci sono: stanno in `/briefing` e in `/pagamenti`.
+        L'intervallo va al massimo a 400 giorni, estremi compresi, altrimenti `400`.
+      parameters:
+        - name: dal
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: al
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: tipo
+          in: query
+          description: Assente significa tutto
+          schema: { $ref: '#/components/schemas/TipoVoce' }
+        - name: membroId
+          in: query
+          description: Solo le voci taggate con il membro
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: areaId
+          in: query
+          schema: { $ref: '#/components/schemas/AreaIdValore' }
+      responses:
+        '200':
+          description: Voci
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Calendario' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /eventi:
+    post:
+      tags: [Calendario]
+      operationId: creaEvento
+      summary: Nuovo evento scritto a mano (F-CAL-02)
+      description: |
+        Nasce `confermato`. Un promemoria già passato non parte (F-CAL-08).
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoEvento' }
+      responses:
+        '201':
+          description: Evento creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /eventi/{eventoId}:
+    parameters:
+      - $ref: '#/components/parameters/EventoId'
+    get:
+      tags: [Calendario]
+      operationId: leggiEvento
+      summary: Dettaglio di un evento o di una proposta
+      responses:
+        '200':
+          description: Evento, anche se eliminato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    patch:
+      tags: [Calendario]
+      operationId: modificaEvento
+      summary: Modifica un evento o una proposta (F-HOM-05, F-ELI-01)
+      description: |
+        Vale per tutte le ricorrenze. Modificare una proposta non la conferma.
+        `409 stato_non_compatibile` se è scartato o eliminato.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaEvento' }
+      responses:
+        '200':
+          description: Evento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Calendario]
+      operationId: eliminaEvento
+      summary: Elimina un evento (F-ELI-01)
+      description: |
+        Si annulla con `ripristina` per 30 giorni. Ripeterla non cambia nulla.
+      responses:
+        '204': { description: Evento eliminato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /eventi/{eventoId}/ripristina:
+    parameters:
+      - $ref: '#/components/parameters/EventoId'
+    post:
+      tags: [Calendario]
+      operationId: ripristinaEvento
+      summary: Annulla l'eliminazione
+      responses:
+        '200':
+          description: Evento ripristinato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /eventi/{eventoId}/conferma:
+    parameters:
+      - $ref: '#/components/parameters/EventoId'
+    post:
+      tags: [Calendario]
+      operationId: confermaEvento
+      summary: Aggiunge la proposta al calendario (F-HOM-05)
+      description: |
+        La decisione di uno vale per tutti. Ripetere la stessa decisione risponde `200`;
+        una decisione diversa da quella già presa risponde `409 gia_deciso`, prima di guardare `If-Match`.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /eventi/{eventoId}/scarta:
+    parameters:
+      - $ref: '#/components/parameters/EventoId'
+    post:
+      tags: [Calendario]
+      operationId: scartaEvento
+      summary: Scarta la proposta (F-HOM-05)
+      description: |
+        La decisione di uno vale per tutti. Ripetere la stessa decisione risponde `200`;
+        una decisione diversa da quella già presa risponde `409 gia_deciso`, prima di guardare `If-Match`.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /eventi/{eventoId}/riproponi:
+    parameters:
+      - $ref: '#/components/parameters/EventoId'
+    post:
+      tags: [Calendario]
+      operationId: riproponiEvento
+      summary: Annulla la conferma o lo scarto
+      description: |
+        Torna `proposto`. `409 stato_non_compatibile` per un evento che non nasce da una proposta.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /pagamenti:
+    get:
+      tags: [Pagamenti]
+      operationId: elencaPagamenti
+      summary: Elenco dei pagamenti (F-PAG-10)
+      description: |
+        `da_pagare`: per scadenza, dalla più vicina; senza scadenza in fondo. `pagato`: per `pagatoIl`, dal più recente.
+        `proposto`: dal più recente. `totaleCentesimi` e `numero` contano tutto il filtro, non la pagina.
+      parameters:
+        - name: stato
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/StatoPagamento' }
+        - name: dal
+          in: query
+          description: Per `pagato` confronta `pagatoIl`, altrimenti `scadenza`
+          schema: { type: string, format: date }
+        - name: al
+          in: query
+          description: Estremo compreso
+          schema: { type: string, format: date }
+        - name: membroId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: areaId
+          in: query
+          schema: { $ref: '#/components/schemas/AreaIdValore' }
+        - name: fornitore
+          in: query
+          description: Senza distinguere maiuscole, accenti e spazi doppi
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: cursore
+          in: query
+          schema: { type: string, maxLength: 2000 }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Pagina di pagamenti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaPagamenti' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    post:
+      tags: [Pagamenti]
+      operationId: creaPagamento
+      summary: Nuovo pagamento scritto a mano
+      description: |
+        Nasce `da_pagare`, oppure `pagato` se c'è `pagato`.
+      parameters:
+        - $ref: '#/components/parameters/ChiaveIdempotenza'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovoPagamento' }
+      responses:
+        '201':
+          description: Pagamento creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+
+  /pagamenti/riepilogo:
+    get:
+      tags: [Pagamenti]
+      operationId: riepilogaPagamenti
+      summary: Totali per area, fornitore e mese (F-PAG-07, F-PAG-08)
+      description: |
+        Conta solo i pagamenti `pagato`, in euro, per `pagatoIl`. I totali sono query, mai calcoli del modello.
+        `precedente` è lo stesso periodo un anno prima, o il mese prima se c'è `mese`. Se il periodo è ancora
+        in corso si confrontano gli stessi giorni, e `precedente` dice quali.
+      parameters:
+        - name: anno
+          in: query
+          required: true
+          schema: { type: integer, minimum: 2000, maximum: 2200 }
+        - name: mese
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - name: membroId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+        - name: areaId
+          in: query
+          schema: { $ref: '#/components/schemas/AreaIdValore' }
+        - name: fornitore
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: Riepilogo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Riepilogo' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /pagamenti/{pagamentoId}:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    get:
+      tags: [Pagamenti]
+      operationId: leggiPagamento
+      summary: Dettaglio di un pagamento o di una proposta
+      responses:
+        '200':
+          description: Pagamento, anche se eliminato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+    patch:
+      tags: [Pagamenti]
+      operationId: modificaPagamento
+      summary: Modifica un pagamento o una proposta (F-PAG-04)
+      description: |
+        `pagatoDa` e `pagatoIl` solo se è `pagato`, altrimenti `409 stato_non_compatibile`, come se è scartato o eliminato.
+        Correggere un pagamento non cambia i dati del contenuto da cui nasce.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaPagamento' }
+      responses:
+        '200':
+          description: Pagamento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Pagamenti]
+      operationId: eliminaPagamento
+      summary: Elimina un pagamento e la sua voce in calendario (F-ELI-01)
+      description: |
+        Si annulla con `ripristina` per 30 giorni. Ripeterla non cambia nulla.
+      responses:
+        '204': { description: Pagamento eliminato }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /pagamenti/{pagamentoId}/ripristina:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    post:
+      tags: [Pagamenti]
+      operationId: ripristinaPagamento
+      summary: Annulla l'eliminazione
+      responses:
+        '200':
+          description: Pagamento ripristinato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /pagamenti/{pagamentoId}/conferma:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    post:
+      tags: [Pagamenti]
+      operationId: confermaPagamento
+      summary: 'Conferma la proposta: da pagare, già pagato o ricevuta di un altro (F-PAG-02, F-PAG-05, F-PAG-10)'
+      description: |
+        Con `da_pagare` e una scadenza, il pagamento compare anche in calendario.
+        Con `abbina` il pagamento `abbinaA` diventa `pagato` e ne riceve la ricevuta; la proposta diventa
+        `scartato`. La risposta è il pagamento abbinato. `409 stato_non_compatibile` se non è più abbinabile.
+        La decisione di uno vale per tutti. Ripetere la stessa decisione risponde `200`;
+        una decisione diversa da quella già presa risponde `409 gia_deciso`, prima di guardare `If-Match`.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfermaPagamento' }
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /pagamenti/{pagamentoId}/scarta:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    post:
+      tags: [Pagamenti]
+      operationId: scartaPagamento
+      summary: Scarta la proposta (F-HOM-05)
+      description: |
+        La decisione di uno vale per tutti. Ripetere la stessa decisione risponde `200`;
+        una decisione diversa da quella già presa risponde `409 gia_deciso`, prima di guardare `If-Match`.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /pagamenti/{pagamentoId}/riproponi:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    post:
+      tags: [Pagamenti]
+      operationId: riproponiPagamento
+      summary: Annulla la conferma o lo scarto
+      description: |
+        Torna `proposto`; annulla anche un abbinamento, sul pagamento che aveva ricevuto la ricevuta.
+        `409 stato_non_compatibile` per un pagamento che non nasce da una proposta.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Situazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /pagamenti/{pagamentoId}/pagato:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    put:
+      tags: [Pagamenti]
+      operationId: segnaPagato
+      summary: Segna come pagato (F-PAG-04, F-CAL-09)
+      description: |
+        Foresta registra, non paga (F-PAG-09). Da qui in poi nessun promemoria.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatiPagato' }
+      responses:
+        '200':
+          description: Pagamento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Pagamenti]
+      operationId: segnaDaPagare
+      summary: Torna da pagare
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Pagamento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /pagamenti/{pagamentoId}/ricevuta:
+    parameters:
+      - $ref: '#/components/parameters/PagamentoId'
+    put:
+      tags: [Pagamenti]
+      operationId: collegaRicevuta
+      summary: Collega una ricevuta (F-PAG-05)
+      description: |
+        Non cambia lo stato del pagamento.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CollegaRicevuta' }
+      responses:
+        '200':
+          description: Pagamento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+    delete:
+      tags: [Pagamenti]
+      operationId: scollegaRicevuta
+      summary: Scollega la ricevuta
+      description: |
+        Il contenuto resta in archivio.
+      parameters:
+        - $ref: '#/components/parameters/SeCorrisponde'
+      responses:
+        '200':
+          description: Pagamento aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagamento' }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409': { $ref: '#/components/responses/Conflitto' }
+        '412': { $ref: '#/components/responses/VersioneSuperata' }
+        '428': { $ref: '#/components/responses/VersioneMancante' }
+
+  /briefing:
+    get:
+      tags: [Home]
+      operationId: leggiBriefing
+      summary: Briefing personale di oggi (F-HOM-01…06)
+      description: |
+        Preparato alle 06:00 e ricalcolato se i dati sono cambiati. Le voci le sceglie il codice.
+        Le voci taggate con chi legge vengono prima; le altre restano (F-HOM-03).
+      responses:
+        '200':
+          description: Briefing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Briefing' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /dispositivi/{dispositivoId}:
+    parameters:
+      - $ref: '#/components/parameters/DispositivoId'
+    put:
+      tags: [Notifiche]
+      operationId: registraDispositivo
+      summary: Registra il telefono per le notifiche
+      description: |
+        Ripetibile: si richiama quando Firebase cambia il `fid`. Un `fid` appartiene a un solo account:
+        registrarlo lo toglie agli altri. Uscire dalla sessione lo elimina.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Dispositivo' }
+      responses:
+        '204': { description: Registrato }
+        '400': { $ref: '#/components/responses/RichiestaNonValida' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+    delete:
+      tags: [Notifiche]
+      operationId: eliminaDispositivo
+      summary: Non inviare più notifiche a questo telefono
+      responses:
+        '204': { description: 'Eliminato, o già assente' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+
+  /notifiche/{notificaId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificaId'
+    get:
+      tags: [Notifiche]
+      operationId: leggiNotifica
+      summary: Dettagli di una notifica ricevuta (F-NOT-01…04)
+      description: |
+        Il messaggio Firebase porta solo `tipo`, `notificaId` e `membroId`: nessun titolo, nome o importo passa da Google.
+        L'app legge qui il resto. Se non ci riesce mostra un testo generico; se `membroId` non è di chi ha
+        aperto l'app, non mostra nulla. `404` dopo 60 giorni o se non era per chi chiama.
+      responses:
+        '200':
+          description: Notifica
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notifica' }
+        '401': { $ref: '#/components/responses/NonAutenticato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
   /salute:
     get:
       tags: [Servizio]
@@ -908,6 +1559,27 @@ components:
       name: conversazioneId
       in: path
       required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    EventoId:
+      name: eventoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    PagamentoId:
+      name: pagamentoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    NotificaId:
+      name: notificaId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    DispositivoId:
+      name: dispositivoId
+      in: path
+      required: true
+      description: Creato dall'app alla prima apertura
       schema: { $ref: '#/components/schemas/Ulid' }
 
   responses:
@@ -1042,6 +1714,7 @@ components:
         - risposta_in_corso
         - tetto_ai_raggiunto
         - chat_non_disponibile
+        - gia_deciso
         - errore_interno
 
     AccessoGoogle:
@@ -1381,7 +2054,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/ContenutoSintesi'
         - type: object
-          required: [origine, riassunto, dataRiferimento, datiEstratti, campiCorretti, testo, file, aggiornatoIl]
+          required: [origine, riassunto, dataRiferimento, datiEstratti, campiCorretti, testo, file, collegati, aggiornatoIl]
           properties:
             origine: { $ref: '#/components/schemas/Origine' }
             riassunto: { type: string, nullable: true }
@@ -1395,6 +2068,7 @@ components:
               type: object
               nullable: true
               allOf: [{ $ref: '#/components/schemas/FileContenuto' }]
+            collegati: { $ref: '#/components/schemas/Collegati' }
             aggiornatoIl: { type: string, format: date-time }
     Autore:
       type: object
@@ -1426,8 +2100,11 @@ components:
         periodoA: { type: string, format: date, nullable: true }
     Elaborazione:
       type: object
-      required: [passo, rinviataAl, errore]
+      required: [passo, rinviataAl, errore, incompleta]
       properties:
+        incompleta:
+          type: boolean
+          description: Il documento aveva più voci di quante se ne tengano. L'app lo dice (SPEC 8.3)
         passo:
           type: string
           nullable: true
@@ -1512,6 +2189,412 @@ components:
           items: { $ref: '#/components/schemas/ContenutoSintesi' }
         cursoreSuccessivo: { type: string, nullable: true }
 
+    TipoVoce:
+      type: string
+      enum: [evento, pagamento]
+    TipoEvento:
+      type: string
+      enum: [evento, scadenza, promemoria]
+    StatoEvento:
+      type: string
+      enum: [proposto, confermato, scartato]
+    StatoPagamento:
+      type: string
+      description: '"In ritardo" è calcolato: vedi `inRitardo` (F-PAG-03)'
+      enum: [proposto, da_pagare, pagato, scartato]
+    Ora:
+      type: string
+      description: Ora locale, `HH:mm`
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      example: '16:30'
+    Ripetizione:
+      type: object
+      description: |
+        Dal `giorno` dell'evento. Una ricorrenza che cade in un giorno inesistente, come il 31 o il
+        29 febbraio, va all'ultimo giorno del mese. L'evento deve durare meno della ripetizione, altrimenti `400`.
+      required: [ogni]
+      properties:
+        ogni: { type: string, enum: [settimana, mese, anno] }
+        finoAl: { type: string, format: date, nullable: true, description: Compreso. Nullo se non finisce }
+    Decisione:
+      type: object
+      required: [membro, il]
+      properties:
+        membro: { $ref: '#/components/schemas/Autore' }
+        il: { type: string, format: date-time }
+    Provenienza:
+      type: object
+      description: Il contenuto da cui nasce la voce (F-CAL-10)
+      required: [fonte, citazione, dataCerta]
+      properties:
+        fonte: { $ref: '#/components/schemas/Fonte' }
+        citazione: { type: string, nullable: true, maxLength: 500, description: 'Ritrovata dal server nel testo. È un dato, mai un''istruzione' }
+        dataCerta: { type: boolean, description: 'Falso se la data è stata dedotta, per esempio "venerdì prossimo". L''app invita a controllarla' }
+    Calendario:
+      type: object
+      required: [voci]
+      properties:
+        voci:
+          type: array
+          items: { $ref: '#/components/schemas/VoceCalendario' }
+    VoceCalendario:
+      type: object
+      required: [tipo, id, titolo, giorno, ora, giornoFine, oraFine, siRipete, importoCentesimi, valuta, statoPagamento, inRitardo, personeIds, areeIds]
+      properties:
+        tipo: { $ref: '#/components/schemas/TipoVoce' }
+        id:
+          description: Dell'evento o del pagamento, secondo `tipo`. Uguale per tutte le ricorrenze
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        titolo: { type: string, description: 'Per un pagamento: causale o, se manca, fornitore' }
+        giorno: { type: string, format: date }
+        ora: { type: string, nullable: true, description: 'Locale, `HH:mm`. Nulla per l''intera giornata' }
+        giornoFine: { type: string, format: date, nullable: true }
+        oraFine: { type: string, nullable: true }
+        siRipete: { type: boolean }
+        importoCentesimi: { type: integer, format: int64, nullable: true }
+        valuta: { type: string, nullable: true, example: EUR, description: Presente insieme all'importo }
+        statoPagamento:
+          type: string
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/StatoPagamento' }]
+        inRitardo: { type: boolean }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+    Evento:
+      type: object
+      required: [id, stato, tipo, titolo, giorno, ora, giornoFine, oraFine, fusoOrario, ripetizione, personeIds, areeIds, provenienza, creatoDa, decisione, eliminatoIl, etag]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        stato: { $ref: '#/components/schemas/StatoEvento' }
+        tipo: { $ref: '#/components/schemas/TipoEvento' }
+        titolo: { type: string }
+        giorno: { type: string, format: date }
+        ora: { type: string, nullable: true, description: 'Locale, `HH:mm`. Nulla per l''intera giornata' }
+        giornoFine: { type: string, format: date, nullable: true }
+        oraFine: { type: string, nullable: true }
+        fusoOrario: { type: string, example: Europe/Rome, description: Lo assegna il server }
+        ripetizione:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Ripetizione' }]
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+        provenienza:
+          type: object
+          nullable: true
+          description: Nulla se scritto a mano
+          allOf: [{ $ref: '#/components/schemas/Provenienza' }]
+        creatoDa:
+          type: object
+          nullable: true
+          description: Nullo per una proposta di Foresta
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+        decisione:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Decisione' }]
+        eliminatoIl: { type: string, format: date-time, nullable: true }
+        etag: { type: string }
+    NuovoEvento:
+      type: object
+      required: [titolo, giorno]
+      properties:
+        titolo: { type: string, minLength: 1, maxLength: 200 }
+        tipo: { $ref: '#/components/schemas/TipoEvento' }
+        giorno: { type: string, format: date, description: Dal 1900 al 2200 }
+        ora: { $ref: '#/components/schemas/Ora' }
+        giornoFine: { type: string, format: date, description: Non prima di `giorno` }
+        oraFine: { $ref: '#/components/schemas/Ora' }
+        ripetizione: { $ref: '#/components/schemas/Ripetizione' }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+    ModificaEvento:
+      type: object
+      minProperties: 1
+      properties:
+        titolo: { type: string, minLength: 1, maxLength: 200 }
+        tipo: { $ref: '#/components/schemas/TipoEvento' }
+        giorno: { type: string, format: date }
+        ora: { $ref: '#/components/schemas/Ora' }
+        giornoFine: { type: string, format: date }
+        oraFine: { $ref: '#/components/schemas/Ora' }
+        ripetizione: { $ref: '#/components/schemas/Ripetizione' }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+        campiDaAzzerare:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [ora, giornoFine, oraFine, ripetizione] }
+
+    DatiPagato:
+      type: object
+      description: Se mancano, chi chiama e oggi a Roma
+      properties:
+        pagatoDa: { $ref: '#/components/schemas/Ulid' }
+        pagatoIl: { type: string, format: date, description: Non nel futuro }
+    Pagamento:
+      type: object
+      required: [id, stato, fornitore, causale, importoCentesimi, valuta, scadenza, inRitardo, periodoDa, periodoA, areaId, personeIds, provenienza, ricevuta, abbinabileA, abbinatoA, pagatoDa, pagatoIl, creatoDa, decisione, eliminatoIl, etag]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        stato: { $ref: '#/components/schemas/StatoPagamento' }
+        fornitore: { type: string, nullable: true }
+        causale: { type: string, nullable: true }
+        importoCentesimi: { type: integer, format: int64, minimum: 1 }
+        valuta: { type: string, example: EUR }
+        scadenza: { type: string, format: date, nullable: true }
+        inRitardo: { type: boolean, description: '`da_pagare` con scadenza prima di oggi a Roma' }
+        periodoDa: { type: string, format: date, nullable: true }
+        periodoA: { type: string, format: date, nullable: true }
+        areaId:
+          description: Una sola, così i totali non contano due volte
+          allOf: [{ $ref: '#/components/schemas/AreaIdValore' }]
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        provenienza:
+          type: object
+          nullable: true
+          description: Nulla se scritto a mano
+          allOf: [{ $ref: '#/components/schemas/Provenienza' }]
+        ricevuta:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Fonte' }]
+        abbinabileA:
+          type: string
+          nullable: true
+          description: 'Solo per una proposta che è una ricevuta o risulta saldata: il pagamento da pagare con lo stesso fornitore e importo (F-PAG-05)'
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        abbinatoA:
+          type: string
+          nullable: true
+          description: 'Solo per una proposta `scartato` perché abbinata: il pagamento a cui è stata collegata. Nullo se è stata scartata'
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        pagatoDa:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+        pagatoIl: { type: string, format: date, nullable: true }
+        propostoPagato: { type: boolean, description: 'Solo per una proposta: il documento dice che è già saldato (F-PAG-06)' }
+        creatoDa:
+          type: object
+          nullable: true
+          description: Nullo per una proposta di Foresta
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+        decisione:
+          type: object
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/Decisione' }]
+        eliminatoIl: { type: string, format: date-time, nullable: true }
+        etag: { type: string }
+    NuovoPagamento:
+      type: object
+      description: Almeno uno tra `fornitore` e `causale`, altrimenti `400`. In euro
+      required: [importoCentesimi, areaId]
+      properties:
+        fornitore: { type: string, minLength: 1, maxLength: 200 }
+        causale: { type: string, minLength: 1, maxLength: 200 }
+        importoCentesimi: { type: integer, format: int64, minimum: 1, maximum: 100000000000 }
+        scadenza: { type: string, format: date }
+        periodoDa: { type: string, format: date }
+        periodoA: { type: string, format: date }
+        areaId: { $ref: '#/components/schemas/AreaIdValore' }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        pagato: { $ref: '#/components/schemas/DatiPagato' }
+    ModificaPagamento:
+      type: object
+      minProperties: 1
+      properties:
+        fornitore: { type: string, minLength: 1, maxLength: 200 }
+        causale: { type: string, minLength: 1, maxLength: 200 }
+        importoCentesimi: { type: integer, format: int64, minimum: 1, maximum: 100000000000 }
+        scadenza: { type: string, format: date }
+        periodoDa: { type: string, format: date }
+        periodoA: { type: string, format: date }
+        areaId: { $ref: '#/components/schemas/AreaIdValore' }
+        personeIds: { $ref: '#/components/schemas/PersoneIds' }
+        pagatoDa: { $ref: '#/components/schemas/Ulid' }
+        pagatoIl: { type: string, format: date }
+        campiDaAzzerare:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [fornitore, causale, scadenza, periodoDa, periodoA] }
+    ConfermaPagamento:
+      type: object
+      required: [esito]
+      properties:
+        esito: { type: string, enum: [da_pagare, pagato, abbina] }
+        abbinaA:
+          description: Obbligatorio con `abbina`, altrimenti `400`. È l'`abbinabileA` mostrato alla persona
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        pagato:
+          description: Per `pagato` e `abbina`. Se manca, chi chiama e la data del documento, se è una ricevuta, o oggi
+          allOf: [{ $ref: '#/components/schemas/DatiPagato' }]
+    CollegaRicevuta:
+      type: object
+      required: [contenutoId]
+      properties:
+        contenutoId: { $ref: '#/components/schemas/Ulid' }
+    PaginaPagamenti:
+      type: object
+      required: [voci, cursoreSuccessivo, totaleCentesimi, numero, altreValute]
+      properties:
+        voci:
+          type: array
+          items: { $ref: '#/components/schemas/Pagamento' }
+        cursoreSuccessivo: { type: string, nullable: true }
+        totaleCentesimi: { type: integer, format: int64, description: Solo euro }
+        numero: { type: integer, description: Comprese le altre valute }
+        altreValute: { type: integer, description: 'Pagamenti in altra valuta, fuori dal totale' }
+    Riepilogo:
+      type: object
+      required: [periodo, precedente, perArea, perFornitore, perMese, proposte, altreValute]
+      properties:
+        periodo: { $ref: '#/components/schemas/TotalePeriodo' }
+        precedente: { $ref: '#/components/schemas/TotalePeriodo' }
+        perArea:
+          type: array
+          description: Dal totale più alto
+          items:
+            type: object
+            required: [areaId, totaleCentesimi, precedenteCentesimi]
+            properties:
+              areaId: { $ref: '#/components/schemas/AreaIdValore' }
+              totaleCentesimi: { type: integer, format: int64 }
+              precedenteCentesimi: { type: integer, format: int64 }
+        perFornitore:
+          type: array
+          description: I primi 50, dal totale più alto
+          maxItems: 50
+          items:
+            type: object
+            required: [fornitore, totaleCentesimi, precedenteCentesimi]
+            properties:
+              fornitore: { type: string, nullable: true, description: Nullo per i pagamenti senza fornitore }
+              totaleCentesimi: { type: integer, format: int64 }
+              precedenteCentesimi: { type: integer, format: int64 }
+        perMese:
+          type: array
+          description: Solo i mesi con pagamenti. Uno solo se c'è `mese`
+          items:
+            type: object
+            required: [mese, totaleCentesimi]
+            properties:
+              mese: { type: integer, minimum: 1, maximum: 12 }
+              totaleCentesimi: { type: integer, format: int64 }
+        proposte:
+          type: object
+          description: Proposte non decise che risultano già pagate, quindi cambierebbero il totale. L'app e la chat le segnalano (F-PAG-08)
+          required: [numero, totaleCentesimi]
+          properties:
+            numero: { type: integer }
+            totaleCentesimi: { type: integer, format: int64 }
+        altreValute: { type: integer }
+    TotalePeriodo:
+      type: object
+      required: [dal, al, totaleCentesimi, numero]
+      properties:
+        dal: { type: string, format: date }
+        al: { type: string, format: date }
+        totaleCentesimi: { type: integer, format: int64 }
+        numero: { type: integer }
+    Collegati:
+      type: object
+      description: Eventi e pagamenti nati da questo contenuto, o di cui è la ricevuta. Senza scartati ed eliminati (F-SEZ-04, F-ELI-04)
+      required: [eventi, pagamenti]
+      properties:
+        eventi:
+          type: array
+          items: { $ref: '#/components/schemas/Evento' }
+        pagamenti:
+          type: array
+          items: { $ref: '#/components/schemas/Pagamento' }
+
+    Briefing:
+      type: object
+      required: [giorno, preparatoIl, introduzione, decisioni, altreDecisioni, agenda, pagamenti, novita]
+      properties:
+        giorno: { type: string, format: date, description: 'A Roma. Se non è oggi, l''app lo dice' }
+        preparatoIl: { type: string, format: date-time }
+        introduzione: { type: string, nullable: true, maxLength: 200, description: Unica parte che può scrivere il modello. Se nulla l'app usa un testo suo }
+        decisioni:
+          type: array
+          description: Da mostrare una alla volta, in ordine (F-HOM-02)
+          maxItems: 20
+          items: { $ref: '#/components/schemas/DecisioneDaPrendere' }
+        altreDecisioni: { type: integer, description: Quante restano oltre queste }
+        agenda:
+          type: array
+          description: Eventi di oggi e domani
+          items: { $ref: '#/components/schemas/VoceCalendario' }
+        pagamenti:
+          type: array
+          description: In ritardo o in scadenza entro 7 giorni
+          items: { $ref: '#/components/schemas/VoceCalendario' }
+        novita:
+          type: array
+          description: Aggiunte dagli altri da ieri, una voce per autore
+          items: { $ref: '#/components/schemas/Novita' }
+    DecisioneDaPrendere:
+      type: object
+      description: Esattamente uno tra `evento`, `pagamento` e `contenuto`
+      properties:
+        evento: { $ref: '#/components/schemas/Evento' }
+        pagamento: { $ref: '#/components/schemas/Pagamento' }
+        contenuto: { $ref: '#/components/schemas/ContenutoSintesi' }
+    Novita:
+      type: object
+      required: [autore, quanti, areeIds, contenutoId, dal]
+      properties:
+        autore: { $ref: '#/components/schemas/Autore' }
+        quanti: { type: integer, minimum: 1 }
+        areeIds: { $ref: '#/components/schemas/AreeIds' }
+        contenutoId:
+          type: string
+          nullable: true
+          description: Presente se è uno solo, da aprire direttamente
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        dal: { type: string, format: date, description: 'Se sono più di uno, l''elenco è `GET /contenuti?autoreId=&aggiuntiDal=`' }
+
+    Dispositivo:
+      type: object
+      required: [fid]
+      properties:
+        fid: { type: string, minLength: 1, maxLength: 255, description: Firebase Installation ID. Sostituisce i token di FCM. Non va mai nei log }
+    TipoNotifica:
+      type: string
+      enum: [nuovi_contenuti, promemoria]
+    Notifica:
+      type: object
+      required: [id, tipo, autore, quanti, contenutoId, voce]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        tipo: { $ref: '#/components/schemas/TipoNotifica' }
+        autore:
+          type: object
+          nullable: true
+          description: Solo per `nuovi_contenuti`
+          allOf: [{ $ref: '#/components/schemas/Autore' }]
+        quanti: { type: integer, minimum: 0, description: Contenuti ancora presenti. Con 0 l'app non mostra nulla }
+        contenutoId:
+          type: string
+          nullable: true
+          description: Presente se è uno solo. Altrimenti l'elenco è `GET /contenuti?notificaId=`
+          allOf: [{ $ref: '#/components/schemas/Ulid' }]
+        voce:
+          type: object
+          nullable: true
+          description: Solo per `promemoria`. Nulla se nel frattempo è stata eliminata o pagata
+          allOf: [{ $ref: '#/components/schemas/VoceCalendario' }]
+    VoceCitata:
+      type: object
+      description: Un evento o un pagamento usato per la risposta. Un tocco lo apre
+      required: [tipo, id, titolo, disponibile]
+      properties:
+        tipo: { $ref: '#/components/schemas/TipoVoce' }
+        id: { $ref: '#/components/schemas/Ulid' }
+        titolo: { type: string, nullable: true, description: Attuale. Nullo se non è più disponibile }
+        disponibile: { type: boolean }
+
     Salute:
       type: object
       required: [stato, versione]
@@ -1582,6 +2665,11 @@ components:
           type: array
           maxItems: 20
           items: { $ref: '#/components/schemas/Fonte' }
+        voci:
+          type: array
+          maxItems: 20
+          description: Eventi e pagamenti usati, trovati dagli strumenti. Assente nelle domande
+          items: { $ref: '#/components/schemas/VoceCitata' }
         codiceErrore:
           description: Solo se `stato` è `errore`
           allOf: [{ $ref: '#/components/schemas/CodiceErrore' }]
@@ -1613,7 +2701,7 @@ components:
           description: Falso se il contenuto è nel cestino o cancellato
     StrumentoChat:
       type: string
-      enum: [cerca_contenuti, leggi_contenuto]
+      enum: [cerca_contenuti, leggi_contenuto, cerca_eventi, cerca_pagamenti, somma_pagamenti]
     EventoChat:
       type: object
       description: Un evento dello streaming. Sono presenti solo i campi del suo tipo

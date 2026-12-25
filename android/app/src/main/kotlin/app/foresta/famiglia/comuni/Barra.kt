@@ -15,8 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -24,11 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.foresta.design.Colori
 import app.foresta.design.Forme
 import app.foresta.design.Icone
@@ -40,12 +43,13 @@ import kotlinx.coroutines.delay
 
 enum class Scheda(@param:StringRes val nome: Int, val icona: ImageVector) {
     HOME(R.string.home, Icone.home),
+    CALENDARIO(R.string.calendario, Icone.calendario),
     ARCHIVIO(R.string.archivio, Icone.archivio),
 }
 
 /**
- * Come `BarraNavigazione` del design system, che mostra sempre anche Calendario e Liste: quelle
- * entrano quando esisteranno. Allora questa si toglie.
+ * Come `BarraNavigazione` del design system, che mostra sempre anche Liste: quella
+ * entra quando esisterà. Allora questa si toglie.
  */
 @Composable
 fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
@@ -53,6 +57,7 @@ fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Voce(Scheda.HOME, attuale, vai)
+    Voce(Scheda.CALENDARIO, attuale, vai)
     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
         val descrizione = stringResource(R.string.aggiungi)
         Box(
@@ -71,6 +76,7 @@ fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
 @Composable
 private fun RowScope.Voce(voce: Scheda, attuale: Scheda?, vai: (Scheda) -> Unit) {
     val tinta = if (voce == attuale) Colori.bosco else Colori.muschio
+    val minimo = with(LocalDensity.current) { Stili.navigazione.fontSize.value.dp.toSp() }
     Column(
         Modifier
             .weight(1f)
@@ -81,13 +87,20 @@ private fun RowScope.Voce(voce: Scheda, attuale: Scheda?, vai: (Scheda) -> Unit)
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(voce.icona, null, tint = tinta)
-        Text(stringResource(voce.nome), style = Stili.navigazione, color = tinta)
+        // DESIGN 8: con il testo ingrandito l'etichetta cresce finché c'è spazio, senza spezzarsi.
+        BasicText(
+            stringResource(voce.nome),
+            style = Stili.navigazione.copy(color = tinta),
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minimo, Stili.navigazione.fontSize, 0.25.sp),
+        )
     }
 }
 
 /** SPEC 5: ogni eliminazione offre "Annulla". Resta il tempo che serve a chi usa TalkBack o altri aiuti. */
 @Composable
-fun AnnullaEliminazione(eliminato: String?, annulla: (String) -> Unit, scaduto: () -> Unit) {
+fun AnnullaEliminazione(eliminato: Eliminato?, annulla: (Eliminato) -> Unit, scaduto: () -> Unit) {
     if (eliminato == null) return
     val contesto = LocalContext.current
     LaunchedEffect(eliminato) {
@@ -97,7 +110,13 @@ fun AnnullaEliminazione(eliminato: String?, annulla: (String) -> Unit, scaduto: 
         scaduto()
     }
     RigaEsito(
-        stringResource(R.string.spostato_nel_cestino),
+        stringResource(
+            when (eliminato.tipo) {
+                Eliminato.Tipo.CONTENUTO -> R.string.spostato_nel_cestino
+                Eliminato.Tipo.EVENTO -> R.string.evento_eliminato
+                Eliminato.Tipo.PAGAMENTO -> R.string.pagamento_eliminato
+            },
+        ),
         { annulla(eliminato) },
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )

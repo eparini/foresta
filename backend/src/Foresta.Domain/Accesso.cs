@@ -14,7 +14,10 @@ public sealed record Utente : IDocumento
     public IReadOnlyList<Dispositivo> Dispositivi { get; init; } = [];
 }
 
-public sealed record Dispositivo(string Id, string TokenFirebase, DateTimeOffset AggiornatoIl);
+/// <param name="Id">Scelto dall'app, uno per installazione.</param>
+/// <param name="Fid">Firebase Installation ID: permette di scrivere a quel telefono, quindi mai nei log.</param>
+/// <param name="SessioneId">L'accesso da cui è stato registrato: finito quello, non riceve più nulla.</param>
+public sealed record Dispositivo(string Id, string Fid, string SessioneId, DateTimeOffset AggiornatoIl);
 
 /// <summary>
 /// Un accesso da un dispositivo. Tutti i refresh token nati da quell'accesso vivono in questo solo

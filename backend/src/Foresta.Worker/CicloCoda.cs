@@ -8,13 +8,13 @@ namespace Foresta.Worker;
 /// secondo l'esito. Nei log solo identificativi, durate, costi e tipi di errore (SPEC 11).
 /// </summary>
 public sealed class CicloCoda(
-    ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
+    ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, Consegna consegna, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
 {
-    /// <summary>Uno per gli indici e uno che resta sempre alla catalogazione.</summary>
+    /// <summary>Uno per indici e notifiche e uno che resta sempre alla catalogazione. Con meno il worker non parte.</summary>
     public const int MinimoInParallelo = 2;
 
-    /// <summary>[A] Quando ripassa chi trova occupati i posti degli indici.</summary>
-    private static readonly TimeSpan IndiciOccupati = TimeSpan.FromSeconds(15);
+    /// <summary>[A] Quando ripassa chi trova occupati i posti di indici e notifiche.</summary>
+    private static readonly TimeSpan PostiOccupati = TimeSpan.FromSeconds(15);
 
     private static readonly TimeSpan CodaVuota = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan CodaGuasta = TimeSpan.FromSeconds(15);
@@ -25,13 +25,14 @@ public sealed class CicloCoda(
     /// </summary>
     private const int MassimoConsegne = 10;
 
-    private readonly int posti = Math.Max(MinimoInParallelo, inParallelo);
+    private readonly int posti = inParallelo >= MinimoInParallelo ? inParallelo
+        : throw new InvalidOperationException($"Worker:InParallelo: almeno {MinimoInParallelo}, o indici e notifiche fermerebbero la catalogazione");
 
     /// <summary>
-    /// Frammenti e vettori usano la stessa coda, ma mai tutti i posti: anche con un servizio bloccato e molti contenuti
-    /// da riallineare, un documento nuovo trova subito chi lo elabora.
+    /// Frammenti, vettori e notifiche usano la stessa coda, ma insieme mai tutti i posti: anche con un servizio bloccato,
+    /// molti contenuti da riallineare o molte notifiche da inviare, un documento nuovo trova subito chi lo elabora.
     /// </summary>
-    private readonly SemaphoreSlim indici = new(Math.Max(MinimoInParallelo, inParallelo) - 1);
+    private readonly SemaphoreSlim secondari = new(Math.Max(MinimoInParallelo, inParallelo) - 1);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(Enumerable.Range(0, posti).Select(_ => Consuma(stoppingToken)));
@@ -67,6 +68,26 @@ public sealed class CicloCoda(
         if (await coda.Ricevi(impostazioni.MessaggioNascosto, annulla) is not { } messaggio)
         {
             return false;
+        }
+
+        if (messaggio.Notifica is { } notifica)
+        {
+            if (!secondari.Wait(0, CancellationToken.None))
+            {
+                await coda.Rimetti(messaggio, PostiOccupati, CancellationToken.None);
+                return true;
+            }
+
+            try
+            {
+                await Consegna(messaggio, notifica, annulla);
+            }
+            finally
+            {
+                secondari.Release();
+            }
+
+            return true;
         }
 
         if (messaggio.Lavoro is not { } lavoro)
@@ -105,8 +126,8 @@ public sealed class CicloCoda(
         };
         log.Log(
             livello,
-            "Contenuto {ContenutoId}: {Esito} {Stato} {Causa} in {Millisecondi} ms, {MicroEuro} milionesimi di euro, {MicroEuroPossibili} possibili, senza anteprima: {SenzaAnteprima}",
-            lavoro.ContenutoId, esito.Tipo, esito.Stato, esito.Causa, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.CostoPossibile, esito.SenzaAnteprima ?? "no");
+            "Contenuto {ContenutoId}: {Esito} {Stato} {Causa} in {Millisecondi} ms, {MicroEuro} milionesimi di euro, {MicroEuroPossibili} possibili, senza anteprima: {SenzaAnteprima}, proposte da allineare: {SenzaProposte}, senza annuncio: {SenzaAnnuncio}",
+            lavoro.ContenutoId, esito.Tipo, esito.Stato, esito.Causa, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds, esito.Costo, esito.CostoPossibile, esito.SenzaAnteprima ?? "no", esito.SenzaProposte ?? "no", esito.SenzaAnnuncio ?? "no");
 
         if (esito.Tipo is TipoEsito.DaRiprovare or TipoEsito.InCarico)
         {
@@ -115,12 +136,12 @@ public sealed class CicloCoda(
         }
 
         // Il contenuto è già salvato: da qui in poi un guasto non ne cambia lo stato (SPEC 8.1, passo 9).
-        if (!indici.Wait(0, CancellationToken.None))
+        if (!secondari.Wait(0, CancellationToken.None))
         {
             // Per un contenuto finito in errore il messaggio è già servito: ci pensa il job.
             await (esito.Tipo == TipoEsito.Fallito
                 ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
-                : coda.Rimanda(messaggio, IndiciOccupati, CancellationToken.None));
+                : coda.Rimetti(messaggio, PostiOccupati, CancellationToken.None));
             return true;
         }
 
@@ -131,13 +152,46 @@ public sealed class CicloCoda(
         }
         finally
         {
-            indici.Release();
+            secondari.Release();
         }
 
         await (esito.Tipo == TipoEsito.Fallito ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
             : indice?.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));
         return true;
+    }
+
+    /// <summary>Se l'esito non si salva il messaggio ricompare da solo, e se si perde ci pensa il job.</summary>
+    private async Task Consegna(MessaggioLavoro messaggio, LavoroNotifica lavoro, CancellationToken annulla)
+    {
+        EsitoConsegna esito;
+        try
+        {
+            esito = await consegna.Invia(lavoro, annulla);
+        }
+        catch (Exception e) when (!annulla.IsCancellationRequested)
+        {
+            log.LogError("Notifica {NotificaId}: esito non salvato, {Errore}", lavoro.NotificaId, e.GetType().Name);
+            if (messaggio.Consegne >= MassimoConsegne)
+            {
+                await coda.MettiTraGliErrori(messaggio, CancellationToken.None);
+            }
+
+            return;
+        }
+
+        log.Log(
+            esito.Tipo switch
+            {
+                TipoConsegna.Fallita => LogLevel.Error,
+                TipoConsegna.DaRiprovare => LogLevel.Warning,
+                TipoConsegna.Conclusa => LogLevel.Information,
+                _ => LogLevel.Debug,
+            },
+            "Notifica {NotificaId}: {Esito} {Causa}, {Inviati} telefoni avvisati", lavoro.NotificaId, esito.Tipo, esito.Causa, esito.Inviati);
+        await (esito.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+            : esito.Tipo == TipoConsegna.Fallita ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
+            : coda.Elimina(messaggio, CancellationToken.None));
     }
 
     /// <summary>Nullo se non è riuscito nemmeno a salvare l'esito: ci riprova il job.</summary>

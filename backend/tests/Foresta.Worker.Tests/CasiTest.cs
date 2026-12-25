@@ -6,6 +6,7 @@ using Azure.Identity;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Ai;
+using Foresta.Infrastructure.Notifiche;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,7 +72,21 @@ public class CasiTest
             // Le domande su una nota si scartano quando si salva (F-CAT-03).
             ["domande"] = new JsonArray([.. esito.Domande.Where(_ => richiesta.Categoria != Categoria.Nota).Select(d => (JsonNode)d.Campo)]),
         };
-        Assert.Equal(caso["atteso"]!.ToJsonString(), ottenuto.ToJsonString());
+        var atteso = caso["atteso"]!.DeepClone().AsObject();
+        atteso.Remove("proposte", out var proposte);
+        Assert.Equal(atteso.ToJsonString(), ottenuto.ToJsonString());
+        if (proposte is not null)
+        {
+            Assert.Equal(proposte.AsArray().Select(p => (string)p!), Proposte(esito, richiesta));
+        }
+    }
+
+    /// <summary>F-CAL-03, F-PAG-02, F-PAG-06.</summary>
+    private static IEnumerable<string> Proposte(Catalogazione esito, RichiestaCatalogo richiesta)
+    {
+        var (eventi, pagamenti) = esito.Estratto.Proposte(esito.Applica(ValutazioneTest.Contenuto(richiesta.Categoria) with { CreatoIl = richiesta.DataRiferimento }));
+        return eventi.Select(e => $"{e.Dati.Tipo.ToString().ToLowerInvariant()} {e.Dati.Giorno:yyyy-MM-dd}{e.Dati.Ora: HH:mm}{(e.DataCerta ? "" : ", da controllare")}")
+            .Concat(pagamenti.Select(p => $"pagamento {p.Dati.ImportoCentesimi} {p.Dati.Scadenza?.ToString("yyyy-MM-dd") ?? "-"}{(p.DataCerta ? "" : ", da controllare")}{(p.GiaPagato ? ", già pagato" : "")}"));
     }
 
     [Fact] // SPEC 14
@@ -222,6 +237,47 @@ public class CasiTest
     [InlineData("Production", "Ai:Visione:Ragionamento", "tanto")]
     public void I_fornitori_veri_non_si_attivano_per_errore(string ambiente, string nome, string? valore) =>
         Assert.Throws<InvalidOperationException>(() => Avvia(new(Vera()) { [nome] = valore }, ambiente));
+
+    private static Dictionary<string, string?> VeraFirebase() => new(Vera())
+    {
+        ["Notifiche:Fornitore"] = "firebase",
+        ["Notifiche:Firebase:Progetto"] = "foresta-inventata",
+        ["Notifiche:Firebase:Risorsa"] = "api://foresta-inventata",
+        ["Notifiche:Firebase:Provider"] = "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/azure/providers/worker",
+        ["Notifiche:Firebase:Account"] = "notifiche@foresta-inventata.iam.gserviceaccount.com",
+    };
+
+    private static ServiceProvider AvviaNotifiche(Dictionary<string, string?> valori, string ambiente) =>
+        new ServiceCollection().AddLogging().AddSingleton(TimeProvider.System)
+            .AggiungiNotifiche(new ConfigurationBuilder().AddInMemoryCollection(valori).Build(), ambiente).BuildServiceProvider();
+
+    [Fact] // SPEC 10
+    public void Le_notifiche_partono_davvero_solo_con_la_configurazione_di_produzione()
+    {
+        using var vere = AvviaNotifiche(VeraFirebase(), "Production");
+        Assert.IsType<InvioFirebase>(vere.GetRequiredService<IInvioNotifiche>());
+        using var senza = AvviaNotifiche(new(Vera()) { ["Notifiche:Fornitore"] = "nessuno" }, "Production");
+        Assert.False(senza.GetRequiredService<IInvioNotifiche>().Attivo);
+        var locale = Configurazione().AsEnumerable().Append(new("Notifiche:Fornitore", "simulato")).ToDictionary();
+        using var simulate = AvviaNotifiche(locale, "Development");
+        Assert.IsType<InvioSimulato>(simulate.GetRequiredService<IInvioNotifiche>());
+        Assert.Throws<InvalidOperationException>(() => AvviaNotifiche(locale, "Production"));
+    }
+
+    [Theory]
+    [InlineData("Development", "CI", null)]
+    [InlineData("Production", "CI", "true")]
+    [InlineData("Production", "Cosmos:Endpoint", "http://localhost:18081")]
+    [InlineData("Production", "Notifiche:Fornitore", null)]
+    [InlineData("Production", "Notifiche:Fornitore", "simulato")]
+    [InlineData("Production", "Notifiche:Fornitore", "Firebase")]
+    [InlineData("Production", "Notifiche:Firebase:Progetto", null)]
+    [InlineData("Production", "Notifiche:Firebase:Progetto", "foresta/../altro")]
+    [InlineData("Production", "Notifiche:Firebase:Risorsa", "https://foresta")]
+    [InlineData("Production", "Notifiche:Firebase:Provider", "projects/123")]
+    [InlineData("Production", "Notifiche:Firebase:Account", "anna@example.com")]
+    public void Firebase_non_si_attiva_per_errore(string ambiente, string nome, string? valore) =>
+        Assert.Throws<InvalidOperationException>(() => AvviaNotifiche(new(VeraFirebase()) { [nome] = valore }, ambiente));
 
     [Fact] // SPEC 7.4: il job confronta il modello senza chiamarlo, con le stesse impostazioni del worker
     public void Il_job_conosce_il_modello_dei_vettori_o_non_parte()

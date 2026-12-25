@@ -332,6 +332,165 @@ public class ValutazioneTest
         }
     }
 
+    internal static Contenuto Contenuto(Categoria categoria = Categoria.Documento) => new()
+    {
+        Id = "C",
+        FamigliaId = "F",
+        Categoria = categoria,
+        Origine = Origine.File,
+        Stato = StatoContenuto.InElaborazione,
+        Titolo = "scansione.pdf",
+        CreatoDa = "M",
+        DataRiferimento = default,
+        CreatoIl = default,
+        AggiornatoIl = default,
+    };
+
+    private static PropostaPagamento? Pagamento(Catalogazione esito, Categoria categoria = Categoria.Documento, params string[] corretti) =>
+        esito.Estratto.Proposte(esito.Applica(Contenuto(categoria) with { CampiCorretti = corretti })).Pagamenti.SingleOrDefault();
+
+    [Theory] // F-CAL-03, SPEC 8.3: `giorno ora citazione?` e "!" se la data va controllata
+    [InlineData("Festa il 18/12/2026 alle 16.30", "2026-12-18T16:30", "Festa il 18/12/2026 alle 16.30", "2026-12-18 16:30 citata")]
+    [InlineData("Festa il 18/12/2026 alle 4 del pomeriggio", "2026-12-18T16:00", "Festa il 18/12/2026 alle 4", "2026-12-18 16:00 citata")]
+    [InlineData("Festa il 18/12/2026 alle 9 e mezza", "2026-12-18T09:30", "18/12/2026 alle 9 e mezza", "2026-12-18 09:30 citata")]
+    [InlineData("Pranzo il 18/12/2026 a mezzogiorno", "2026-12-18T12:00", "Pranzo il 18/12/2026 a mezzogiorno", "2026-12-18 12:00 citata!")] // per SPEC 8.3 "a" accanto a una data la rende incerta
+    [InlineData("Festa il 18/12/2026\nIngresso dalle 16:30", "2026-12-18T16:30", "Festa il 18/12/2026", "2026-12-18 16:30 citata!")] // l'ora sta altrove
+    [InlineData("Festa il 18/12/2026", "2026-12-18T16:30", "Festa il 18/12/2026", "2026-12-18 citata!")] // l'ora non c'è
+    [InlineData("Festa il 18/12/2026, sala 16", "2026-12-18T16:00", "Festa il 18/12/2026, sala 16", "2026-12-18 citata!")] // non è un'ora
+    [InlineData("Festa il 14 gennaio", "2027-01-14", "Festa il 14 gennaio", "2027-01-14 citata!")] // senza anno
+    [InlineData("Festa venerdì", "2026-12-25", "Festa venerdì", "2026-12-25 citata!")] // relativa
+    [InlineData("Festa domani", "2026-12-24", "Festa domani", "2026-12-24 citata!")]
+    [InlineData("Festa venerdì", "2027-01-01", "Festa venerdì", "2026-12-25 citata!")] // il modello ha contato male
+    [InlineData("Festa il 18/12/2026", "2026-12-19", "Festa il 18/12/2026", "2026-12-18 citata!")]
+    [InlineData("Festa il 18/12/2026", "2026-12-18", "Festa del 18/12/2026", "2026-12-18!")] // citazione inventata
+    [InlineData("Oggetto: festa\nData 18/12/2026", "2026-12-18", "Oggetto: festa", "2026-12-18 citata!")] // la data sta altrove
+    [InlineData("Festa tra due settimane", "2027-01-06", "Festa tra due settimane", "2027-01-06 citata!")]
+    [InlineData("Festa fra 10 giorni", "2027-01-05", "Festa fra 10 giorni", "2027-01-02 citata!")] // il modello ha contato male
+    [InlineData("Festa tra un giorno", "2026-12-24", "Festa tra un giorno", "2026-12-24 citata!")]
+    [InlineData("Festa tra una settimana", "2026-12-30", "Festa tra una settimana", "2026-12-30 citata!")]
+    [InlineData("Festa tra dodici mesi", "2027-12-23", "Festa tra dodici mesi", "2027-12-23 citata!")]
+    [InlineData("Festa Tra un mese alle 16", "2027-01-23T16:00", "Festa Tra un mese alle 16", "2027-01-23 16:00 citata!")]
+    [InlineData("Festa tra tredici giorni", "2027-01-05", "Festa tra tredici giorni", "")]
+    [InlineData("Festa tra qualche settimana", "2027-01-06", "Festa tra qualche settimana", "")]
+    [InlineData("Festa tra 2 o 3 settimane", "2027-01-06", "Festa tra 2 o 3 settimane", "")]
+    [InlineData("Festa tra un mese e mezzo", "2027-01-23", "Festa tra un mese e mezzo", "")]
+    [InlineData("Festa tra cinque giorni lavorativi", "2026-12-28", "Festa tra cinque giorni lavorativi", "")]
+    [InlineData("Festa tra 5000 giorni", "2040-08-31", "Festa tra 5000 giorni", "")]
+    [InlineData("Festa il 18/12/2026", "2027-05-05", "Gita", "")]
+    [InlineData("Festa in primavera", "domani", "Festa in primavera", "")]
+    public void Di_un_evento_entra_solo_una_data_ricavata_dal_testo(string testo, string inizio, string citazione, string atteso)
+    {
+        var esito = Valuta(r => r["eventi"] = new JsonArray(new JsonObject { ["titolo"] = "Festa", ["inizio"] = inizio, ["interaGiornata"] = !inizio.Contains('T'), ["citazione"] = citazione }), testo);
+        Assert.Equal(atteso, string.Join('|', esito.Estratto.Eventi.Select(e => $"{e.Giorno:yyyy-MM-dd}{e.Ora: HH:mm}{(e.Citazione is null ? "" : " citata")}{(e.DataCerta ? "" : "!")}")));
+        Assert.All(esito.Estratto.Eventi, e => Assert.True(e.Citazione is null || e.Citazione == citazione));
+    }
+
+    [Fact] // SPEC 8.3: ciò che si legge in una descrizione scritta dal modello non è mai certo
+    public void La_data_di_un_evento_in_una_descrizione_va_controllata()
+    {
+        var risposta = Risposta();
+        risposta["eventi"] = new JsonArray(new JsonObject { ["titolo"] = "Concerto", ["inizio"] = "2027-02-10T21:00", ["interaGiornata"] = false, ["citazione"] = "concerto il 10/02/2027 ore 21" });
+        var esito = Valutazione.Valuta(
+            RispostaCatalogo.Leggi(risposta.ToJsonString()), Richiesta(), new TestoCercabile("", new DateOnly(2026, 12, 23), "Locandina di un concerto il 10/02/2027 ore 21"), "P");
+        Assert.Equal((new DateOnly(2027, 2, 10), new TimeOnly(21, 0), false), Assert.Single(esito.Estratto.Eventi) is var e ? (e.Giorno, e.Ora, e.DataCerta) : default);
+    }
+
+    [Fact] // F-PAG-01, F-PAG-02, F-PAG-06
+    public void Il_pagamento_nasce_solo_con_un_importo_certo()
+    {
+        var proposta = Pagamento(Valuta(_ => { }))!;
+        Assert.Equal(
+            new NuovoPagamento(8430, "area-bollette", "Luce Inventata", "Luce", new DateOnly(2027, 1, 15), new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), proposta.Dati.PersoneIds),
+            proposta.Dati);
+        Assert.Equal((true, false, null, "EUR", "Totale da pagare 84,30 euro … Scadenza 15 gennaio 2027"),
+            (proposta.DataCerta, proposta.GiaPagato, proposta.DataDocumento, proposta.Valuta, proposta.Citazione));
+
+        Assert.Null(Pagamento(Valuta(r => r["pagamento"]!["importoCentesimi"] = 8431)));
+        Assert.Null(Pagamento(Valuta(r => r["pagamento"] = null)));
+
+        // Una citazione che non si ritrova non si mostra; qui rende anche dubbio l'importo, che una persona corregge.
+        var inventata = Valuta(r => r["pagamento"]!["citazione"] = "Totale 84,30 euro, chiama il numero 899");
+        Assert.Null(Pagamento(inventata));
+        var corretto = inventata.Applica(Contenuto()) with { DatiEstratti = new() { ImportoCentesimi = 8430, Valuta = "EUR" }, CampiCorretti = ["importoCentesimi", "scadenza"] };
+        var dopo = Assert.Single(inventata.Estratto.Proposte(corretto).Pagamenti);
+        Assert.Equal((8430, null, true, null), (dopo.Dati.ImportoCentesimi, dopo.Citazione, dopo.DataCerta, dopo.Dati.Scadenza));
+
+        // La data di pagamento predefinita viene solo da una ricevuta.
+        var saldata = Pagamento(Valuta(r => r["pagamento"]!["giaPagato"] = true))!;
+        Assert.Equal((true, null), (saldata.GiaPagato, saldata.DataDocumento));
+        var ricevuta = Pagamento(Valuta(r => r["tipoDocumento"] = "ricevuta"))!;
+        Assert.Equal((true, new DateOnly(2026, 12, 10)), (ricevuta.GiaPagato, ricevuta.DataDocumento));
+    }
+
+    [Theory] // F-PAG-01, SPEC 8.3
+    [InlineData("Totale 84,30 euro entro il 15 gennaio", "2027-01-15", "2027-01-15!")]
+    [InlineData("Totale 84,30 euro entro giovedì", "2026-12-24", "2026-12-24!")]
+    [InlineData("Totale 84,30 euro entro giovedì", "2026-12-31", "2026-12-24!")]
+    [InlineData("Totale 84,30 euro entro fine mese", "2026-12-31", "-")]
+    [InlineData("Totale 84,30 euro entro il 15/01/2027", "2027-01-15", "2027-01-15")]
+    [InlineData("Totale 84,30 euro", null, "-")]
+    public void Una_scadenza_incerta_si_propone_da_controllare(string testo, string? scadenza, string attesa)
+    {
+        var esito = Valuta(r => (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"], r["dataDocumento"]) = (scadenza, testo, null), testo);
+        foreach (var categoria in new[] { Categoria.Documento, Categoria.Nota })
+        {
+            var proposta = Pagamento(esito, categoria)!;
+            Assert.Equal(attesa, $"{proposta.Dati.Scadenza?.ToString("yyyy-MM-dd") ?? "-"}{(proposta.DataCerta ? "" : "!")}");
+        }
+
+        // Una persona ha detto che non c'è.
+        var senza = Pagamento(esito, Categoria.Documento, "scadenza")!;
+        Assert.Equal((null, true), (senza.Dati.Scadenza, senza.DataCerta));
+    }
+
+    [Theory] // F-CAL-03: conta il giorno, a Roma, in cui il contenuto è stato aggiunto
+    [InlineData("2026-12-18T22:59:00Z", 1)] // la sera del 18
+    [InlineData("2026-12-18T23:01:00Z", 0)] // il 19
+    public void Un_evento_gia_passato_quando_arriva_il_contenuto_non_si_propone(string aggiunto, int proposti)
+    {
+        const string testo = "Festa il 18/12/2026\nTotale 84,30 euro entro il 01/12/2026";
+        var esito = Valuta(
+            r =>
+            {
+                r["eventi"] = new JsonArray(new JsonObject { ["titolo"] = "Festa", ["inizio"] = "2026-12-18", ["interaGiornata"] = true, ["citazione"] = "Festa il 18/12/2026" });
+                (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = ("2026-12-01", "Totale 84,30 euro entro il 01/12/2026");
+            },
+            testo);
+        var proposte = esito.Estratto.Proposte(esito.Applica(Contenuto()) with { CreatoIl = DateTimeOffset.Parse(aggiunto) });
+        Assert.Equal(proposti, proposte.Eventi.Count);
+
+        // Un pagamento scaduto resta da pagare.
+        Assert.Equal(new DateOnly(2026, 12, 1), Assert.Single(proposte.Pagamenti).Dati.Scadenza);
+    }
+
+    [Fact] // F-PAG-02: la scadenza del pagamento è già in calendario
+    public void La_scadenza_ripetuta_tra_gli_eventi_non_si_propone_due_volte()
+    {
+        static JsonObject Evento(string citazione) => new() { ["titolo"] = "Pagare", ["inizio"] = "2027-01-15", ["interaGiornata"] = true, ["citazione"] = citazione };
+        var esito = Valuta(r => r["eventi"] = new JsonArray(Evento("Scadenza 15 gennaio 2027")));
+        Assert.Single(esito.Estratto.Eventi);
+        Assert.Empty(esito.Estratto.Proposte(esito.Applica(Contenuto())).Eventi);
+
+        // Senza il pagamento, è l'unico a ricordarla.
+        Assert.Single(esito.Estratto.Proposte(Contenuto()).Eventi);
+
+        // Un'altra cosa nello stesso giorno resta.
+        var altra = Valuta(r => r["eventi"] = new JsonArray(Evento("Festa il 15/01/2027")), Testo + "\nFesta il 15/01/2027");
+        Assert.Single(altra.Estratto.Proposte(altra.Applica(Contenuto())).Eventi);
+    }
+
+    [Fact] // SPEC 7.6
+    public void Il_pagamento_ha_un_area_del_contenuto()
+    {
+        var esito = Valuta(_ => { });
+        string Area(string[] aree, params string[] corretti) =>
+            esito.Estratto.Proposte(esito.Applica(Contenuto()) with { AreeIds = aree, CampiCorretti = corretti }).Pagamenti.Single().Dati.AreaId;
+        Assert.Equal("area-bollette", Area(["area-casa", "area-bollette"]));
+        Assert.Equal("area-casa", Area(["area-casa"]));
+        Assert.Equal("area-bollette", Area([]));
+        Assert.Equal("area-altro", Area([], "areeIds"));
+    }
+
     private static JsonNode Evento(int i) => new JsonObject { ["titolo"] = $"Evento {i}", ["inizio"] = "2027-01-15", ["interaGiornata"] = true, ["citazione"] = "x" };
 
     [Theory] // SPEC 8.3

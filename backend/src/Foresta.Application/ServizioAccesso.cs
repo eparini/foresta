@@ -20,7 +20,7 @@ public sealed record Chiamante(Utente Utente, Membro? Membro)
 }
 
 /// <summary>F-NUC-01, F-NUC-08 e SPEC 11.</summary>
-public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, Impostazioni impostazioni, TimeProvider orologio)
+public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, ServizioDispositivi dispositivi, Impostazioni impostazioni, TimeProvider orologio)
 {
     public async Task<SessioneAperta> Accedi(string idToken, CancellationToken annulla)
     {
@@ -78,8 +78,12 @@ public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, 
         });
     }
 
-    public Task Esci(string utenteId, string sessioneId, CancellationToken annulla) =>
-        deposito.Elimina<Sessione>(utenteId, sessioneId, annulla);
+    /// <summary>Senza sessione il telefono non riceve più nulla; toglierlo è pulizia, e si può ripetere.</summary>
+    public async Task Esci(string utenteId, string sessioneId, CancellationToken annulla)
+    {
+        await deposito.Elimina<Sessione>(utenteId, sessioneId, annulla);
+        await dispositivi.Togli(utenteId, d => d.SessioneId == sessioneId, annulla);
+    }
 
     public async Task<Chiamante> Riconosci(string utenteId, string sessioneId, CancellationToken annulla)
     {

@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fasi 0, 1 e 2 concluse nel codice; prossima la fase 3 (calendario e pagamenti), dal contratto. La fase 1 è provata su un telefono vero con il server locale e l'AI simulata, la fase 2 (chat, ricerca, lettore di PDF) solo sull'emulatore; gli adattatori Azure sono scritti e provati solo con un server finto. Mancano le risorse Azure, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi. Aggiorna questa sezione a ogni cambio di fase.
+Fasi 0, 1, 2 e 3 concluse nel codice; in corso la fase 4 (voce e liste), dal contratto 1.3.0, poi la fase 5. La fase 1 è provata su un telefono vero con il server locale e l'AI simulata; le fasi 2 (chat, ricerca, lettore di PDF) e 3 (calendario, pagamenti, briefing, notifiche) solo sull'emulatore, con il server vero e l'AI simulata. Gli adattatori Azure e Firebase sono scritti e provati solo con un server finto. Mancano le risorse Azure e la configurazione di Firebase per l'invio, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi, fino alla 5. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -104,4 +104,8 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Robolectric con JDK 17:** le prove di schermata girano con `sdk = 35`.
 - **PDF nell'app:** `androidx.pdf` è in beta; si usa `PdfRenderer` in un processo isolato. Il testo delle pagine si legge solo da Android 15.
 - **HEIC nell'app:** un processo isolato non può leggerle; le legge un processo separato non isolato, fino a 110 megapixel.
+- **Schermata bloccata:** su Android 15 una notifica segreta nasconde da bloccato anche il riepilogo pubblico del suo gruppo. Per questo da bloccato non compare nulla (F-NOT-04).
+- **Notifiche insieme:** senza un gruppo per notifica Android 15 le unisce da solo, e il tocco le cancella tutte senza aprire la voce.
+- **Da Azure a Firebase senza chiavi:** federazione delle identità verso un service account. Google la documenta per VM e AKS, non per Container Apps: da provare con risorse vere.
 - **Testo della domanda:** l'app riconosce la propria domanda normalizzando il testo come il server. `TestoServer.kt` e `Riscontri.Pulisci` con `Convalida.Testo` si cambiano insieme.
+- **Notifiche Firebase (25 dicembre 2026):** i token di FCM sono deprecati. L'app registra il Firebase Installation ID e il server invia con `message.fid` (Admin SDK .NET dalla 3.6.0).

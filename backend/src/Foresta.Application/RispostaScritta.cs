@@ -13,7 +13,8 @@ public sealed record FonteScritta(string Id, int? Pagina);
 /// La risposta della chat come la scrive il modello. Il testo viene per primo, così si può mostrare mentre arriva;
 /// evidenza e fonti valgono solo dopo i controlli di <see cref="MotoreChat"/>.
 /// </summary>
-public sealed record RispostaScritta(string Testo, string? Evidenza, IReadOnlyList<FonteScritta> Fonti)
+/// <param name="Voci">Identificativi di eventi e pagamenti usati.</param>
+public sealed record RispostaScritta(string Testo, string? Evidenza, IReadOnlyList<FonteScritta> Fonti, IReadOnlyList<string>? Voci = null)
 {
     private const int CaratteriMassimi = 20_000;
 
@@ -44,7 +45,7 @@ public sealed record RispostaScritta(string Testo, string? Evidenza, IReadOnlyLi
         }
 
         var testo = letta is null ? "" : Riscontri.Pulisci(letta.Testo).Trim();
-        return Riscontri.CaratteriUtili(testo) == 0 || testo.Length > CaratteriMassimi || letta!.Fonti.Any(f => f is null)
+        return Riscontri.CaratteriUtili(testo) == 0 || testo.Length > CaratteriMassimi || letta!.Fonti.Any(f => f is null) || letta.Voci?.Any(v => v is null) == true
             ? throw new RispostaNonValida("testo")
             : letta with { Testo = testo };
     }

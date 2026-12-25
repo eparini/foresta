@@ -16,6 +16,11 @@ import kotlinx.coroutines.launch
 
 data class AvvisoGenerale(@param:StringRes val testo: Int, @param:StringRes val titolo: Int? = null)
 
+/** Ciò che si può ripristinare subito con "Annulla". */
+data class Eliminato(val tipo: Tipo, val id: String) {
+    enum class Tipo { CONTENUTO, EVENTO, PAGAMENTO }
+}
+
 /**
  * Ciò che dura più di una schermata: le modifiche avviate, che arrivano in fondo anche se si torna
  * indietro, e gli avvisi che la schermata di partenza non può più mostrare. Si usa dal thread
@@ -28,10 +33,10 @@ class Operazioni(private val foresta: Foresta) {
     /** Il primo è quello da mostrare. */
     val avvisi: StateFlow<List<AvvisoGenerale>> = _avvisi.asStateFlow()
 
-    private val _eliminato = MutableStateFlow<String?>(null)
+    private val _eliminato = MutableStateFlow<Eliminato?>(null)
 
-    /** L'ultimo contenuto spostato nel cestino, finché si può annullare (SPEC 5). */
-    val eliminato: StateFlow<String?> = _eliminato.asStateFlow()
+    /** L'ultima cosa eliminata, finché si può annullare (SPEC 5). */
+    val eliminato: StateFlow<Eliminato?> = _eliminato.asStateFlow()
 
     /** @property chiudeSessione la fine della sessione può essere proprio il suo esito. */
     class Modifica(val chiudeSessione: Boolean)
@@ -63,8 +68,8 @@ class Operazioni(private val foresta: Foresta) {
     /** @return falso se chi l'ha chiesta lo sa già, o se intanto è entrato qualcun altro. */
     fun concludi(modifica: Modifica): Boolean = modifiche.remove(modifica)
 
-    fun eliminato(contenutoId: String?) {
-        _eliminato.value = contenutoId
+    fun eliminato(eliminato: Eliminato?) {
+        _eliminato.value = eliminato
     }
 
     fun segnala(avviso: AvvisoGenerale) = _avvisi.update { if (avviso in it) it else it + avviso }

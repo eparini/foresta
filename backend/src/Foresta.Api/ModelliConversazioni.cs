@@ -20,18 +20,29 @@ internal sealed record VistaMessaggi(VistaConversazione Conversazione, IEnumerab
 
 internal sealed record VistaMessaggio(
     string Id, AutoreMessaggio Autore, StatoMessaggio Stato, string Testo, string? Evidenza, IEnumerable<VistaFonte> Fonti,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IEnumerable<VistaVoceCitata>? Voci,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CodiceErrore, DateTimeOffset CreatoIl)
 {
-    public static VistaMessaggio Di(MessaggioChat m, IReadOnlyDictionary<string, Contenuto> fonti) => new(
-        m.Id, m.Autore, m.Stato, m.Testo, m.Evidenza, m.Fonti.Select(f => VistaFonte.Di(f, fonti.GetValueOrDefault(f.ContenutoId))), m.CodiceErrore, m.CreatoIl);
+    public static VistaMessaggio Di(MessaggioChat m, Citati citati) => new(
+        m.Id, m.Autore, m.Stato, m.Testo, m.Evidenza, m.Fonti.Select(f => VistaFonte.Di(f, citati.Contenuti.GetValueOrDefault(f.ContenutoId))),
+        m.Autore == AutoreMessaggio.Persona ? null : m.Voci.Select(v => VistaVoceCitata.Di(v, citati.Voci)), m.CodiceErrore, m.CreatoIl);
 }
 
 internal sealed record VistaFonte(
     string ContenutoId, string? Titolo, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Categoria? Categoria,
     string? Estensione, int? Pagina, bool Disponibile)
 {
-    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) =>
-        new(citata.ContenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, citata.Pagina, contenuto is not null);
+    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) => Di(citata.ContenutoId, contenuto, citata.Pagina);
+
+    /// <param name="contenuto">Nullo se non si può aprire.</param>
+    public static VistaFonte Di(string contenutoId, Contenuto? contenuto, int? pagina = null) =>
+        new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, contenuto is not null);
+}
+
+internal sealed record VistaVoceCitata(TipoVoce Tipo, string Id, string? Titolo, bool Disponibile)
+{
+    public static VistaVoceCitata Di(VoceCitata citata, IReadOnlyDictionary<VoceCitata, string> titoli) =>
+        new(citata.Tipo, citata.Id, titoli.GetValueOrDefault(citata), titoli.ContainsKey(citata));
 }
 
 /// <summary>`EventoChat` nel contratto: ci sono solo i campi del suo tipo.</summary>
@@ -64,7 +75,7 @@ internal sealed record VistaEvento([property: JsonIgnore] string Nome)
         EventoChat.Strumento(var nome) => new("strumento") { Strumento = nome },
         EventoChat.Testo(var pezzo) => new("testo") { Testo = pezzo },
         EventoChat.Fonte(var citata, var contenuto) => new("fonte") { Fonte = VistaFonte.Di(citata, contenuto) },
-        EventoChat.Fine(var messaggio, var fonti) => new("fine") { Messaggio = VistaMessaggio.Di(messaggio, fonti) },
+        EventoChat.Fine(var messaggio, var citati) => new("fine") { Messaggio = VistaMessaggio.Di(messaggio, citati) },
         EventoChat.Errore(var codice) => new("errore") { Codice = codice },
         _ => throw new ArgumentOutOfRangeException(nameof(evento)),
     };

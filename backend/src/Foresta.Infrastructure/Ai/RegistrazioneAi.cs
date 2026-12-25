@@ -14,9 +14,7 @@ namespace Foresta.Infrastructure.Ai;
 
 public static class RegistrazioneAi
 {
-    private const string Simulato = "simulato";
     private const string Vero = "azure";
-    private const string Nessuno = "nessuno";
 
     /// <summary>Milionesimi in un euro.</summary>
     private const int Micro = 1_000_000;
@@ -26,7 +24,7 @@ public static class RegistrazioneAi
     public static IServiceCollection AggiungiAi(this IServiceCollection servizi, IConfiguration configurazione, string ambiente) =>
         Fornitore(configurazione, ambiente) switch
         {
-            Simulato => Simulati(servizi),
+            Fornitori.Simulato => Simulati(servizi),
             Vero => Veri(servizi, configurazione.GetSection("Ai"), Identita(configurazione["AZURE_CLIENT_ID"])),
             _ => throw SenzaFornitore(),
         };
@@ -37,7 +35,7 @@ public static class RegistrazioneAi
     {
         switch (Fornitore(configurazione, ambiente))
         {
-            case Simulato:
+            case Fornitori.Simulato:
                 var pausa = configurazione["Ai:Simulato:PausaMs"] is { } scritta ? int.Parse(scritta, NumberStyles.None, CultureInfo.InvariantCulture) : 30;
                 return servizi
                     .AddSingleton<IModelloChat>(new ModelloChat(new RuoloModello(new ChatSimulata(TimeSpan.FromMilliseconds(pausa)), ChatSimulata.Nome, PrezzoSimulato)))
@@ -47,7 +45,7 @@ public static class RegistrazioneAi
                 return servizi
                     .AddSingleton<IModelloChat>(new ModelloChat(Ruolo(ai.GetSection("Chat"), Indirizzo(ai, "OpenAi:Endpoint"), identita, http)))
                     .AddSingleton(VettoriVeri(ai, identita, http));
-            case Nessuno:
+            case Fornitori.Nessuno:
                 var assente = new ModelloAssente();
                 return servizi.AddSingleton<IModelloChat>(assente).AddSingleton<IVettori>(assente);
             default:
@@ -62,34 +60,12 @@ public static class RegistrazioneAi
     public static ModelloVettori ModelloDeiVettori(IConfiguration configurazione, string ambiente) =>
         new(Fornitore(configurazione, ambiente) switch
         {
-            Simulato => VettoriSimulati.Nome,
+            Fornitori.Simulato => VettoriSimulati.Nome,
             Vero => Richiesto(configurazione.GetSection("Ai:Embedding"), "Distribuzione"),
             _ => throw SenzaFornitore(),
         });
 
-    /// <summary>
-    /// Senza un `Ai:Fornitore` valido l'avvio si ferma: non si ripiega mai sui simulati, né si paga per caso con
-    /// quelli veri.
-    /// </summary>
-    private static string? Fornitore(IConfiguration configurazione, string ambiente)
-    {
-        var locali = new[] { "Cosmos:Endpoint", "File:Endpoint", "Code:Endpoint" }
-            .Select(nome => Uri.TryCreate(configurazione[nome], UriKind.Absolute, out var indirizzo) ? indirizzo.IsLoopback : (bool?)null)
-            .ToList();
-        var scelto = configurazione["Ai:Fornitore"];
-        return scelto switch
-        {
-            // Dati inventati in un archivio vero sarebbero indistinguibili da quelli letti. Oltre all'ambiente
-            // conta dove finiscono i dati: devono stare tutti su questo computer.
-            Simulato when ambiente != "Development" || !locali.TrueForAll(l => l == true) =>
-                throw new InvalidOperationException("I fornitori simulati funzionano solo in sviluppo e con gli emulatori locali"),
-
-            // I runner di GitHub impostano CI. Senza una variabile d'ambiente .NET dice "Production": da sola non basta.
-            Vero when ambiente != "Production" || !locali.TrueForAll(l => l == false) || !string.IsNullOrEmpty(configurazione["CI"]) =>
-                throw new InvalidOperationException("I fornitori veri costano: funzionano solo in produzione, mai con gli emulatori o in CI"),
-            _ => scelto,
-        };
-    }
+    private static string? Fornitore(IConfiguration configurazione, string ambiente) => Fornitori.Scelto(configurazione, "Ai:Fornitore", Vero, ambiente);
 
     private static InvalidOperationException SenzaFornitore() => new("Manca un fornitore valido in Ai:Fornitore");
 
@@ -110,7 +86,7 @@ public static class RegistrazioneAi
     /// Solo l'identità gestita, che fuori da Azure non esiste: a differenza di `DefaultAzureCredential`
     /// non usa l'accesso di chi sviluppa.
     /// </summary>
-    private static ManagedIdentityCredential Identita(string? clientId) =>
+    internal static ManagedIdentityCredential Identita(string? clientId) =>
         new(string.IsNullOrEmpty(clientId) ? ManagedIdentityId.SystemAssigned : ManagedIdentityId.FromUserAssignedClientId(clientId));
 
     /// <summary>Legge subito tutta la configurazione: se manca qualcosa si ferma l'avvio, non il primo documento.</summary>
@@ -136,7 +112,7 @@ public static class RegistrazioneAi
     }
 
     /// <summary>Il limite di tempo generale è quello dell'elaborazione o della risposta; questo ferma una singola richiesta bloccata.</summary>
-    private static HttpClient Http() =>
+    internal static HttpClient Http() =>
         new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromMinutes(4) };
 
     /// <summary>Gli stessi per worker e API: una domanda si confronta solo con vettori dello stesso modello.</summary>
