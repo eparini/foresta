@@ -23,10 +23,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +65,6 @@ import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.Letto
-import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.MargineElenco
 import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.Nota
@@ -75,6 +74,7 @@ import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.giornoPerEsteso
 import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.lontanoDaiBordi
+import app.foresta.famiglia.comuni.oggiCheCambia
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.statoLetto
@@ -116,10 +116,12 @@ fun Home(modello: BriefingModello, verifica: VerificaModello, proposte: Proposte
     val stato by statoLetto(modello.lettore)
     val risposto by verifica.risposto.collectAsStateWithLifecycle()
     val decise by proposte.stato.collectAsStateWithLifecycle()
-    val adesso by rememberUpdatedState(LocalOggi.current)
-    var oggi by remember { mutableStateOf(adesso()) }
+    val oggi = oggiCheCambia()
+    LaunchedEffect(oggi) {
+        // È passata la mezzanotte con la Home davanti: agenda e scadenze sono altre.
+        if (modello.lettore.stato.value.dati?.briefing?.giorno?.isBefore(oggi) == true) modello.lettore.aggiorna()
+    }
     LifecycleResumeEffect(verifica, proposte) {
-        oggi = adesso() // Può essere passata la mezzanotte.
         onPauseOrDispose {
             verifica.dimentica()
             proposte.dimentica()

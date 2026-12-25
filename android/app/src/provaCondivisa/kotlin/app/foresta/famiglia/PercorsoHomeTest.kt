@@ -40,6 +40,8 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.comuni.LocalOggi
+import app.foresta.famiglia.comuni.giornoPerEsteso
 import app.foresta.famiglia.notifiche.Meta
 import java.io.File
 import java.time.OffsetDateTime
@@ -74,12 +76,16 @@ class PercorsoHomeTest {
         backend.close()
     }
 
+    @Volatile
+    private var giorno = oggiInventato()
+
     private fun apri(scala: Float = 1f): Dipendenze {
         val dipendenze = Dipendenze(backend.foresta(deposito, copia), GoogleFinto(), BozzeFinte(), compose.activity.application, postino = postino)
         compose.activity.mostraSempre {
             key(dipendenze) { // La seconda volta è un processo nuovo: i modelli di prima non ci sono più.
                 CompositionLocalProvider(
                     LocalDensity provides Density(LocalDensity.current.density, scala),
+                    LocalOggi provides { giorno },
                     LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
                 ) { TemaForesta { Radice(dipendenze) } }
             }
@@ -335,6 +341,21 @@ class PercorsoHomeTest {
         tocca("Indietro")
         aspetta(uno.titolo)
         sparisce(due.titolo)
+    }
+
+    @Test
+    fun conLaHomeApertaOltreMezzanotteCambiaIlGiorno() { // F-HOM-01
+        backend.voci.aggiungiEvento("Cena dai nonni", giorno.plusDays(1), "20:00")
+        apri()
+        aspetta("Cena dai nonni, domani")
+        aspetta(giornoPerEsteso(giorno))
+        giorno = giorno.plusDays(1)
+        backend.voci.oggi = giorno
+        backend.voci.aggiungiEvento("Visita", giorno.plusDays(1))
+        compose.mainClock.advanceTimeBy(61_000)
+        aspetta("Cena dai nonni, oggi")
+        aspetta(giornoPerEsteso(giorno))
+        aspetta("Visita, domani") // Il briefing si rilegge.
     }
 
     @Test
