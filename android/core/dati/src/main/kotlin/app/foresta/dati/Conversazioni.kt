@@ -1,6 +1,7 @@
 package app.foresta.dati
 
 import app.foresta.contratto.models.AutoreMessaggio
+import app.foresta.contratto.models.Azione
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conversazione
 import app.foresta.contratto.models.ConversazioneConMessaggi
@@ -10,6 +11,7 @@ import app.foresta.contratto.models.NuovoMessaggio
 import app.foresta.contratto.models.PaginaConversazioni
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
+import app.foresta.contratto.models.TipoAzione
 import java.io.EOFException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.ResponseBody
 import retrofit2.Call
+import retrofit2.Response
 import retrofit2.awaitResponse
 import retrofit2.http.Body
 import retrofit2.http.Header
@@ -74,6 +77,9 @@ sealed interface EventoRisposta {
     data class Pezzo(val testo: String) : EventoRisposta
     data class Usata(val fonte: Fonte) : EventoRisposta
 
+    /** F-CHA-05, F-CHA-06. La stessa può arrivare di nuovo: vale l'ultima. */
+    data class Agito(val azione: Azione) : EventoRisposta
+
     /** Il collegamento si è interrotto, o il server sta già preparando una risposta: si aspetta e si ricontrolla. */
     data object Riprendo : EventoRisposta
     data class Fine(val messaggio: Messaggio) : EventoRisposta
@@ -81,6 +87,19 @@ sealed interface EventoRisposta {
     /** @property messaggio se lo si è letto dalla conversazione. */
     data class Errore(val codice: CodiceErrore, val messaggio: Messaggio? = null) : EventoRisposta
 }
+
+/**
+ * Falso se questa app non sa che cosa sia. Il contratto dà a ogni tipo un campo suo: un tipo nuovo non ha quello
+ * che ci si aspetta, e su ciò che non si può mostrare non si chiede di decidere.
+ */
+val Azione.conosciuta: Boolean
+    get() = when (tipo) {
+        TipoAzione.crea_evento -> evento
+        TipoAzione.crea_pagamento -> pagamento
+        TipoAzione.crea_nota -> nota
+        TipoAzione.modifica_lista -> lista
+        TipoAzione.correggi_contenuto -> correzione
+    } != null
 
 /** La chat (F-CHA-01, F-CHA-02, F-CHA-03). Non tiene copia di nulla: sta in memoria di chi la mostra. */
 class Conversazioni internal constructor(private val foresta: Foresta, private val pausa: suspend (Long) -> Unit) {
@@ -107,6 +126,20 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
             if (e.codice != CodiceErrore.non_trovato) throw e
         }
         _eliminate.tryEmit(id)
+    }
+
+    /** F-CHA-05, F-CHA-06. Esegue un'azione da confermare, o rifà una annullata. Si può ripetere. */
+    suspend fun conferma(mio: Turno, azioneId: String): Azione = decidi(mio) { chat.confermaAzione(azioneId) }
+
+    /** F-CHA-05. Annulla ciò che è stato fatto, o rinuncia a ciò che era da confermare. Si può ripetere. */
+    suspend fun annulla(mio: Turno, azioneId: String): Azione = decidi(mio) { chat.annullaAzione(azioneId) }
+
+    /** `azione_superata` se intanto qualcuno ha cambiato ciò che c'era: anche allora chi lo mostra rilegge. */
+    private suspend fun decidi(mio: Turno, chiamata: suspend Api.() -> Response<Azione>): Azione = try {
+        foresta.cambia(mio, conConteggi = true) { foresta.crea(mio, chiamata) }.also { foresta.richiedi(mio) }
+    } finally {
+        foresta.voci.forseCambiate(mio)
+        foresta.contenuti.forseCambiati(mio)
     }
 
     /**
@@ -285,6 +318,7 @@ internal fun eventoDi(sse: EventoSse): EventoRisposta? {
         "strumento" -> EventoRisposta.Cerca(StrumentoChat.decode(campi.leggi("strumento", String.serializer())))
         "testo" -> EventoRisposta.Pezzo(campi.leggi("testo", String.serializer()))
         "fonte" -> EventoRisposta.Usata(campi.leggi("fonte", Fonte.serializer()))
+        "azione" -> EventoRisposta.Agito(campi.leggi("azione", Azione.serializer()))
         "fine" -> EventoRisposta.Fine(campi.leggi("messaggio", Messaggio.serializer()))
         "errore" -> EventoRisposta.Errore(CodiceErrore.decode(campi.leggi("codice", String.serializer())) ?: CodiceErrore.errore_interno)
         else -> null

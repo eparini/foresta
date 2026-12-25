@@ -1,10 +1,14 @@
 package app.foresta.dati
 
+import app.foresta.contratto.models.Azione
 import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.FileContenuto
 import app.foresta.contratto.models.ModificaContenuto
 import app.foresta.contratto.models.NuovaNota
 import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.Origine
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoContenuto
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -22,6 +26,8 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
+import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -203,5 +209,132 @@ class ContenutiTest {
         val errore = errore { foresta.contenuti.scarica(foresta.turno, NOTA) { } }
         assertTrue(errore is ErroreForesta.Rifiutato)
         assertTrue("inventata" !in errore.stackTraceToString())
+    }
+
+    // F-SEZ-04: un audio si ascolta a pezzi
+
+    private val suono = ByteArray(700_000) { (it % 251).toByte() }
+    private var firma = 0
+    private var scadute = emptySet<Int>()
+    private val chiesti = CopyOnWriteArrayList<String>()
+
+    /** @param intervalli falso per un server che manda sempre tutto. */
+    private fun conSuono(intervalli: Boolean = true) {
+        altre["GET contenuti/$NOTA/file"] = { json("""{"url":"${server.url("/deposito?firma=${++firma}")}","scadeIl":"2026-12-24T10:05:00Z"}""") }
+        altre["GET /deposito"] = { r ->
+            chiesti += r.headers["Range"].orEmpty()
+            val (da, a) = Regex("bytes=(\\d+)-(\\d+)").matchEntire(r.headers["Range"].orEmpty())!!.destructured
+            when {
+                r.headers["Authorization"] != null -> problema(400, "dati_non_validi")
+                r.url.queryParameter("firma")!!.toInt() in scadute -> MockResponse.Builder().code(403).build()
+                intervalli -> MockResponse.Builder().code(206).body(Buffer().write(suono, da.toInt(), a.toInt() - da.toInt() + 1)).build()
+                else -> MockResponse.Builder().body(Buffer().write(suono)).build()
+            }
+        }
+    }
+
+    private fun aperto() =
+        foresta.contenuti.aPezzi(foresta.turno, NOTA, FileContenuto("nota.ogg", "audio/ogg", suono.size.toLong(), null, 60, false, true))
+
+    private fun FileRemoto.tutto(): ByteArray {
+        val letto = Buffer()
+        val pezzo = ByteArray(100_000)
+        while (true) {
+            val quanti = leggi(letto.size, pezzo, 10, 90_000)
+            if (quanti < 0) return letto.readByteArray()
+            letto.write(pezzo, 10, quanti)
+        }
+    }
+
+    private fun FileRemoto.guasta(posizione: Long): ErroreForesta = try {
+        leggi(posizione, ByteArray(10), 0, 10)
+        throw AssertionError("letto")
+    } catch (e: ErroreForesta) {
+        e
+    }
+
+    @Test
+    fun `F-SEZ-04 un audio si legge a pezzi, e ciò che si ha già non si richiede`() {
+        conSuono()
+        aperto().use { file ->
+            assertArrayEquals(suono, file.tutto())
+            assertEquals(listOf("bytes=0-262143", "bytes=262144-524287", "bytes=524288-699999"), chiesti.toList())
+            assertEquals(1, file.leggi(699_999, ByteArray(10), 0, 10))
+            assertEquals(-1, file.leggi(700_000, ByteArray(10), 0, 10))
+            assertEquals(3 to 1, chiesti.size to firma)
+        }
+    }
+
+    @Test
+    fun `F-SEZ-04 un server senza intervalli va bene lo stesso`() {
+        conSuono(intervalli = false)
+        aperto().use { assertArrayEquals(suono, it.tutto()) }
+    }
+
+    @Test
+    fun `F-SEZ-04 un indirizzo scaduto si rinnova da solo, una volta`() {
+        conSuono()
+        aperto().use { file ->
+            file.leggi(0, ByteArray(10), 0, 10)
+            scadute = setOf(1)
+            file.leggi(600_000, ByteArray(10), 0, 10)
+            assertEquals(2, firma)
+            assertNull(file.guasto)
+            // Se anche quello appena dato non va, non è scaduto.
+            scadute = (1..100).toSet()
+            assertEquals(403, (file.guasta(300_000) as ErroreForesta.Rifiutato).stato)
+            assertEquals(3, firma)
+            assertTrue(file.guasto is ErroreForesta.Rifiutato)
+            scadute = emptySet()
+            file.leggi(300_000, ByteArray(10), 0, 10)
+            assertNull("si riprende", file.guasto)
+        }
+    }
+
+    @Test
+    fun `F-SEZ-04 chi chiude non legge più`() {
+        conSuono()
+        val file = aperto()
+        file.close()
+        assertTrue(file.guasta(0) is ErroreForesta.ReteAssente)
+        assertEquals(emptyList<String>(), chiesti.toList())
+    }
+
+    // F-CHA-05, F-CHA-06
+
+    private fun azione(tipo: String, stato: String, campo: String) =
+        """{"id":"$NOTA","tipo":"$tipo","stato":"$stato","risultatoId":null,$campo}"""
+
+    @Test
+    fun `F-CHA-05 un'azione decisa dice a calendario e archivio di rileggere, anche se la risposta e un rifiuto`() = runBlocking {
+        var voci = 0
+        val archivio = CopyOnWriteArrayList<Cambiamento>()
+        val ascolti = launch(Dispatchers.Unconfined) {
+            launch { foresta.voci.cambiamenti.collect { voci++ } }
+            launch { foresta.contenuti.cambiamenti.collect { archivio += it } }
+        }
+        altre["POST azioni/$NOTA/conferma"] = { json(azione("crea_nota", "eseguita", """"nota":{"testo":"Latte"}""")) }
+        val fatta = foresta.conversazioni.conferma(foresta.turno, NOTA)
+        assertEquals(StatoAzione.eseguita to true, fatta.stato to fatta.conosciuta)
+        assertEquals(1, voci)
+        assertEquals(listOf(null), archivio.map { it.id })
+        altre["POST azioni/$NOTA/annulla"] = { problema(409, "azione_superata") }
+        assertEquals(CodiceErrore.azione_superata, errore { foresta.conversazioni.annulla(foresta.turno, NOTA) }.codice)
+        assertEquals(2 to 2, voci to archivio.size)
+        ascolti.cancel()
+    }
+
+    @Test
+    fun `F-CHA-05 un'azione di un tipo nuovo si legge ma non si conosce`() {
+        val nuova = FormatoJson.decodeFromString(Azione.serializer(), azione("prenota_volo", "in_viaggio", """"volo":{"da":"Roma"}"""))
+        assertEquals(false, nuova.conosciuta)
+        val senzaDati = FormatoJson.decodeFromString(Azione.serializer(), azione("crea_evento", "proposta", """"nota":{"testo":"x"}"""))
+        assertEquals(false, senzaDati.conosciuta)
+    }
+
+    @Test
+    fun `F-CHA-04 la scheda arriva dal flusso`() {
+        val evento = eventoDi(EventoSse("azione", """{"azione":${azione("crea_nota", "da_confermare", """"nota":{"testo":"Latte"}""")}}"""))
+        assertEquals("Latte", (evento as EventoRisposta.Agito).azione.nota?.testo)
     }
 }

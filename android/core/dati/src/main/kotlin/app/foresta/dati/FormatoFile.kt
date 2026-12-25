@@ -54,8 +54,8 @@ object FormatoFile {
 
     fun massimo(mime: String) = if (audio(mime)) MASSIMO_AUDIO else MASSIMO_DOCUMENTO
 
-    /** F-ACQ-02. Gli altri formati si conservano e basta. Anche gli audio, finché non c'è la trascrizione (fase 4). */
-    fun testoRicercabile(mime: String) = mime in nomi && !audio(mime)
+    /** F-ACQ-02. Gli altri formati si conservano e basta. Degli audio si cerca la trascrizione (F-ACQ-06). */
+    fun testoRicercabile(mime: String) = mime in nomi
 
     /** Come lo si chiama parlandone. Nullo per un formato che non si legge. */
     fun nome(mime: String): String? = nomi[mime]

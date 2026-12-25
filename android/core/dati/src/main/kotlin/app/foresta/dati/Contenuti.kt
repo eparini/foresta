@@ -10,6 +10,7 @@ import app.foresta.contratto.models.NuovoContenuto
 import app.foresta.contratto.models.PaginaContenuti
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.contratto.models.Trascrizione
 import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
@@ -94,6 +95,12 @@ class Contenuti internal constructor(
 
     suspend fun leggi(mio: Turno, id: String): Contenuto = foresta.leggiInSessione(mio) { contenuti.leggiContenuto(id) }
 
+    /** F-ACQ-06. `non_trovato` se non è un audio, o se non è ancora stato trascritto. */
+    suspend fun trascrizione(mio: Turno, id: String): Trascrizione = foresta.leggiInSessione(mio) { contenuti.leggiTrascrizione(id) }
+
+    /** Da chiudere. */
+    fun aPezzi(mio: Turno, id: String, file: FileContenuto) = FileRemoto(foresta, client, mio, id, file.byte)
+
     /** F-ACQ-04, F-ACQ-05. A parità di [chiave] il corpo deve essere identico, `dataRiferimento` compresa. */
     suspend fun creaNota(mio: Turno, chiave: String, corpo: NuovoContenuto): Contenuto = avvisando(mio) {
         foresta.cambia(mio, conConteggi = true) {
@@ -105,7 +112,7 @@ class Contenuti internal constructor(
     suspend fun modifica(mio: Turno, id: String, etag: String, corpo: ModificaContenuto): Contenuto =
         cambia(mio, { Cambiamento(id, it) }) { contenuti.modificaContenuto(id, etag, corpo) }
 
-    /** F-CAT-06. */
+    /** F-CAT-06. Anche per trascrivere un audio che non lo era ancora (F-ACQ-06). */
     suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
 
     /** F-ELI-02. Con [collegati] anche gli eventi e i pagamenti confermati nati da qui; il ripristino li riporta (F-ELI-04). */
@@ -153,6 +160,11 @@ class Contenuti internal constructor(
         foresta.cambia(mio, conConteggi = true) {
             foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
         }
+    }
+
+    /** Un'azione della chat può averne creato o corretto uno qualsiasi (F-CHA-04). */
+    internal fun forseCambiati(mio: Turno) {
+        if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null))
     }
 
     /** Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima. */
