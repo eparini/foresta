@@ -30,6 +30,11 @@ public class NotificheTest
         return fid;
     }
 
+    /// <summary>Diverso a ogni prova: sugli emulatori il database resta, con le date avanti di altre prove.</summary>
+    private static string NuovoFid(string nome) => $"{nome}#{Guid.NewGuid():N}";
+
+    private static string Nome(string fid) => fid.Split('#')[0];
+
     private static async Task<string> Nota(Persona persona, string testo = "Ricordarsi il latte") =>
         Id((await persona.Crea("/v1/contenuti", new { origine = "scritta", nota = new { testo } }))["contenuto"]);
 
@@ -54,12 +59,12 @@ public class NotificheTest
     private static void Avanza(Scena scena, double minuti) => scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(minuti));
 
     private static (string Fid, TipoNotifica Tipo, string NotificaId, string MembroId)[] Partiti(Scena scena) =>
-        [.. scena.Ambiente.Invio.Partiti.Select(p => (p.Fid, p.Messaggio.Tipo, p.Messaggio.NotificaId, p.Messaggio.MembroId))];
+        [.. scena.Ambiente.Invio.Partiti.Select(p => (Nome(p.Fid), p.Messaggio.Tipo, p.Messaggio.NotificaId, p.Messaggio.MembroId))];
 
     private static async Task<IReadOnlyList<Dispositivo>> Dispositivi(Scena scena, Persona persona) =>
         (await scena.Ambiente.Deposito.Leggi<Utente>((string)(await persona.Io())["utenteId"]!, (string)(await persona.Io())["utenteId"]!, Annulla))!.Valore.Dispositivi;
 
-    private static async Task<string[]> Fid(Scena scena, Persona persona) => [.. (await Dispositivi(scena, persona)).Select(d => d.Fid)];
+    private static async Task<string[]> Fid(Scena scena, Persona persona) => [.. (await Dispositivi(scena, persona)).Select(d => Nome(d.Fid))];
 
     [Fact] // SPEC 9, 10
     public async Task Un_telefono_si_registra_cambia_e_si_toglie()
@@ -68,13 +73,14 @@ public class NotificheTest
         var solo = await scena.Ambiente.Entra("solo"); // Anche senza un nucleo.
         var (telefono, percorso) = (Nuovo(), "");
         percorso = $"/v1/dispositivi/{telefono}";
-        await Telefono(solo, telefono, "primo");
-        await Telefono(solo, telefono, "secondo");
+        await Telefono(solo, telefono, NuovoFid("primo"));
+        var secondo = NuovoFid("secondo");
+        await Telefono(solo, telefono, secondo);
         Assert.Equal(["secondo"], await Fid(scena, solo));
 
         // Reinstallata l'app: stesso telefono per Firebase, identificativo nuovo per noi.
         var altro = Nuovo();
-        await Telefono(solo, altro, "secondo");
+        await Telefono(solo, altro, secondo);
         Assert.Equal([altro], (await Dispositivi(scena, solo)).Select(d => d.Id));
 
         foreach (var fid in new[] { "", "   ", new string('x', 256) })
@@ -92,7 +98,7 @@ public class NotificheTest
         for (var i = 0; i < 22; i++)
         {
             Avanza(scena, 0.1);
-            await Telefono(solo, fid: $"tanti-{i}");
+            await Telefono(solo, fid: NuovoFid($"tanti-{i}"));
         }
 
         Assert.Equal((20, "tanti-21", false), (await Fid(scena, solo)) is var f ? (f.Length, f[^1], f.Contains("tanti-1")) : default);
@@ -104,21 +110,20 @@ public class NotificheTest
     {
         await using var scena = await Prepara();
 
-        // Propri: sugli emulatori il database resta, con le date avanti di altre prove.
-        var (conteso, diAnna) = ($"conteso-{Guid.NewGuid():N}", $"di-anna-{Guid.NewGuid():N}");
+        var (conteso, diAnna) = (NuovoFid("conteso"), NuovoFid("di-anna"));
         var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
         await Telefono(scena.Anna, fid: conteso);
         await Telefono(scena.Anna, fid: diAnna);
         Avanza(scena, 1);
         await Telefono(bruno, fid: conteso);
-        Assert.Equal([diAnna], await Fid(scena, scena.Anna));
-        Assert.Equal([conteso], await Fid(scena, bruno));
+        Assert.Equal(["di-anna"], await Fid(scena, scena.Anna));
+        Assert.Equal(["conteso"], await Fid(scena, bruno));
 
         // Insieme, anche nello stesso millisecondo: resta a uno solo.
         for (var i = 0; i < 20; i++)
         {
             await Task.WhenAll(Telefono(scena.Anna, fid: conteso), Telefono(bruno, fid: conteso));
-            Assert.Single((await Fid(scena, scena.Anna)).Concat(await Fid(scena, bruno)), conteso);
+            Assert.Single((await Fid(scena, scena.Anna)).Concat(await Fid(scena, bruno)), "conteso");
         }
 
         // Chi aveva letto l'ora prima, ma scrive dopo, si toglie da solo.
@@ -129,14 +134,14 @@ public class NotificheTest
         }
         );
         await Telefono(scena.Anna, fid: conteso);
-        Assert.Equal([conteso], await Fid(scena, bruno));
-        Assert.DoesNotContain(conteso, await Fid(scena, scena.Anna));
+        Assert.Equal(["conteso"], await Fid(scena, bruno));
+        Assert.DoesNotContain("conteso", await Fid(scena, scena.Anna));
 
         // Un altro accesso dello stesso utente tiene il suo telefono.
         var (utenteId, prima) = ((string)(await bruno.Io())["utenteId"]!, bruno.Sessione);
-        await Telefono(bruno, fid: "primo-accesso");
+        await Telefono(bruno, fid: NuovoFid("primo-accesso"));
         await bruno.Accedi();
-        await Telefono(bruno, fid: "secondo-accesso");
+        await Telefono(bruno, fid: NuovoFid("secondo-accesso"));
         var seconda = bruno.Sessione;
         bruno.Usa(prima);
         await bruno.Ok(HttpMethod.Post, "/v1/auth/esci", new { refreshToken = (string)prima["refreshToken"]! });
@@ -154,9 +159,9 @@ public class NotificheTest
         await using var scena = await Prepara();
         var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
         await scena.Anna.Crea("/v1/famiglia/membri", new { nome = "Nonna", colore = "sole" });
-        await Telefono(scena.Anna, fid: "di-anna");
-        await Telefono(bruno, fid: "uno");
-        await Telefono(bruno, fid: "due");
+        await Telefono(scena.Anna, fid: NuovoFid("di-anna"));
+        await Telefono(bruno, fid: NuovoFid("uno"));
+        await Telefono(bruno, fid: NuovoFid("due"));
 
         var prima = await NotaElaborata(scena, scena.Anna);
         var notifica = await Unica(scena);
@@ -394,22 +399,22 @@ public class NotificheTest
         var rinnovato = Nuovo();
         foreach (var fid in new[] { "buono", "assente", "guasto", "rifiutato" })
         {
-            await Telefono(bruno, fid: fid);
+            await Telefono(bruno, fid: NuovoFid(fid));
         }
 
-        await Telefono(bruno, rinnovato, "vecchio");
+        await Telefono(bruno, rinnovato, NuovoFid("vecchio"));
         await NotaElaborata(scena, scena.Anna);
         var id = (await Unica(scena)).Id;
         Avanza(scena, 2.1);
         scena.Ambiente.Invio.Cambia = (fid, volta) =>
         {
-            if (fid == "vecchio")
+            if (Nome(fid) == "vecchio")
             {
                 // Mentre Firebase risponde, l'app registra quello nuovo.
-                Telefono(bruno, rinnovato, "nuovo").GetAwaiter().GetResult();
+                Telefono(bruno, rinnovato, NuovoFid("nuovo")).GetAwaiter().GetResult();
             }
 
-            return fid switch
+            return Nome(fid) switch
             {
                 "assente" or "vecchio" => EsitoInvio.NonRegistrato,
                 "rifiutato" => EsitoInvio.Rifiutato,
@@ -444,8 +449,8 @@ public class NotificheTest
         await using var scena = await Prepara();
         var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
         var (dora, doraId) = await scena.Ambiente.Aggiungi(scena.Anna, "Dora");
-        await Telefono(bruno, fid: "di-bruno");
-        await Telefono(dora, fid: "di-dora");
+        await Telefono(bruno, fid: NuovoFid("di-bruno"));
+        await Telefono(dora, fid: NuovoFid("di-dora"));
 
         // Uscita interrotta dopo la sessione: il telefono è ancora nell'elenco.
         var sessione = Assert.Single(await scena.Ambiente.Deposito.Elenca<Sessione>((string)(await bruno.Io())["utenteId"]!, Annulla)).Valore;
@@ -470,7 +475,7 @@ public class NotificheTest
     {
         await using var scena = await Prepara();
         var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
-        await Telefono(bruno, fid: "in-coda");
+        await Telefono(bruno, fid: NuovoFid("in-coda"));
         await scena.Ambiente.Services.GetRequiredService<ICodaNotifiche>().Accoda(new LavoroNotifica(scena.FamigliaId, Nuovo()), TimeSpan.Zero, Annulla);
         await NotaElaborata(scena, scena.Anna);
         var id = (await Unica(scena)).Id;
@@ -524,8 +529,8 @@ public class NotificheTest
         await anna.Crea("/v1/famiglia/membri", new { nome = "Nonna", colore = "sole" });
         await Vai(scena, Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow()).AddDays(1), "10:00", anna, bruno);
         var oggi = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow()).AddDays(1);
-        await Telefono(anna, fid: "di-anna");
-        await Telefono(bruno, fid: "di-bruno");
+        await Telefono(anna, fid: NuovoFid("di-anna"));
+        await Telefono(bruno, fid: NuovoFid("di-bruno"));
 
         var attesi = new Dictionary<string, (string Id, int Anticipo)>();
         attesi["oggi"] = (await Evento(anna, "Oggi", oggi), 0);
