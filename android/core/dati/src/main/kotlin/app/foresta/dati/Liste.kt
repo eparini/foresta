@@ -305,7 +305,11 @@ class Liste internal constructor(
         if (foresta.turno !== mio) return
         richieste.incrementAndGet()
         // Se non riesce, le rilegge tutte chi le aprirà.
-        if (_cambiamenti.subscriptionCount.value > 0) _cambiamenti.tryEmit(Unit) else foresta.inDisparte { val _ = allinea(mio, null) }
+        if (_cambiamenti.subscriptionCount.value > 0) {
+            _cambiamenti.tryEmit(Unit)
+        } else {
+            val _ = foresta.inDisparte { val _ = allinea(mio, null) }
+        }
     }
 
     private suspend fun leggiElenco(mio: Turno, prima: List<Lista>?, aperta: String?) {

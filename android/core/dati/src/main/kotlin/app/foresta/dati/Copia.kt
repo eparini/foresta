@@ -99,14 +99,19 @@ internal class Copia(private val deposito: DepositoBozze?, private val orologio:
     fun togli(mio: Turno, risposta: Risposta) = synchronized(serratura) { if (corrente() === mio) deposito?.cancella(risposta.nome) }
 
     /**
-     * Le risposte chieste prima di [quando] che nominano uno di questi [ids], o tutte quelle di un tipo: possono non
-     * essere più vere.
+     * Le risposte chieste prima di [quando] che nominano uno di questi [ids], o tutte quelle di questi tipi: possono
+     * non essere più vere.
+     *
+     * @param briefing anche il briefing, che dice pure quante altre decisioni e voci ci sono.
      */
-    fun dimentica(mio: Turno, quando: Instant, ids: Set<String>, tutte: Risposta.Tipo?) {
-        for (scritta in risposte()) synchronized(serratura) {
+    fun dimentica(mio: Turno, quando: Instant, ids: Set<String>, tutte: Set<Risposta.Tipo>, briefing: Boolean) {
+        for (scritta in deposito?.elenco().orEmpty().filter { it.eRisposta || it.nome == BRIEFING }) synchronized(serratura) {
             if (corrente() !== mio) return
-            val testo = deposito?.leggi(scritta.nome)
-            val nominata = tutte != null && scritta.nome.startsWith(tutte.inizio) || ids.any { it in testo.orEmpty() }
+            val sicura = if (scritta.nome == BRIEFING) briefing else tutte.any { scritta.nome.startsWith(it.inizio) }
+            // Scritta prima, quindi chiesta prima: non serve decifrarla.
+            val vecchia = sicura && scritta.alle <= quando.toEpochMilli()
+            val testo = if (vecchia) null else deposito?.leggi(scritta.nome)
+            val nominata = sicura || ids.any { it in testo.orEmpty() }
             if (testo == null || nominata && chiesta(testo) <= quando.toEpochMilli()) deposito?.cancella(scritta.nome)
         }
     }
@@ -117,7 +122,9 @@ internal class Copia(private val deposito: DepositoBozze?, private val orologio:
         0
     }
 
-    private fun risposte() = deposito?.elenco().orEmpty().filter { s -> Risposta.Tipo.entries.any { s.nome.startsWith(it.inizio) } }
+    private val Scritto.eRisposta get() = Risposta.Tipo.entries.any { nome.startsWith(it.inizio) }
+
+    private fun risposte() = deposito?.elenco().orEmpty().filter { it.eRisposta }
 
     fun cancella() = synchronized(serratura) {
         val altre = deposito?.elenco().orEmpty().map { it.nome }

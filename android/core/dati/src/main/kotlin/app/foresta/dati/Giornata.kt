@@ -17,8 +17,11 @@ class Giornata internal constructor(private val foresta: Foresta, private val co
     }
 
     suspend fun leggi(mio: Turno): BriefingLetto {
+        val versione = mio.versione
         val letto = BriefingLetto(foresta.leggiInSessione(mio) { home.leggiBriefing() }, orologio.instant())
-        withContext(Dispatchers.IO) { copia.scrivi(mio, Copia.BRIEFING, Briefing.serializer(), letto.briefing, letto.lettoAlle) }
+        if (mio.versione == versione) { // Altrimenti può essere di prima di una modifica.
+            withContext(Dispatchers.IO) { copia.scrivi(mio, Copia.BRIEFING, Briefing.serializer(), letto.briefing, letto.lettoAlle) }
+        }
         return letto
     }
 }

@@ -88,10 +88,11 @@ class Voci internal constructor(private val foresta: Foresta) {
         dal: LocalDate? = null,
         al: LocalDate? = null,
         cursore: String? = null,
-        limite: Int = 30,
+        limite: Int = PAGINA,
     ): PaginaPagamenti = foresta.leggiEConserva(
         mio,
-        Risposta(Risposta.Tipo.VOCI, "pagamenti", stato, dal, al, filtro.membroId, filtro.areaId, cursore),
+        // Un elenco accorciato non prende il posto di quello intero. Una pagina più lunga sì: comincia allo stesso modo.
+        Risposta(Risposta.Tipo.VOCI, "pagamenti", stato, dal, al, filtro.membroId, filtro.areaId, cursore, limite.takeIf { it < PAGINA }),
         PaginaPagamenti.serializer(),
     ) {
         pagamenti.elencaPagamenti(stato, dal, al, filtro.membroId, filtro.areaId, cursore = cursore, limite = limite)
@@ -144,32 +145,41 @@ class Voci internal constructor(private val foresta: Foresta) {
     suspend fun scollegaRicevuta(mio: Turno, id: String, etag: String): Pagamento =
         chiedi(mio, id) { pagamenti.scollegaRicevuta(id, etag) }
 
-    private suspend fun <T> chiedi(mio: Turno, id: String, chiamata: suspend Api.() -> Response<T>): T {
-        val toccati = mutableSetOf(id)
-        try {
-            return cambia(mio) { foresta.chiamaERileggi(mio, chiamata) }.also { if (it is Pagamento) toccati += it.id }
-        } catch (e: ErroreForesta) {
-            if (e.senzaEffetto && e !is ErroreForesta.Rifiutato) toccati.clear() // Mai partita: ciò che si era letto vale ancora.
-            throw e
-        } finally {
-            if (toccati.isNotEmpty()) foresta.dimentica(mio, toccati)
-        }
-    }
+    private suspend fun <T> chiedi(mio: Turno, id: String, chiamata: suspend Api.() -> Response<T>): T =
+        cambia(mio, id) { foresta.chiamaERileggi(mio, chiamata) }
 
     /** Un'azione della chat può averne creata o cambiata una qualsiasi (F-CHA-04). */
     internal fun forseCambiate(mio: Turno) {
         if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
     }
 
-    /** Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. */
-    private suspend fun <T> cambia(mio: Turno, modifica: suspend () -> T): T {
+    /**
+     * Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. Chi mostra voci rilegge solo
+     * dopo che le copie superate sono sparite: altrimenti sparirebbe anche ciò che ha appena riletto.
+     *
+     * @param id la voce che cambia. Nullo se è nuova.
+     */
+    private suspend fun <T> cambia(mio: Turno, id: String? = null, modifica: suspend () -> T): T {
+        var superate = setOfNotNull(id)
         try {
-            return foresta.aTurno(mio, modifica).also { foresta.richiedi(mio) }
+            val esito = foresta.aTurno(mio, modifica)
+            if (id != null && esito is Pagamento) superate += esito.id // Con `abbina` è l'altro.
+            foresta.richiedi(mio)
+            return esito
+        } catch (e: ErroreForesta) {
+            if (e.senzaEffetto && e !is ErroreForesta.Rifiutato) superate = emptySet() // Mai partita: ciò che si era letto vale ancora.
+            throw e
         } finally {
-            if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
+            try {
+                if (superate.isNotEmpty()) foresta.dimentica(mio, superate, briefing = true)
+            } finally {
+                if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
+            }
         }
     }
 }
+
+private const val PAGINA = 30
 
 /** Il primo e l'ultimo giorno, compresi. */
 val YearMonth.giorni: Pair<LocalDate, LocalDate> get() = atDay(1) to atEndOfMonth()

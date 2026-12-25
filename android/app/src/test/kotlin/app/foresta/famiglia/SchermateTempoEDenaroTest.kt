@@ -1,6 +1,9 @@
 package app.foresta.famiglia
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -514,6 +517,30 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         premi("Pagamenti")
         assertEquals(listOf("Recita di Natale", mensa.id, "tutti"), fatto)
         compose.fotografa("sezione-$scala")
+    }
+
+    /** Vecchio di giorni diversi: vale la data più vecchia tra ciò che si vede. */
+    @Test
+    fun `F-SEZ-02 cio che e in arrivo dice se non e aggiornato`() {
+        val ieri = Instant.parse("2026-12-24T09:00:00Z")
+        val vecchio = Instant.parse("2026-12-05T09:00:00Z")
+        val guasto = ErroreForesta.ReteAssente(IOException())
+        val filtro = FiltroContenuti(membroId = giulia.id)
+        var elenco by mutableStateOf(StatoElenco(filtro, emptyList()))
+        val arrivo = Letto(listOf(Prossima(pagamento = mensa)), errore = guasto, alle = vecchio)
+        compose.mostra(scala) {
+            SezioneContenuto(Raccolta.Persona(giulia.id), lettura, elenco, "", { _, _ -> }, {}, {}, {}, {}, {}, {}, arrivo) {
+                inArrivo(arrivo, famiglia, {}, VersoCalendario({ _, _ -> }, {}, {})) {}
+            }
+        }
+        val riga = hasText("5 dicembre", substring = true) and hasText("offline", substring = true, ignoreCase = true)
+        compose.onNode(riga).assertExists() // L'elenco è aggiornato.
+        elenco = StatoElenco(filtro, emptyList(), errore = guasto, lettiAlle = ieri)
+        compose.waitForIdle()
+        compose.onNode(riga).assertExists()
+        elenco = StatoElenco(filtro, null, errore = guasto) // Una pillola mai letta.
+        compose.waitForIdle()
+        compose.onNode(riga).assertExists()
     }
 
     private fun dettaglio(contenuto: Contenuto) = verifica {

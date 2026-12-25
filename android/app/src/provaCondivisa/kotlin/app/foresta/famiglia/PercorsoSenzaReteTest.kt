@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -73,16 +75,24 @@ class PercorsoSenzaReteTest {
     private fun quanti(cerca: SemanticsMatcher) = compose.onAllNodes(cerca).fetchSemanticsNodes().size
 
     /** Anche più in basso: negli elenchi ciò che non si vede non c'è. */
-    private fun aspetta(testo: String) = compose.waitUntil("non si vede: $testo", LIMITE) {
-        quanti(detto(testo)) > 0 || runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(detto(testo)) }.isSuccess
+    private fun aspetta(testo: String) = try {
+        compose.waitUntil(LIMITE) {
+            quanti(detto(testo)) > 0 || runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(detto(testo)) }.isSuccess
+        }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("non si vede: $testo. Si vede:\n${compose.onRoot().printToString()}", e)
     }
     private fun sparisce(testo: String) = compose.waitUntil("si vede ancora: $testo", LIMITE) { quanti(detto(testo)) == 0 }
     private fun tocca(testo: String) {
         val comando = detto(testo) and hasClickAction() and isEnabled()
         aspetta(testo)
         compose.waitForIdle() // Mentre si cambia schermata un tocco non vale.
-        compose.waitUntil("non si tocca: $testo", LIMITE) { quanti(comando) > 0 }
-        val _ = runCatching { compose.onAllNodes(comando)[0].performScrollTo() }
+        compose.waitUntil("non si tocca: $testo", LIMITE) {
+            // Un elenco prepara anche righe che non si vedono ancora, e su quelle il tocco va a vuoto.
+            val _ = runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(comando) }
+            val _ = runCatching { compose.onAllNodes(comando)[0].performScrollTo() }
+            compose.onAllNodes(comando).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.isEmpty == false
+        }
         compose.onAllNodes(comando)[0].performClick()
     }
 
