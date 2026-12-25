@@ -152,6 +152,14 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
     public Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
         DiTutti("FROM c WHERE c.tipo = 'collegati' AND c.fatto = false AND c.creatoIl <= @istante", istante, null, annulla, "contenutoId");
 
+    public Task<IReadOnlyList<RiferimentoContenuto>> ProposteInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        DiTutti("FROM c WHERE c.tipo = 'estrazione' AND c.daAllineareDal != null AND c.daAllineareDal <= @istante", istante, null, annulla, "contenutoId");
+
+    public Task<IReadOnlyList<RiferimentoContenuto>> ConEstrazione(CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition("SELECT c.famigliaId, c.contenutoId AS id FROM c WHERE c.tipo = 'estrazione'"),
+            null, r => new RiferimentoContenuto(r.GetProperty("famigliaId").GetString()!, Id(r)), annulla);
+
     public Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition($"SELECT c.famigliaId, c.id, c._etag, c.aggiornatoIl, c.eliminatoIl != null AS nelCestino {Contenuti} AND c.stato IN ('pronto', 'da_verificare', 'errore')"),

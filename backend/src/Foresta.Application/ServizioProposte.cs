@@ -37,6 +37,86 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     public static string IdDi<T>(string contenutoId, int posizione) where T : VoceAgenda =>
         Identificativo.DaChiave($"{contenutoId}:{(typeof(T) == typeof(Evento) ? "evento" : "pagamento")}:{posizione}");
 
+    /// <summary>
+    /// Da scrivere nella stessa transazione che cambia il contenuto: se poi <see cref="Allinea(string, string, CancellationToken)"/>
+    /// non riesce, lo fa il job.
+    /// </summary>
+    /// <param name="nuova">Ciò che ha trovato l'elaborazione appena finita. Nulla se è una persona ad aver corretto il contenuto.</param>
+    internal async Task<Scrittura> Segna(string famigliaId, string contenutoId, Estratto? nuova, CancellationToken annulla)
+    {
+        var id = EstrazioneContenuto.IdDi(contenutoId);
+        var attuale = await deposito.Leggi<EstrazioneContenuto>(famigliaId, id, annulla);
+        var segnata = (attuale?.Valore ?? new EstrazioneContenuto { Id = id, FamigliaId = famigliaId, ContenutoId = contenutoId }) with { DaAllineareDal = orologio.GetUtcNow() };
+        segnata = nuova is null ? segnata : segnata with { Eventi = nuova.Eventi, Pagamento = nuova.Pagamento };
+        return attuale is null ? new Scrittura.Crea(segnata) : new Scrittura.Sostituisci(segnata, attuale.Etag);
+    }
+
+    /// <summary>
+    /// Per un contenuto catalogato prima che nascessero le proposte: si crea il pagamento da ciò che è già estratto,
+    /// senza richiamare il modello. Gli eventi non erano stati conservati.
+    /// </summary>
+    /// <returns>Falso se nel frattempo ci ha pensato qualcun altro.</returns>
+    internal async Task<bool> Recupera(string famigliaId, string contenutoId, CancellationToken annulla)
+    {
+        if (await deposito.Leggi<EstrazioneContenuto>(famigliaId, EstrazioneContenuto.IdDi(contenutoId), annulla) is not null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await deposito.Scrivi(famigliaId, [await Segna(famigliaId, contenutoId, null, annulla)], annulla);
+        }
+        catch (ConflittoScrittura)
+        {
+            return false;
+        }
+
+        await Allinea(famigliaId, contenutoId, annulla);
+        return true;
+    }
+
+    /// <summary>
+    /// Porta le proposte a corrispondere al contenuto com'è adesso, con le correzioni delle persone. Non fa nulla se
+    /// corrispondono già, o se il contenuto è nel cestino: allora si riprende quando viene ripristinato.
+    /// </summary>
+    public Task Allinea(string famigliaId, string contenutoId, CancellationToken annulla)
+    {
+        var ripetuta = false;
+        return Ripetizioni.SuConflitto(async () =>
+        {
+            // Il segno si legge per primo e si toglie per ultimo: se intanto il contenuto è cambiato ancora si ricomincia,
+            // anche se chi l'ha cambiato ha già finito. Le proposte appena scritte potrebbero essere quelle di prima.
+            var segno = await deposito.Leggi<EstrazioneContenuto>(famigliaId, EstrazioneContenuto.IdDi(contenutoId), annulla);
+            if (segno is null || (segno.Valore.DaAllineareDal is null && !ripetuta))
+            {
+                return false;
+            }
+
+            ripetuta = true;
+            var contenuto = (await deposito.Leggi<Contenuto>(famigliaId, contenutoId, annulla))?.Valore;
+            if (contenuto is null)
+            {
+                await deposito.Elimina<EstrazioneContenuto>(famigliaId, segno.Valore.Id, annulla);
+            }
+
+            if (contenuto is not { EliminatoIl: null })
+            {
+                return false;
+            }
+
+            await Allinea(contenuto, new Estratto(segno.Valore.Eventi ?? [], segno.Valore.Pagamento), annulla);
+            await deposito.Scrivi(famigliaId, [new Scrittura.Sostituisci(segno.Valore with { DaAllineareDal = null }, segno.Etag)], annulla);
+            return true;
+        });
+    }
+
+    internal Task<EsitoProposte> Allinea(Contenuto contenuto, Estratto estratto, CancellationToken annulla)
+    {
+        var (eventi, pagamenti) = estratto.Proposte(contenuto);
+        return Allinea(contenuto.FamigliaId, contenuto.Id, eventi, pagamenti, annulla);
+    }
+
     /// <summary>Tutte le proposte del contenuto: quelle che non ci sono più si ritirano.</summary>
     public async Task<EsitoProposte> Allinea(
         string famigliaId, string contenutoId, IReadOnlyList<PropostaEvento> eventi, IReadOnlyList<PropostaPagamento> pagamenti, CancellationToken annulla)

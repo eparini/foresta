@@ -44,6 +44,12 @@ public sealed class Collegati(IDeposito deposito, IRicercaAgenda ricerca, TimePr
         var ancheConfermati = segno?.Valore is { Fatto: false, AncheConfermati: true };
         await Allinea<Evento>(famigliaId, contenutoId, contenuto, ancheConfermati, annulla);
         await Allinea<Pagamento>(famigliaId, contenutoId, contenuto, ancheConfermati, annulla);
+        if (contenuto is null)
+        {
+            // È testo del contenuto.
+            await deposito.Elimina<EstrazioneContenuto>(famigliaId, EstrazioneContenuto.IdDi(contenutoId), annulla);
+        }
+
         if (segno is { Valore.Fatto: false })
         {
             await deposito.Sostituisci(segno, segno.Valore.Concludi(), annulla);

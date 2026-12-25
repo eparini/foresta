@@ -54,6 +54,7 @@ builder.Services.AddSingleton<Etichette>();
 builder.Services.AddSingleton<ServizioContenuti>();
 builder.Services.AddSingleton<ServizioCestino>();
 builder.Services.AddSingleton<Collegati>();
+builder.Services.AddSingleton<ServizioProposte>();
 builder.Services.AddSingleton<ServizioAgenda>();
 builder.Services.AddSingleton<ServizioEventi>();
 builder.Services.AddSingleton<ServizioPagamenti>();

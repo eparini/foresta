@@ -31,10 +31,11 @@ public enum TipoEsito
 /// <param name="Costo">Milionesimi di euro spesi in questa esecuzione.</param>
 /// <param name="CostoPossibile">Stima di ciò che può essere stato speso in più, senza che un servizio lo abbia confermato.</param>
 /// <param name="SenzaAnteprima">Come `Causa`, se l'anteprima non è riuscita. Non è un fallimento.</param>
-public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null, long CostoPossibile = 0);
+/// <param name="SenzaProposte">Come `Causa`, se le proposte non corrispondono ancora al contenuto. Ci pensa il job.</param>
+public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null, long CostoPossibile = 0, string? SenzaProposte = null);
 
 /// <summary>
-/// Passi 5, 6 e 8 di SPEC 8.1: testo, catalogazione, stato finale. Si può interrompere e ripetere in
+/// Passi da 5 a 8 di SPEC 8.1: testo, catalogazione, proposte, stato finale. Si può interrompere e ripetere in
 /// qualsiasi punto. Un contenuto ha una sola esecuzione per volta, quella indicata da `presa`; prima di
 /// ogni spesa e prima di salvare si controlla che sia ancora la propria.
 /// </summary>
@@ -49,6 +50,7 @@ public sealed class Elaboratore(
     ICatalogatore catalogatore,
     BudgetAi budget,
     Etichette etichette,
+    ServizioProposte proposte,
     ImpostazioniElaborazione impostazioni,
     TimeProvider orologio)
 {
@@ -73,6 +75,8 @@ public sealed class Elaboratore(
     private sealed class Spesa(BudgetAi budget) : ContoAi(budget)
     {
         public string? SenzaAnteprima { get; set; }
+
+        public string? SenzaProposte { get; set; }
     }
 
     /// <summary>Fallisce solo se non riesce a salvare l'esito: allora il messaggio ricompare e si riparte da qui.</summary>
@@ -97,7 +101,7 @@ public sealed class Elaboratore(
         try
         {
             var concluso = await Esegui(preso, presa, spesa, tempo.Token);
-            return new EsitoLavoro(TipoEsito.Concluso, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima);
+            return new EsitoLavoro(TipoEsito.Concluso, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima, SenzaProposte: spesa.SenzaProposte);
         }
         catch (PresaPersa)
         {
@@ -197,7 +201,7 @@ public sealed class Elaboratore(
         // Formati solo archiviati (F-ACQ-02) e pagine bianche: non c'è nulla da catalogare, il file resta consultabile.
         if (testo is null || testo.Pagine.All(p => Riscontri.CaratteriUtili(p.Testo) == 0))
         {
-            return await Concludi(lavoro, presa, null, null);
+            return await Concludi(lavoro, presa, null, null, spesa);
         }
 
         // Prima di pagare: un testo che non si riesce ad analizzare non deve costare nulla.
@@ -218,7 +222,7 @@ public sealed class Elaboratore(
             throw new ErroreDefinitivo(e);
         }
 
-        return await Concludi(lavoro, presa, esito, risposta);
+        return await Concludi(lavoro, presa, esito, risposta, spesa);
 
         static string Unito(IEnumerable<PaginaTesto> pagine) => string.Join('\n', pagine.Select(p => p.Testo));
     }
@@ -379,11 +383,31 @@ public sealed class Elaboratore(
     }
 
     /// <summary>
+    /// Passo 7. Prima dello stato finale: chi vede il contenuto pronto trova già le proposte. Un guasto qui non deve far
+    /// ripagare il modello, tanto si riallineano dopo.
+    /// </summary>
+    private async Task Proponi(LavoroContenuto lavoro, string presa, Catalogazione? esito)
+    {
+        try
+        {
+            if (await deposito.Leggi<Contenuto>(lavoro.FamigliaId, lavoro.ContenutoId, CancellationToken.None) is { Valore: var c } && c.PresoDa(presa))
+            {
+                await proposte.Allinea(esito?.Applica(c) ?? c, esito?.Estratto ?? Estratto.Vuoto, CancellationToken.None);
+            }
+        }
+        catch (Exception)
+        {
+            // Vedi Concludi.
+        }
+    }
+
+    /// <summary>
     /// Passo 8. I risultati si applicano al contenuto com'è adesso, non com'era all'inizio: una
     /// correzione arrivata nel frattempo vince (F-CAT-05). Nel cestino si salva lo stesso, è già pagato.
     /// </summary>
-    private async Task<Contenuto> Concludi(LavoroContenuto lavoro, string presa, Catalogazione? esito, RispostaModello? risposta)
+    private async Task<Contenuto> Concludi(LavoroContenuto lavoro, string presa, Catalogazione? esito, RispostaModello? risposta, Spesa spesa)
     {
+        await Proponi(lavoro, presa, esito);
         var salvato = await Aggiorna(lavoro, presa, c =>
         {
             var applicato = esito?.Applica(c) ?? c;
@@ -391,10 +415,21 @@ public sealed class Elaboratore(
             {
                 Elaborazione = applicato.Elaborazione with { Modello = risposta?.Modello, VersionePrompt = risposta?.VersionePrompt, Incompleta = esito?.Incompleta ?? false },
             }).ConcludiElaborazione(esito?.Domande ?? [], Adesso);
-        });
+        }, () => proposte.Segna(lavoro.FamigliaId, lavoro.ContenutoId, esito?.Estratto ?? Estratto.Vuoto, CancellationToken.None));
 
         // Una persona rimossa dopo che il modello ne ha letto l'elenco perde l'etichetta (F-IMP-05).
-        return (await etichette.Ricontrolla(salvato ?? throw new PresaPersa(), CancellationToken.None)).Valore;
+        var concluso = (await etichette.Ricontrolla(salvato ?? throw new PresaPersa(), CancellationToken.None)).Valore;
+        try
+        {
+            // Tra le proposte e lo stato finale può essere arrivata una correzione.
+            await proposte.Allinea(lavoro.FamigliaId, lavoro.ContenutoId, CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            spesa.SenzaProposte = e.GetType().Name;
+        }
+
+        return concluso;
     }
 
     /// <summary>Salva un passo, o solo controlla se `cambia` è nullo.</summary>
@@ -405,7 +440,8 @@ public sealed class Elaboratore(
     }
 
     /// <summary>Rilegge e cambia il contenuto solo se è ancora di questa esecuzione; altrimenti torna nullo.</summary>
-    private Task<Documento<Contenuto>?> Aggiorna(LavoroContenuto lavoro, string presa, Func<Contenuto, Contenuto> cambia) =>
+    /// <param name="insieme">Altre scritture della stessa transazione.</param>
+    private Task<Documento<Contenuto>?> Aggiorna(LavoroContenuto lavoro, string presa, Func<Contenuto, Contenuto> cambia, Func<Task<Scrittura>>? insieme = null) =>
         Ripetizioni.SuConflitto(async () =>
         {
             var letto = await deposito.Leggi<Contenuto>(lavoro.FamigliaId, lavoro.ContenutoId, CancellationToken.None);
@@ -415,8 +451,12 @@ public sealed class Elaboratore(
             }
 
             var nuovo = cambia(letto.Valore);
-            return ReferenceEquals(nuovo, letto.Valore)
-                ? letto
-                : new Documento<Contenuto>(nuovo, (await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag)], CancellationToken.None))[0]);
+            if (ReferenceEquals(nuovo, letto.Valore))
+            {
+                return letto;
+            }
+
+            Scrittura[] scritture = [new Scrittura.Sostituisci(nuovo, letto.Etag), .. insieme is null ? [] : new[] { await insieme() }];
+            return new Documento<Contenuto>(nuovo, (await deposito.Scrivi(lavoro.FamigliaId, scritture, CancellationToken.None))[0]);
         }, RipetizioniSalvataggio);
 }

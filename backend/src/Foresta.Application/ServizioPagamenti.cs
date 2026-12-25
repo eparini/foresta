@@ -172,7 +172,7 @@ public sealed class ServizioPagamenti(
                 return await deposito.Sostituisci(letta, proposta.ConfermaDaPagare(io, adesso), annulla);
             }
 
-            var (membroId, giorno) = await Pagato(chi, conferma.Pagato, "pagato.", null, proposta.PropostoPagato ? proposta.DataDocumento : null, annulla);
+            var (membroId, giorno) = await Pagato(chi, conferma.Pagato, "pagato.", null, proposta.DataDocumento, annulla);
             if (conferma.Esito == EsitoProposta.Pagato)
             {
                 return await deposito.Sostituisci(letta, proposta.ConfermaPagato(io, adesso, membroId, giorno), annulla);

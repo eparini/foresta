@@ -24,7 +24,7 @@ public sealed record PaginaContenuti(IReadOnlyList<Documento<Contenuto>> Voci, s
 
 /// <summary>Acquisizione, consultazione e correzione dei contenuti (SPEC 4.2, 4.3, 4.9, 8.1).</summary>
 public sealed class ServizioContenuti(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, ServizioProposte proposte, TimeProvider orologio)
 {
     public static readonly TimeSpan DurataScrittura = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan DurataLettura = TimeSpan.FromMinutes(5);
@@ -189,13 +189,23 @@ public sealed class ServizioContenuti(
             var completa = pulita.ConRisposta(letto.Valore);
             await etichette.Convalida(convalida, chi.FamigliaId, completa.PersoneIds, completa.AreeIds, letto.Valore, annulla);
             convalida.Concludi();
-            return await Salva(letto, completa.Applica(letto.Valore, orologio.GetUtcNow()), annulla);
+            return await Salva(letto, completa.Applica(letto.Valore, orologio.GetUtcNow()), annulla, await proposte.Segna(chi.FamigliaId, contenutoId, null, annulla));
         });
 
         modificato = await etichette.Ricontrolla(modificato, CancellationToken.None);
         if (modifica.Testo is not null)
         {
             await AccodaSeInCoda(modificato.Valore);
+        }
+
+        try
+        {
+            // F-PAG-02: con l'importo che mancava nasce il pagamento.
+            await proposte.Allinea(chi.FamigliaId, contenutoId, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // La correzione è salvata: alle proposte ci pensa il job.
         }
 
         await coda.ChiediAllineamento(modificato.Valore);
@@ -420,8 +430,8 @@ public sealed class ServizioContenuti(
     private Task<Caricamento> Firma(Contenuto contenuto, CancellationToken annulla) =>
         file.FirmaScrittura(PercorsiFile.Caricamento(contenuto), contenuto.File!.Mime, contenuto.CaricamentoScadeIl!.Value, annulla);
 
-    private async Task<Documento<Contenuto>> Salva(Documento<Contenuto> letto, Contenuto nuovo, CancellationToken annulla) =>
-        new(nuovo, (await deposito.Scrivi(nuovo.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag)], annulla))[0]);
+    private async Task<Documento<Contenuto>> Salva(Documento<Contenuto> letto, Contenuto nuovo, CancellationToken annulla, params Scrittura[] insieme) =>
+        new(nuovo, (await deposito.Scrivi(nuovo.FamigliaId, [new Scrittura.Sostituisci(nuovo, letto.Etag), .. insieme], annulla))[0]);
 
     /// <summary>Il contenuto è già salvato: si accoda anche se il client si è scollegato.</summary>
     private Task AccodaSeInCoda(Contenuto contenuto) =>

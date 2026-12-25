@@ -233,6 +233,12 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<IReadOnlyList<RiferimentoContenuto>> CollegatiInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
         [.. (await Cerca<CollegatiDaAllineare>(_ => true, r => !r.Fatto && r.CreatoIl <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
 
+    public async Task<IReadOnlyList<RiferimentoContenuto>> ProposteInSospeso(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<EstrazioneContenuto>(_ => true, r => r.DaAllineareDal <= istante)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> ConEstrazione(CancellationToken annulla) =>
+        [.. (await Cerca<EstrazioneContenuto>(_ => true, _ => true)).Select(r => new RiferimentoContenuto(r.Valore.FamigliaId, r.Valore.ContenutoId))];
+
     public async Task<IReadOnlyList<ContenutoIndicizzabile>> Indicizzabili(CancellationToken annulla) =>
         [.. (await Cerca<Contenuto>(_ => true, c => c.Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare or StatoContenuto.Errore))
             .Select(d => new ContenutoIndicizzabile(d.Valore.FamigliaId, d.Valore.Id, d.Etag, d.Valore.EliminatoIl is not null, d.Valore.AggiornatoIl))];
@@ -569,6 +575,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Eseguita una volta sola, subito dopo la scrittura di un documento di quel tipo.</summary>
     public (Type Tipo, Func<Task> Azione)? DopoScrittura { get; set; }
 
+    /// <summary>Come `DopoScrittura`, subito prima.</summary>
+    public (Type Tipo, Func<Task> Azione)? PrimaDiScrivere { get; set; }
+
     /// <summary>Le prossime scritture di un documento di quel tipo falliscono, senza lasciare nulla.</summary>
     public (Type Tipo, int Volte)? Guasto { get; set; }
 
@@ -596,6 +605,13 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
         {
             Guasto = (guasto, volte - 1);
             throw new IOException(Messaggio);
+        }
+
+        if (PrimaDiScrivere is var (atteso, prima)
+            && scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == atteso))
+        {
+            PrimaDiScrivere = null;
+            await prima();
         }
 
         var etags = await vero.Scrivi(partizione, scritture, annulla);

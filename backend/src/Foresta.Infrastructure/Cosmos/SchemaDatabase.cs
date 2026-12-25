@@ -46,7 +46,7 @@ public static class SchemaDatabase
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
         nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto)
-            or nameof(CollegatiDaAllineare) => "contenuti",
+            or nameof(CollegatiDaAllineare) or nameof(EstrazioneContenuto) => "contenuti",
         nameof(Evento) => "eventi",
         nameof(Pagamento) => "pagamenti",
         nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
@@ -70,6 +70,7 @@ public static class SchemaDatabase
         nameof(SpesaAi) => "spesa",
         nameof(IndiceContenuto) => "indice",
         nameof(CollegatiDaAllineare) => "collegati",
+        nameof(EstrazioneContenuto) => "estrazione",
         nameof(Conversazione) => "conversazione",
         nameof(MessaggioChat) => "messaggio",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),

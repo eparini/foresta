@@ -4,7 +4,7 @@ namespace Foresta.Application;
 
 /// <summary>Eliminazione, ripristino e cancellazione definitiva (SPEC 4.11).</summary>
 public sealed class ServizioCestino(
-    IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, Collegati collegati, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, ICodaElaborazione coda, Collegati collegati, ServizioProposte proposte, TimeProvider orologio)
 {
     /// <summary>F-ELI-01, F-ELI-02. Eliminare un file che si sta ancora caricando annulla l'invio.</summary>
     /// <param name="eliminaCollegati">F-ELI-04: anche gli eventi e i pagamenti confermati. Vale quando il contenuto viene eliminato, non se lo è già.</param>
@@ -60,6 +60,9 @@ public sealed class ServizioCestino(
 
         await coda.ChiediAllineamento(ripristinato.Valore);
         await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
+
+        // Se l'elaborazione era finita quando era già nel cestino, le proposte nascono adesso.
+        await proposte.Allinea(chi.FamigliaId, contenutoId, annulla);
         return ripristinato;
     }
 

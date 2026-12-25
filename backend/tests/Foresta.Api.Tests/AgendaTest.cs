@@ -32,6 +32,9 @@ public class AgendaTest(Ambiente ambiente)
     internal static async Task<string> Proponi(Scena scena, PropostaEvento[] eventi, PropostaPagamento[] pagamenti, string? contenutoId = null)
     {
         contenutoId ??= await scena.Pronto("Avviso", ["testo"]);
+
+        // Altrimenti per il job sarebbe un contenuto di prima delle proposte, da cui ricavarle.
+        await scena.Ambiente.Deposito.Scrivi(scena.FamigliaId, [new Scrittura.Crea(new EstrazioneContenuto { Id = EstrazioneContenuto.IdDi(contenutoId), FamigliaId = scena.FamigliaId, ContenutoId = contenutoId })], Annulla);
         await scena.Ambiente.Services.GetRequiredService<ServizioProposte>().Allinea(scena.FamigliaId, contenutoId, eventi, pagamenti, Annulla);
         return contenutoId;
     }
