@@ -128,6 +128,8 @@ public class EsportazioneTest
             [("../../su", aree["../Fuori"]), ("a\\b", aree["Contenuti.csv"]), ("NUL", aree["CON"]), ("Uguale", aree["casa."]), ("uguale", aree["casa."]), ("=HYPERLINK(\"http://x\")", aree["=cmd"]), ("Sola", null)];
         foreach (var (titolo, area) in casi)
         {
+            // I nomi si danno in ordine di identificativo: due contenuti nati nello stesso millesimo sono in un ordine qualsiasi, anche se poi sempre quello.
+            ambiente.Orologio.Avanza(TimeSpan.FromMilliseconds(1));
             var id = await Nota(scena.Anna, titolo);
             await ambiente.Cambia(scena.FamigliaId, id, c => c with
             {
@@ -145,6 +147,7 @@ public class EsportazioneTest
                 "Senza area/2026-01-02 Sola.txt", "_CON/2026-01-02 _NUL.txt", "casa (2)/2026-01-02 Uguale.txt", "casa (2)/2026-01-02 uguale (2).txt",
             ],
             file.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(file["Contenuti.csv"], (await Esporta(scena)).File["Contenuti.csv"]);
         Assert.Contains("\"'=HYPERLINK(\"\"http://x\"\")\"", Encoding.UTF8.GetString(file["Contenuti.csv"]), StringComparison.Ordinal);
         Assert.Contains("\"'=cmd, Casa\"", Encoding.UTF8.GetString(file["Contenuti.csv"]), StringComparison.Ordinal);
     }
@@ -184,6 +187,7 @@ public class EsportazioneTest
     {
         await using var scena = await Prepara();
         var manca = await File(scena.Ambiente, scena.Anna, Encoding.UTF8.GetBytes($"uno {Guid.NewGuid()}"), "uno.txt", FormatoFile.Testo);
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMilliseconds(1)); // Le righe sono in ordine di identificativo.
         await File(scena.Ambiente, scena.Anna, Encoding.UTF8.GetBytes($"due {Guid.NewGuid()}"), "due.txt", FormatoFile.Testo);
         await scena.Ambiente.Archivio.Elimina(PercorsiFile.Originale(await scena.Leggi(manca)), Annulla);
         var (esportazione, file) = await Esporta(scena);
