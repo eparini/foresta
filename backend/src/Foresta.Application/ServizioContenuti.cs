@@ -20,11 +20,13 @@ public sealed record ContenutoCreato(Documento<Contenuto> Contenuto, Caricamento
 /// <param name="NonAttivi">Membri rimossi e aree archiviate, da non proporre in una domanda (F-CAT-03).</param>
 public sealed record Riferimenti(IReadOnlyDictionary<string, string> Nomi, IReadOnlySet<string> NonAttivi);
 
+public sealed record TestoAudio(int DurataSecondi, IReadOnlyList<Battuta> Battute);
+
 public sealed record PaginaContenuti(IReadOnlyList<Documento<Contenuto>> Voci, string? CursoreSuccessivo);
 
 /// <summary>Acquisizione, consultazione e correzione dei contenuti (SPEC 4.2, 4.3, 4.9, 8.1).</summary>
 public sealed class ServizioContenuti(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, ServizioProposte proposte, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ArchivioTesti testi, ICodaElaborazione coda, Etichette etichette, ServizioProposte proposte, TimeProvider orologio)
 {
     public static readonly TimeSpan DurataScrittura = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan DurataLettura = TimeSpan.FromMinutes(5);
@@ -36,11 +38,26 @@ public sealed class ServizioContenuti(
     /// <summary>SPEC 8.1, passi 1 e 2. Ripetuta con la stessa chiave rinnova l'URL, o rimette in coda la nota.</summary>
     public async Task<ContenutoCreato> Crea(Chiamante chi, ChiaveRichiesta richiesta, NuovoContenuto nuovo, CancellationToken annulla)
     {
-        var famigliaId = chi.FamigliaId;
         var adesso = orologio.GetUtcNow();
         var bozza = Prepara(chi, nuovo, adesso);
 
         var id = await deposito.Riserva(chi.Utente.Id, richiesta, "creaContenuto", adesso, annulla);
+        var creato = await Crea(id, bozza, nuovo.File?.ConsentiDoppione == true, annulla);
+        return new ContenutoCreato(
+            creato, creato.Valore.Stato == StatoContenuto.InCaricamento ? await Firma(creato.Valore, annulla) : null);
+    }
+
+    /// <summary>F-CHA-04. Se c'è già, anche nel cestino, la restituisce com'è.</summary>
+    internal Task<Documento<Contenuto>> CreaNota(Chiamante chi, NotaDaCreare nota, CancellationToken annulla) =>
+        Crea(nota.ContenutoId, Prepara(chi, new NuovoContenuto(Origine.Chat, Nota: new NuovaNota(nota.Testo, nota.PersoneIds, nota.AreeIds)), orologio.GetUtcNow(), dallaChat: true), false, annulla);
+
+    /// <summary>Le etichette scelte da una persona valgono come correzioni: la catalogazione non le cambia.</summary>
+    internal static IEnumerable<string> CorrettiInizio(IReadOnlyList<string> personeIds, IReadOnlyList<string> areeIds) =>
+        [.. personeIds.Count > 0 ? ["personeIds"] : Array.Empty<string>(), .. areeIds.Count > 0 ? ["areeIds"] : Array.Empty<string>()];
+
+    private async Task<Documento<Contenuto>> Crea(string id, Contenuto bozza, bool consentiDoppione, CancellationToken annulla)
+    {
+        var (famigliaId, adesso) = (bozza.FamigliaId, bozza.CreatoIl);
         var creato = await Ripetizioni.SuConflitto(async () =>
         {
             if (await deposito.Leggi<Contenuto>(famigliaId, id, annulla) is { } esistente)
@@ -64,7 +81,7 @@ public sealed class ServizioContenuti(
                 // L'impronta si legge prima della ricerca: un file uguale aggiunto dopo la ricerca l'ha cambiata.
                 var impronta = await deposito.Leggi<ImprontaFile>(famigliaId, sha256, annulla);
                 // Si esclude questo stesso contenuto, che una richiesta uguale può aver appena creato.
-                if (!nuovo.File!.ConsentiDoppione
+                if (!consentiDoppione
                     && await ricerca.Doppione(famigliaId, contenuto.CreatoDa, sha256, id, adesso, annulla) is { } altro)
                 {
                     throw new FileGiaPresente(altro);
@@ -85,8 +102,7 @@ public sealed class ServizioContenuti(
         });
 
         await AccodaSeInCoda(creato.Valore);
-        return new ContenutoCreato(
-            creato, creato.Valore.Stato == StatoContenuto.InCaricamento ? await Firma(creato.Valore, annulla) : null);
+        return creato;
     }
 
     /// <summary>F-ACQ-08.</summary>
@@ -196,8 +212,35 @@ public sealed class ServizioContenuti(
             return await Salva(letto, completa.Applica(letto.Valore, orologio.GetUtcNow()), annulla, await proposte.Segna(chi.FamigliaId, contenutoId, null, annulla));
         });
 
+        return await Corretto(modificato, modifica.Testo is not null);
+    }
+
+    /// <summary>Una correzione della chat, o il suo annullamento (F-CHA-04, F-CHA-05).</summary>
+    /// <param name="nuovi">Persone e aree da controllare. Nullo se tornano quelle di prima.</param>
+    /// <param name="cambia">Restituisce lo stesso contenuto se non c'è nulla da cambiare.</param>
+    internal async Task Correggi(Chiamante chi, string contenutoId, ValoriContenuto? nuovi, Func<Contenuto, Contenuto> cambia, CancellationToken annulla)
+    {
+        var modificato = await Ripetizioni.SuConflitto(async () =>
+        {
+            var letto = await deposito.Trova(chi, contenutoId, annulla);
+            var nuovo = cambia(letto.Valore);
+            if (!ReferenceEquals(nuovo, letto.Valore))
+            {
+                var convalida = new Convalida();
+                await etichette.Convalida(convalida, chi.FamigliaId, nuovi?.PersoneIds, nuovi?.AreeIds, letto.Valore, annulla);
+                convalida.Concludi();
+                return await Salva(letto, nuovo, annulla, await proposte.Segna(chi.FamigliaId, contenutoId, null, annulla));
+            }
+
+            return letto;
+        });
+        await Corretto(modificato, false);
+    }
+
+    private async Task<Documento<Contenuto>> Corretto(Documento<Contenuto> modificato, bool nuovoTesto)
+    {
         modificato = await etichette.Ricontrolla(modificato, CancellationToken.None);
-        if (modifica.Testo is not null)
+        if (nuovoTesto)
         {
             await AccodaSeInCoda(modificato.Valore);
         }
@@ -205,7 +248,7 @@ public sealed class ServizioContenuti(
         try
         {
             // F-PAG-02: con l'importo che mancava nasce il pagamento.
-            await proposte.Allinea(chi.FamigliaId, contenutoId, CancellationToken.None);
+            await proposte.Allinea(modificato.Valore.FamigliaId, modificato.Valore.Id, CancellationToken.None);
         }
         catch (Exception)
         {
@@ -231,7 +274,7 @@ public sealed class ServizioContenuti(
     }
 
     /// <summary>
-    /// F-CAT-06. Per un contenuto ancora in coda rimanda solo il messaggio: è il modo di rimediare a
+    /// F-CAT-06. Anche per un audio mai trascritto. Per un contenuto ancora in coda rimanda solo il messaggio: è il modo di rimediare a
     /// un accodamento fallito.
     /// </summary>
     public async Task<Documento<Contenuto>> Riprova(Chiamante chi, string contenutoId, CancellationToken annulla)
@@ -242,7 +285,7 @@ public sealed class ServizioContenuti(
             return letto.Valore switch
             {
                 { EliminatoIl: null, Stato: StatoContenuto.InElaborazione, Elaborazione.Passo: PassoElaborazione.InCoda } => letto,
-                { EliminatoIl: null, Stato: StatoContenuto.Errore } =>
+                { EliminatoIl: null } c when c.Stato == StatoContenuto.Errore || c.Trascrivibile =>
                     await Salva(letto, letto.Valore.AvviaElaborazione(orologio.GetUtcNow()), annulla),
                 _ => throw RegolaViolata.StatoNonCompatibile(),
             };
@@ -251,14 +294,23 @@ public sealed class ServizioContenuti(
         return riprovato;
     }
 
-    private static Contenuto Prepara(Chiamante chi, NuovoContenuto nuovo, DateTimeOffset adesso)
+    /// <summary>F-ACQ-06, F-SEZ-04.</summary>
+    public async Task<TestoAudio> Trascrizione(Chiamante chi, string contenutoId, CancellationToken annulla)
+    {
+        var contenuto = (await deposito.Trova(chi, contenutoId, annulla)).Valore;
+        return contenuto is { Categoria: Categoria.Audio, File: { Versione: not null } dati } && await testi.Leggi(contenuto, annulla) is { Secondi: not null } testo
+            ? new TestoAudio(dati.DurataSecondi ?? 0, Battute.Tutte(testo))
+            : throw new RegolaViolata("non_trovato");
+    }
+
+    private static Contenuto Prepara(Chiamante chi, NuovoContenuto nuovo, DateTimeOffset adesso, bool dallaChat = false)
     {
         var convalida = new Convalida();
         convalida.Richiedi("", nuovo.File is null != nuovo.Nota is null, "Esattamente uno tra file e nota");
         convalida.Richiedi("lottoId", nuovo.LottoId is null || Identificativo.Valido(nuovo.LottoId), "ULID non valido");
         convalida.Richiedi("origine", nuovo.File is not null
             ? nuovo.Origine is Origine.Condivisione or Origine.Scanner or Origine.Registrazione or Origine.File
-            : nuovo.Origine is Origine.Incolla or Origine.Scritta or Origine.Condivisione, "Non ammessa per questo contenuto");
+            : nuovo.Origine is Origine.Incolla or Origine.Scritta or Origine.Condivisione || (dallaChat && nuovo.Origine == Origine.Chat), "Non ammessa per questo contenuto");
         convalida.Richiedi(
             "dataRiferimento", nuovo.DataRiferimento is not { } riferimento || DateAmmesse.Contiene(riferimento), $"Dal {DateAmmesse.PrimoAnno} al {DateAmmesse.UltimoAnno}");
         var dati = nuovo.File?.Convalida(convalida);
@@ -289,9 +341,7 @@ public sealed class ServizioContenuti(
             CaricamentoScadeIl = dati is null ? null : adesso + DurataScrittura,
             PersoneIds = persone,
             AreeIds = aree,
-
-            // Le etichette scelte da una persona valgono come correzioni: la catalogazione non le cambia.
-            CampiCorretti = [.. persone.Count > 0 ? ["personeIds"] : Array.Empty<string>(), .. aree.Count > 0 ? ["areeIds"] : Array.Empty<string>()],
+            CampiCorretti = [.. CorrettiInizio(persone, aree)],
             DataRiferimento = nuovo.DataRiferimento ?? adesso,
             CreatoDa = chi.Membro!.Id,
             CreatoIl = adesso,

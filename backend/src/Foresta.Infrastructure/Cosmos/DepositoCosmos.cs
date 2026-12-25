@@ -76,7 +76,10 @@ public sealed class DepositoCosmos(Database database) : IDeposito
             throw new ConflittoScrittura();
         }
 
-        throw new CosmosException("Scrittura non riuscita", risposta.StatusCode, 0, risposta.ActivityId, risposta.RequestCharge);
+        // Solo numeri: il testo dell'errore di Cosmos DB può contenere i dati del documento.
+        _ = int.TryParse(risposta.Headers["x-ms-substatus"], out var sottostato);
+        throw new CosmosException(
+            $"Scrittura non riuscita: stato {(int)risposta.StatusCode}, sottostato {sottostato}", risposta.StatusCode, sottostato, risposta.ActivityId, risposta.RequestCharge);
     }
 
     public async Task Elimina<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento

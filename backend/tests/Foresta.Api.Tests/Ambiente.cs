@@ -98,6 +98,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
+                servizi.AddSingleton<IRicercaListe>(s => new ListeCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
                 servizi.AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
             }
             else
@@ -110,6 +111,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IRicercaAgenda>(deposito);
                 servizi.AddSingleton<IRicercaConversazioni>(deposito);
                 servizi.AddSingleton<IRicercaNotifiche>(deposito);
+                servizi.AddSingleton<IRicercaListe>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
                 servizi.AddSingleton<ICodaLavori>(coda);
@@ -165,6 +167,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             .AddSingleton(RegistrazioneAi.ModelloDeiVettori(configurazione, "Development"));
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
+        servizi.AddSingleton<ITrascrizione>(new TrascrizioneFragile(Simulato<ITrascrizione>()));
         servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));
         servizi.AddSingleton<IVettori>(new VettoriFragili(Simulato<IVettori>()));
         servizi.AddSingleton<IModelloChat>(new ChatFragile(Simulato<IModelloChat>()));
@@ -181,6 +184,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
 
     internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
+
+    internal TrascrizioneFragile Trascrizione => (TrascrizioneFragile)Services.GetRequiredService<ITrascrizione>();
 
     internal DescrizioneFragile Descrizione => (DescrizioneFragile)Services.GetRequiredService<IDescrizioneImmagini>();
 

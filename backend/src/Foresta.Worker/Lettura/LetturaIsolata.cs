@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -11,11 +12,12 @@ namespace Foresta.Worker.Lettura;
 /// possono esaurire lo stack o la memoria, e in .NET questo termina il processo senza rimedio: qui
 /// termina solo il figlio e il file risulta illeggibile. Il figlio non eredita la configurazione del worker.
 /// </summary>
-public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnteprime, IConversioneImmagini
+public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILetturaAudio, IAnteprime, IConversioneImmagini
 {
     internal const string LeggiTesto = "leggi-testo";
     internal const string CreaAnteprima = "crea-anteprima";
     internal const string ConvertiImmagine = "converti-immagine";
+    internal const string LeggiAudio = "leggi-audio";
 
     /// <summary>
     /// Primo byte scritto dal figlio, prima di aprire il file. Se non arriva il problema è di questo
@@ -37,6 +39,8 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
     /// <summary>Un'anteprima vera sta sotto il megabyte.</summary>
     private const int MassimaAnteprima = 8 * 1024 * 1024;
 
+    private const int BytePerDurate = 16;
+
     private const int MassimaConversione = 32 * 1024 * 1024;
 
     private static readonly TimeSpan MassimaPartenza = TimeSpan.FromSeconds(30);
@@ -47,6 +51,24 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
     {
         var letto = await Esegui(LeggiTesto, mime, file, ((long)limiti.Caratteri * BytePerCarattere) + (1024 * 1024), annulla);
         return JsonSerializer.Deserialize<TestoLocale>(letto, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+    }
+
+    /// <summary>Il figlio risponde con le due durate e, solo se l'ha cambiato, con il nuovo audio.</summary>
+    async Task<AudioLetto> ILetturaAudio.Leggi(string mime, Stream file, CancellationToken annulla)
+    {
+        using var memoria = new MemoryStream();
+        await file.CopyToAsync(memoria, annulla);
+        memoria.Position = 0;
+        var letto = await Esegui(LeggiAudio, mime, memoria, BytePerDurate + memoria.Length + LettoreAudio.MassimaCrescita, annulla);
+        if (letto.Length < BytePerDurate)
+        {
+            throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+        }
+
+        var (durata, massima) = (BinaryPrimitives.ReadInt64LittleEndian(letto), BinaryPrimitives.ReadInt64LittleEndian(letto.AsSpan(8)));
+        return letto.Length == BytePerDurate
+            ? new AudioLetto(mime, memoria.GetBuffer().AsMemory(0, (int)memoria.Length), new TimeSpan(durata), new TimeSpan(massima))
+            : new AudioLetto("audio/aac", letto.AsMemory(BytePerDurate), new TimeSpan(durata), new TimeSpan(massima));
     }
 
     public Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla) => Jpeg(CreaAnteprima, mime, file, MassimaAnteprima, annulla);
@@ -101,7 +123,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
         }
     }
 
-    /// <summary>Lato figlio: file da standard input, testo in JSON, o immagine in JPEG, su standard output.</summary>
+    /// <summary>Lato figlio: file da standard input, testo in JSON, immagine in JPEG o audio misurato, su standard output.</summary>
     internal static async Task<int> Figlio(string comando, string mime, int padre, TimeSpan massimo, long byteMassimi)
     {
         var limiti = new LimitiLettura();
@@ -118,6 +140,19 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, IAnte
                 using var dati = new MemoryStream();
                 await ingresso.CopyToAsync(dati);
                 await uscita.WriteAsync(CreatoreAnteprima.Crea(mime, dati.ToArray(), limiti));
+                return 0;
+            }
+
+            if (comando == LeggiAudio)
+            {
+                using var dati = new MemoryStream();
+                await ingresso.CopyToAsync(dati);
+                var misurato = LettoreAudio.Leggi(mime, dati.GetBuffer().AsSpan(0, (int)dati.Length));
+                var durate = new byte[BytePerDurate];
+                BinaryPrimitives.WriteInt64LittleEndian(durate, misurato.Durata.Ticks);
+                BinaryPrimitives.WriteInt64LittleEndian(durate.AsSpan(8), misurato.Massima.Ticks);
+                await uscita.WriteAsync(durate);
+                await uscita.WriteAsync(misurato.Dati ?? []);
                 return 0;
             }
 

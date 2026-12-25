@@ -7,7 +7,7 @@ using System.Text.Unicode;
 
 namespace Foresta.Application;
 
-public sealed record FonteScritta(string Id, int? Pagina);
+public sealed record FonteScritta(string Id, int? Pagina, int? Secondo = null);
 
 /// <summary>
 /// La risposta della chat come la scrive il modello. Il testo viene per primo, così si può mostrare mentre arriva;

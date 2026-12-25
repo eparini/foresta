@@ -25,7 +25,7 @@ public sealed class FrammentiCosmos(Database database, bool testoItaliano) : IAr
     private const int PerTransazione = 20;
 
     private const string Campi =
-        "c.id, c.famigliaId, c.contenutoId, c.ordine, c.pagina, c.inizioSecondi, c.testo, c.personeIds, c.areeIds, c.tipoDocumento, c.dataDocumento, c.giorno, c.attivo";
+        "c.id, c.famigliaId, c.contenutoId, c.ordine, c.pagina, c.inizioSecondi, c.secondi, c.testo, c.personeIds, c.areeIds, c.tipoDocumento, c.dataDocumento, c.giorno, c.attivo";
 
     private Container Contenitore => database.GetContainer(SchemaDatabase.Frammenti);
 

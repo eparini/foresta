@@ -19,7 +19,7 @@ public static class RegistrazioneAi
     /// <summary>Milionesimi in un euro.</summary>
     private const int Micro = 1_000_000;
 
-    /// <summary>Per il worker: chi legge le immagini, chi cataloga e chi calcola i vettori.</summary>
+    /// <summary>Per il worker: chi legge le immagini, chi trascrive, chi cataloga e chi calcola i vettori.</summary>
     /// <param name="ambiente">Nome dell'ambiente dell'host.</param>
     public static IServiceCollection AggiungiAi(this IServiceCollection servizi, IConfiguration configurazione, string ambiente) =>
         Fornitore(configurazione, ambiente) switch
@@ -75,6 +75,7 @@ public static class RegistrazioneAi
             new RuoloModello(s.GetRequiredService<IChatClient>(), ModelloSimulato.Nome, PrezzoSimulato)))
         .AddSingleton<IRiconoscimentoTesto>(new OcrSimulato())
         .AddSingleton<IDescrizioneImmagini>(new DescrizioneSimulata())
+        .AddSingleton<ITrascrizione>(new TrascrizioneSimulata())
         .AddSingleton(VettoriFinti());
 
     /// <summary>Costi verosimili, perché anche in sviluppo il tetto si raggiunga.</summary>
@@ -98,17 +99,13 @@ public static class RegistrazioneAi
         var visione = Ruolo(ai.GetSection("Visione"), openAi, identita, http);
         var ocr = new ClientAzure(http, Indirizzo(ai, "Ocr:Endpoint"), identita);
         var prezzoMillePagine = Prezzo(ai, "Ocr:PrezzoMillePagine");
-        servizi
+        return servizi
             .AddSingleton(VettoriVeri(ai, identita, http))
             .AddSingleton<ICatalogatore>(new CatalogatoreChat(estrazione))
             .AddSingleton<IDescrizioneImmagini>(s => new DescrizioneChat(visione, s.GetRequiredService<IAnteprime>()))
-            .AddSingleton<IRiconoscimentoTesto>(s => new OcrDocumentIntelligence(ocr, s.GetRequiredService<IConversioneImmagini>(), prezzoMillePagine));
-
-        // Fino alla fase 4 nessuno la usa e la risorsa può non esistere.
-        return ai.GetSection("Trascrizione").Exists()
-            ? servizi.AddSingleton<ITrascrizione>(new TrascrizioneSpeech(
-                new ClientAzure(http, Indirizzo(ai, "Trascrizione:Endpoint"), identita), Prezzo(ai, "Trascrizione:PrezzoOra")))
-            : servizi;
+            .AddSingleton<IRiconoscimentoTesto>(s => new OcrDocumentIntelligence(ocr, s.GetRequiredService<IConversioneImmagini>(), prezzoMillePagine))
+            .AddSingleton<ITrascrizione>(new TrascrizioneSpeech(
+                new ClientAzure(http, Indirizzo(ai, "Trascrizione:Endpoint"), identita), Prezzo(ai, "Trascrizione:PrezzoOra")));
     }
 
     /// <summary>Il limite di tempo generale è quello dell'elaborazione o della risposta; questo ferma una singola richiesta bloccata.</summary>

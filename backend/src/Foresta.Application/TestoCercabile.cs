@@ -567,6 +567,10 @@ public sealed partial class TestoCercabile
     }
 
     /// <summary>Il primo giorno così da `da` in poi.</summary>
+    /// <summary>La prossima volta che torna quel giorno e, se è appena passato, anche l'ultima.</summary>
+    internal IEnumerable<DateOnly> Ricorrenze(int mese, int giorno) =>
+        new[] { Ricorrenza(mese, giorno, Riferimento), Ricorrenza(mese, giorno, Riferimento.AddDays(-GiorniAppenaPassati)) }.OfType<DateOnly>().Distinct();
+
     private static DateOnly? Ricorrenza(int mese, int giorno, DateOnly da) =>
         // Otto anni: tra due 29 febbraio possono passarne tanti.
         Enumerable.Range(da.Year, 9).Select(anno => Data(anno, mese, giorno)).FirstOrDefault(d => d >= da);

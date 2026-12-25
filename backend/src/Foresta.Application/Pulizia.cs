@@ -7,12 +7,13 @@ namespace Foresta.Application;
 /// <param name="Allineate">Contenuti le cui proposte non corrispondevano più.</param>
 /// <param name="Recuperati">Contenuti catalogati prima delle proposte: ora hanno il pagamento, ma i loro eventi non si conoscono.</param>
 /// <param name="Voci">Eventi e pagamenti cancellati in modo definitivo.</param>
+/// <param name="Liste">Liste cancellate in modo definitivo, o a cui si sono tolte voci.</param>
 /// <param name="Falliti">Elementi saltati per un errore: li riprende l'esecuzione successiva.</param>
 public sealed record EsitoPulizia(
-    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, int Conversazioni, int Collegati, int Voci, int Allineate, int Recuperati, IReadOnlyList<(string Id, string Errore)> Falliti);
+    int Scaduti, int Incompleti, int Riaccodati, int CartelleCancellate, int Riordinati, int DaIndicizzare, int Conversazioni, int Collegati, int Voci, int Allineate, int Recuperati, int Liste, IReadOnlyList<(string Id, string Errore)> Falliti);
 
 /// <summary>
-/// Lavori di SPEC 10 su contenuti, eventi, pagamenti e conversazioni, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
+/// Lavori di SPEC 10 su contenuti, eventi, pagamenti, liste e conversazioni, da eseguire ogni ora. Ogni passo è idempotente e riparte da ciò
 /// che trova nel database: non serve ricordare che cosa è già stato fatto.
 /// </summary>
 public sealed class Pulizia(
@@ -20,12 +21,14 @@ public sealed class Pulizia(
     IRicercaContenuti ricerca,
     IRicercaAgenda agenda,
     IRicercaConversazioni conversazioni,
+    IRicercaListe liste,
     IArchivioFrammenti frammenti,
     IArchivioFile file,
     ICodaElaborazione coda,
     ServizioCestino cestino,
     Collegati collegati,
     ServizioProposte proposte,
+    ServizioListe servizioListe,
     ModelloVettori modello,
     TimeProvider orologio)
 {
@@ -54,7 +57,7 @@ public sealed class Pulizia(
     {
         var adesso = orologio.GetUtcNow();
         var falliti = new List<(string, string)>();
-        var (scaduti, incompleti, voci) = (0, 0, 0);
+        var (scaduti, incompleti, voci, listePulite) = (0, 0, 0, 0);
         if (Roma.Locale(adesso).Hour >= OraPulizia)
         {
             // F-ELI-02.
@@ -67,6 +70,7 @@ public sealed class Pulizia(
 
             // F-ELI-01, dopo i contenuti: ciò che nasceva da uno appena cancellato è già a posto.
             voci = await CancellaVoci<Evento>() + await CancellaVoci<Pagamento>();
+            listePulite = await Ciascuno(await liste.ConEliminateEntro(adesso - Lista.PermanenzaEliminate, annulla), l => l.Id, l => servizioListe.Pulisci(l, annulla));
         }
 
         var allineati = await PerOgni(await ricerca.CollegatiInSospeso(adesso - CollegatiFermi, annulla), async c =>
@@ -190,7 +194,7 @@ public sealed class Pulizia(
             return true;
         });
 
-        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, eliminate + orfane, allineati, voci, allineate, recuperati, falliti);
+        return new EsitoPulizia(scaduti, incompleti, riaccodati, cartelle, riordinati, indicizzati, eliminate + orfane, allineati, voci, allineate, recuperati, listePulite, falliti);
 
         async Task<int> CancellaVoci<T>() where T : VoceAgenda =>
             await Ciascuno(await agenda.EliminatiEntro<T>(adesso - VoceAgenda.PermanenzaEliminati, annulla), v => v.Id, v => collegati.Cancella<T>(v.FamigliaId, v.Id, annulla));

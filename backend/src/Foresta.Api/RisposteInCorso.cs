@@ -52,10 +52,10 @@ internal sealed class RisposteInCorso(
                 // Mai domande, risposte o parametri degli strumenti (SPEC 11).
                 log.LogInformation(
                     "Chat {ConversazioneId} {RispostaId}: {Codice} {Motivo} in {Durata} ms, {Giri} giri, {Strumenti} strumenti ({Rifiutati} rifiutati), {Token} token, "
-                    + "costo {Costo} (+{Possibile} possibile), {Letti} letti, {VociLette} voci lette, {Fonti} fonti ({FontiScartate} scartate), {Voci} voci ({VociScartate} scartate), evidenza scartata {EvidenzaScartata}",
+                    + "costo {Costo} (+{Possibile} possibile), {Letti} letti, {VociLette} voci lette, {Fonti} fonti ({FontiScartate} scartate), {Voci} voci ({VociScartate} scartate), evidenza scartata {EvidenzaScartata}, {Azioni} azioni ({DaConfermare} da confermare)",
                     accolta.Risposta.ConversazioneId, accolta.Risposta.Id, esito.Codice ?? "completa", esito.Motivo ?? "-", (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds,
                     esito.Giri, esito.Strumenti, esito.StrumentiRifiutati, esito.Token, esito.Costo, esito.CostoPossibile, esito.Letti, esito.VociLette, esito.Fonti, esito.FontiScartate, esito.Voci, esito.VociScartate,
-                    esito.EvidenzaScartata);
+                    esito.EvidenzaScartata, esito.Azioni, esito.DaConfermare);
             }
         }
         catch (Exception e)

@@ -52,6 +52,16 @@ public sealed class ConversazioniCosmos(Database database) : IRicercaConversazio
 
     public Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla) => Ids("messaggio", membroId, annulla);
 
+    public Task<IReadOnlyList<AzioneChat>> Azioni(string membroId, IReadOnlyCollection<string> messaggiIds, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition("SELECT * FROM c WHERE c.tipo = 'azione' AND ARRAY_CONTAINS(@messaggi, c.messaggioId) ORDER BY c.numero").WithParameter("@messaggi", messaggiIds),
+            new PartitionKey(membroId), r => DepositoCosmos.Converti<AzioneChat>(r).Valore, annulla);
+
+    public Task<IReadOnlyList<string>> IdAzioni(string membroId, string? conversazioneId, CancellationToken annulla) =>
+        conversazioneId is null ? Ids("azione", membroId, annulla) : Contenitore.Cerca(
+            new QueryDefinition("SELECT c.id FROM c WHERE c.tipo = 'azione' AND c.conversazioneId = @conversazioneId").WithParameter("@conversazioneId", conversazioneId),
+            new PartitionKey(membroId), r => Testo(r, "id"), annulla);
+
     public Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla) =>
         Contenitore.Cerca(
             new QueryDefinition("SELECT c.membroId, c.id FROM c WHERE c.tipo = 'conversazione' AND c.eliminata = true"),

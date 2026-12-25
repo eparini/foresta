@@ -76,7 +76,7 @@ internal sealed record VistaContenuto : VistaSintesi
         CampiCorretti = c.CampiCorretti;
         Testo = c.Testo;
         File = c.File is { } f
-            ? new VistaFile(f.NomeOriginale, f.Mime, f.Byte, f.Pagine, FormatoFile.TestoRicercabile(f.Mime))
+            ? new VistaFile(f.NomeOriginale, f.Mime, f.Byte, f.Pagine, f.DurataSecondi, c.Trascrivibile, FormatoFile.TestoRicercabile(f.Mime))
             : null;
         AggiornatoIl = c.AggiornatoIl;
         Collegati = collegati;
@@ -100,7 +100,14 @@ internal sealed record VistaAutore(string MembroId, string Nome)
     public static VistaAutore Di(string membroId, IReadOnlyDictionary<string, string> nomi) => new(membroId, nomi.GetValueOrDefault(membroId, ""));
 }
 
-internal sealed record VistaFile(string NomeOriginale, string Mime, long Byte, int? Pagine, bool TestoRicercabile);
+internal sealed record VistaFile(string NomeOriginale, string Mime, long Byte, int? Pagine, int? DurataSecondi, bool Trascrivibile, bool TestoRicercabile);
+
+internal sealed record VistaTrascrizione(int DurataSecondi, IEnumerable<VistaBattuta> Battute)
+{
+    public static VistaTrascrizione Di(TestoAudio testo) => new(testo.DurataSecondi, testo.Battute.Select(b => new VistaBattuta(b.Secondo, b.Testo)));
+}
+
+internal sealed record VistaBattuta(int InizioSecondi, string Testo);
 
 internal sealed record VistaElaborazione(PassoElaborazione? Passo, DateTimeOffset? RinviataAl, ErroreElaborazione? Errore, bool Incompleta);
 

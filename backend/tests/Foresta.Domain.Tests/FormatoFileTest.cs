@@ -68,7 +68,7 @@ public class FormatoFileTest
         Assert.Equal("text/plain", FormatoFile.Normalizza("Text/Plain; charset=utf-8"));
         Assert.Equal("audio/ogg", FormatoFile.Normalizza("audio/opus"));
         Assert.True(FormatoFile.TestoRicercabile("application/pdf"));
-        Assert.False(FormatoFile.TestoRicercabile("audio/ogg"));
+        Assert.True(FormatoFile.TestoRicercabile("audio/ogg"));
         Assert.False(FormatoFile.TestoRicercabile("application/zip"));
     }
 }

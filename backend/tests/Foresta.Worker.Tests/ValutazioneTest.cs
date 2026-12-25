@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Foresta.Application;
@@ -197,6 +198,39 @@ public class ValutazioneTest
         });
         Assert.Null(esito.DatiEstratti.Scadenza);
         Assert.Equal(["2027-01-20", "2026-12-10", "2027-01-15"], Unica(esito, "scadenza").Opzioni.SelectMany(o => o.Valori));
+    }
+
+    [Theory] // SPEC 8.3: di un audio valgono le date dette, non quella che il modello ha capito male
+    [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2027-03-02", "2027-03-22")]
+    [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2027-03-22", "2027-03-22")]
+    [InlineData(Categoria.Audio, "Entro il ventidue marzo", "2031-03-22", "2027-03-22")]
+    [InlineData(Categoria.Audio, "Entro il ventidue marzo o il primo aprile", "2027-03-02", "2027-03-22 2027-04-01")]
+    [InlineData(Categoria.Audio, "Entro il 15/01/2027", "2027-01-05", "2027-01-15")]
+    [InlineData(Categoria.Audio, "Entro giovedì", "2026-12-24", "2026-12-24")]
+    [InlineData(Categoria.Audio, "Entro fine mese", "2026-12-31", "2026-12-31")]
+    [InlineData(Categoria.Documento, "Entro il ventidue marzo", "2027-03-02", "2027-03-02")]
+    public void Una_data_detta_vale_piu_di_quella_del_modello(Categoria categoria, string testo, string scadenza, string proposte)
+    {
+        var esito = Valuta(
+            r => (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"], r["dataDocumento"]) = (scadenza, "assente", null), testo,
+            Richiesta(categoria) with { Pagine = [new PaginaTesto(1, testo)] });
+        Assert.Equal($"{proposte} ", string.Join(' ', Assert.Single(esito.Domande, d => d.Campo == "scadenza").Opzioni.Select(o => string.Concat(o.Valori))));
+    }
+
+    [Theory] // SPEC 8.3: insieme al pagamento si propone solo una scadenza che si ricava dal testo
+    [InlineData(Categoria.Audio, "Sono 84,30 euro entro il quindici gennaio", "2027-01-15", "2027-01-15")]
+    [InlineData(Categoria.Audio, "Sono 84,30 euro entro il quindici gennaio", "2027-01-05", null)]
+    [InlineData(Categoria.Audio, "Sono 84,30 euro entro il quindici gennaio", "2031-01-15", null)]
+    [InlineData(Categoria.Documento, "Sono 84,30 euro entro il quindici gennaio", "2027-01-15", null)]
+    [InlineData(Categoria.Documento, "Sono 84,30 euro entro il 15 gennaio", "2027-01-15", "2027-01-15")]
+    [InlineData(Categoria.Documento, "Sono 84,30 euro entro il 15 gennaio 2024", "2024-01-15", null)]
+    public void Una_scadenza_incerta_si_propone_solo_se_si_ricava_dal_testo(Categoria categoria, string testo, string scadenza, string? dedotta)
+    {
+        var esito = Valuta(
+            r => (r["pagamento"]!["scadenza"], r["pagamento"]!["citazione"]) = (scadenza, testo), $"Data 10/12/2026\n{testo}",
+            Richiesta(categoria) with { Pagine = [new PaginaTesto(1, testo)] });
+        Assert.Null(esito.DatiEstratti.Scadenza);
+        Assert.Equal(dedotta, esito.Estratto.Pagamento!.ScadenzaDedotta?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     [Theory] // Ogni citazione è un ritaglio vero del testo

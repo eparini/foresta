@@ -389,9 +389,9 @@ public sealed partial class StrumentiAgenda(IRicercaAgenda ricerca)
     private static string SenzaImporti(string? nome) => nome is null || ConImporto().IsMatch(Riscontri.Normalizza(nome)) ? "" : nome;
 
     /// <summary>Anche se poi quel contenuto è stato cancellato.</summary>
-    private static bool DaContenuto(VoceAgenda voce) => voce.NataComeProposta || voce.ContenutoId is not null;
+    private static bool DaContenuto(VoceAgenda voce) => voce.NataComeProposta || voce.DaContenuto;
 
-    private static string Importo(Pagamento p) => p.Valuta == Pagamento.Euro ? StrumentiChat.Euro(p.ImportoCentesimi) : $"{StrumentiChat.Numero(p.ImportoCentesimi)} {p.Valuta}";
+    private static string Importo(Pagamento p) => StrumentiChat.Importo(p.ImportoCentesimi, p.Valuta);
 
     private static string? Ora(TimeOnly? ora) => ora?.ToString("HH:mm", CultureInfo.InvariantCulture);
 

@@ -1,0 +1,179 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "titolo",
+    "tipoDocumento",
+    "riassunto",
+    "personeIds",
+    "areeIds",
+    "dataDocumento",
+    "pagamento",
+    "eventi",
+    "dubbi"
+  ],
+  "properties": {
+    "titolo": {
+      "type": "string"
+    },
+    "tipoDocumento": {
+      "type": "string",
+      "enum": [
+        "bolletta",
+        "fattura",
+        "ricevuta",
+        "ricetta",
+        "referto",
+        "circolare",
+        "contratto",
+        "assicurazione",
+        "fiscale",
+        "garanzia",
+        "identita",
+        "nota",
+        "altro"
+      ]
+    },
+    "riassunto": {
+      "type": "string"
+    },
+    "personeIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "areeIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dataDocumento": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pagamento": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fornitore",
+            "causale",
+            "importoCentesimi",
+            "scadenza",
+            "periodoDa",
+            "periodoA",
+            "areaId",
+            "giaPagato",
+            "citazione"
+          ],
+          "properties": {
+            "fornitore": {
+              "type": "string"
+            },
+            "causale": {
+              "type": "string"
+            },
+            "importoCentesimi": {
+              "type": "integer"
+            },
+            "scadenza": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "periodoDa": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "periodoA": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "areaId": {
+              "type": "string"
+            },
+            "giaPagato": {
+              "type": "boolean"
+            },
+            "citazione": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "eventi": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "titolo",
+          "inizio",
+          "interaGiornata",
+          "citazione"
+        ],
+        "properties": {
+          "titolo": {
+            "type": "string"
+          },
+          "inizio": {
+            "type": "string"
+          },
+          "interaGiornata": {
+            "type": "boolean"
+          },
+          "citazione": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "dubbi": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "campo",
+          "domanda",
+          "opzioni"
+        ],
+        "properties": {
+          "campo": {
+            "type": "string",
+            "enum": [
+              "personeIds",
+              "areeIds",
+              "dataDocumento",
+              "importoCentesimi",
+              "scadenza"
+            ]
+          },
+          "domanda": {
+            "type": "string"
+          },
+          "opzioni": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

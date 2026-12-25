@@ -100,9 +100,10 @@ public sealed class AgendaCosmos(Database database) : IRicercaAgenda
         };
     }
 
-    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla)
+    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, DateOnly pagatiDal, CancellationToken annulla)
     {
-        var condizioni = new Condizioni("c.eliminatoIl = null AND c.stato = 'da_pagare' AND c.ricevutaContenutoId = null")
+        var condizioni = new Condizioni("c.eliminatoIl = null AND c.ricevutaContenutoId = null")
+            .E("(c.stato = 'da_pagare' OR (c.stato = 'pagato' AND c.pagatoIl >= @pagatiDal))", "@pagatiDal", pagatiDal)
             .E("ARRAY_CONTAINS(@fornitori, c.fornitoreNormalizzato)").Con("@fornitori", fornitori);
         return Cerca<Documento<Pagamento>, Pagamento>($"SELECT * FROM c WHERE {condizioni.Testo}", condizioni, famigliaId, DepositoCosmos.Converti<Pagamento>, annulla);
     }
@@ -124,7 +125,8 @@ public sealed class AgendaCosmos(Database database) : IRicercaAgenda
 
     public Task<IReadOnlyList<RiferimentoVoce>> EliminatiEntro<T>(DateTimeOffset istante, CancellationToken annulla) where T : VoceAgenda
     {
-        var condizioni = new Condizioni("c.cancellatoIl = null AND (c.eliminatoCon = null OR c.eliminatoCon = @ritirata)").Con("@ritirata", VoceAgenda.Ritirata)
+        var condizioni = new Condizioni("c.cancellatoIl = null AND (c.eliminatoCon = null OR c.eliminatoCon = @ritirata OR c.eliminatoCon = @annullata)")
+            .Con("@ritirata", VoceAgenda.Ritirata).Con("@annullata", VoceAgenda.Annullata)
             .E("c.eliminatoIl != null AND c.eliminatoIl <= @istante").Con("@istante", Salvato(istante));
         return Cerca<RiferimentoVoce, T>(
             $"SELECT c.famigliaId, c.id FROM c WHERE {condizioni.Testo}", condizioni, null,

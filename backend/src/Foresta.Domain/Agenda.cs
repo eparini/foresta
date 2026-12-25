@@ -11,6 +11,9 @@ public abstract record VoceAgenda : IDocumento
     /// <summary>In <see cref="EliminatoCon"/>: la proposta non c'è più nell'ultima elaborazione del contenuto.</summary>
     public const string Ritirata = "rielaborazione";
 
+    /// <summary>In <see cref="EliminatoCon"/>: è stata annullata l'azione della chat che l'aveva creata (F-CHA-05).</summary>
+    public const string Annullata = "azione";
+
     public required string Id { get; init; }
     public required string FamigliaId { get; init; }
     public int SchemaVersione { get; init; } = 1;
@@ -24,6 +27,9 @@ public abstract record VoceAgenda : IDocumento
 
     /// <summary>Falso se la data è stata dedotta.</summary>
     public bool DataCerta { get; init; } = true;
+
+    /// <summary>Creata dalla chat mentre il testo di un contenuto era nel contesto: è come se venisse da lì (SPEC 8.6).</summary>
+    public bool DaContenuto { get; init; }
 
     /// <summary>Nullo per ciò che nasce da una proposta di Foresta.</summary>
     public string? CreatoDa { get; init; }
@@ -46,7 +52,8 @@ public abstract record VoceAgenda : IDocumento
     public DateTimeOffset? EliminatoIl { get; init; }
 
     /// <summary>
-    /// Il contenuto insieme al quale è stata eliminata, che ripristinato la riporta, oppure <see cref="Ritirata"/>.
+    /// Il contenuto insieme al quale è stata eliminata, che ripristinato la riporta, oppure <see cref="Ritirata"/>
+    /// o <see cref="Annullata"/>.
     /// Nullo se l'ha eliminata una persona: in quel caso torna solo se lo chiede una persona.
     /// </summary>
     public string? EliminatoCon { get; init; }
@@ -62,6 +69,9 @@ public abstract record VoceAgenda : IDocumento
 
     public abstract bool Scartata { get; }
 
+    /// <summary>È ancora come l'ha creata un'azione della chat: annullarla non perde nulla (F-CHA-05).</summary>
+    public virtual bool Intatta => !Toccata;
+
     /// <summary>Con cui mostrarla in un elenco.</summary>
     public abstract string Nome { get; }
 
@@ -72,7 +82,7 @@ public abstract record VoceAgenda : IDocumento
 
     /// <summary>Oltre i 30 giorni non si ripristina più. Ciò che è stato eliminato con un contenuto ne segue la sorte.</summary>
     public bool DaCancellare(DateTimeOffset adesso) =>
-        CancellatoIl is null && EliminatoCon is null or Ritirata
+        CancellatoIl is null && EliminatoCon is null or Ritirata or Annullata
         && adesso >= EliminatoIl + PermanenzaEliminati;
 
     /// <summary>Le sue informazioni, tolte in modo definitivo. Restano solo gli identificativi.</summary>
@@ -95,6 +105,18 @@ public static class VociAgenda
     /// <summary>F-ELI-01. Dopo il ripristino chiesto da una persona, la voce non segue più il contenuto né le rielaborazioni.</summary>
     public static T Ripristina<T>(this T voce) where T : VoceAgenda =>
         voce.EliminatoIl is null ? voce : voce with { EliminatoIl = null, EliminatoCon = null, Toccata = true };
+
+    /// <summary>L'azione della chat annullata si ripete. Non conta come modifica: si può annullare di nuovo.</summary>
+    public static T RipetiAzione<T>(this T voce) where T : VoceAgenda =>
+        voce.EliminatoIl is null ? voce
+        : voce is { EliminatoCon: VoceAgenda.Annullata, CancellatoIl: null } ? voce with { EliminatoIl = null, EliminatoCon = null }
+        : throw RegolaViolata.AzioneSuperata();
+
+    /// <summary>F-CHA-05. Se qualcuno l'ha già eliminata non c'è altro da fare.</summary>
+    public static T AnnullaAzione<T>(this T voce, DateTimeOffset adesso) where T : VoceAgenda =>
+        voce.EliminatoIl is not null ? voce
+        : voce.Intatta ? voce.Elimina(adesso, VoceAgenda.Annullata)
+        : throw RegolaViolata.AzioneSuperata();
 
     /// <summary>Il contenuto `contenutoId` è tornato dal cestino.</summary>
     public static T Riporta<T>(this T voce, string contenutoId) where T : VoceAgenda =>
@@ -279,17 +301,27 @@ public sealed record Pagamento : VoceAgenda
 
     public override string Nome => Causale ?? Fornitore ?? "";
 
+    public override bool Intatta => base.Intatta && Stato == StatoPagamento.DaPagare && RicevutaContenutoId is null && AbbinatoCon is null;
+
     /// <summary>F-PAG-03: calcolato, mai salvato.</summary>
     public bool InRitardo(DateOnly oggi) => Stato == StatoPagamento.DaPagare && Scadenza < oggi;
 
+    /// <summary>[A] SPEC 7.6: quanto può essere vecchio, all'arrivo della ricevuta, un pagamento già segnato pagato a mano.</summary>
+    public const int GiorniPagatoAMano = 60;
+
     /// <summary>
-    /// F-PAG-05: solo una ricevuta si abbina. Due bollette uguali di mesi diversi sono due pagamenti.
+    /// F-PAG-05: solo una ricevuta si abbina. Due bollette uguali di mesi diversi sono due pagamenti. Un pagamento già
+    /// segnato pagato a mano aspetta solo la ricevuta; se è nato lui stesso da una ricevuta, ce l'ha già.
     /// </summary>
     public bool SiAbbinaA(Pagamento altro) =>
         DaDecidere && PropostoPagato && EliminatoIl is null && ContenutoId is not null && FornitoreNormalizzato is not null
-        && altro is { Stato: StatoPagamento.DaPagare, EliminatoIl: null, RicevutaContenutoId: null }
+        && altro is { EliminatoIl: null, RicevutaContenutoId: null }
+        && (altro.Stato == StatoPagamento.DaPagare || (altro is { Stato: StatoPagamento.Pagato, PropostoPagato: false, PagatoConAbbinamento: false } && PagatoDaPoco(altro)))
         && altro.Id != Id && altro.ContenutoId != ContenutoId
         && altro.FornitoreNormalizzato == FornitoreNormalizzato && altro.ImportoCentesimi == ImportoCentesimi && altro.Valuta == Valuta;
+
+    /// <summary>Si conta dall'arrivo della ricevuta: ciò che si propone non cambia mentre la proposta aspetta.</summary>
+    private bool PagatoDaPoco(Pagamento altro) => altro.PagatoIl?.AddDays(GiorniPagatoAMano) >= DateOnly.FromDateTime(CreatoIl.UtcDateTime);
 
     /// <summary>
     /// Falso se è ancora da decidere, vero se questa stessa decisione è già stata presa.
@@ -308,11 +340,16 @@ public sealed record Pagamento : VoceAgenda
     public Pagamento Scarta(string membroId, DateTimeOffset adesso) =>
         Decidi(EsitoProposta.Scarta, membroId, adesso) with { Stato = StatoPagamento.Scartato };
 
-    /// <summary>F-PAG-05. I due pagamenti vanno salvati nella stessa transazione.</summary>
+    /// <summary>
+    /// F-PAG-05. I due pagamenti vanno salvati nella stessa transazione. Se l'altro è già pagato riceve solo la
+    /// ricevuta: chi e quando restano com'erano, anche annullando.
+    /// </summary>
     public (Pagamento Proposta, Pagamento Abbinato) Abbina(Pagamento altro, string membroId, DateTimeOffset adesso, string pagatoDa, DateOnly pagatoIl) =>
         SiAbbinaA(altro)
             ? (Decidi(EsitoProposta.Abbina, membroId, adesso) with { Stato = StatoPagamento.Scartato, AbbinatoA = altro.Id },
-                altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id, PagatoConAbbinamento = true })
+                altro.Stato == StatoPagamento.Pagato
+                    ? altro with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id }
+                    : altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id, PagatoConAbbinamento = true })
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>Annulla la decisione. Un abbinamento va annullato anche sull'altro pagamento.</summary>

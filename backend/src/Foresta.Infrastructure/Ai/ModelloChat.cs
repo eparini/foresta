@@ -11,7 +11,7 @@ namespace Foresta.Infrastructure.Ai;
 /// </summary>
 internal static class PromptChat
 {
-    public const string Versione = "chat-2";
+    public const string Versione = "chat-3";
 
     private static readonly JsonSerializerOptions Formato = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 

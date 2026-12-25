@@ -185,6 +185,30 @@ public class AgendaTest
         Assert.False((Ricevuta with { FornitoreNormalizzato = null }).SiAbbinaA(altro with { FornitoreNormalizzato = null }));
     }
 
+    [Fact] // F-PAG-05, SPEC 7.6
+    public void Una_ricevuta_si_abbina_anche_a_un_pagamento_gia_segnato_a_mano()
+    {
+        var ricevuta = Ricevuta with { CreatoIl = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero) };
+        var daPagare = Pagamento("P", StatoPagamento.DaPagare, "C");
+        var aMano = daPagare.SegnaPagato("N", G("2026-12-20"));
+        var (scartata, abbinato) = ricevuta.Abbina(aMano, "M", Adesso, "M", G("2026-12-23"));
+        Assert.Equal(aMano with { RicevutaContenutoId = "CR", AbbinatoCon = "R" }, abbinato);
+        Assert.Equal((StatoPagamento.Scartato, "P"), (scartata.Stato, scartata.AbbinatoA));
+        Assert.Equal(aMano, abbinato.SciogliAbbinamento(scartata));
+
+        // 60 giorni prima dell'arrivo della ricevuta, e anche dopo.
+        Assert.True(ricevuta.SiAbbinaA(daPagare.SegnaPagato("N", G("2026-10-24"))));
+        Assert.True(ricevuta.SiAbbinaA(daPagare.SegnaPagato("N", G("2027-03-01"))));
+        Assert.False(ricevuta.SiAbbinaA(daPagare.SegnaPagato("N", G("2026-10-23"))));
+
+        // Chi è nato da una ricevuta, o è pagato perché ne ha ricevuta una, non è stato segnato a mano.
+        Assert.False(ricevuta.SiAbbinaA(aMano with { PropostoPagato = true }));
+        Assert.False(ricevuta.SiAbbinaA(ricevuta.Abbina(daPagare, "M", Adesso, "M", G("2026-12-23")).Abbinato with { RicevutaContenutoId = null }));
+        Assert.False(ricevuta.SiAbbinaA(aMano with { RicevutaContenutoId = "X" }));
+        Assert.False(ricevuta.SiAbbinaA(aMano with { ImportoCentesimi = 8431 }));
+        Assert.False(ricevuta.SiAbbinaA(aMano.Elimina(Adesso)));
+    }
+
     [Fact] // F-ELI-01, F-ELI-02, F-ELI-04
     public void Eliminare_da_soli_e_con_il_contenuto_sono_cose_diverse()
     {
