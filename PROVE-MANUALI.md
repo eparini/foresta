@@ -97,6 +97,8 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] "Annulla" dopo una voce eliminata, le spuntate tolte e una lista eliminata (F-ELI-01)
 - [ ] Lista eliminata dall'altro telefono mentre la si guarda: avviso chiaro (F-LIS-05)
 - [ ] Uscita dall'account con modifiche in attesa: la conferma avvisa che si perdono (F-LIS-05)
+- [ ] Voci aggiunte in aereo, sessione scaduta, rientro con lo stesso account: le voci arrivano all'altro telefono (F-LIS-05)
+- [ ] Lo stesso, ma prima entra un'altra persona: non vede né voci né avvisi; quando rientra la prima, le voci partono (F-LIS-05)
 
 ## Fase 5
 
