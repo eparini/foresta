@@ -308,6 +308,39 @@ class RegistrazioneSulTelefonoTest {
         assertEquals(1, app.getSystemService(NotificationManager::class.java).activeNotifications.count { it.id == ServizioRegistrazione.NOTIFICA })
     }
 
+    /** Un'altra app può aprire Condividi senza chiedere un compito a parte, e lasciarlo lì: Foresta non ci finisce sopra. */
+    @Test
+    fun conCondividiRimastoApertoInUnAltraAppContinua() {
+        lasciaTutto()
+        app.daCapo()
+        app.rete = false
+        app.startActivity(
+            Intent(app, CondividiActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Prova")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        aspetta(hasText("Aggiungi a Foresta"))
+        app.startActivity(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        tocca(aggiungi)
+        tocca(hasText("Registra"))
+        finche("registra") {
+            compose.waitForIdle()
+            durata() > 1_000
+        }
+        // Non la schermata iniziale: è aprendo un'altra app che Android toglie i compiti fuori dalle recenti.
+        listOf("SETTINGS", "WIFI_SETTINGS", "DATE_SETTINGS").forEach {
+            schermo.comando("am start -f 0x18000000 -a android.settings.$it")
+            schermo.comando("input keyevent KEYCODE_HOME")
+        }
+        finche("nascosta") { !davanti() }
+        val prima = durata()
+        finche("continua") { durata() > prima + 6_000 }
+        assertEquals(Fase.ASCOLTA, note.nota.value!!.fase)
+        strumenti.runOnMainSync {
+            val compiti = aperte().map { it.taskId }
+            assertEquals("$compiti", compiti.size, compiti.toSet().size)
+        }
+    }
+
     @Test
     fun toltaDalleRecentiIlMicrofonoSiSpegneELaNotaAspetta() {
         finche("servizio in primo piano") { servizio() }

@@ -51,6 +51,7 @@
         <activity
             android:name=".caricamento.CondividiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:documentLaunchMode="always"
             android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@style/Tema.Foresta.Pannello">
