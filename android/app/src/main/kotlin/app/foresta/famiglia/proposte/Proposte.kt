@@ -40,11 +40,12 @@ import app.foresta.famiglia.comuni.statoDi
  * Dove portano le proposte.
  *
  * @property modifica la proposta resta da confermare anche dopo averla corretta.
+ * @property apri nullo dove è già aperta.
  * @property fonte il contenuto da cui arriva, alla pagina giusta. Nullo dove è già aperto.
  */
 class VersoProposte(
     val modifica: (Proposta) -> Unit,
-    val apri: (Proposta) -> Unit,
+    val apri: ((Proposta) -> Unit)?,
     val fonte: ((contenutoId: String, pagina: Int?) -> Unit)?,
 )
 
@@ -89,7 +90,7 @@ fun ProposteContenuto(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (val esito = stato.esito) {
             is EsitoProposta.Mia -> RigaEsito(testoEsito(esito), { if (!azione.inCorso) annulla() })
-            is EsitoProposta.GiaDecisa -> GiaDecisa(esito.proposta, io, dimentica) { vai.apri(esito.proposta) }
+            is EsitoProposta.GiaDecisa -> GiaDecisa(esito.proposta, io, dimentica, vai.apri?.let { apri -> { apri(esito.proposta) } })
             null -> Unit
         }
         if (prima != null) PannelloProposta(prima, azione, { decidi(prima, it) }, vai, altro)
@@ -203,7 +204,7 @@ private fun testoEsito(esito: EsitoProposta.Mia): String = stringResource(
 
 /** Non è un errore: la decisione di uno vale per tutti (F-HOM-05). */
 @Composable
-private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri: () -> Unit) {
+private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri: (() -> Unit)?) {
     val (decisione, scartata) = when (proposta) {
         is Proposta.DiEvento -> proposta.evento.decisione to (proposta.evento.stato == StatoEvento.scartato)
         is Proposta.DiPagamento -> proposta.pagamento.decisione to (proposta.pagamento.stato == StatoPagamento.scartato)
@@ -225,7 +226,7 @@ private fun GiaDecisa(proposta: Proposta, io: String?, chiudi: () -> Unit, apri:
             chi.membroId == io -> stringResource(testo.second)
             else -> stringResource(testo.first, chi.nome)
         },
-        if (scartata) Azione(stringResource(R.string.chiudi), chiudi) else Azione(stringResource(R.string.apri), apri),
+        if (scartata || apri == null) Azione(stringResource(R.string.chiudi), chiudi) else Azione(stringResource(R.string.apri), apri),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }

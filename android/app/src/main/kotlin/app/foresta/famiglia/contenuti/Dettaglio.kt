@@ -293,8 +293,8 @@ fun Dettaglio(
             },
             avviso = { NonAggiornati(stato.errore, stato.lettoAlle) },
             collegati = AzioniCollegati(
-                evento = { id -> contenuto.collegati.eventi.find { it.id == id }?.let { versoProposte.apri(Proposta.DiEvento(it)) } },
-                pagamento = { id -> contenuto.collegati.pagamenti.find { it.id == id }?.let { versoProposte.apri(Proposta.DiPagamento(it)) } },
+                evento = { id -> contenuto.collegati.eventi.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiEvento(it)) } },
+                pagamento = { id -> contenuto.collegati.pagamenti.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiPagamento(it)) } },
                 segnaPagato = modello::segnaPagato,
                 proposte = { Proposte(proposte, it, lettura.dati?.io?.membroId, versoProposte) },
             ),

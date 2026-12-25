@@ -152,7 +152,7 @@ fun DettaglioPagamento(modello: PagamentoModello, proposte: ProposteModello, let
                 proposte,
                 listOf(Proposta.DiPagamento(pagamento)),
                 lettura.dati?.io?.membroId,
-                VersoProposte(modifica = { vai.modifica() }, apri = {}, fonte = null),
+                VersoProposte(modifica = { vai.modifica() }, apri = null, fonte = null),
             )
         }
     }

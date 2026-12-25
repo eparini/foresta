@@ -130,7 +130,7 @@ fun DettaglioEvento(
                 proposte,
                 listOf(Proposta.DiEvento(evento)),
                 lettura.dati?.io?.membroId,
-                VersoProposte(modifica = { modifica() }, apri = {}, fonte = null),
+                VersoProposte(modifica = { modifica() }, apri = null, fonte = null),
             )
         }
     }

@@ -56,7 +56,7 @@ class SchermateProposteTest(private val scala: Float) {
     )
     private val scelte = mutableListOf<String>()
 
-    private fun mostra(proposte: List<Proposta>, stato: StatoProposte = StatoProposte(), azione: StatoAzione = StatoAzione(), altro: Letto<Pagamento> = Letto(), apri: (Proposta) -> Unit = { scelte += "apri" }) =
+    private fun mostra(proposte: List<Proposta>, stato: StatoProposte = StatoProposte(), azione: StatoAzione = StatoAzione(), altro: Letto<Pagamento> = Letto(), apri: ((Proposta) -> Unit)? = { scelte += "apri" }) =
         compose.verifica(scala) {
             Prova {
                 ProposteContenuto(
@@ -139,6 +139,15 @@ class SchermateProposteTest(private val scala: Float) {
         nonC("Collega")
         premi("Già pagato")
         assertEquals(1, scelte.size)
+    }
+
+    @Test
+    fun `F-HOM-05 dal dettaglio stesso la decisione di un altro si chiude, non si apre`() {
+        val decisa = recita.copy(recita.evento.copy(stato = StatoEvento.confermato, decisione = voci.decisione(Autore(sara.id, "Sara"))))
+        mostra(emptyList(), StatoProposte(EsitoProposta.GiaDecisa(decisa)), apri = null)
+        nonC("Apri")
+        premi("Chiudi")
+        assertEquals(listOf("chiudi"), scelte)
     }
 
     @Test
