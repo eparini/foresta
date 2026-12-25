@@ -182,7 +182,7 @@ public class ProposteWorkerTest
                 }
                 );
                 var secondo = Elabora(scena, id);
-                await fermo.Task;
+                await fermo.Task.WaitAsync(TimeSpan.FromSeconds(20), Annulla);
                 altro = Concludi();
                 async Task Concludi()
                 {
@@ -217,6 +217,29 @@ public class ProposteWorkerTest
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(21));
         await scena.Job();
         Assert.Equal(attesi, await Collegati(scena, id));
+    }
+
+    [Fact] // SPEC 8.1: il testo è cambiato e nessuno l'ha ancora rielaborato: chi leggeva quello vecchio non lascia nulla
+    public async Task Un_worker_superato_non_salva_cio_che_ha_letto_nel_testo_di_prima()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro\nAssemblea il 20/01/2027 alle 18.30");
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(EstrazioneContenuto), () => scena.Correggi(id, new { testo = "Un altro testo" }));
+        Assert.Equal(TipoEsito.Superato, (await Elabora(scena, id)).Tipo);
+        Assert.Null((await Estrazione(scena, id))?.Eventi);
+        Assert.Empty(await Collegati(scena, id));
+
+        // Stesso testo, ma chi ha preso il suo posto è finito in errore senza salvare nulla: lo decide solo il contenuto.
+        id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro\nAssemblea il 20/01/2027 alle 18.30");
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(EstrazioneContenuto), async () =>
+        {
+            scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(25));
+            scena.Ambiente.Modello.Cambia = _ => "{}";
+            Assert.Equal(TipoEsito.Fallito, (await Elabora(scena, id)).Tipo);
+        }
+        );
+        Assert.Equal(TipoEsito.Superato, (await Elabora(scena, id)).Tipo);
+        Assert.Null(await Estrazione(scena, id));
     }
 
     [Fact] // SPEC 8.1: ha appena scritto le proposte vecchie e non riesce a rimettere quelle giuste
