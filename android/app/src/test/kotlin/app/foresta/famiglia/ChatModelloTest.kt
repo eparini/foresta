@@ -81,7 +81,7 @@ class ChatModelloTest {
             foresta.aggiorna()
         }
         primaDiAprire()
-        dipendenze = Dipendenze(foresta, GoogleFinto(), deposito, RuntimeEnvironment.getApplication(), voce = VoceFinta())
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), deposito, RuntimeEnvironment.getApplication(), voce = VoceFinta()))
         return modello()
     }
 
@@ -591,7 +591,7 @@ class ChatModelloTest {
         backend.offline = true
         val dopo = backend.foresta(cassaforte)
         val google = GoogleFinto()
-        Dipendenze(dopo, google, deposito, RuntimeEnvironment.getApplication(), voce = VoceFinta())
+        backend.segui(Dipendenze(dopo, google, deposito, RuntimeEnvironment.getApplication(), voce = VoceFinta()))
         runBlocking { dopo.avvia() }
         gira()
         assertNull(dopo.lettura.value.dati)

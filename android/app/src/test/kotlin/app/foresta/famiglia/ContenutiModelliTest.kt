@@ -67,7 +67,7 @@ class ContenutiModelliTest {
     private val backend = BackendFinto()
     private val deposito = BozzeFinte()
     private lateinit var foresta: Foresta
-    private val dipendenze by lazy { Dipendenze(foresta, GoogleFinto(), deposito, contesto) }
+    private val dipendenze by lazy { backend.segui(Dipendenze(foresta, GoogleFinto(), deposito, contesto)) }
     private val operazioni get() = dipendenze.operazioni
     private val contesto get() = RuntimeEnvironment.getApplication()
     private val giulia = membro('G', "Giulia", Colore.petalo)

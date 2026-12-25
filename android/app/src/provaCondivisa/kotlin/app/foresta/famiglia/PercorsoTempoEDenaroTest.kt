@@ -57,7 +57,7 @@ class PercorsoTempoEDenaroTest {
     fun chiudi() = backend.close()
 
     private fun apri(scala: Float = 1f) {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application)
+        val dipendenze = backend.segui(Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application))
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }

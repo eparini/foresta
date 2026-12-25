@@ -65,7 +65,7 @@ class PercorsoCompletoTest {
     fun chiudi() = backend.close()
 
     private fun apri(token: String? = "refresh", scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto(token)), google, BozzeFinte(), compose.activity.application)
+        val dipendenze = backend.segui(Dipendenze(backend.foresta(DepositoFinto(token)), google, BozzeFinte(), compose.activity.application))
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }

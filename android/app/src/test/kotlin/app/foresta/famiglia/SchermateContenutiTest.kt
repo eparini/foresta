@@ -496,7 +496,7 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-CAT-05 Correggi`() {
         val foresta = finto.foresta(DepositoFinto(null))
         val contesto = RuntimeEnvironment.getApplication()
-        val dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto)
+        val dipendenze = finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto))
         val errori = ErroriCorreggi(R.string.errore_titolo_vuoto, null, R.string.errore_1000, R.string.errore_200, R.string.errore_importo, R.string.errore_periodo)
         val modello = CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, incerto.id)
         verifica { Column { CorreggiCampi(modello, pronto, moduloDi(pronto), errori, dati.famiglia!!) } }
@@ -524,7 +524,7 @@ class SchermateContenutiTest(private val scala: Float) {
     @Test
     fun `F-CAT-05 mentre la correzione parte non si cambia nulla`() {
         val foresta = finto.foresta(DepositoFinto(null))
-        val dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication())
+        val dipendenze = finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication()))
         val modello = CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, incerto.id)
         val base = finto.contenuti.aggiungi("Ricevuta", domande = listOf(DomandaFinta("importoCentesimi", "È giusto?")))
         val modulo = moduloDi(base)
@@ -591,7 +591,7 @@ class SchermateContenutiTest(private val scala: Float) {
     @Test
     fun `F-CAT-05 si puo dire che un campo in dubbio e giusto vuoto`() {
         val foresta = finto.foresta(DepositoFinto(null))
-        val dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication())
+        val dipendenze = finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), RuntimeEnvironment.getApplication()))
         val modello = CorreggiModello(foresta, dipendenze.operazioni, dipendenze.bozze, incerto.id)
         val nomi = mapOf(
             "scadenza" to "Nessuna scadenza", "dataDocumento" to "Nessuna data", "importoCentesimi" to "Nessun importo",

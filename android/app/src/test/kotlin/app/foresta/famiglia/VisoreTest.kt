@@ -41,7 +41,7 @@ class VisoreTest {
     private lateinit var foresta: Foresta
     private val contesto get() = RuntimeEnvironment.getApplication()
     private val pagine = PagineFinte(quante = 5)
-    private val dipendenze by lazy { Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto, pagine = pagine) }
+    private val dipendenze by lazy { backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto, pagine = pagine)) }
     private val schermata = ViewModelStore()
     private val visore get() = File(contesto.cacheDir, "visore")
 

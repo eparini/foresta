@@ -104,7 +104,7 @@ class AppDiProva : Application(), ConDipendenze {
     private fun nuove(): Dipendenze {
         scanner = ScannerFinto(this) { orologio }
         val foresta = finto.foresta(deposito)
-        return Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino)
+        return finto.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), this, { rete }, cifra, scanner = scanner, orologioLocale = { orologio }, postino = postino))
     }
     /** Quella che vede il telefono. */
     @Volatile

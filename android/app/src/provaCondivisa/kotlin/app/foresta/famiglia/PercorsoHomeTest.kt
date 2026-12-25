@@ -80,7 +80,7 @@ class PercorsoHomeTest {
     private var giorno = oggiInventato()
 
     private fun apri(scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(deposito, copia), GoogleFinto(), BozzeFinte(), compose.activity.application, postino = postino)
+        val dipendenze = backend.segui(Dipendenze(backend.foresta(deposito, copia), GoogleFinto(), BozzeFinte(), compose.activity.application, postino = postino))
         compose.activity.mostraSempre {
             key(dipendenze) { // La seconda volta è un processo nuovo: i modelli di prima non ci sono più.
                 CompositionLocalProvider(

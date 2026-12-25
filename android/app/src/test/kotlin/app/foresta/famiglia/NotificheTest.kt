@@ -75,7 +75,7 @@ class NotificheTest {
     /** Un processo nuovo, con ciò che è rimasto sul telefono. */
     private fun avvia(con: DepositoFinto = deposito) {
         foresta = backend.foresta(con, copia)
-        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), app, postino = postino)
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), app, postino = postino))
         // Come MessaggiFirebase: la risposta arriva dopo, su un altro filo.
         postino.allaIscrizione = { dipendenze.operazioni.ambito.launch { dipendenze.ricezione.registra("fid-inventato") } }
     }

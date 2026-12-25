@@ -29,7 +29,7 @@ class Banco : ExternalResource() {
             foresta.avvia()
             foresta.aggiorna()
         }
-        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto)
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto))
         gira()
         backend.richieste.clear()
     }
