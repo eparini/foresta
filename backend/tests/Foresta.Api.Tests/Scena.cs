@@ -99,8 +99,9 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
     /// <returns>Gli identificativi dei membri per nome, e i nomi dei documenti per identificativo.</returns>
     public async Task<(Dictionary<string, string> Persone, Dictionary<string, string> Nomi)> Archivia(JsonNode eval, params JsonNode[] altri)
     {
-        var persone = new Dictionary<string, string>();
-        foreach (var nome in eval["membri"]!.AsArray().Select(m => (string)m!))
+        // Anna c'è già: con due persone dello stesso nome chi sia quella della domanda dipenderebbe dal caso.
+        var persone = new Dictionary<string, string> { [Chi.Membro!.Nome] = Chi.Membro.Id };
+        foreach (var nome in eval["membri"]!.AsArray().Select(m => (string)m!).Where(n => !persone.ContainsKey(n)))
         {
             persone[nome] = (string)(await Anna.Crea("/v1/famiglia/membri", new { nome, colore = "sole" }))["id"]!;
         }
