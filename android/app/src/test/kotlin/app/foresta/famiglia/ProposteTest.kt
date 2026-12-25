@@ -13,10 +13,11 @@ import app.foresta.famiglia.proposte.EsitoProposta
 import app.foresta.famiglia.proposte.Proposta
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.proposte.Scelta
-import app.foresta.famiglia.proposte.daPagare
+import app.foresta.famiglia.proposte.collegabile
 import app.foresta.famiglia.proposte.ricevutaDi
 import app.foresta.famiglia.proposte.daMostrare
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -106,16 +107,16 @@ class ProposteTest {
     }
 
     @Test
-    fun `F-PAG-05 se il primo di due pagamenti uguali lo paga un altro, si collega al secondo solo dopo averlo letto`() {
+    fun `F-PAG-05 se il primo di due pagamenti uguali lo elimina un altro, si collega al secondo solo dopo averlo letto`() {
         banco.entra(sara)
         val seconda = voci.aggiungiPagamento("Rata di gennaio", 12_000, oggi.plusDays(30), "Idraulico inventato")
         val prima = voci.aggiungiPagamento("Rata di dicembre", 12_000, oggi.plusDays(2), "Idraulico inventato")
         val vista = ricevuta()
         assertEquals("quello che scade prima", prima.id, vista.ricevutaDi)
         guarda(vista)
-        assertEquals("Rata di dicembre", modello.altro.stato.value.daPagare!!.causale)
+        assertEquals("Rata di dicembre", modello.altro.stato.value.collegabile!!.causale)
 
-        voci.cambiaPagamento(prima.id) { copy(stato = StatoPagamento.pagato, pagatoIl = oggi, pagatoDa = Autore(sara.id, "Sara")) }
+        voci.cambiaPagamento(prima.id) { copy(eliminatoIl = OffsetDateTime.now()) }
         val riletta = Proposta.DiPagamento(voci.pagamento(vista.id))
         assertEquals("la proposta non è cambiata", vista.etag, riletta.etag)
         assertEquals(seconda.id, riletta.ricevutaDi)
@@ -127,10 +128,29 @@ class ProposteTest {
         assertEquals("non ancora letto", 0, banco.richieste("POST", "pagamenti/${vista.id}/conferma"))
         lente.countDown()
         banco.fino(modello.altro)
-        assertEquals("Rata di gennaio", modello.altro.stato.value.daPagare!!.causale)
+        assertEquals("Rata di gennaio", modello.altro.stato.value.collegabile!!.causale)
         decidi(riletta, Scelta.ABBINA)
         assertEquals(StatoPagamento.pagato, voci.pagamento(seconda.id).stato)
         assertNull(voci.pagamento(prima.id).ricevuta)
+    }
+
+    @Test
+    fun `F-PAG-05 a un pagamento segnato a mano la ricevuta si collega senza cambiare chi e quando`() {
+        banco.entra(sara)
+        voci.aggiungiPagamento("Rata aperta", 12_000, oggi.plusDays(2), "Idraulico inventato")
+        val aMano = voci.aggiungiPagamento("Rata pagata", 12_000, oggi.minusDays(9), "Idraulico inventato")
+        voci.cambiaPagamento(aMano.id) { copy(stato = StatoPagamento.pagato, pagatoIl = oggi.minusDays(7), pagatoDa = Autore(sara.id, "Sara")) }
+        val ricevuta = ricevuta()
+        assertEquals("viene prima di quello aperto", aMano.id, ricevuta.ricevutaDi)
+        guarda(ricevuta)
+        decidi(ricevuta, Scelta.ABBINA)
+        voci.pagamento(aMano.id).run {
+            assertEquals(Triple(StatoPagamento.pagato, oggi.minusDays(7), sara.id), Triple(stato, pagatoIl, pagatoDa!!.membroId))
+            assertEquals(ricevuta.provenienza!!.fonte.contenutoId, this.ricevuta!!.contenutoId)
+        }
+        modello.annulla()
+        banco.fino(modello)
+        assertEquals(StatoPagamento.pagato to null, voci.pagamento(aMano.id).run { stato to this.ricevuta })
     }
 
     @Test
@@ -154,13 +174,13 @@ class ProposteTest {
     }
 
     @Test
-    fun `F-PAG-05 un pagamento già pagato non si può più collegare, anche se la proposta lo dice ancora`() {
+    fun `F-PAG-05 un pagamento che ha già una ricevuta non si può più collegare, anche se la proposta lo dice ancora`() {
         banco.entra(sara)
         val bolletta = voci.aggiungiPagamento("Bolletta", 12_000, oggi.plusDays(2), "Idraulico inventato")
         val ricevuta = ricevuta()
-        voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato) }
+        voci.cambiaPagamento(bolletta.id) { copy(stato = StatoPagamento.pagato, ricevuta = ricevuta.provenienza!!.fonte) }
         guarda(ricevuta)
-        assertNull(modello.altro.stato.value.daPagare)
+        assertNull(modello.altro.stato.value.collegabile)
         decidi(ricevuta, Scelta.ABBINA)
         assertEquals(0, banco.richieste("POST", "pagamenti/${ricevuta.id}/conferma"))
     }

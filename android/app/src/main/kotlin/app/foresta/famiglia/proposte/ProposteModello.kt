@@ -68,8 +68,10 @@ sealed interface EsitoProposta {
 /** @property decise versioni che non vanno più mostrate, anche se l'elenco non è ancora stato riletto. */
 data class StatoProposte(val esito: EsitoProposta? = null, val decise: Set<String> = emptySet())
 
-/** Il pagamento letto, se la ricevuta gli si può ancora collegare. */
-val Letto<Pagamento>.daPagare get() = dati?.takeIf { !sparito && it.stato == StatoPagamento.da_pagare && it.eliminatoIl == null }
+/** Il pagamento letto, se la ricevuta gli si può ancora collegare: è da pagare, o già segnato a mano e senza la sua. */
+val Letto<Pagamento>.collegabile get() = dati?.takeIf {
+    !sparito && it.eliminatoIl == null && it.ricevuta == null && it.stato in setOf(StatoPagamento.da_pagare, StatoPagamento.pagato)
+}
 
 /**
  * Conferma, scarto e "Annulla", uguali ovunque si vedano le proposte. L'elenco lo legge chi le mostra, e lo
@@ -104,7 +106,7 @@ class ProposteModello(private val foresta: Foresta, operazioni: Operazioni) : Mo
 
     fun decidi(proposta: Proposta, scelta: Scelta) {
         // Si collega solo al pagamento che si è letto.
-        if (scelta == Scelta.ABBINA && altro.stato.value.daPagare?.id != proposta.ricevutaDi) return
+        if (scelta == Scelta.ABBINA && altro.stato.value.collegabile?.id != proposta.ricevutaDi) return
         invia(proposta, scelta)
     }
 

@@ -219,8 +219,8 @@ class PercorsoHomeTest {
             assertEquals(1, quanti(collega and isEnabled()))
             fotografa("H-Ricevuta")
 
-            // Quello che si vedeva ora è pagato: la stessa ricevuta sembra di un altro.
-            runBlocking { dipendenze.foresta.run { voci.segnaPagato(turno, luce.id, luce.etag) } }
+            // Quello che si vedeva ora non c'è più: la stessa ricevuta sembra di un altro.
+            runBlocking { dipendenze.foresta.run { voci.eliminaPagamento(turno, luce.id) } }
             aspetta("Nel frattempo è cambiata")
             spento()
             attese.getValue(seconda.id).countDown()

@@ -415,10 +415,11 @@ class VociFinte(private val backend: BackendFinto) {
         }
         versione(etag, p.etag)
         val altro = pagamenti[scelto]?.takeIf { abbinabile(p, it) } ?: throw Rifiuto(409, "stato_non_compatibile")
-        val pagato = altro.pagato(corpo.pagato ?: DatiPagato(), documento(p)).copy(ricevuta = p.provenienza!!.fonte)
+        val aMano = altro.stato == StatoPagamento.pagato
+        val pagato = (if (aMano) altro else altro.pagato(corpo.pagato ?: DatiPagato(), documento(p))).copy(ricevuta = p.provenienza!!.fonte)
         decidi(p, esito, etag) { copy(stato = StatoPagamento.scartato) }
         abbinati[p.id] = scelto
-        conAbbinamento += scelto
+        if (!aMano) conAbbinamento += scelto
         return salva(pagato)
     }
 
@@ -450,16 +451,16 @@ class VociFinte(private val backend: BackendFinto) {
     /** È una ricevuta, o il documento dice che è già saldato. */
     private fun giaPagato(p: Pagamento) = p.id in saldati || contenutoDi(p)?.tipoDocumento == TipoDocumento.ricevuta
 
-    /** Solo una ricevuta, con un pagamento aperto che non ne ha ancora una e che non nasce dallo stesso documento. */
+    /** Solo una ricevuta, con un pagamento aperto, o pagato a mano da non più di 60 giorni, che non ne ha ancora una e che non nasce dallo stesso documento. */
     private fun abbinabile(p: Pagamento, a: Pagamento) = p.stato == StatoPagamento.proposto && p.eliminatoIl == null && giaPagato(p) &&
         p.provenienza != null && p.fornitore != null && a.id != p.id &&
-        a.stato == StatoPagamento.da_pagare && a.eliminatoIl == null && a.ricevuta == null &&
+        (a.stato == StatoPagamento.da_pagare || a.stato == StatoPagamento.pagato && a.pagatoIl?.let { it >= oggi.minusDays(60) } == true) && a.eliminatoIl == null && a.ricevuta == null &&
         a.provenienza?.fonte?.contenutoId != p.provenienza?.fonte?.contenutoId &&
         a.importoCentesimi == p.importoCentesimi && a.valuta == p.valuta && normale(a.fornitore) == normale(p.fornitore)
 
-    /** Se sono più di uno, quello che scade prima. */
+    /** Se sono più di uno prima quelli pagati a mano, poi quello che scade prima. */
     private fun abbinabileA(p: Pagamento) =
-        pagamenti.values.filter { abbinabile(p, it) }.minWithOrNull(compareBy({ it.scadenza ?: LocalDate.MAX }, { it.id }))?.id
+        pagamenti.values.filter { abbinabile(p, it) }.minWithOrNull(compareBy({ it.stato != StatoPagamento.pagato }, { it.scadenza ?: LocalDate.MAX }, { it.id }))?.id
 
     private fun Pagamento.pagato(dati: DatiPagato, data: LocalDate? = null): Pagamento {
         if (dati.pagatoIl?.let { it > oggi } == true) throw Rifiuto(400, "dati_non_validi")
