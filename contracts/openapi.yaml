@@ -184,6 +184,7 @@ paths:
         Solo l'amministratore. `nomeConferma` deve essere il nome attuale del nucleo, altrimenti
         `400 dati_non_validi`. Dalla risposta `202` nessuno accede più ai dati, compresi file ed
         esportazioni; le sessioni di tutti i membri sono revocate e gli inviti non valgono più.
+        Fa eccezione un URL di lettura già consegnato: può valere fino alla sua scadenza, pochi minuti.
         File e dati vengono cancellati in background. Non si può annullare.
         Se la risposta va persa, ripetere la richiesta dà `401 famiglia_eliminata`.
       requestBody:
