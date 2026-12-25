@@ -184,6 +184,29 @@ class SchermateTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-LIS-05 chi esce mentre delle modifiche non si aprono sa che andranno perse`() {
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = InSospeso(liste = 3, forseListe = true)) }
+        compose.onNodeWithText("Esci").performClick()
+        compose.onNode(hasText("Potrebbero esserci modifiche alle liste", substring = true)).assertExists()
+        compose.onNode(hasText("3 modifiche", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `F-LIS-05 F-NUC-08 lo sa anche chi toglie sé stesso, con ciò che resta sul telefono`() {
+        val io = dati.copy(famiglia = dati.famiglia!!.let { f -> f.copy(membri = f.membri.map { if (it.haAccount) it.copy(ruolo = Ruolo.amministratore) else it }) })
+        val me = io.mioMembro!!
+        mostra {
+            MembroContenuto(
+                me, io, TextFieldState(me.nome), TextFieldState(), ModuloScheda(me.colore.persona, me.ruolo), fermo,
+                {}, {}, {}, {}, {}, {}, {}, InSospeso(file = 2, liste = 3, forseListe = true),
+            )
+        }
+        compose.onNodeWithText("Rimuovi dalla famiglia").performScrollTo().performClick()
+        listOf("partono solo se torni in questa famiglia", "Potrebbero esserci modifiche alle liste").forEach { compose.onNode(hasText(it, substring = true)).assertExists() }
+        compose.onNode(hasText("3 modifiche", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
     fun `F-NUC-08 anche chi toglie sé stesso sa che cosa resta indietro`() {
         val io = dati.copy(famiglia = dati.famiglia!!.let { f -> f.copy(membri = f.membri.map { if (it.haAccount) it.copy(ruolo = Ruolo.amministratore) else it }) })
         val me = io.mioMembro!!

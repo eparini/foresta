@@ -9,6 +9,7 @@ import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.dati.ListaVista
+import app.foresta.dati.Mancanti
 import app.foresta.dati.Scarto
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.ListeFinte.Companion.FARMACIA
@@ -20,6 +21,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -753,6 +755,8 @@ class ListeTest {
     }
 
     private fun modificaRifiutata() = assertThrows(ErroreForesta.CopiaNonScritta::class.java) { runBlocking { aggiungi("Pane") } }
+    private fun modificaBloccata() = assertThrows(ErroreForesta.ListeBloccate::class.java) { runBlocking { aggiungi("Pane") } }
+    private val bloccate get() = foresta.liste.stato.value.bloccate
     private val mancanti get() = foresta.liste.stato.value.mancanti
 
     @Test
@@ -760,16 +764,16 @@ class ListeTest {
         lascia("Latte")
         cifra.guasta = true
         processoNuovo()
-        assertTrue(mancanti.illeggibili)
-        assertFalse(mancanti.persi)
-        modificaRifiutata()
+        assertTrue(bloccate)
+        assertEquals("al primo guasto non si propone di rinunciare", Mancanti(), mancanti)
+        modificaBloccata()
         assertEquals("le liste si leggono lo stesso", false, allinea())
         assertEquals(emptyList<String>(), backend.liste.voci())
         assertFalse("il lavoro in background deve riprovare", invia())
         cifra.guasta = false
         assertTrue(allinea())
         assertEquals(listOf("Latte"), backend.liste.voci())
-        assertEquals(false, mancanti.illeggibili)
+        assertFalse(bloccate)
         uguali()
     }
 
@@ -780,7 +784,7 @@ class ListeTest {
         cifra.guasta = true
         processoNuovo()
         rientra(utente = 'Z')
-        modificaRifiutata()
+        modificaBloccata()
         runBlocking { foresta.esci(mio) }
         cifra.guasta = false
         processoNuovo()
@@ -800,7 +804,7 @@ class ListeTest {
             repeat(2) {
                 processoNuovo()
                 assertTrue(mancanti.persi)
-                assertFalse(mancanti.illeggibili)
+                assertFalse(bloccate)
             }
             runBlocking { foresta.liste.dimenticaPerse() }
             assertFalse(mancanti.persi)
@@ -823,7 +827,7 @@ class ListeTest {
         cifra.guasta = true
         processoNuovo()
         runBlocking { foresta.liste.eliminaIlleggibili() }
-        assertFalse(mancanti.illeggibili)
+        assertFalse(bloccate)
         cifra.guasta = false
         processoNuovo()
         assertEquals(0, inAttesa)
@@ -922,5 +926,197 @@ class ListeTest {
         backend.offline = false
         assertTrue(invia())
         assertEquals(listOf("Latte"), backend.liste.voci())
+    }
+
+    @Test
+    fun `F-LIS-05 un guasto che passa a metà di un giro non copre le modifiche in attesa`() {
+        repeat(8) { quanti ->
+            backend.liste.daCapo()
+            lascia("Latte")
+            var restano = quanti
+            cifra.capriccio = { restano-- > 0 }
+            processoNuovo()
+            repeat(3) { allinea() }
+            cifra.capriccio = { false }
+            assertTrue(allinea())
+            assertEquals("dopo $quanti guasti", listOf("Latte"), backend.liste.voci())
+        }
+    }
+
+    @Test
+    fun `F-LIS-05 passato il guasto, cambiare famiglia senza uscire non copre le modifiche in attesa`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        cifra.guasta = false
+        listOf(casa.copy(id = BackendFinto.ulid('X')) to 0, casa to 1).forEach { (famiglia, attese) ->
+            backend.famiglia = famiglia
+            runBlocking { foresta.aggiorna(); foresta.liste.apri(mio) }
+            assertEquals(attese, inAttesa)
+        }
+    }
+
+    @Test
+    fun `F-LIS-05 passato il guasto, la sessione che scade altrove non copre le modifiche in attesa`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        cifra.guasta = false
+        backend.revocaSessione()
+        runBlocking { foresta.aggiorna() }
+        assertNull("è uscito", foresta.liste.stato.value.liste)
+        rientra()
+        assertEquals(1, inAttesa)
+    }
+
+    @Test
+    fun `F-LIS-05 si può rinunciare solo dopo cinque tentativi in almeno due minuti`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        repeat(10) { allinea() }
+        assertFalse("tanti, ma in fretta", mancanti.illeggibili)
+        passano(Duration.ofSeconds(119))
+        allinea()
+        assertFalse(mancanti.illeggibili)
+        passano(Duration.ofSeconds(1))
+        allinea()
+        assertTrue(mancanti.illeggibili)
+        cifra.guasta = false
+        allinea()
+        assertEquals(Mancanti(), mancanti)
+        // Pochi, anche se in tanto tempo.
+        lascia("Pane")
+        cifra.guasta = true
+        processoNuovo()
+        passano(Duration.ofHours(1))
+        runBlocking { foresta.liste.apri(mio) }
+        var tentativi = 0
+        cifra.capriccio = { tentativi++; true }
+        cifra.guasta = false
+        while (!mancanti.illeggibili && tentativi < 20) invia()
+        assertTrue("$tentativi", tentativi in 3..4)
+        assertTrue(bloccate)
+    }
+
+    @Test
+    fun `chi esce mentre le modifiche non si aprono le perde davvero, e solo le sue`() {
+        lascia("Regalo per Marco")
+        scade()
+        rientra(utente = 'Z')
+        senzaRete { aggiungi("Latte") }
+        cifra.guasta = true
+        processoNuovo()
+        runBlocking { foresta.esci(mio) }
+        cifra.guasta = false
+        processoNuovo()
+        rientra(utente = 'Z')
+        assertEquals(0, inAttesa)
+        assertFalse("Latte" in conservate)
+        // Ciò che fa dopo il rientro è suo.
+        senzaRete { aggiungi("Pane") }
+        processoNuovo()
+        assertEquals(1, inAttesa)
+        scade()
+        rientra()
+        assertEquals("quelle dell'altra persona aspettavano", 1, inAttesa)
+    }
+
+    @Test
+    fun `chi esce, e poi la chiave si perde, al rientro non perde le modifiche nuove`() {
+        lascia("Latte")
+        cifra.guasta = true
+        processoNuovo()
+        runBlocking { foresta.esci(mio) }
+        cifra.guasta = false
+        cifra.chiave++
+        rientra()
+        senzaRete { aggiungi("Pane") }
+        processoNuovo()
+        assertEquals(1, inAttesa)
+    }
+
+    @Test
+    fun `chi esce quando il telefono non scrive non ritrova ciò a cui ha rinunciato`() {
+        lascia("Regalo per Marco")
+        scade()
+        rientra(utente = 'Z')
+        cifra.guasta = true
+        processoNuovo()
+        repeat(5) { allinea() }
+        passano(Duration.ofMinutes(3))
+        allinea()
+        assertTrue(mancanti.illeggibili)
+        cifra.guasta = false
+        senzaRete { aggiungi("Latte") }
+        val ingombro = File(cartella, "code.nuova")
+        assertTrue(ingombro.mkdirs())
+        runBlocking { foresta.esci(mio) }
+        assertTrue(ingombro.delete())
+        cifra.guasta = true
+        rientra(utente = 'Z')
+        assertTrue(bloccate)
+        assertFalse("un guasto nuovo si conta da capo", mancanti.illeggibili)
+        cifra.guasta = false
+        allinea()
+        assertEquals(0, inAttesa)
+        assertEquals(emptyList<String>(), backend.liste.voci())
+        senzaRete { aggiungi("Pane") }
+        processoNuovo()
+        assertEquals(1, inAttesa)
+    }
+
+    /** Ciò che è stato accettato arriva, una volta sola, qualunque cosa succeda al telefono. */
+    @Test
+    fun `F-LIS-05 a sequenze casuali di guasti, riavvii, scadenze e cambi di persona non si perde nulla`() {
+        repeat(60) { seme ->
+            val caso = Random(seme)
+            backend.liste.daCapo()
+            backend.offline = false
+            cifra.capriccio = { false }
+            rientra()
+            val accettate = mutableListOf<String>()
+            val passi = mutableListOf<String>()
+            var guasti = 0.0
+            cifra.capriccio = { caso.nextDouble() < guasti }
+            val ingombro = File(cartella, "code.nuova")
+            fun prova(che: suspend () -> Unit) = try {
+                runBlocking { che() }
+                true
+            } catch (_: ErroreForesta) {
+                false
+            }
+            fun entra(utente: Char, famiglia: Char?) = rientra(utente, famiglia)
+            repeat(25) { passo ->
+                val azione = caso.nextInt(9)
+                passi += "$azione"
+                when (azione) {
+                    0, 1, 2 -> "Cosa $passo".let { cosa -> if (prova { aggiungi(cosa) }) accettate += cosa }
+                    3 -> processoNuovo()
+                    4 -> guasti = listOf(0.0, 0.5, 1.0).random(caso)
+                    5 -> if (!ingombro.delete()) ingombro.mkdirs()
+                    6 -> prova { foresta.liste.allinea(mio, SPESA) }
+                    7 -> {
+                        backend.revocaSessione()
+                        runBlocking { foresta.aggiorna() }
+                        entra("UZ".random(caso), listOf(null, 'X').random(caso))
+                    }
+                    8 -> {
+                        backend.famiglia = if (backend.famiglia == casa) casa.copy(id = BackendFinto.ulid('X')) else casa
+                        runBlocking { foresta.aggiorna(); foresta.liste.apri(mio) }
+                    }
+                }
+            }
+            guasti = 0.0
+            ingombro.delete()
+            for (utente in "UZ") for (famiglia in listOf(null, 'X')) {
+                backend.revocaSessione()
+                runBlocking { foresta.aggiorna() }
+                entra(utente, famiglia)
+                assertTrue(allinea())
+            }
+            assertEquals("seme $seme: $passi", accettate.sorted(), backend.liste.voci().sorted())
+            assertFalse(mancanti.persi)
+        }
     }
 }

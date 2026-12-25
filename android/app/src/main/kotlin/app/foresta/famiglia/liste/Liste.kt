@@ -199,7 +199,7 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
         stato.rimandate -> R.plurals.liste_rimandate
         else -> null
     }
-    val mancanti = stato.dati.mancanti != Mancanti()
+    val mancanti = stato.dati.mancanti != Mancanti() || stato.dati.bloccate
     PaginaElenco(
         stringResource(R.string.liste),
         indietro = null,
@@ -214,7 +214,12 @@ fun ListeContenuto(stato: StatoSchermoListe, testo: TextFieldState, azioni: Azio
             }
         },
     ) {
-        if (mancanti) blocco("perse") { Perse(stato.dati.mancanti, azioni) }
+        if (mancanti) blocco("perse") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (stato.dati.mancanti != Mancanti()) Perse(stato.dati.mancanti, azioni)
+                if (stato.dati.bloccate && !stato.dati.mancanti.illeggibili) Nota(stringResource(R.string.liste_bloccate))
+            }
+        }
         if (stato.cercata) {
             blocco("cercata") { Cercata(stato, azioni) }
             return@PaginaElenco

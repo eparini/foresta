@@ -19,6 +19,9 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     /** Il telefono non riesce a scrivere un file arrivato, o una modifica da mandare: di solito manca lo spazio. */
     class CopiaNonScritta(causa: IOException) : ErroreForesta(causa)
 
+    /** Sul telefono ci sono modifiche alle liste che adesso non si aprono: aggiungerne altre le coprirebbe. */
+    class ListeBloccate : ErroreForesta()
+
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()
 
@@ -44,7 +47,7 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
             is ReteAssente -> cause is NonPartitaIO
             is Rifiutato -> stato < 500 && stato != 408 || codice == CodiceErrore.scritture_in_corso
             is SessioneFinita -> true
-            is EsitoIncerto, is Imprevisto, is CopiaNonScritta -> false
+            is EsitoIncerto, is Imprevisto, is CopiaNonScritta, is ListeBloccate -> false
         }
 }
 

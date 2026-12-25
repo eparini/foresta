@@ -54,12 +54,13 @@ import kotlinx.coroutines.flow.stateIn
  *
  * @property file anche quelli falliti o da decidere.
  * @property daSalvare note vocali e scansioni non ancora in coda.
+ * @property forseListe ci sono modifiche alle liste che non si aprono: non si sa quante, né se sono sue.
  */
-data class InSospeso(val file: Int = 0, val daSalvare: Int = 0, val liste: Int = 0)
+data class InSospeso(val file: Int = 0, val daSalvare: Int = 0, val liste: Int = 0, val forseListe: Boolean = false)
 
 fun inSospeso(caricamenti: Caricamenti, foresta: Foresta, noteEScansioni: Flow<Int>): Flow<InSospeso> =
     combine(caricamenti.file, noteEScansioni, foresta.liste.stato) { file, daSalvare, liste ->
-        InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, daSalvare, liste.inAttesa)
+        InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, daSalvare, liste.inAttesa, liste.bloccate)
     }
 
 /**
@@ -77,7 +78,11 @@ fun testoUscita(inizio: String, inSospeso: InSospeso, lascia: Boolean = false): 
     inSospeso.daSalvare.takeIf { it > 0 }?.let {
         pluralStringResource(if (lascia) R.plurals.rimuovi_te_da_salvare else R.plurals.esci_da_salvare, it, it)
     },
-    inSospeso.liste.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.esci_liste, it, it) },
+    when {
+        inSospeso.forseListe -> stringResource(R.string.esci_forse_liste)
+        inSospeso.liste > 0 -> pluralStringResource(R.plurals.esci_liste, inSospeso.liste, inSospeso.liste)
+        else -> null
+    },
 ).joinToString("\n\n")
 
 class ImpostazioniModello(

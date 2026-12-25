@@ -29,7 +29,8 @@ import kotlinx.serialization.Serializable
  *
  * @property liste nullo se non si sono mai lette e non se n'è creata nessuna.
  * @property inAttesa quante modifiche il server non ha ancora confermato.
- * @property mancanti le modifiche in attesa perse, o che adesso non si aprono: intanto non se ne accettano altre.
+ * @property mancanti le modifiche in attesa perse, o che non si aprono da un po'.
+ * @property bloccate ce ne possono essere altre, che adesso non si aprono: intanto non se ne accettano di nuove.
  */
 data class StatoListe(
     val liste: List<ListaVista>? = null,
@@ -37,6 +38,7 @@ data class StatoListe(
     val inAttesa: Int = 0,
     val scarti: List<Scarto> = emptyList(),
     val mancanti: Mancanti = Mancanti(),
+    val bloccate: Boolean = false,
 )
 
 /**
@@ -94,8 +96,12 @@ class Liste internal constructor(
     // Solo per chi ha [disco].
     private var listeScritte: List<Lista>? = null
 
-    /** Ciò che c'è sul disco. Nullo finché non si riesce a leggerlo: allora non si scrive, e non si accettano modifiche. */
+    /** Ciò che c'è sul disco. Nullo finché [ritrova] non riesce a leggerlo: allora non si scrive, e non si accettano modifiche. */
     private var code: List<CodaDi>? = null
+
+    /** Quante volte di fila non si è riusciti, e da quando, in millisecondi. */
+    private var guasti = 0
+    private var guastoDal = 0L
 
     private val _stato = MutableStateFlow(StatoListe())
     val stato: StateFlow<StatoListe> = _stato.asStateFlow()
@@ -127,11 +133,15 @@ class Liste internal constructor(
     internal fun dimentica(uscito: Utente?): Unit = synchronized(disco) {
         conserva()
         synchronized(serratura) { pubblica(Interno()) }
-        if (uscito != null) cambiaCode { filter { it.utente != uscito } }
+        // Se adesso non si aprono si toglieranno appena si aprono, anche dopo un riavvio.
+        if (uscito != null && !(ritrova() && cambiaCode { filter { it.utente != uscito } })) {
+            archivio?.segnaUscito(uscito)
+            code = null
+        }
     }
 
     /** Elimina le modifiche di chi non rientra da trenta giorni, e segna da quando manca chi non c'è. Bloccante. */
-    internal fun controlla(): Unit = synchronized(disco) { val _ = cambiaCode { this } }
+    internal fun controlla(): Unit = synchronized(disco) { val _ = ritrova() && cambiaCode { this } }
 
     /** Chi usa l'app sa che qualcosa è andato perso. */
     suspend fun dimenticaPerse() = conDisco {
@@ -154,19 +164,29 @@ class Liste internal constructor(
 
     // Da qui in poi per chi ha [disco].
 
-    private fun lette(): List<CodaDi>? = code ?: (if (archivio == null) emptyList() else archivio.leggi()).also { code = it }
-
-    /** Un guasto passeggero alla prima lettura non deve durare fino al prossimo avvio. @return falso se dura ancora. */
+    /**
+     * Il solo che legge le modifiche dal disco: chi le trovasse senza unirle a ciò che si vede, alla prossima scrittura
+     * le coprirebbe. Un guasto passeggero non deve durare fino al prossimo avvio. @return falso se dura ancora.
+     */
     private fun ritrova(): Boolean {
         if (code != null) return true
-        if (lette() != null) {
-            controlla()
-            val sua = code?.find { it.utente == leggo { utente } }
-            if (sua != null) synchronized(serratura) { pubblica(interno.copy(coda = sua.coda, nomi = sua.nomi)) }
+        val lette = if (archivio == null) emptyList() else archivio.leggi()
+        code = lette
+        if (lette != null) {
+            guasti = 0
+        } else if (guasti++ == 0) {
+            guastoDal = orologio.millis()
         }
-        ripubblica()
-        return code != null
+        synchronized(serratura) {
+            val sua = lette?.find { it.utente == interno.utente }?.takeIf { interno.turno?.let { t -> interno.di(t) } == true }
+            // Intanto può essersi scoperto che una lista non c'è più.
+            pubblica(if (sua == null) interno else interno.copy(coda = sua.coda.copy(scarti = (sua.coda.scarti + interno.coda.scarti).distinct()), nomi = sua.nomi))
+        }
+        return lette != null
     }
+
+    /** Un guasto di pochi secondi non è un motivo per rinunciare a delle modifiche. */
+    private val duraDaTempo get() = code == null && guasti >= GUASTI && orologio.millis() - guastoDal >= GUASTO_LUNGO.toMillis()
 
     /** @return falso se le modifiche in attesa non sono sul disco. */
     private fun Interno.metti(): Boolean {
@@ -179,7 +199,7 @@ class Liste internal constructor(
 
     /** @return falso se il disco è rimasto com'era. */
     private fun cambiaCode(cambia: List<CodaDi>.() -> List<CodaDi>): Boolean {
-        val prima = lette() ?: return false
+        val prima = code ?: return false
         val adesso = orologio.millis()
         val dentro = foresta.turno.utente
         val nuove = prima.cambia()
@@ -235,7 +255,7 @@ class Liste internal constructor(
     /** Manda ciò che aspetta, in ordine. @return falso se il server ha chiesto di rimandare: non è un errore, e niente va perso. */
     suspend fun invia(mio: Turno): Boolean = rete.withLock {
         // Dopo un riavvio può non essere noto di chi è la sessione: prima di dire che non c'è niente si chiede.
-        if (mio.utente == null && conDisco { lette()?.isNotEmpty() != false }) foresta.impara(mio)
+        if (mio.utente == null && conDisco { ritrova(); code?.isNotEmpty() != false }) foresta.impara(mio)
         pronte(mio)
         svuota(mio)
     }
@@ -328,7 +348,7 @@ class Liste internal constructor(
             val gruppo = conDisco {
                 synchronized(serratura) { interno.coda.gruppo(massimo, orologio.millis()).also { g -> inVolo = g.map { it.n }.toSet() } }
             }
-            if (gruppo.isEmpty()) return stato.value.run { inAttesa == 0 && !mancanti.illeggibili }
+            if (gruppo.isEmpty()) return stato.value.run { inAttesa == 0 && !bloccate }
             try {
                 massimo = mandaORimedia(mio, gruppo)
             } catch (e: ErroreForesta.Rifiutato) {
@@ -451,7 +471,7 @@ class Liste internal constructor(
         ?: coda.attese.firstNotNullOfOrNull { a -> a.listaCopia?.takeIf { it.id == listaId } }?.nome
         ?: nomi[listaId].orEmpty()
 
-    /** Lancia [ErroreForesta.CopiaNonScritta], e non cambia nulla, se il telefono non riesce a conservarle. */
+    /** Lancia [ErroreForesta.CopiaNonScritta] o [ErroreForesta.ListeBloccate], e non cambia nulla, se il telefono non riesce a conservarle. */
     private suspend fun accoda(mio: Turno, vararg nuove: Attesa) =
         fila.withLock { cambia(mio, daConservare = true) { copy(coda = nuove.fold(coda) { c, n -> c.con(n, inVolo) }) } }
 
@@ -464,12 +484,13 @@ class Liste internal constructor(
     private suspend fun cambia(mio: Turno, daConservare: Boolean = false, cambia: Interno.() -> Interno) {
         apri(mio)
         conDisco {
-            ritrova()
+            val siAprono = ritrova()
             val dopo = synchronized(serratura) {
                 foresta.richiedi(mio)
                 if (!interno.di(mio)) throw ErroreForesta.SessioneFinita()
                 interno.cambia()
             }
+            if (daConservare && !siAprono) throw ErroreForesta.ListeBloccate()
             // Prima la risposta, poi la coda: se l'app si chiude in mezzo, una modifica già arrivata si ripete.
             if (dopo.liste != null && dopo.liste !== listeScritte) {
                 copia.scrivi(mio, Copia.LISTE, ListeSalvate.serializer(), ListeSalvate(dopo.liste), dopo.lettoAlle ?: Instant.EPOCH)
@@ -493,7 +514,8 @@ class Liste internal constructor(
             nuovo.lettoAlle,
             nuovo.coda.attese.size,
             nuovo.coda.scarti,
-            if (nuovo.utente == null) Mancanti() else Mancanti(persi = archivio?.perse == true, illeggibili = code == null),
+            if (nuovo.utente == null) Mancanti() else Mancanti(persi = archivio?.perse == true, illeggibili = duraDaTempo),
+            bloccate = nuovo.utente != null && code == null,
         )
     }
 
@@ -512,6 +534,10 @@ class Liste internal constructor(
 
         /** Quante volte si crede al server che rifiuta una modifica a una lista che c'è: poi la si scarta, e lo si dice. */
         private const val MASSIMO_RIFIUTI = 5
+
+        /** [A] Dopo quanti tentativi, e in quanto tempo, si permette di rinunciare alle modifiche che non si aprono. */
+        private const val GUASTI = 5
+        private val GUASTO_LUNGO: Duration = Duration.ofMinutes(2)
         private val ELENCO_VECCHIO: Duration = Duration.ofSeconds(30)
     }
 }

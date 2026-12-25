@@ -645,11 +645,15 @@ class CifraFinta : Cifra {
     @Volatile
     var guasta = false
 
+    /** Guasti che vanno e vengono: si chiede ogni volta. */
+    @Volatile
+    var capriccio: () -> Boolean = { false }
+
     /** Con un'altra non si leggono più le voci di prima. */
     @Volatile
     var chiave: Byte = 1
     private fun gira(dati: ByteArray) = ByteArray(dati.size) { (dati[it].toInt() xor 0x5A).toByte() }
-    private fun controlla() = check(!guasta) { "inventato" }
+    private fun controlla() = check(!guasta && !capriccio()) { "inventato" }
     override fun cifra(testo: String): ByteArray {
         controlla()
         return byteArrayOf(chiave) + gira(testo.encodeToByteArray())
