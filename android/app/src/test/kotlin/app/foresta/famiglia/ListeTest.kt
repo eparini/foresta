@@ -985,7 +985,7 @@ class ListeTest {
         cifra.guasta = false
         allinea()
         assertEquals(Mancanti(), mancanti)
-        // Pochi, anche se in tanto tempo. E si ricomincia a contare.
+        // Pochi, anche se in tanto tempo.
         lascia("Pane")
         cifra.guasta = true
         processoNuovo()
@@ -994,7 +994,7 @@ class ListeTest {
         var tentativi = 0
         cifra.capriccio = { tentativi++; true }
         cifra.guasta = false
-        while (!mancanti.illeggibili) invia()
+        while (!mancanti.illeggibili && tentativi < 20) invia()
         assertTrue("$tentativi", tentativi in 3..4)
         assertTrue(bloccate)
     }
@@ -1041,13 +1041,26 @@ class ListeTest {
         lascia("Regalo per Marco")
         scade()
         rientra(utente = 'Z')
+        cifra.guasta = true
+        processoNuovo()
+        repeat(5) { allinea() }
+        passano(Duration.ofMinutes(3))
+        allinea()
+        assertTrue(mancanti.illeggibili)
+        cifra.guasta = false
         senzaRete { aggiungi("Latte") }
         val ingombro = File(cartella, "code.nuova")
         assertTrue(ingombro.mkdirs())
         runBlocking { foresta.esci(mio) }
         assertTrue(ingombro.delete())
+        cifra.guasta = true
         rientra(utente = 'Z')
+        assertTrue(bloccate)
+        assertFalse("un guasto nuovo si conta da capo", mancanti.illeggibili)
+        cifra.guasta = false
+        allinea()
         assertEquals(0, inAttesa)
+        assertEquals(emptyList<String>(), backend.liste.voci())
         senzaRete { aggiungi("Pane") }
         processoNuovo()
         assertEquals(1, inAttesa)
