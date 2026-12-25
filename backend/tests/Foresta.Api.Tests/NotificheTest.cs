@@ -103,31 +103,34 @@ public class NotificheTest
     public async Task Un_telefono_e_di_un_solo_account_e_lo_si_perde_uscendo()
     {
         await using var scena = await Prepara();
+
+        // Propri: sugli emulatori il database resta, con le date avanti di altre prove.
+        var (conteso, diAnna) = ($"conteso-{Guid.NewGuid():N}", $"di-anna-{Guid.NewGuid():N}");
         var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
-        await Telefono(scena.Anna, fid: "conteso");
-        await Telefono(scena.Anna, fid: "di-anna");
+        await Telefono(scena.Anna, fid: conteso);
+        await Telefono(scena.Anna, fid: diAnna);
         Avanza(scena, 1);
-        await Telefono(bruno, fid: "conteso");
-        Assert.Equal(["di-anna"], await Fid(scena, scena.Anna));
-        Assert.Equal(["conteso"], await Fid(scena, bruno));
+        await Telefono(bruno, fid: conteso);
+        Assert.Equal([diAnna], await Fid(scena, scena.Anna));
+        Assert.Equal([conteso], await Fid(scena, bruno));
 
         // Insieme, anche nello stesso millisecondo: resta a uno solo.
         for (var i = 0; i < 20; i++)
         {
-            await Task.WhenAll(Telefono(scena.Anna, fid: "conteso"), Telefono(bruno, fid: "conteso"));
-            Assert.Single((await Fid(scena, scena.Anna)).Concat(await Fid(scena, bruno)), "conteso");
+            await Task.WhenAll(Telefono(scena.Anna, fid: conteso), Telefono(bruno, fid: conteso));
+            Assert.Single((await Fid(scena, scena.Anna)).Concat(await Fid(scena, bruno)), conteso);
         }
 
         // Chi aveva letto l'ora prima, ma scrive dopo, si toglie da solo.
         scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Utente), async () =>
         {
             Avanza(scena, 1);
-            await Telefono(bruno, fid: "conteso");
+            await Telefono(bruno, fid: conteso);
         }
         );
-        await Telefono(scena.Anna, fid: "conteso");
-        Assert.Equal(["conteso"], await Fid(scena, bruno));
-        Assert.DoesNotContain("conteso", await Fid(scena, scena.Anna));
+        await Telefono(scena.Anna, fid: conteso);
+        Assert.Equal([conteso], await Fid(scena, bruno));
+        Assert.DoesNotContain(conteso, await Fid(scena, scena.Anna));
 
         // Un altro accesso dello stesso utente tiene il suo telefono.
         var (utenteId, prima) = ((string)(await bruno.Io())["utenteId"]!, bruno.Sessione);
@@ -607,6 +610,15 @@ public class NotificheTest
         await Vai(scena, oggi, "10:30", anna);
         await Evento(anna, "Dopo", oggi);
         await anna.Ok(HttpMethod.Post, $"/v1/eventi/{proposta}/conferma", etag: await Etag(proposta));
+
+        // Gli altri nuclei del database hanno già finito: l'unica scrittura permessa è per questo.
+        foreach (var altro in (await scena.Ambiente.Deposito.MembriConAccount(Annulla)).Select(m => m.FamigliaId).Distinct().Where(f => f != scena.FamigliaId))
+        {
+            if (await scena.Ambiente.Deposito.Leggi<PromemoriaDelGiorno>(altro, PromemoriaDelGiorno.IdDi(oggi), Annulla) is null)
+            {
+                await scena.Ambiente.Deposito.Scrivi(altro, [new Scrittura.Crea(new PromemoriaDelGiorno { Id = PromemoriaDelGiorno.IdDi(oggi), FamigliaId = altro })], Annulla);
+            }
+        }
 
         // Muore a metà: l'esecuzione successiva crea solo ciò che manca.
         scena.Ambiente.Deposito.ScrittureRimaste = 1;
