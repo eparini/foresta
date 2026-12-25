@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'gradlew %s\n' "$*" >> "$FINTO/chiamate"
+mkdir -p app/build/outputs/apk/release
+echo apk > app/build/outputs/apk/release/app-release-unsigned.apk

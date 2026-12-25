@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Un Azure finto per le prove di deploy.sh: lo stato è in $FINTO, ogni chiamata in $FINTO/chiamate.
+# Se $FINTO/guasto contiene un'espressione che corrisponde alla chiamata, questa fallisce; $FINTO/guasti-rimasti dice quante volte.
+set -euo pipefail
+chiamata="$*"
+printf 'az %s\n' "$chiamata" >> "$FINTO/chiamate"
+if [ -f "$FINTO/guasto" ] && grep -Eq -f "$FINTO/guasto" <<< "$chiamata"; then
+  rimasti=$(cat "$FINTO/guasti-rimasti" 2>/dev/null || echo 1000)
+  if [ "$rimasti" -gt 0 ]; then
+    echo $((rimasti - 1)) > "$FINTO/guasti-rimasti"
+    echo "ERROR: guasto finto" >&2
+    exit 1
+  fi
+fi
+valore() { local cerca=$1; shift; while [ $# -gt 0 ]; do [ "$1" != "$cerca" ] || { printf '%s' "$2"; return; }; shift; done; }
+file() { local f; f=$(valore "$1" "${@:2}"); f=${f#@}; if command -v cygpath >/dev/null; then cygpath -u "$f"; else printf '%s' "$f"; fi; }
+parametri() {
+  local script; script="$(dirname "$0")/../parametri.mjs"
+  ! command -v cygpath >/dev/null || script=$(cygpath -m "$script")
+  node "$script" "$(valore --template-file "$@")"
+}
+stato() { cat "$FINTO/$1" 2>/dev/null || true; }
+case $chiamata in
+  "account show"*) stato sottoscrizione ;;
+  "ad signed-in-user show"*) echo 11111111-1111-1111-1111-111111111111 ;;
+  "role assignment list"*) stato ruoli ;;
+  "cognitiveservices model list"*) stato modelli ;;
+  "cognitiveservices account list-skus"*) echo S0 ;;
+  "cognitiveservices usage list"*) printf '0.0\t1000.0\r\n' ;;
+  "cognitiveservices account list-deleted"*) stato ai-cestino ;;
+  "cognitiveservices account purge"*) rm -f "$FINTO/ai-cestino" ;;
+  "group exists"*) [ -f "$FINTO/gruppo" ] && echo true || echo false ;;
+  "group create"*) echo foresta > "$FINTO/gruppo" ;;
+  "group show"*location*) echo italynorth ;;
+  "group show"*) stato gruppo ;;
+  "group delete"*)
+    rm -rf "$FINTO/gruppo" "$FINTO/commit" "$FINTO/segreti" "$FINTO/budget"
+    printf 'foresta-finto\t/subscriptions/%s/resourceGroups/foresta/providers/x\n' "$(stato sottoscrizione)" > "$FINTO/kv-cestino"
+    printf 'foresta-openai-finto\titalynorth\t/subscriptions/x/resourceGroups/foresta/deletedAccounts/y\n' > "$FINTO/ai-cestino" ;;
+  "resource list"*commit*) stato commit ;;
+  "resource list"*) printf 'Microsoft.DocumentDB/databaseAccounts\tforesta-finto\n' ;;
+  "provider show"*) echo Registered ;;
+  "provider register"*) ;;
+  "deployment group create"*foresta-base*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-base" ; touch "$FINTO/base" ;;
+  "deployment group create"*foresta-budget*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-budget"; echo "10.0|avvisi@example.com" > "$FINTO/budget" ;;
+  "deployment group create"*foresta-app*)
+    parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-app"
+    sed -nE 's/.*"commit":\{"value":"([0-9a-f]{40})".*/\1/p' "$FINTO/parametri-app" > "$FINTO/commit" ;;
+  "deployment group show"*depositoSegreti*) echo foresta-finto ;;
+  "deployment group show"*indirizzo*) echo https://api.finta.azurecontainerapps.io ;;
+  "rest --method get"*) stato budget ;;
+  "rest --method delete"*) rm -f "$FINTO/budget" ;;
+  "keyvault secret list"*) mkdir -p "$FINTO/segreti"; ls "$FINTO/segreti" ;;
+  "keyvault secret set"*) mkdir -p "$FINTO/segreti"; cp "$(file --file "$@")" "$FINTO/segreti/$(valore --name "$@")" ;;
+  "keyvault secret show"*) cat "$FINTO/segreti/$(valore --name "$@")" ;;
+  "keyvault list-deleted"*) stato kv-cestino ;;
+  "keyvault purge"*) rm -f "$FINTO/kv-cestino" ;;
+  "containerapp job start"*) echo foresta-job-1 ;;
+  "containerapp job execution show"*) echo Succeeded ;;
+  "containerapp revision list"*) echo "Healthy Running" ;;
+  *) echo "az finto: chiamata non prevista: $chiamata" >&2; exit 64 ;;
+esac
