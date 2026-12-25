@@ -108,7 +108,10 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 
 ## Fase 5
 
-- [ ] In aereo, calendario e pagamenti già letti restano visibili con "Sei offline"
+- [ ] In aereo e con l'app chiusa a forza: calendario, pagamenti, Archivio e una nota già letti restano visibili con "Sei offline" (F-HOM-04)
+- [ ] In aereo, "Segna pagato" dice che non c'è connessione e non cambia nulla
+- [ ] Pagare da un altro telefono, poi togliere la modalità aereo: la schermata si aggiorna da sola
+- [ ] Con TalkBack, cambiare scheda, mese, giorno e filtro: ogni cambio viene annunciato
 - [ ] Icona nel launcher del telefono, normale e con le icone a tema; barra di stato con casa e albero riconoscibili
 - [ ] Sblocco con impronta e con PIN; dopo 5 minuti in un'altra app si richiede, prima no (F-SIC-01, F-SIC-02)
 - [ ] Nelle app recenti non si legge nulla (F-SIC-03)
