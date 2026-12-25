@@ -31,7 +31,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // F-ACQ-08: chi riapre l'app non aspetta la fine di una pausa tra due tentativi.
         dipendenze.operazioni.ambito.launch { dipendenze.caricamenti.riprendi(persona = true) }
-        dipendenze.notifiche.appDavanti()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        dipendenze.notifiche.appDavanti() // Anche quando si chiude la richiesta delle notifiche, che ferma l'app senza nasconderla.
     }
 
     private fun guarda(intento: Intent) {

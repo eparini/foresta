@@ -87,6 +87,11 @@ class CondividiActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        dipendenze.notifiche.appDavanti() // Come in MainActivity: anche qui si chiedono le notifiche.
+    }
+
     override fun onDestroy() {
         if (isFinishing) modello.chiuso()
         super.onDestroy()
