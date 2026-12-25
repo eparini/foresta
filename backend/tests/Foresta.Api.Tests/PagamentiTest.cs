@@ -309,6 +309,18 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal("proposto", (string)(await Leggi(scena.Anna, Proposta(una)))["stato"]!);
         Assert.Equal("da_pagare", (string)(await Leggi(scena.Anna, $"{Pagamenti}/{Id(pagamento)}"))["stato"]!);
 
+        // Il processo muore dopo la prima scrittura: o c'è tutto o non c'è nulla, all'andata e al ritorno.
+        var terza = await Proponi(scena, [], [Bolletta(777, pagato: true)]);
+        var suo = $"{Pagamenti}/{Id(await scena.Anna.Crea(Pagamenti, new { fornitore = "Fornitore Energia", importoCentesimi = 777, areaId = "area-casa" }))}";
+        foreach (var (azione, corpo, attesi) in new (string, object?, string)[] { ("conferma", new { esito = "abbina" }, "scartato pagato"), ("riproponi", null, "proposto da_pagare") })
+        {
+            var prima = await Leggi(scena.Anna, Proposta(terza));
+            scena.Ambiente.Deposito.ScrittureRimaste = 1;
+            await scena.Anna.Invia(HttpMethod.Post, $"{Proposta(terza)}/{azione}", corpo, etag: Etag(prima));
+            scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+            Assert.Equal(attesi, $"{(await Leggi(scena.Anna, Proposta(terza)))["stato"]} {(await Leggi(scena.Anna, suo))["stato"]}");
+        }
+
         // Due ricevute per lo stesso pagamento, da due persone insieme.
         var risposte = await Task.WhenAll(
             scena.Anna.Invia(HttpMethod.Post, $"{Proposta(una)}/conferma", new { esito = "abbina" }, etag: etag),
