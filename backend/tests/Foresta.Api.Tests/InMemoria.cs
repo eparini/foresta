@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche, IRicercaListe
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -38,6 +38,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) =>
         Cerca<Utente>(_ => true, u => u.Dispositivi.Any(d => d.Fid == fid));
+
+    public async Task<IReadOnlyList<RiferimentoLista>> ConEliminateEntro(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<Lista>(_ => true, l => l.EliminatoIl <= istante || l.Voci.Any(v => v.EliminataIl <= istante))).Select(l => new RiferimentoLista(l.Valore.FamigliaId, l.Valore.Id))];
 
     public async Task<IReadOnlyList<LavoroNotifica>> DaRiaccodare(DateTimeOffset adesso, CancellationToken annulla) =>
         [.. (await Cerca<Notifica>(_ => true, n => n.ConclusaIl is null && n.RiaccodaDal <= adesso)).Select(n => new LavoroNotifica(n.Valore.FamigliaId, n.Valore.Id))];
@@ -600,6 +603,7 @@ internal sealed class GoogleFinto : IVerificaGoogle
 /// <summary>Lascia passare un numero fisso di scritture, poi si interrompe come farebbe un processo che muore.</summary>
 internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 {
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> seguite = [];
     private int rimaste = int.MaxValue;
 
     public int ScrittureRimaste { set => rimaste = value; }
@@ -623,11 +627,29 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     {
         // Come un database vero.
         annulla.ThrowIfCancellationRequested();
+        Segna<T>(partizione);
         return vero.Leggi<T>(partizione, id, annulla);
     }
 
-    public Task<IReadOnlyList<Documento<T>>> Elenca<T>(string partizione, CancellationToken annulla) where T : class, IDocumento =>
-        vero.Elenca<T>(partizione, annulla);
+    public Task<IReadOnlyList<Documento<T>>> Elenca<T>(string partizione, CancellationToken annulla) where T : class, IDocumento
+    {
+        Segna<T>(partizione);
+        return vero.Elenca<T>(partizione, annulla);
+    }
+
+    /// <summary>Da adesso ricorda le letture di quella partizione: le altre prove usano lo stesso deposito.</summary>
+    public void Segui(string partizione) => seguite[partizione] = [];
+
+    /// <summary>I tipi letti, in ordine.</summary>
+    public IReadOnlyList<string> Seguite(string partizione) => [.. seguite[partizione]];
+
+    private void Segna<T>(string partizione)
+    {
+        if (seguite.TryGetValue(partizione, out var lette))
+        {
+            lette.Enqueue(typeof(T).Name);
+        }
+    }
 
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         vero.InvitiInAttesa(famigliaId, annulla);

@@ -98,6 +98,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
+                servizi.AddSingleton<IRicercaListe>(s => new ListeCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
                 servizi.AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
             }
             else
@@ -110,6 +111,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IRicercaAgenda>(deposito);
                 servizi.AddSingleton<IRicercaConversazioni>(deposito);
                 servizi.AddSingleton<IRicercaNotifiche>(deposito);
+                servizi.AddSingleton<IRicercaListe>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
                 servizi.AddSingleton<ICodaLavori>(coda);

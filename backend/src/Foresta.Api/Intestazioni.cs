@@ -21,6 +21,16 @@ internal static partial class Intestazioni
     public static string? SeCorrispondeOppureNulla(this HttpContext contesto) =>
         contesto.Request.Headers.IfMatch.ToString() is { Length: > 0 } etag ? etag : null;
 
+    /// <summary>`If-None-Match`: dice se chi chiede ha già quella versione.</summary>
+    public static Func<string, bool> SeDiverso(this HttpContext contesto)
+    {
+        // Un proxy può averli resi deboli: per una lettura vale lo stesso.
+        var noti = contesto.Request.Headers.GetCommaSeparatedValues("If-None-Match").Select(Forte).ToHashSet();
+        return etag => noti.Contains(Forte(etag));
+
+        static string Forte(string etag) => (etag.StartsWith("W/", StringComparison.Ordinal) ? etag[2..] : etag).Trim('"');
+    }
+
     [GeneratedRegex(@"^[A-Za-z0-9_-]{16,64}\z")]
     private static partial Regex FormatoChiave();
 }

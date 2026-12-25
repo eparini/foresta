@@ -96,7 +96,7 @@ internal static class Sessioni
             // Tutti, anche quelli che verranno: Cosmos DB risponde con un errore a certi caratteri.
             foreach (var (nome, valore) in http.Request.RouteValues)
             {
-                if (valore is string id && !(nome == "areaId" ? Etichette.AreaValida(id) : Identificativo.Valido(id)))
+                if (valore is string id && !(nome switch { "areaId" => Etichette.AreaValida(id), "listaId" => Lista.IdValido(id), _ => Identificativo.Valido(id) }))
                 {
                     throw new RegolaViolata("non_trovato");
                 }

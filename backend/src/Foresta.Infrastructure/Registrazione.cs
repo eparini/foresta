@@ -43,6 +43,7 @@ public static class Registrazione
             .AddSingleton<IDeposito>(s => new DepositoCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaContenuti>(s => new RicercaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaAgenda>(s => new AgendaCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
+            .AddSingleton<IRicercaListe>(s => new ListeCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IRicercaConversazioni>(s => new ConversazioniCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database)))
             .AddSingleton<IArchivioFrammenti>(s => new FrammentiCosmos(s.GetRequiredService<CosmosClient>().GetDatabase(database), testoItaliano))

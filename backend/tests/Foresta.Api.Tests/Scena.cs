@@ -36,6 +36,12 @@ internal sealed record Scena(Ambiente Ambiente, Persona Anna, Chiamante Chi) : I
 
     public async Task<Contenuto> Leggi(string id) => (await Ambiente.Deposito.Leggi<Contenuto>(FamigliaId, id, Annulla))!.Valore;
 
+    /// <summary>Com'è nel database del nucleo.</summary>
+    public async Task<T?> Leggi<T>(string id) where T : class, IDocumento => (await Ambiente.Deposito.Leggi<T>(FamigliaId, id, Annulla))?.Valore;
+
+    /// <summary>Anche quelle eliminate.</summary>
+    public async Task<IReadOnlyList<VoceLista>> Voci(string listaId) => (await Leggi<Lista>(listaId))!.Voci;
+
     /// <summary>Un documento già elaborato, com'era prima che ci fosse la ricerca: testo estratto e nessun frammento.</summary>
     public async Task<string> Pronto(string titolo, string[] pagine, Func<Contenuto, Contenuto>? cambia = null)
     {
