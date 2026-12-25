@@ -53,13 +53,13 @@ public class EliminazioneTest
 
         foreach (var persona in new[] { scena.Anna, bruno })
         {
-            await persona.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Get, "/v1/famiglia");
-            await persona.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Post, Elimina, Conferma);
-            await persona.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = (string)persona.Sessione["refreshToken"]! });
+            await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/famiglia");
+            await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, Elimina, Conferma);
+            await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = (string)persona.Sessione["refreshToken"]! });
         }
 
         // Di nuovo dentro, prima ancora che passi il worker: senza nucleo, e libero di crearne un altro.
-        await scena.Anna.Accedi();
+        await Rientra(scena, scena.Anna);
         Assert.Null((await scena.Anna.Io())["membroId"]);
         await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, "/v1/famiglia");
         var nuova = await scena.Anna.CreaFamiglia();
@@ -71,7 +71,7 @@ public class EliminazioneTest
         var brunoId = membri.Single(m => m.Nome == "Bruno").UtenteId!;
         var utente = (await scena.Ambiente.Deposito.Leggi<Utente>(brunoId, brunoId, Annulla))!.Valore;
         Assert.Equal((null, null, 0), (utente.FamigliaId, utente.MembroId, utente.Dispositivi.Count));
-        Assert.Empty(await scena.Ambiente.Deposito.Elenca<Sessione>(brunoId, Annulla));
+        Assert.True(Assert.Single(await scena.Ambiente.Deposito.Elenca<Sessione>(brunoId, Annulla)).Valore.FamigliaEliminata);
         Assert.Empty(await scena.Ambiente.Deposito.Elenca<RichiestaEseguita>(brunoId, Annulla));
 
         // Un altro giorno di job: se ne va anche il segno, e il nucleo nuovo resta con la sua sessione e il suo telefono.
@@ -88,6 +88,140 @@ public class EliminazioneTest
         Assert.DoesNotContain(scena.Ambiente.Log.Righe.Where(r => !r.StartsWith("Hosting environment:", StringComparison.Ordinal)), r => new[] { "Prova", "Bolletta", "example.com", "Inventat" }.Any(t => r.Contains(t, StringComparison.Ordinal)));
     }
 
+    [Fact] // Il telefono deve sapere di dover cancellare i dati che ha
+    public async Task Le_sessioni_del_nucleo_dicono_perche_sono_chiuse_fino_alla_loro_scadenza()
+    {
+        await using var scena = await Prepara();
+        var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var primo = scena.Anna.Sessione;
+        await scena.Anna.Accedi();
+        await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+        var vecchie = new[] { (scena.Anna, primo), (scena.Anna, scena.Anna.Sessione), (bruno, bruno.Sessione) };
+        await Tutte();
+        await Consuma(scena.Ambiente);
+        await Tutte();
+
+        // Uscire non la fa dimenticare; un token inventato non viene a saperlo, e non la toglie a chi l'aveva.
+        await bruno.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, "/v1/auth/esci", Refresh(bruno));
+        var token = (string)bruno.Sessione["refreshToken"]!;
+        await bruno.Rifiutata(
+            HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = $"{token[..^43]}{new string('A', 43)}" });
+        await Tutte();
+
+        // Finita la pulizia non c'è più nemmeno il segno dell'eliminazione; chi rientra riparte come sempre.
+        scena.Ambiente.Orologio.Avanza(EliminazioneNucleo.Attesa);
+        Assert.Equal(1, (await Servizio(scena).CompletaTutte(Annulla)).Dimenticati);
+        await bruno.Accedi();
+        Assert.Null((await bruno.Io())["membroId"]);
+        bruno.Usa(await bruno.Ok(HttpMethod.Post, "/v1/auth/rinnova", Refresh(bruno)));
+        foreach (var (persona, sessione) in vecchie)
+        {
+            await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = (string)sessione["refreshToken"]! });
+        }
+
+        // Senza aspettare che il database la tolga.
+        scena.Ambiente.Orologio.Avanza(Sessione.Durata - EliminazioneNucleo.Attesa);
+        await bruno.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = token });
+
+        async Task Tutte()
+        {
+            foreach (var (persona, sessione) in vecchie)
+            {
+                persona.Usa(sessione);
+                await Chiusa(persona);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Chi_non_aveva_piu_una_sessione_valida_non_sa_dell_eliminazione()
+    {
+        await using var scena = await Prepara();
+
+        // Scaduta, ma il database non l'ha ancora tolta.
+        var scaduta = scena.Anna.Sessione;
+        scena.Ambiente.Orologio.Avanza(Sessione.Durata);
+        await scena.Anna.Accedi();
+
+        var (rimosso, rimossoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var prima = rimosso.Sessione;
+        await scena.Anna.Ok(HttpMethod.Delete, $"/v1/famiglia/membri/{rimossoId}");
+        await rimosso.Accedi();
+
+        var uscita = scena.Anna.Sessione;
+        await scena.Anna.Ok(HttpMethod.Post, "/v1/auth/esci", Refresh(scena.Anna));
+        await scena.Anna.Accedi();
+        await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+        await Verifica();
+        await Consuma(scena.Ambiente);
+        await Verifica();
+        await Chiusa(scena.Anna);
+
+        async Task Verifica()
+        {
+            foreach (var sessione in new[] { scaduta, prima, uscita })
+            {
+                await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Post, "/v1/auth/rinnova", new { refreshToken = (string)sessione["refreshToken"]! });
+            }
+
+            // Era rientrato, senza nucleo: la sua sessione non c'entra.
+            Assert.Null((await rimosso.Io())["membroId"]);
+        }
+    }
+
+    [Theory] // Come per ogni rinnovo: la risposta può essersi persa
+    [InlineData(59, "famiglia_eliminata")]
+    [InlineData(61, "sessione_non_valida")]
+    public async Task Il_token_di_prima_vale_se_il_rinnovo_era_ancora_ripetibile(int secondi, string codice)
+    {
+        await using var scena = await Prepara();
+        var vecchio = Refresh(scena.Anna);
+        scena.Anna.Usa(await scena.Anna.Ok(HttpMethod.Post, "/v1/auth/rinnova", vecchio));
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromSeconds(secondi));
+        await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
+        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, codice, HttpMethod.Post, "/v1/auth/rinnova", vecchio);
+        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, "/v1/auth/rinnova", Refresh(scena.Anna));
+    }
+
+    [Fact]
+    public async Task Rimosso_da_un_altro_nucleo_il_telefono_del_primo_sa_ancora_perche()
+    {
+        await using var scena = await Prepara();
+        var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
+        var primo = bruno.Sessione;
+        await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
+        await Consuma(scena.Ambiente);
+
+        await Rientra(scena, bruno);
+        var altra = await Scena.NuovoNucleo(scena.Ambiente);
+        var invito = Id(await altra.Anna.Crea("/v1/famiglia/inviti", new { email = bruno.Email, nome = "Bruno", colore = "cielo" }));
+        await bruno.Ok(HttpMethod.Post, $"/v1/inviti/{invito}/accetta");
+        await altra.Anna.Ok(HttpMethod.Delete, $"/v1/famiglia/membri/{(string)(await bruno.Io())["membroId"]!}");
+        await bruno.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Get, "/v1/io");
+        bruno.Usa(primo);
+        await Chiusa(bruno);
+    }
+
+    /// <summary>Un accesso nello stesso millesimo di secondo dell'eliminazione conterebbe come già aperto.</summary>
+    private static Task Rientra(Scena scena, Persona persona)
+    {
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMilliseconds(1));
+        return persona.Accedi();
+    }
+
+    private static object Refresh(Persona persona) => new { refreshToken = (string)persona.Sessione["refreshToken"]! };
+
+    /// <summary>Ogni tipo di chiamata: lettura, scrittura, risposta a flusso, rinnovo.</summary>
+    private static async Task Chiusa(Persona persona)
+    {
+        await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/io");
+        await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/famiglia");
+        await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, Elimina, Conferma);
+        await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, $"/v1/conversazioni/{Nuovo()}/messaggi", new { testo = "ciao" }, Persona.NuovaChiave());
+        await persona.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Post, "/v1/auth/rinnova", Refresh(persona));
+    }
+
     [Fact]
     public async Task Interrotta_a_ogni_passo_riprende_da_cio_che_resta()
     {
@@ -99,7 +233,7 @@ public class EliminazioneTest
         scena.Ambiente.Deposito.ScrittureRimaste = 1;
         await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
-        await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, "/v1/famiglia");
+        await Chiusa(scena.Anna);
         Assert.NotEmpty(await Resti(scena, membri));
 
         // Muore ogni volta alla seconda scrittura.
@@ -122,7 +256,7 @@ public class EliminazioneTest
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
         Assert.InRange(volte, 20, 500);
         Assert.Empty(await Resti(scena, membri));
-        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Get, "/v1/io");
+        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/io");
     }
 
     [Fact]
@@ -134,7 +268,7 @@ public class EliminazioneTest
         scena.Ambiente.Coda.Guasta = true;
         await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
         scena.Ambiente.Coda.Guasta = false;
-        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Get, "/v1/io");
+        await scena.Anna.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/io");
         Assert.NotEmpty(await Resti(scena, membri));
         Assert.Empty((await Servizio(scena).CompletaTutte(Annulla)).Falliti);
         Assert.Empty(await Resti(scena, membri));
@@ -226,7 +360,7 @@ public class EliminazioneTest
         var invito = Id(await scena.Anna.Crea("/v1/famiglia/inviti", new { email = ospite.Email, nome = "Bruno", colore = "cielo" }));
         scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(EliminazioneNucleo), async () => await ospite.Ok(HttpMethod.Post, $"/v1/inviti/{invito}/accetta"));
         await scena.Anna.Ok(HttpMethod.Post, Elimina, Conferma);
-        await ospite.Rifiutata(HttpStatusCode.Unauthorized, "sessione_non_valida", HttpMethod.Get, "/v1/io");
+        await ospite.Rifiutata(HttpStatusCode.Unauthorized, "famiglia_eliminata", HttpMethod.Get, "/v1/io");
     }
 
     [Fact]
@@ -263,6 +397,7 @@ public class EliminazioneTest
         scena.Ambiente.Deposito.ScrittureRimaste = 1;
         await anna.Ok(HttpMethod.Post, Elimina, Conferma);
         scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        await Rientra(scena, anna);
         await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, "/v1/famiglia", corpo, chiave);
         await Consuma(scena.Ambiente);
         await anna.Accedi();

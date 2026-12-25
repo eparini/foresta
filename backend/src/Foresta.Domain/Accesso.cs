@@ -48,7 +48,26 @@ public sealed record Sessione : IDocumento
     /// <summary>TTL di Cosmos DB, in secondi.</summary>
     public required int Ttl { get; init; }
 
-    public bool Valida(DateTimeOffset adesso) => adesso < ScadeIl;
+    /// <summary>
+    /// F-ESP-02: era valida e l'ha chiusa l'eliminazione del nucleo. Resta fino alla sua scadenza solo per dirlo al
+    /// telefono, che così cancella i dati che ha. Non è del nucleo: la sua pulizia non la tocca.
+    /// </summary>
+    public bool FamigliaEliminata { get; init; }
+
+    public bool Valida(DateTimeOffset adesso) => !FamigliaEliminata && adesso < ScadeIl;
+
+    /// <summary>Il telefono può non aver ricevuto l'ultimo rinnovo: se era ancora ripetibile, vale anche il token di prima.</summary>
+    /// <param name="eliminatoIl">Quando è stato eliminato il nucleo.</param>
+    public Sessione Chiudi(DateTimeOffset eliminatoIl, DateTimeOffset adesso) => this with
+    {
+        FamigliaEliminata = true,
+        HashPrecedente = HashPrecedente is { } hash && RinnovoRipetuto(hash, eliminatoIl) ? hash : null,
+        RuotatoIl = null,
+        Ttl = Math.Max(1, (int)Math.Ceiling((ScadeIl - adesso).TotalSeconds)),
+    };
+
+    /// <summary>Uno sconosciuto con un token inventato non viene a sapere nulla.</summary>
+    public bool ChiusaPer(string hash) => FamigliaEliminata && (hash == HashToken || hash == HashPrecedente);
 
     public Sessione Ruota(string nuovoHash, DateTimeOffset adesso) => this with
     {

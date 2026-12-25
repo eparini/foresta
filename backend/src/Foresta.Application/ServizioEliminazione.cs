@@ -135,7 +135,7 @@ public sealed class ServizioEliminazione(
         return new EsitoEliminazioni(eliminati.Count, documenti, dimenticati, falliti);
     }
 
-    /// <summary>Solo ciò che c'era quando il nucleo è stato eliminato: chi è rientrato dopo, magari in un altro nucleo, resta.</summary>
+    /// <summary>Le sessioni si segnano, il resto si toglie. Solo ciò che c'era quando il nucleo è stato eliminato: chi è rientrato dopo, magari in un altro nucleo, resta.</summary>
     private async Task RevocaAccessi(EliminazioneNucleo eliminazione, CancellationToken annulla)
     {
         bool Precede(string id) => Identificativo.NatoEntro(id, eliminazione.EliminatoIl);
@@ -143,9 +143,9 @@ public sealed class ServizioEliminazione(
         {
             foreach (var sessione in await deposito.Elenca<Sessione>(utenteId, annulla))
             {
-                if (Precede(sessione.Valore.Id))
+                if (eliminazione.Chiude(utenteId, sessione.Valore.Id))
                 {
-                    await deposito.Elimina<Sessione>(utenteId, sessione.Valore.Id, annulla);
+                    await Chiudi(utenteId, sessione.Valore.Id, eliminazione.EliminatoIl, annulla);
                 }
             }
 
@@ -160,6 +160,18 @@ public sealed class ServizioEliminazione(
             await Lascia(utenteId, eliminazione, d => Precede(d.SessioneId), annulla);
         }
     }
+
+    /// <summary>Chi l'aveva deve sapere perché non vale più. Già chiusa o scaduta, resta com'è.</summary>
+    private Task Chiudi(string utenteId, string sessioneId, DateTimeOffset eliminatoIl, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
+    {
+        var adesso = orologio.GetUtcNow();
+        if (await deposito.Leggi<Sessione>(utenteId, sessioneId, annulla) is { } letta && letta.Valore.Valida(adesso))
+        {
+            await deposito.Scrivi(utenteId, [new Scrittura.Sostituisci(letta.Valore.Chiudi(eliminatoIl, adesso), letta.Etag)], annulla);
+        }
+
+        return true;
+    });
 
     private Task Lascia(string utenteId, EliminazioneNucleo eliminazione, Func<Dispositivo, bool> daTogliere, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
     {

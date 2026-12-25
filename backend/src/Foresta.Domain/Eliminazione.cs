@@ -19,8 +19,11 @@ public sealed record EliminazioneNucleo : IDocumento
     public int SchemaVersione { get; init; } = 1;
     public required DateTimeOffset EliminatoIl { get; init; }
 
-    /// <summary>Gli account che ne facevano parte: vanno tolte le loro sessioni e i loro telefoni.</summary>
+    /// <summary>Gli account che ne facevano parte: vanno chiuse le loro sessioni e tolti i loro telefoni.</summary>
     public required IReadOnlyList<string> UtentiIds { get; init; }
+
+    /// <summary>Un accesso fatto dopo è di chi è rientrato, magari in un altro nucleo.</summary>
+    public bool Chiude(string utenteId, string sessioneId) => UtentiIds.Contains(utenteId) && Identificativo.NatoEntro(sessioneId, EliminatoIl);
 
     public bool DaDimenticare(DateTimeOffset adesso) => adesso >= EliminatoIl + Attesa;
 }
