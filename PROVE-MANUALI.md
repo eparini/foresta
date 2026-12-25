@@ -91,6 +91,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Uno spunta una voce mentre l'altro ne corregge il testo: restano entrambe le cose (F-LIS-02)
 - [ ] In aereo aggiungere e spuntare, chiudere l'app, togliere la modalità aereo: le modifiche arrivano all'altro telefono senza riaprirla (F-LIS-05)
 - [ ] Dettare "latte, pane e uova": tre voci da rivedere, poi aggiungerle (F-LIS-03)
+- [ ] Dettare una lista mentre si registra una nota: la nota va in pausa e si riprende a mano, senza perdere nulla (F-ACQ-06, F-LIS-03)
 - [ ] Più voci di seguito senza che la tastiera si chiuda (F-LIS-03)
 - [ ] TalkBack: spuntare più voci di seguito, dice voce, quantità e stato e il fuoco non salta
 - [ ] Testo del telefono al massimo: liste leggibili e comandi raggiungibili, comprese le finestre di modifica e di conferma
