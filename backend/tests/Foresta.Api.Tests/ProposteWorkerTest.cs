@@ -212,6 +212,27 @@ public class ProposteWorkerTest
         Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
     }
 
+    [Fact] // SPEC 8.1: il contenuto non ha ancora l'importo trovato, e il job non deve ritirare il pagamento.
+    public async Task Il_job_non_tocca_le_proposte_di_un_elaborazione_da_riprendere()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro");
+        scena.Ambiente.Deposito.DopoScrittura = (typeof(Pagamento), () =>
+        {
+            scena.Ambiente.Deposito.ScrittureRimaste = 0;
+            return Task.CompletedTask;
+        });
+        await Assert.ThrowsAnyAsync<Exception>(() => Elabora(scena, id));
+        scena.Ambiente.Deposito.ScrittureRimaste = int.MaxValue;
+        Assert.Equal(StatoContenuto.InElaborazione, (await scena.Leggi(id)).Stato);
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(20));
+        Assert.Empty((await scena.Job()).Falliti);
+        Assert.Equal(["proposto 8430 -"], await Collegati(scena, id));
+        Assert.Equal(TipoEsito.Concluso, (await Elabora(scena, id)).Tipo);
+        Assert.Equal(["proposto 8430 -"], await Collegati(scena, id));
+        Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
+    }
+
     [Fact] // F-PAG-02: contenuti catalogati prima della fase 3
     public async Task Il_job_crea_i_pagamenti_dei_contenuti_di_prima_senza_il_modello()
     {

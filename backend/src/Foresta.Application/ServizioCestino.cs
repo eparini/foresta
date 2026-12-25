@@ -51,7 +51,7 @@ public sealed class ServizioCestino(
             }
 
             var attivo = letto.Valore.Ripristina(orologio.GetUtcNow());
-            return new Documento<Contenuto>(attivo, await Sostituisci(letto, attivo, annulla, await collegati.Segna(chi.FamigliaId, contenutoId, false, annulla)));
+            return new Documento<Contenuto>(attivo, await Sostituisci(letto, attivo, annulla, await collegati.Segna(chi.FamigliaId, contenutoId, null, annulla)));
         });
         if (ripristinato.Valore.Stato == StatoContenuto.InElaborazione)
         {
