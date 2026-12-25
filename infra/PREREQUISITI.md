@@ -36,7 +36,7 @@ L'account deve essere **Owner** della sottoscrizione: chi la crea lo è già. Se
 
 **Sottoscrizione appena creata.** Due limiti di Azure:
 
-- **Budget:** può volerci fino a 48 ore prima di poterlo creare. `deploy.sh` installa il resto, avvisa, e lo ripete nel riepilogo. Dopo due giorni va rilanciato: finché il budget non c'è, nessuna email avvisa della spesa.
+- **Budget:** può volerci fino a 48 ore prima di poterlo creare. `deploy.sh` installa il resto, avvisa, e lo ripete nel riepilogo. Dopo due giorni va rilanciato: finché il budget non c'è, nessuna email avvisa della spesa. Se dopo 48 ore l'avviso si ripete, quel tipo di sottoscrizione può non essere supportato: la spesa va controllata nel portale.
 - **Modelli AI:** la prova gratuita può non avere quota per i modelli. Se il deploy si ferma per la quota, passare a una sottoscrizione a consumo o chiederla nel portale.
 
 ## 3. GitHub, per le immagini del server

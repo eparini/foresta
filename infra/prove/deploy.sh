@@ -115,10 +115,10 @@ LC_ALL=$lingua lancia 0 SI deploy.sh --senza-apk
 uguale "$(chiamate 'foresta-budget')" 0 "budget rifatto"
 
 caso "sottoscrizione nuova: senza budget continua, lo ripete alla fine e poi lo crea"
-for guasto in 'rest --method get' '--name foresta-budget'; do
+for combinazione in 'rest --method get|SubscriptionNotFound' 'rest --method get|NotFound' '--name foresta-budget|SubscriptionNotFound' '--name foresta-budget|NotFound'; do
   nuovo
-  printf '%s\n' "$guasto" > "$FINTO/guasto"
-  echo 'ERROR: {"code": "DeploymentFailed", "details": [{"code": "SubscriptionNotFound", "message": "x"}]}' > "$FINTO/guasto-messaggio"
+  printf '%s\n' "${combinazione%|*}" > "$FINTO/guasto"
+  echo "ERROR: {\"code\": \"DeploymentFailed\", \"details\": [{\"code\": \"${combinazione#*|}\", \"message\": \"x\"}]}" > "$FINTO/guasto-messaggio"
   lancia 0 SI deploy.sh
   uguale "$(grep -c 'BUDGET NON CREATO' "$lavoro/uscita")" 2 "avvisi sul budget"
   tail -n 1 "$lavoro/uscita" | grep -q 'BUDGET NON CREATO' || errore "il budget manca nel riepilogo"
@@ -130,16 +130,20 @@ for guasto in 'rest --method get' '--name foresta-budget'; do
   if grep -q 'BUDGET NON CREATO' "$lavoro/uscita"; then errore "avviso di troppo"; fi
 done
 
-caso "un altro errore del budget ferma"
-for guasto in 'rest --method get' '--name foresta-budget'; do
+caso "un altro errore del budget ferma, e NotFound altrove pure"
+for combinazione in 'rest --method get|RBACAccessDenied' '--name foresta-budget|RBACAccessDenied' '--name foresta-budget|ResourceGroupNotFound'; do
   nuovo
-  printf '%s\n' "$guasto" > "$FINTO/guasto"
-  echo 'ERROR: (RBACAccessDenied) vietato' > "$FINTO/guasto-messaggio"
+  printf '%s\n' "${combinazione%|*}" > "$FINTO/guasto"
+  echo "ERROR: (${combinazione#*|}) vietato" > "$FINTO/guasto-messaggio"
   lancia 1 SI deploy.sh
-  contiene 'RBACAccessDenied'
+  contiene "${combinazione#*|}"
   contiene 'il budget non si crea'
   uguale "$(chiamate 'foresta-app')" 0 "programmi installati"
 done
+nuovo
+echo '--name foresta-base' > "$FINTO/guasto"
+echo 'ERROR: (NotFound) x' > "$FINTO/guasto-messaggio"
+lancia 1 SI deploy.sh
 
 caso "il job non riesce: APK e riepilogo ci sono, e l'uscita è 2"
 nuovo
