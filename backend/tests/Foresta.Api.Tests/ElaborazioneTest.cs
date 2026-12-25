@@ -119,7 +119,7 @@ public class ElaborazioneTest
         Assert.Contains((await scena.Anna.Ok(HttpMethod.Get, "/v1/contenuti?areaId=area-bollette"))["voci"]!.AsArray(), v => (string)v!["id"]! == id);
 
         var salvato = await scena.Leggi(id);
-        Assert.Equal((1, "simulato", "estrazione-2", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
+        Assert.Equal((1, "simulato", "estrazione-3", null), (salvato.Elaborazione.Tentativi, salvato.Elaborazione.Modello, salvato.Elaborazione.VersionePrompt, salvato.Elaborazione.Presa));
         await using var testo = await scena.Ambiente.Archivio.Leggi(PercorsiFile.Testo(salvato), Annulla);
         var json = await JsonNode.ParseAsync(testo!, cancellationToken: Annulla);
         Assert.Equal((salvato.File!.Versione, "file"), ((string)json!["versioneFile"]!, (string)json["pagine"]![0]!["origine"]!));
@@ -193,14 +193,14 @@ public class ElaborazioneTest
     public async Task I_formati_solo_archiviati_sono_pronti_senza_spendere()
     {
         await using var scena = await Prepara();
+        var id = await scena.Aggiungi(RandomNumberGenerator.GetBytes(50), "dati.xyz", "application/x-prova");
+        Assert.Equal((TipoEsito.Concluso, 0), ((await scena.Elabora(id)).Tipo, scena.Ambiente.Modello.Chiamate));
+        var contenuto = await scena.Leggi(id);
+        Assert.Equal((StatoContenuto.Pronto, "dati.xyz", null), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento));
+
+        // Un audio da quando si trascrive non è più tra questi: se non si misura è illeggibile, sempre senza spesa.
         var audio = await scena.Aggiungi([.. "OggS"u8, .. RandomNumberGenerator.GetBytes(50)], "voce.ogg", "audio/ogg");
-        var ignoto = await scena.Aggiungi(RandomNumberGenerator.GetBytes(50), "dati.xyz", "application/x-prova");
-        foreach (var (id, titolo) in new[] { (audio, "voce.ogg"), (ignoto, "dati.xyz") })
-        {
-            Assert.Equal((TipoEsito.Concluso, 0), ((await scena.Elabora(id)).Tipo, scena.Ambiente.Modello.Chiamate));
-            var contenuto = await scena.Leggi(id);
-            Assert.Equal((StatoContenuto.Pronto, titolo, null), (contenuto.Stato, contenuto.Titolo, contenuto.TipoDocumento));
-        }
+        Assert.Equal((TipoEsito.NonLeggibile, 0), ((await scena.Elabora(audio)).Tipo, scena.Ambiente.Modello.Chiamate));
     }
 
     [Fact] // SPEC 8.1
@@ -926,7 +926,7 @@ public class ElaborazioneTest
     }
 
     /// <summary>Tutto ciò che API e worker scrivono nei log, eccezioni con il loro stack comprese.</summary>
-    private sealed class Registro : ILoggerProvider, ILogger
+    internal sealed class Registro : ILoggerProvider, ILogger
     {
         public ILogger CreateLogger(string categoryName) => this;
 

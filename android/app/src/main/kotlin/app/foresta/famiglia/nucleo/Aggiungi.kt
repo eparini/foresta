@@ -5,12 +5,14 @@ import android.content.IntentSender
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,15 +46,12 @@ import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.dati.Caricamenti
 import app.foresta.dati.ErroreForesta
-import app.foresta.dati.EsitoCopia
 import app.foresta.dati.Fermo
 import app.foresta.dati.FileInCarico
 import app.foresta.dati.FormatoFile
 import app.foresta.dati.Lettura
 import app.foresta.dati.Mancanti
-import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoCaricamento
-import app.foresta.dati.StatoSessione
 import app.foresta.dati.Turno
 import app.foresta.dati.Utente
 import app.foresta.dati.nuovoUlid
@@ -73,7 +73,6 @@ import app.foresta.famiglia.caricamento.MostraAvanzamento
 import app.foresta.famiglia.caricamento.Notifiche
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.caricamento.Preparazione
-import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.caricamento.RigaCarico
 import app.foresta.famiglia.caricamento.RigaFerma
 import app.foresta.famiglia.caricamento.RigaIlleggibili
@@ -85,7 +84,6 @@ import app.foresta.famiglia.caricamento.StatoScanner
 import app.foresta.famiglia.caricamento.accettabili
 import app.foresta.famiglia.caricamento.aggiungiDa
 import app.foresta.famiglia.caricamento.chiediNotifiche
-import app.foresta.famiglia.caricamento.rifiutato
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
@@ -94,11 +92,12 @@ import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.RigaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.statoElenco
+import app.foresta.famiglia.registrazione.Fase
+import app.foresta.famiglia.registrazione.NotaInCorso
 import java.io.File
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -106,7 +105,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -236,30 +234,15 @@ class AggiungiModello(
         return false
     }
 
-    /** Arriva in fondo anche se si torna indietro. Il PDF si elimina solo se è in coda, o se riprovare non servirebbe. */
+    /** Arriva in fondo anche se si torna indietro. */
     private fun accoda(scansione: ScansioneFerma, mio: Turno?) {
         _stato.update { it.copy(copio = it.copio + 1, rifiutati = emptyList(), oltre = false) }
         dipendenze.operazioni.ambito.launch {
-            var ferma: MotivoFerma? = MotivoFerma.INTERROTTA
+            var no: Rifiutato? = null
             try {
-                val suo = turnoDi(mio, scansione.utente) ?: return@launch
-                val pdf = scansione.pdf
-                // Un passo solo: o è in coda, o il PDF è ancora qui, anche se Android chiude l'app a metà.
-                val esito = coda.aggiungi(suo, nuovoUlid(), Origine.scanner, Sorgente(scansione.nome, "application/pdf", pdf) { pdf.inputStream() })
-                ferma = when {
-                    esito == EsitoCopia.SenzaSpazio -> MotivoFerma.SPAZIO
-                    esito == EsitoCopia.NonProtetto -> MotivoFerma.PROTEZIONE
-                    esito == EsitoCopia.NonLeggibile && pdf.exists() -> MotivoFerma.INTERROTTA
-                    else -> null
-                }
-                if (ferma == null) {
-                    _stato.update { it.copy(rifiutati = it.rifiutati + listOfNotNull(esito.rifiutato(scansione.nome, R.string.scansione_illeggibile))) }
-                }
-            } catch (_: ErroreForesta) {
-                // Chi ha scansionato non è più dentro: la ritrova se rientra.
+                no = ferme.accoda(scansione, mio)
             } finally {
-                withContext(NonCancellable) { ferma?.let { ferme.tieni(scansione, it) } ?: ferme.elimina(scansione) }
-                _stato.update { it.copy(copio = it.copio - 1) }
+                _stato.update { it.copy(copio = it.copio - 1, rifiutati = it.rifiutati + listOfNotNull(no)) }
             }
         }
     }
@@ -271,18 +254,6 @@ class AggiungiModello(
 
     fun togliScansione(ferma: ScansioneFerma) {
         dipendenze.operazioni.ambito.launch { ferme.togli(ferma) }
-    }
-
-    /**
-     * @param mio nullo se intanto Android ha chiuso l'app: allora vale quello di adesso.
-     * @return nullo se dentro non c'è più [utente], in quel nucleo.
-     */
-    private suspend fun turnoDi(mio: Turno?, utente: Utente): Turno? {
-        foresta.avvia()
-        val turno = mio ?: foresta.turno
-        if (foresta.statoSessione.value != StatoSessione.Aperta) return null
-        if (foresta.utente.value == null) foresta.aggiorna()
-        return turno.takeIf { foresta.turno === it && foresta.utente.value == utente }
     }
 
     /** Con il turno del tocco. */
@@ -306,19 +277,22 @@ class AggiungiModello(
     }
 }
 
-/** La registrazione (F-ACQ-06) compare quando funziona. */
+/** @param registrazione la nota vocale che si sta registrando, se ce n'è una. */
 @Composable
 fun Aggiungi(
     modello: AggiungiModello,
     notifiche: Notifiche,
     voci: ElencoModello,
     lettura: Lettura,
+    registrazione: StateFlow<NotaInCorso?>,
     indietro: () -> Unit,
+    registra: () -> Unit,
     scrivi: () -> Unit,
     incolla: () -> Unit,
     apri: (String) -> Unit,
 ) {
     val elenco by statoElenco(voci)
+    val nota by registrazione.collectAsStateWithLifecycle()
     val stato by modello.stato.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     MostraAvanzamento(notifiche)
@@ -363,6 +337,8 @@ fun Aggiungi(
         ),
         modello::chiudiPersi,
         modello::eliminaIlleggibili,
+        registra,
+        nota?.fase,
     )
 }
 
@@ -380,6 +356,8 @@ fun AggiungiContenuto(
     scanner: AzioniScanner,
     chiudiPersi: () -> Unit = {},
     eliminaIlleggibili: () -> Unit = {},
+    registra: () -> Unit = {},
+    nota: Fase? = null,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -393,18 +371,14 @@ fun AggiungiContenuto(
     FinestraScanner(stato.scanner, scanner, scegli)
     Pagina(stringResource(R.string.aggiungi), indietro, lettura = lettura) {
         RiquadroScanner(stato.scanner == StatoScanner.APRO, scanner.scansiona)
-        Riquadro(IconaVoce.IMMAGINE, stringResource(R.string.foto_o_file), scegli)
-        val nota: @Composable (Modifier) -> Unit = { Riquadro(IconaVoce.NOTE, stringResource(R.string.scrivi_nota), scrivi, it) }
-        val appunti: @Composable (Modifier) -> Unit = { Riquadro(IconaVoce.DOCUMENTO, stringResource(R.string.incolla), incolla, it) }
-        if (LocalDensity.current.fontScale >= SCALA_A_CAPO) {
-            nota(Modifier)
-            appunti(Modifier)
-        } else {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                nota(Modifier.weight(1f).fillMaxHeight())
-                appunti(Modifier.weight(1f).fillMaxHeight())
-            }
-        }
+        Coppia(
+            { Riquadro({ IconaSuFondo(IconaVoce.IMMAGINE) }, stringResource(R.string.foto_o_file), scegli, it) },
+            { Riquadro({ IconaMicrofono() }, stringResource(etichetta(nota)), registra, it) },
+        )
+        Coppia(
+            { Riquadro({ IconaSuFondo(IconaVoce.NOTE) }, stringResource(R.string.scrivi_nota), scrivi, it) },
+            { Riquadro({ IconaSuFondo(IconaVoce.DOCUMENTO) }, stringResource(R.string.incolla), incolla, it) },
+        )
         Nota(stringResource(R.string.aggiungi_suggerimento))
         if (stato.copio > 0) Nota(stringResource(R.string.condividi_preparo))
         if (stato.oltre) Nota(stringResource(R.string.scelti_troppi, FormatoFile.FILE_MASSIMI))
@@ -425,6 +399,15 @@ fun AggiungiContenuto(
             }
         }
     }
+}
+
+/** Chi sta registrando non deve credere di essere in pausa. */
+@StringRes
+private fun etichetta(nota: Fase?) = when (nota) {
+    null -> R.string.registra
+    Fase.ASCOLTA -> R.string.registra_in_corso
+    Fase.PAUSA -> R.string.registra_torna
+    Fase.FINITA -> R.string.registra_da_salvare
 }
 
 /** DESIGN, `Aggiungi`: il primo comando, 92 dp su `sole`. */
@@ -451,9 +434,30 @@ private fun RiquadroScanner(apro: Boolean, premi: () -> Unit) = Row(
     }
 }
 
+/** Due riquadri affiancati, o uno sotto l'altro se il testo è grande. */
+@Composable
+private fun Coppia(primo: @Composable (Modifier) -> Unit, secondo: @Composable (Modifier) -> Unit) {
+    if (LocalDensity.current.fontScale >= SCALA_A_CAPO) {
+        primo(Modifier)
+        secondo(Modifier)
+    } else {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            primo(Modifier.weight(1f).fillMaxHeight())
+            secondo(Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+/** Il design system ha il microfono solo tra i segni, non tra le voci. */
+@Composable
+private fun IconaMicrofono() = Box(
+    Modifier.size(40.dp).clip(Forme.icona).background(Colori.foglia),
+    contentAlignment = Alignment.Center,
+) { Icon(Icone.voce, null, tint = Colori.bosco) }
+
 /** DESIGN, `Aggiungi`: 64 dp, più alto se il testo va a capo. */
 @Composable
-private fun Riquadro(icona: IconaVoce, testo: String, premi: () -> Unit, modifier: Modifier = Modifier) = Row(
+private fun Riquadro(icona: @Composable () -> Unit, testo: String, premi: () -> Unit, modifier: Modifier) = Row(
     modifier
         .fillMaxWidth()
         .clip(Forme.scheda)
@@ -464,7 +468,7 @@ private fun Riquadro(icona: IconaVoce, testo: String, premi: () -> Unit, modifie
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    IconaSuFondo(icona)
+    icona()
     Text(testo, style = Stili.voce)
 }
 

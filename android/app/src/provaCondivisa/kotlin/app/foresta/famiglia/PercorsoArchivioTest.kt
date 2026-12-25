@@ -110,7 +110,7 @@ class PercorsoArchivioTest {
     }
 
     private fun apri(scala: Float = 1f): Dipendenze {
-        val dipendenze = Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), bozze, compose.activity.application)
+        val dipendenze = backend.segui(Dipendenze(backend.foresta(DepositoFinto("refresh")), GoogleFinto(), bozze, compose.activity.application))
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scala)) {
                 TemaForesta { Radice(dipendenze) }

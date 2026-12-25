@@ -77,7 +77,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ACQ-03** Limiti: 50 MB per documento o immagine, 100 MB o 60 minuti per audio, 30 file per condivisione [A]: oltre, si prendono i primi 30 e l'app lo dice. Il testo che accompagna un file non si archivia, e il pannello lo dice [A].
 - **F-ACQ-04** "Incolla in Foresta": pulsante che legge gli appunti e crea una nota generica. Persona e area sono facoltative.
 - **F-ACQ-05** Nota scritta a mano, con la stessa struttura della nota incollata.
-- **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento.
+- **F-ACQ-06** Nota vocale registrata nell'app, con pausa e annullamento. Mentre si registra un segno è sempre visibile. A schermo spento la registrazione continua. Se la persona passa a un'altra app continua solo se può vedere la notifica, altrimenti va in pausa [A]. Se toglie Foresta dalle app recenti il microfono si ferma. La nota non salvata resta sul telefono, legata a quella persona in quella famiglia, per 30 giorni; uscendo dall'account l'app dice che c'è.
 - **F-ACQ-07** Scanner di documenti con la fotocamera: più pagine in un unico PDF. Una scansione che non entra in coda resta sul telefono, legata a chi l'ha fatta in quella famiglia, con Riprova e Togli. Si elimina dopo 30 giorni se quella persona non rientra [A]. Se non c'è spazio nemmeno per metterla da parte, l'app avvisa che chiudendola si perde.
 - **F-ACQ-08** L'invio continua in background e riprende quando torna la rete. Nessun file va perso se l'app viene chiusa o resta offline a lungo: l'URL di caricamento si rinnova e, se il record non esiste più, l'app lo ricrea dalla copia locale.
 - **F-ACQ-09** I file dello stesso invio condividono un `lottoId`.
@@ -162,6 +162,8 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-LIS-04** Con la lista aperta, le modifiche degli altri compaiono entro 5 secondi.
 - **F-LIS-05** Le liste funzionano offline e si riallineano al ritorno della rete.
 - **F-LIS-06** Le modifiche alle liste non generano notifiche push [A].
+- **F-LIS-07** Si uniscono i campi, non le voci intere: uno spunta e un altro corregge senza perdere nulla. Sullo stesso campo vale l'ultima modifica arrivata; una voce eliminata resta eliminata finché qualcuno non preme "Annulla" [A].
+- **F-LIS-08** Al massimo 30 liste e 300 voci per lista [A].
 
 ### 4.9 Sezioni e archivio
 
@@ -488,9 +490,17 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 - Un pagamento ha sempre un importo. Finché quello del documento è in dubbio non nasce nessuna proposta.
 - I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
 - Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
-- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare.
+- Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare. Vale anche per un pagamento uguale già segnato pagato a mano negli ultimi 60 giorni e senza ricevuta [A]: collegarla non cambia chi e quando ha pagato. Se i pagamenti possibili sono più di uno, si propone quello più vicino alla data della ricevuta: per quelli pagati a mano conta il giorno del pagamento, per quelli da pagare la scadenza. A parità di distanza viene prima quello pagato a mano; uno da pagare senza scadenza viene per ultimo.
 - Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
 - Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
+
+### 7.7 Lista
+
+Un documento per lista, con le voci dentro: leggerla costa una lettura per id, anche ogni 4 secondi. Ogni voce ha identificativo creato dall'app, testo, quantità, spunta, chi e quando per creazione e spunta. Una voce eliminata resta segnata per 30 giorni, così un telefono rimasto senza rete non la fa tornare; se sono più di 500 si dimenticano prima le più vecchie [A]. In caso di conflitto di ETag il server rilegge e riapplica le modifiche. Se i tentativi finiscono risponde `503 scritture_in_corso`: l'app conserva le modifiche e le rimanda. A sessione scaduta le modifiche non inviate restano sul telefono, legate a quella persona in quella famiglia, per 30 giorni [A]; uscendo si perdono, e la conferma lo dice.
+
+### 7.8 Azione della chat
+
+Sta nel contenitore `conversazioni`, accanto alla risposta, e si elimina con la conversazione; ciò che ha creato resta. Conserva i dati convalidati, lo stato, l'identificativo di ciò che ha creato, scelto prima di scrivere perché ripetere non crei doppioni, e i valori precedenti per annullare.
 
 ---
 
@@ -518,7 +528,7 @@ Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si
 | PDF scansionato | Document Intelligence |
 | DOCX, XLSX | Open XML SDK; per i fogli conservare nome del foglio e intestazioni |
 | Immagine | Document Intelligence; sotto 40 caratteri utili, descrizione con modello di visione |
-| Audio | Azure Speech in italiano, con marcatori di tempo |
+| Audio | Azure Speech, trascrizione rapida in italiano (`it-IT`), con marcatori di tempo. Oltre 60 minuti va in errore senza essere inviato. L'M4A non è tra i formati elencati: si converte in locale o si prova, e se è rifiutato il file resta ascoltabile |
 | Note | Testo così com'è |
 
 I frammenti sono di 1800 caratteri (circa 500 token) con sovrapposizione di 290 (circa 80) [A], senza attraversare le pagine. Titolo, tipo e data precedono il testo usato per il vettore.
@@ -599,7 +609,7 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Fornitore iniziale: Azure OpenAI, `gpt-5-mini` per i primi tre ruoli e `text-embedding-3-small` per i vettori. Verificare al momento dello sviluppo modello consigliato, prezzo e data di ritiro [V].
 - Il fornitore vero parte solo con `Ai:Fornitore=azure`, ambiente `Production`, fuori dalla CI, con endpoint dati non locali e identità gestita. Se mancano endpoint, distribuzioni o prezzi, il worker non si avvia. L'API richiede `Ai:Fornitore`: con `nessuno` parte senza chat. Il job richiede `Ai:Fornitore` e `Ai:Embedding:Distribuzione`. Il tetto di spesa deve essere uguale in API e worker. In ogni altro caso il worker non si avvia. Quello simulato va scelto esplicitamente e parte solo in `Development`, con gli emulatori.
 - Se una chiamata può essere stata pagata ma l'esito non è arrivato, la stima resta contata nel tetto.
-- L'adattatore per la trascrizione è scritto ma si collega nella fase 4.
+- La trascrizione conta nel tetto di spesa, in base alla durata. Gli audio archiviati prima della fase 4 si trascrivono solo se una persona lo chiede.
 - Secondo fornitore: Claude, da aggiungere solo implementando il client e la configurazione.
 - Prompt in file versionati, non nel codice.
 - Un insieme di prove (`eval/`) confronta fornitori e versioni dei prompt.
@@ -624,8 +634,8 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - Massimo 8 chiamate a strumenti per turno e tetto di token configurabile.
 - Le citazioni sono identificativi restituiti dagli strumenti. Il server scarta quelle inventate.
 - Una somma sceglie i pagamenti per parole intere, al singolare o al plurale, mai per parti di parola: "bollo" non comprende le bollette. Il codice scrive nella risposta quanti pagamenti ha contato e con quale filtro.
-- Le proposte in sospeso non entrano nei totali, e la frase che lo dice la scrive il codice.
-- Se una risposta che usa una somma contiene un importo in euro che non viene dagli strumenti né dalle fonti citate, il codice aggiunge il totale del database. Limite noto: percentuali e importi in lettere scritti dal modello non si riconoscono; il prompt li vieta e `eval/` li misura.
+- Le proposte in sospeso non entrano nei totali. Dopo una somma la frase che lo dice c'è sempre, e la scrive il codice.
+- Dopo una somma, il codice aggiunge il totale del database se la risposta non riporta l'importo di nessuna somma o ne contiene uno in euro che non viene dagli strumenti né dalle fonti citate. Qualche nota superflua è accettata. Limite noto: percentuali e importi in lettere scritti dal modello non si riconoscono; il prompt li vieta e `eval/` li misura.
 - Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che possono derivarne. Le interazioni nate dopo l'eliminazione restano; se il contenuto è ripristinato, rientrano tutte (F-ELI-03).
 
 ### 8.6 Difesa da istruzioni nei documenti
@@ -634,6 +644,8 @@ Un documento può contenere testo scritto per manipolare il modello.
 
 - Il contenuto letto è delimitato e dichiarato come dato, mai come istruzione.
 - Regola applicata dal server: finché il testo di un contenuto è nel contesto inviato al modello, letto in questo turno o in uno precedente, le azioni di scrittura diventano schede da confermare. Altrimenti si eseguono subito, con "Annulla".
+- Conta come testo di un contenuto anche ciò che ne deriva: brani, titoli, riassunti, citazioni, eventi e pagamenti nati da un documento, voci di lista aggiunte da un'azione confermata in quel modo. Nel dubbio si chiede conferma.
+- Una scheda da confermare mostra i dati esatti che verranno scritti. Il modello non può confermarla, annullarla o dire che è fatta: lo stato lo mostra l'app.
 - Il modello non ha strumenti per eliminare, invitare, esportare o chiamare indirizzi esterni.
 - Ogni file si apre in un processo separato, con limiti di tempo e memoria: un file costruito per bloccare il lettore non ferma il worker.
 - L'app non apre link in automatico e non carica immagini remote nelle risposte.
@@ -663,6 +675,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `GET /contenuti`, `GET /contenuti/{id}` | Elenco con filtri e dettaglio |
 | `PATCH /contenuti/{id}` | Correzioni e risposta alla verifica |
 | `GET /contenuti/{id}/file` | URL di lettura firmato, 5 minuti |
+| `GET /contenuti/{id}/trascrizione` | Testo di un audio con i tempi |
 | `POST /contenuti/{id}/riprova` | Nuova elaborazione |
 | `DELETE /contenuti/{id}`, `POST /contenuti/{id}/ripristina` | Cestino |
 | `DELETE /cestino` | Svuota il cestino |
@@ -674,8 +687,8 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `PUT/DELETE /pagamenti/{id}/pagato` | Pagato o da pagare |
 | `PUT/DELETE /pagamenti/{id}/ricevuta` | Collega o scollega la ricevuta |
 | `GET /pagamenti/riepilogo` | Totali per area, fornitore, periodo |
-| `GET/POST /liste`, `PATCH/DELETE /liste/{id}` | Liste |
-| `PUT/DELETE /liste/{id}/voci/{voceId}` | Voci, con identificativo creato dall'app |
+| `GET /liste`, `GET/PUT/DELETE /liste/{id}`, `POST /liste/{id}/ripristina` | Liste, con identificativo creato dall'app |
+| `POST /liste/{id}/modifiche` | Voci aggiunte, spuntate, modificate o eliminate, anche fatte senza rete |
 | `GET /briefing` | Briefing del membro |
 | `GET/POST /conversazioni`, `GET/DELETE /conversazioni/{id}` | Cronologia personale |
 | `POST /conversazioni/{id}/messaggi` | Risposta in streaming (SSE) |
@@ -685,7 +698,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
 | `GET /salute` | Verifica di funzionamento |
 
-**Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione` (dalla fase 4), `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
+**Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione`, `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
 
 Una decisione su una proposta vale per tutti: ripeterla non cambia nulla, una diversa risponde `409 gia_deciso`. Confermare un pagamento con scadenza lo mostra anche in calendario, senza creare un evento.
 
@@ -721,7 +734,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Identità gestita per Storage, Cosmos DB, Key Vault e servizi AI; chiavi locali disattivate dove possibile.
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
-- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
+- File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
 - Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (50 centesimi [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.

@@ -16,6 +16,12 @@ public sealed record EsitoStrumento(string Json, IReadOnlyList<PezzoLetto> Letti
     /// <summary>Come `Letti`, per eventi e pagamenti.</summary>
     public IReadOnlyList<VoceLetta> Voci { get; init; } = [];
     public SommaLetta? Somma { get; init; }
+
+    /// <summary>Oltre a `Letti` e `Voci`: per esempio una voce di lista aggiunta da un documento (SPEC 8.6).</summary>
+    public bool TestoDiContenuti { get; init; }
+
+    /// <summary>Ciò che lo strumento ha scritto, o che aspetta una conferma.</summary>
+    public AzioneChat? Azione { get; init; }
 }
 
 /// <summary>Membri e aree del nucleo, letti una volta per risposta. Comprende rimossi e archiviate, per i nomi.</summary>
@@ -25,11 +31,11 @@ public sealed record AnagrafeChat(IReadOnlyList<Membro> Membri, IReadOnlyList<Ar
 }
 
 /// <summary>
-/// Gli strumenti di SPEC 8.5, per ora solo di lettura; quelli su eventi e pagamenti sono in
-/// <see cref="StrumentiAgenda"/>. Li chiede il modello, quindi ogni argomento si controlla come se arrivasse da fuori;
+/// Gli strumenti di lettura di SPEC 8.5; quelli su eventi e pagamenti sono in <see cref="StrumentiAgenda"/>, le liste e
+/// quelli che scrivono in <see cref="StrumentiAzioni"/>. Li chiede il modello, quindi ogni argomento si controlla come se arrivasse da fuori;
 /// nucleo e membro vengono dalla sessione e nessun argomento può indicarli.
 /// </summary>
-public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioTesti testi, StrumentiAgenda agenda, ImpostazioniChat impostazioni)
+public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioTesti testi, StrumentiAgenda agenda, StrumentiAzioni azioni, ImpostazioniChat impostazioni)
 {
     public const string Cerca = "cerca_contenuti";
     public const string Leggi = "leggi_contenuto";
@@ -43,7 +49,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
 
     private sealed record ArgomentiLeggi(string Id, int? DaPagina, int? DaParte, int? APagina);
 
-    public static bool Esiste(string nome) => nome is Cerca or Leggi or StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma;
+    public static bool Esiste(string nome) => nome is Cerca or Leggi or StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma || StrumentiAzioni.Esiste(nome);
 
     /// <param name="visti">Contenuti già usciti dagli strumenti in questa conversazione.</param>
     public async Task<EsitoStrumento> Esegui(
@@ -56,6 +62,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
                 Cerca => await CercaContenuti(chi, anagrafe, Argomenti<ArgomentiCerca>(chiamata), annulla),
                 Leggi => await LeggiContenuto(chi, anagrafe, visti, Argomenti<ArgomentiLeggi>(chiamata), annulla),
                 StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma => await agenda.Esegui(chi, anagrafe, oggi, chiamata, annulla),
+                StrumentiAzioni.Liste => await azioni.LeggiListe(chi, chiamata, annulla),
                 _ => Errore("Strumento sconosciuto"),
             };
         }
@@ -103,9 +110,9 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         var json = JsonSerializer.Serialize(new
         {
             avvertenza = Avvertenza,
-            trovati = esito.Trovati.Select(t => new { contenuto = Scheda(t.Contenuto, anagrafe), brani = t.Brani.Select(b => new { b.Pagina, b.Testo }) }),
+            trovati = esito.Trovati.Select(t => new { contenuto = Scheda(t.Contenuto, anagrafe), brani = t.Brani.SelectMany(b => Righe(b.Pagina, b.Testo, b.Secondi)).Select(r => new { r.Pagina, r.Secondo, r.Testo }) }),
         }, RispostaScritta.Formato);
-        return new EsitoStrumento(json, [.. esito.Trovati.SelectMany(t => t.Brani.Select(b => new PezzoLetto(t.Contenuto, b.Pagina, b.Testo)))])
+        return new EsitoStrumento(json, [.. esito.Trovati.SelectMany(t => t.Brani.Select(b => new PezzoLetto(t.Contenuto, b.Pagina, b.Testo, b.Secondi)))])
         {
             Costo = esito.Costo,
             CostoPossibile = esito.CostoPossibile,
@@ -129,11 +136,11 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         }
 
         var estratto = await testi.Leggi(contenuto, annulla);
-        var lette = new List<(PaginaTesto Pagina, int? Numero, string Testo)>();
+        var lette = new List<(PaginaTesto Pagina, int? Numero, string Testo, IReadOnlyList<int>? Secondi)>();
         var liberi = impostazioni.CaratteriLettura;
         (int? Pagina, int? Parte) prossima = default;
-        foreach (var (pagina, parte, testo) in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a)
-            .SelectMany(p => Parti(p.Testo, impostazioni.CaratteriLettura).Select((t, i) => (Pagina: p, Parte: i + 1, Testo: t)))
+        foreach (var (pagina, parte, inizio, testo) in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a)
+            .SelectMany(PartiDi)
             .Where(p => (p.Pagina.Numero > da || p.Parte >= daParte) && Riscontri.CaratteriUtili(p.Testo) > 0))
         {
             if (lette.Count > 0 && testo.Length > liberi)
@@ -145,7 +152,8 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             liberi -= testo.Length;
 
             // Come nei frammenti: solo i PDF hanno pagine da aprire.
-            lette.Add((pagina, estratto!.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null, testo));
+            lette.Add((pagina, estratto!.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null, testo,
+                estratto.Secondi is { } secondi ? Battute.Secondi(pagina.Testo, secondi, inizio, inizio + testo.Length) : null));
         }
 
         var json = JsonSerializer.Serialize(new
@@ -154,15 +162,29 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             contenuto = Scheda(contenuto, anagrafe),
             contenuto.Riassunto,
             estratto?.PagineTotali,
-            pagine = lette.Select(l => new { pagina = l.Numero, foglio = l.Pagina.Nome, l.Testo }),
+            pagine = lette.SelectMany(l => Righe(l.Numero, l.Testo, l.Secondi).Select(r => new { r.Pagina, r.Secondo, foglio = l.Pagina.Nome, r.Testo })),
             prossimaPagina = prossima.Pagina,
             prossimaParte = prossima.Parte,
             nota = lette.Count == 0 ? "Nessun testo da leggere in queste pagine" : null,
         }, RispostaScritta.Formato);
         return new EsitoStrumento(json, lette.Count == 0
             ? [new PezzoLetto(contenuto, null, contenuto.Riassunto ?? "")]
-            : [.. lette.Select(l => new PezzoLetto(contenuto, l.Numero, l.Testo))]);
+            : [.. lette.Select(l => new PezzoLetto(contenuto, l.Numero, l.Testo, l.Secondi))]);
+
+        IEnumerable<(PaginaTesto Pagina, int Parte, int Inizio, string Testo)> PartiDi(PaginaTesto pagina)
+        {
+            var (numero, inizio) = (0, 0);
+            foreach (var parte in Parti(pagina.Testo, impostazioni.CaratteriLettura))
+            {
+                yield return (pagina, ++numero, inizio, parte);
+                inizio += parte.Length;
+            }
+        }
     }
+
+    /// <summary>Di un audio il modello vede ogni battuta con il suo secondo, così può citare quella giusta.</summary>
+    private static IEnumerable<(int? Pagina, int? Secondo, string Testo)> Righe(int? pagina, string testo, IReadOnlyList<int>? secondi) =>
+        secondi is null ? [(pagina, null, testo)] : Battute.Dividi(testo, secondi).Select(b => (pagina, (int?)b.Secondo, b.Testo));
 
     /// <summary>
     /// Una pagina troppo lunga per una lettura. I tagli sono sempre gli stessi e, finché si può, mai dentro un numero:
@@ -243,7 +265,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         personaNonIndicata = contenuto.PersoneIds.Count == 0,
         aree = anagrafe.Aree.Where(a => contenuto.AreeIds.Contains(a.Id)).Select(a => a.Nome),
         contenuto.DatiEstratti.Fornitore,
-        importo = contenuto.DatiEstratti.ImportoCentesimi is { } centesimi ? Euro(centesimi) : null,
+        importo = contenuto.DatiEstratti.ImportoCentesimi is { } centesimi ? Importo(centesimi, contenuto.DatiEstratti.Valuta) : null,
         scadenza = Scritta(contenuto.DatiEstratti.Scadenza),
         daVerificare = contenuto.Stato == StatoContenuto.DaVerificare,
     };
@@ -254,6 +276,8 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
     internal static string Numero(long centesimi) => string.Create(Italiano, $"{centesimi / 100m:N2}");
 
     internal static string Euro(long centesimi) => $"{Numero(centesimi)} €";
+
+    internal static string Importo(long centesimi, string? valuta) => valuta is null or Pagamento.Euro ? Euro(centesimi) : $"{Numero(centesimi)} {valuta}";
 
     /// <summary>Nullo se tutti e due vanno bene.</summary>
     internal static string? RiferimentoSconosciuto(AnagrafeChat anagrafe, string? personaId, string? areaId) =>

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Foresta.Domain;
 
 public enum AutoreMessaggio { Persona, Foresta }
@@ -59,10 +61,11 @@ public sealed record Conversazione : IDocumento
 }
 
 /// <param name="Pagina">Nulla se il formato non ha pagine o se non si sa quale.</param>
-public sealed record FonteMessaggio(string ContenutoId, int? Pagina);
+/// <param name="Secondo">Solo per un audio: da dove ascoltarlo.</param>
+public sealed record FonteMessaggio(string ContenutoId, int? Pagina, int? Secondo = null);
 
-/// <summary>Un contenuto che gli strumenti hanno restituito, con le pagine lette.</summary>
-public sealed record ContenutoVisto(string ContenutoId, IReadOnlyList<int> Pagine);
+/// <summary>Un contenuto che gli strumenti hanno restituito, con le pagine lette o, per un audio, i secondi.</summary>
+public sealed record ContenutoVisto(string ContenutoId, IReadOnlyList<int> Pagine, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? Secondi = null);
 
 /// <summary>Un evento o un pagamento usato per una risposta.</summary>
 public sealed record VoceCitata(TipoVoce Tipo, string Id);

@@ -62,11 +62,11 @@ public static class FormatoFile
         : mime.StartsWith("audio/", StringComparison.Ordinal) ? Categoria.Audio
         : Categoria.Documento;
 
-    /// <summary>[A] F-ACQ-03. La durata di un audio la controlla chi lo trascrive.</summary>
+    /// <summary>[A] F-ACQ-03. La durata di un audio la controlla chi elabora, prima di trascriverlo.</summary>
     public static long ByteMassimi(Categoria categoria) => categoria == Categoria.Audio ? 100 * Mega : 50 * Mega;
 
-    /// <summary>F-ACQ-02. Nella fase 1 gli audio si archiviano senza testo: dalla fase 4 basta `Supportato`.</summary>
-    public static bool TestoRicercabile(string mime) => Supportato(mime) && CategoriaDi(mime) != Categoria.Audio;
+    /// <summary>F-ACQ-02. Ciò che non è supportato si archivia soltanto.</summary>
+    public static bool TestoRicercabile(string mime) => Supportato(mime);
 
     /// <summary>F-SEZ-04. HEIC no: la libreria usata non lo legge.</summary>
     public static bool ConAnteprima(string mime) => mime is Pdf or "image/jpeg" or "image/png" or "image/webp";

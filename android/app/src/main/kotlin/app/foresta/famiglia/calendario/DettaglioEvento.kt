@@ -102,7 +102,10 @@ class EventoModello(private val foresta: Foresta, private val operazioni: Operaz
     }
 }
 
-/** @param giorno quello della ricorrenza toccata. Nullo se si arriva da un'altra parte. Vale finché resta una ricorrenza dell'evento. */
+/**
+ * @param giorno quello della ricorrenza toccata. Nullo se si arriva da un'altra parte. Vale finché resta una ricorrenza
+ * dell'evento, per esempio non dopo averlo spostato: allora si mostra la prossima.
+ */
 @Composable
 fun DettaglioEvento(
     modello: EventoModello,
@@ -173,7 +176,7 @@ fun EventoContenuto(
         if (eliminato) SchedaElenco { Riga(stringResource(R.string.evento_eliminato)) }
         if (!eliminato && scartato) SchedaElenco { Riga(stringResource(R.string.scartato), dettaglio = stringResource(R.string.scartato_spiegazione)) }
         if (!eliminato) proposta()
-        Quando(evento, giorno?.takeIf(evento::ricorre) ?: evento.giorno)
+        Quando(evento, giorno?.takeIf(evento::ricorre) ?: evento.prossima(LocalOggi.current()))
         val aree = nomiAree(famiglia, evento.areeIds)
         val avvisati = famiglia.membri.filter { it.haAccount }.map { it.nome }
         SchedaDati(
@@ -197,11 +200,34 @@ fun EventoContenuto(
 internal fun Evento.ricorre(il: LocalDate): Boolean {
     val ripetizione = ripetizione ?: return il == giorno
     if (il < giorno || ripetizione.finoAl?.let { il > it } == true) return false
-    return il == when (ripetizione.ogni) {
-        Ripetizione.Ogni.settimana -> giorno.plusWeeks(ChronoUnit.DAYS.between(giorno, il) / 7)
-        Ripetizione.Ogni.mese -> giorno.plusMonths(ChronoUnit.MONTHS.between(YearMonth.from(giorno), YearMonth.from(il)))
-        Ripetizione.Ogni.anno -> giorno.plusYears((il.year - giorno.year).toLong())
-    }
+    return il == volta(ripetizione.ogni, quale(ripetizione.ogni, il))
+}
+
+/** La prima ricorrenza non ancora finita [oggi]. Se sono finite tutte, l'ultima. */
+internal fun Evento.prossima(oggi: LocalDate): LocalDate {
+    val ripetizione = ripetizione ?: return giorno
+    val ogni = ripetizione.ogni
+    val da = oggi.minusDays(giornoFine?.let { ChronoUnit.DAYS.between(giorno, it) } ?: 0)
+    if (da <= giorno) return giorno
+    val vicina = quale(ogni, da)
+    val prossima = volta(ogni, vicina).takeIf { it >= da } ?: volta(ogni, vicina + 1)
+    val finoAl = ripetizione.finoAl ?: return prossima
+    if (prossima <= finoAl) return prossima
+    val ultima = quale(ogni, maxOf(finoAl, giorno))
+    return volta(ogni, ultima).takeIf { it <= finoAl } ?: volta(ogni, maxOf(ultima - 1, 0))
+}
+
+private fun Evento.volta(ogni: Ripetizione.Ogni, numero: Long): LocalDate = when (ogni) {
+    Ripetizione.Ogni.settimana -> giorno.plusWeeks(numero)
+    Ripetizione.Ogni.mese -> giorno.plusMonths(numero)
+    Ripetizione.Ogni.anno -> giorno.plusYears(numero)
+}
+
+/** Il numero della ricorrenza nella settimana, nel mese o nell'anno di [il]. */
+private fun Evento.quale(ogni: Ripetizione.Ogni, il: LocalDate): Long = when (ogni) {
+    Ripetizione.Ogni.settimana -> ChronoUnit.DAYS.between(giorno, il) / 7
+    Ripetizione.Ogni.mese -> ChronoUnit.MONTHS.between(YearMonth.from(giorno), YearMonth.from(il))
+    Ripetizione.Ogni.anno -> (il.year - giorno.year).toLong()
 }
 
 private val Mese = DateTimeFormatter.ofPattern("MMMM", Locale.ITALIAN)

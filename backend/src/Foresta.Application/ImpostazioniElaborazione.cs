@@ -41,12 +41,15 @@ public sealed record ImpostazioniElaborazione
     /// <summary>SPEC 8.2: sotto questa soglia l'immagine si descrive.</summary>
     public int CaratteriUtiliImmagine { get; init; } = 40;
 
+    /// <summary>F-ACQ-03: oltre, un audio non si trascrive.</summary>
+    public TimeSpan DurataAudio { get; init; } = TimeSpan.FromMinutes(60);
+
     /// <summary>Attesa prima del prossimo tentativo, dopo `falliti` andati male.</summary>
     public TimeSpan Attesa(int falliti) => PrimaAttesa * Math.Pow(4, Math.Max(0, falliti - 1));
 
     public ImpostazioniElaborazione Verifica() =>
         Tentativi >= 1 && TempoMassimo > TimeSpan.Zero && TempoMassimo < DurataPresa && DurataPresa < MessaggioNascosto
-        && TempoIndice > TimeSpan.Zero && TempoVettori > TimeSpan.Zero && TempoIndice + TempoVettori < DurataPresa && TempoMassimo + TempoIndice + TempoVettori < MessaggioNascosto && CaratteriModello > 0 && PagineOcr > 0
+        && TempoIndice > TimeSpan.Zero && TempoVettori > TimeSpan.Zero && TempoIndice + TempoVettori < DurataPresa && TempoMassimo + TempoIndice + TempoVettori < MessaggioNascosto && CaratteriModello > 0 && PagineOcr > 0 && DurataAudio > TimeSpan.Zero
             ? this
             : throw new InvalidOperationException("Limiti dell'elaborazione incoerenti");
 }

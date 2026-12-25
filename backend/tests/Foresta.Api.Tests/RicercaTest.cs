@@ -246,7 +246,7 @@ public class RicercaTest
         {
             // Prima aveva più pagine: i frammenti in eccesso vanno tolti.
             var id = await scena.Pronto("Manuale", [Lungo(Gruppo, "prima"), "Pagina due", "Pagina tre"]);
-            await scena.Allinea(id);
+            await Riprendi(id);
             await scena.ScriviTesto(await scena.Leggi(id), "V1", [Lungo(Gruppo + 3, "dopo")]);
             await scena.Correggi(id, new { fornitore = $"Ditta {scritture}" });
             var attesi = Frammentazione.Dividi(new TestoEstratto { VersioneFile = "", PagineTotali = 1, Pagine = [new PaginaTesto(1, Lungo(Gruppo + 3, "dopo"))] });
@@ -254,6 +254,7 @@ public class RicercaTest
 
             scena.Ambiente.Deposito.ScrittureRimaste = scritture;
             var finito = false;
+            var persi = 1;
             try
             {
                 finito = (await scena.Allinea(id)).Tipo == TipoIndice.Allineato;
@@ -272,7 +273,7 @@ public class RicercaTest
                 await scena.Anna.Accedi();
 
                 // Se è morto rilasciando la presa non restava altro da fare.
-                Assert.Contains((await scena.Allinea(id)).Tipo, new[] { TipoIndice.Allineato, TipoIndice.NonServe });
+                persi += await Riprendi(id);
             }
 
             var frammenti = (await scena.Frammenti(id)).OrderBy(f => f.Ordine).ToList();
@@ -280,13 +281,31 @@ public class RicercaTest
             Assert.All(frammenti, f => Assert.Equal(1536, f.Vettore!.Count));
             Assert.Equal((attesi.Count, 0), (await scena.Indice(id)) is { } i ? (i.Frammenti, i.VettoriMancanti) : default);
 
-            // Si può perdere solo il gruppo pagato e non ancora salvato.
-            Assert.InRange(scena.Ambiente.Vettori.Testi - pagati, attesi.Count, attesi.Count + Gruppo);
+            // Si può perdere solo il gruppo pagato e non ancora salvato, una volta per ogni interruzione.
+            Assert.InRange(scena.Ambiente.Vettori.Testi - pagati, attesi.Count, attesi.Count + (persi * Gruppo));
             if (finito)
             {
                 Assert.True(scritture > 6, $"Solo {scritture} scritture");
                 Assert.Equal(attesi.Count, scena.Ambiente.Vettori.Testi - pagati);
                 return;
+            }
+        }
+
+        // Deve riuscire al primo colpo. Si riprova, poche volte, solo se è l'emulatore ad aver interrotto la scrittura.
+        async Task<int> Riprendi(string id)
+        {
+            for (var interrotte = 0; ; interrotte++)
+            {
+                var annullate = scena.Ambiente.Frammenti.Annullate;
+                var esito = await scena.Allinea(id);
+                if (esito.Tipo is TipoIndice.Allineato or TipoIndice.NonServe)
+                {
+                    return interrotte;
+                }
+
+                Assert.True(scena.Ambiente.Frammenti.Annullate == annullate + 1 && interrotte < 5, $"{interrotte}: {esito.Tipo} {esito.Causa}");
+                scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
+                await scena.Anna.Accedi();
             }
         }
     }

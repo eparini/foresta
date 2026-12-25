@@ -3,6 +3,7 @@ package app.foresta.dati
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Problema
 import java.io.IOException
+import java.time.Duration
 import kotlinx.serialization.SerializationException
 import retrofit2.Response
 
@@ -15,8 +16,11 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     /** Creazione di cui non si conosce l'esito, nemmeno dopo il secondo tentativo: può esserci oppure no. */
     class EsitoIncerto(causa: ErroreForesta) : ErroreForesta(causa)
 
-    /** Un file è arrivato, ma il telefono non riesce a scriverlo: di solito manca lo spazio. */
+    /** Il telefono non riesce a scrivere un file arrivato, o una modifica da mandare: di solito manca lo spazio. */
     class CopiaNonScritta(causa: IOException) : ErroreForesta(causa)
+
+    /** Sul telefono ci sono modifiche alle liste che adesso non si aprono: aggiungerne altre le coprirebbe. */
+    class ListeBloccate : ErroreForesta()
 
     /** Il rinnovo è stato rifiutato: l'app torna all'accesso da sola. */
     class SessioneFinita : ErroreForesta()
@@ -25,8 +29,14 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
      * Risposta di errore dell'API.
      *
      * @property esistenteId il contenuto che c'è già, solo per `file_gia_presente`.
+     * @property riprovaDopo quanto chiede di aspettare il server prima di ripetere, se lo dice.
      */
-    class Rifiutato(val stato: Int, override val codice: CodiceErrore, val esistenteId: String? = null) : ErroreForesta()
+    class Rifiutato(
+        val stato: Int,
+        override val codice: CodiceErrore,
+        val esistenteId: String? = null,
+        val riprovaDopo: Duration? = null,
+    ) : ErroreForesta()
 
     /** Risposta che non rispetta il contratto. */
     class Imprevisto(causa: Throwable) : ErroreForesta(causa)
@@ -35,11 +45,15 @@ sealed class ErroreForesta(causa: Throwable? = null) : Exception(null, causa) {
     internal val senzaEffetto: Boolean
         get() = when (this) {
             is ReteAssente -> cause is NonPartitaIO
-            is Rifiutato -> stato < 500 && stato != 408
+            is Rifiutato -> stato < 500 && stato != 408 || codice == CodiceErrore.scritture_in_corso
             is SessioneFinita -> true
-            is EsitoIncerto, is Imprevisto, is CopiaNonScritta -> false
+            is EsitoIncerto, is Imprevisto, is CopiaNonScritta, is ListeBloccate -> false
         }
 }
+
+/** Il server non ha guardato la chiave, e ripetere uguale può riuscire: di un tentativo di prima non dice nulla. */
+internal val ErroreForesta.daRipetere: Boolean
+    get() = this is ErroreForesta.Rifiutato && (stato == 429 || codice == CodiceErrore.scritture_in_corso)
 
 /** L'errore che ha lasciato l'esito incerto, o questo. */
 val ErroreForesta.radice: ErroreForesta get() = if (this is ErroreForesta.EsitoIncerto) cause as? ErroreForesta ?: this else this
@@ -70,7 +84,12 @@ internal suspend fun <T> esito(chiamata: suspend () -> Response<T>): T {
     }
     if (!risposta.isSuccessful) {
         val problema = problemaDi(risposta)
-        throw ErroreForesta.Rifiutato(risposta.code(), problema?.codice ?: CodiceErrore.errore_interno, problema?.contenutoEsistenteId)
+        throw ErroreForesta.Rifiutato(
+            risposta.code(),
+            problema?.codice ?: CodiceErrore.errore_interno,
+            problema?.contenutoEsistenteId,
+            risposta.headers()["Retry-After"]?.toLongOrNull()?.takeIf { it >= 0 }?.let(Duration::ofSeconds),
+        )
     }
     @Suppress("UNCHECKED_CAST")
     return risposta.body() ?: Unit as T // 204: il contratto lo prevede solo dove T è Unit.

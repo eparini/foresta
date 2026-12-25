@@ -11,10 +11,12 @@ import app.foresta.contratto.models.IconaArea
 import app.foresta.contratto.models.Origine
 import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoAzione
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.contratto.models.TipoEvento
 import app.foresta.contratto.models.TipoNotifica
@@ -105,6 +107,10 @@ val FormatoJson = Json {
             StatoPagamento::class,
             DaTesto("StatoPagamento", StatoPagamento::value) { StatoPagamento.decode(it) ?: StatoPagamento.scartato },
         )
+        // Senza il campo del suo tipo l'azione si mostra e basta: vedi `Azione.conosciuta`.
+        contextual(TipoAzione::class, DaTesto("TipoAzione", TipoAzione::value) { TipoAzione.decode(it) ?: TipoAzione.correggi_contenuto })
+        // Al più si chiede di annullare, e decide il server.
+        contextual(StatoAzione::class, DaTesto("StatoAzione", StatoAzione::value) { StatoAzione.decode(it) ?: StatoAzione.eseguita })
         contextual(
             TipoNotifica::class,
             DaTesto("TipoNotifica", TipoNotifica::value) { TipoNotifica.decode(it) ?: TipoNotifica.nuovi_contenuti },

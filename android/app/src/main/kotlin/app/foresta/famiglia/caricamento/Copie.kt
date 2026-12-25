@@ -77,11 +77,21 @@ fun EsitoCopia.rifiutato(nome: String, @StringRes illeggibile: Int = R.string.ri
  */
 fun Context.chiediNotifiche(): Boolean {
     if (!notificheDaChiedere()) return false
-    getSharedPreferences("notifiche", Context.MODE_PRIVATE).edit { putBoolean("chieste", true) }
+    notificheChieste(CHIESTE)
     return true
 }
 
+private fun Context.notificheChieste(vararg quando: String) =
+    getSharedPreferences("notifiche", Context.MODE_PRIVATE).edit { quando.forEach { putBoolean(it, true) } }
+
+/** F-ACQ-06. A parte dalle altre volte: chi non voleva gli avvisi può voler vedere quando il microfono è acceso. */
+fun Context.notificheDaChiedereRegistrando() = notificheDaChiedere(CHIESTE_REGISTRANDO)
+fun Context.notificheChiesteRegistrando() = notificheChieste(CHIESTE_REGISTRANDO, CHIESTE)
+
 /** Come [chiediNotifiche], senza che da quel momento valga come chiesto. */
-fun Context.notificheDaChiedere(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+fun Context.notificheDaChiedere(quando: String = CHIESTE): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
     ContextCompat.checkSelfPermission(this, PERMESSO_NOTIFICHE) != PackageManager.PERMISSION_GRANTED &&
-    !getSharedPreferences("notifiche", Context.MODE_PRIVATE).getBoolean("chieste", false)
+    !getSharedPreferences("notifiche", Context.MODE_PRIVATE).getBoolean(quando, false)
+
+private const val CHIESTE = "chieste"
+private const val CHIESTE_REGISTRANDO = "chieste_registrando"

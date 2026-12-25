@@ -60,6 +60,7 @@ class CestinoModello(private val foresta: Foresta, private val operazioni: Opera
             Eliminato.Tipo.CONTENUTO -> foresta.contenuti.ripristina(mio, eliminato.id)
             Eliminato.Tipo.EVENTO -> foresta.voci.ripristinaEvento(mio, eliminato.id)
             Eliminato.Tipo.PAGAMENTO -> foresta.voci.ripristinaPagamento(mio, eliminato.id)
+            Eliminato.Tipo.LISTA, Eliminato.Tipo.VOCE, Eliminato.Tipo.SPUNTATE -> eliminato.annulla?.invoke()
         }
         if (operazioni.eliminato.value == eliminato) operazioni.eliminato(null)
     }

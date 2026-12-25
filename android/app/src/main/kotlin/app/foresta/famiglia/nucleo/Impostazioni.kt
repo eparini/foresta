@@ -42,20 +42,57 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+
+/**
+ * Ciò che resta indietro se si esce adesso.
+ *
+ * @property file anche quelli falliti o da decidere.
+ * @property daSalvare note vocali e scansioni non ancora in coda.
+ * @property forseListe ci sono modifiche alle liste che non si aprono: non si sa quante, né se sono sue.
+ */
+data class InSospeso(val file: Int = 0, val daSalvare: Int = 0, val liste: Int = 0, val forseListe: Boolean = false)
+
+fun inSospeso(caricamenti: Caricamenti, foresta: Foresta, noteEScansioni: Flow<Int>): Flow<InSospeso> =
+    combine(caricamenti.file, noteEScansioni, foresta.liste.stato) { file, daSalvare, liste ->
+        InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, daSalvare, liste.inAttesa, liste.bloccate)
+    }
+
+/**
+ * Vale per chi esce e per chi toglie sé stesso dalla famiglia: file e note sono di quella persona in quella
+ * famiglia, le modifiche alle liste si perdono in tutti e due i casi.
+ *
+ * @param lascia vero per chi lascia la famiglia: rientrare con lo stesso account non basta.
+ */
+@Composable
+fun testoUscita(inizio: String, inSospeso: InSospeso, lascia: Boolean = false): String = listOfNotNull(
+    inizio,
+    inSospeso.file.takeIf { it > 0 }?.let {
+        pluralStringResource(if (lascia) R.plurals.rimuovi_te_in_sospeso else R.plurals.esci_in_sospeso, it, it)
+    },
+    inSospeso.daSalvare.takeIf { it > 0 }?.let {
+        pluralStringResource(if (lascia) R.plurals.rimuovi_te_da_salvare else R.plurals.esci_da_salvare, it, it)
+    },
+    when {
+        inSospeso.forseListe -> stringResource(R.string.esci_forse_liste)
+        inSospeso.liste > 0 -> pluralStringResource(R.plurals.esci_liste, inSospeso.liste, inSospeso.liste)
+        else -> null
+    },
+).joinToString("\n\n")
 
 class ImpostazioniModello(
     private val foresta: Foresta,
     operazioni: Operazioni,
     private val google: AccessoGoogle,
     caricamenti: Caricamenti,
+    noteEScansioni: Flow<Int> = flowOf(0),
 ) : ModelloAzioni(operazioni) {
-    /** I file che restano indietro se si esce adesso: anche quelli falliti o da decidere. */
-    val inSospeso: StateFlow<Int> = caricamenti.file.map { tutti -> tutti.count { it.stato != StatoCaricamento.CARICATO } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val inSospeso: StateFlow<InSospeso> = inSospeso(caricamenti, foresta, noteEScansioni).stateIn(viewModelScope, SharingStarted.Eagerly, InSospeso())
 
     fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
@@ -98,7 +135,7 @@ fun ImpostazioniContenuto(
     apriAree: () -> Unit,
     apriCestino: () -> Unit,
     esci: () -> Unit,
-    inSospeso: Int = 0,
+    inSospeso: InSospeso = InSospeso(),
     notificheAccese: Boolean = true,
     apriNotifiche: () -> Unit = {},
 ) {
@@ -158,10 +195,7 @@ fun ImpostazioniContenuto(
     if (esce) {
         DialogoConferma(
             stringResource(R.string.esci_titolo),
-            listOfNotNull(
-                stringResource(R.string.esci_testo),
-                if (inSospeso > 0) pluralStringResource(R.plurals.esci_in_sospeso, inSospeso, inSospeso) else null,
-            ).joinToString("\n\n"),
+            testoUscita(stringResource(R.string.esci_testo), inSospeso),
             stringResource(R.string.esci),
             true, // Uscire è l'unica azione di questa schermata.
             esci,

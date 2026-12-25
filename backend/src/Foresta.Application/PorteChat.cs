@@ -61,6 +61,12 @@ public interface IRicercaConversazioni
     /// <summary>Messaggi di conversazioni che possono non esserci più.</summary>
     Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla);
 
+    /// <summary>Nate da quelle risposte, in ordine.</summary>
+    Task<IReadOnlyList<AzioneChat>> Azioni(string membroId, IReadOnlyCollection<string> messaggiIds, CancellationToken annulla);
+
+    /// <param name="conversazioneId">Nullo per tutte quelle del membro.</param>
+    Task<IReadOnlyList<string>> IdAzioni(string membroId, string? conversazioneId, CancellationToken annulla);
+
     Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla);
 
     /// <summary>Nucleo e membro di chi ha almeno un documento.</summary>

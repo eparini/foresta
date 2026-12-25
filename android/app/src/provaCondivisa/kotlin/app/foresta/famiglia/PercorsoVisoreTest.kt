@@ -40,9 +40,9 @@ class PercorsoVisoreTest {
             val pdf = pdfInventato(3)
             backend.file = { MockResponse.Builder().body(Buffer().write(pdf)).build() }
         }
-        val dipendenze = Dipendenze(
+        val dipendenze = backend.segui(Dipendenze(
             backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application, pagine = pagine,
-        )
+        ))
         compose.activity.mostraSempre { TemaForesta { Radice(dipendenze) } }
         aspetta(hasText("Ciao, Ema"))
         return dipendenze

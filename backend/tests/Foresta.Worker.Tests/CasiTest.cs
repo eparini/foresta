@@ -130,6 +130,8 @@ public class CasiTest
         ["Ai:Embedding:PrezzoIngresso"] = "0.0192",
         ["Ai:Ocr:Endpoint"] = "https://inventato.cognitiveservices.azure.com",
         ["Ai:Ocr:PrezzoMillePagine"] = "1.3673",
+        ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com",
+        ["Ai:Trascrizione:PrezzoOra"] = "0.3282",
     };
 
     private static ServiceProvider Avvia(Dictionary<string, string?> valori, string ambiente = "Production")
@@ -153,10 +155,7 @@ public class CasiTest
         Assert.Equal(13_673, servizi.GetRequiredService<IRiconoscimentoTesto>().Stima(10));
         Assert.Equal(((3_500 * 250_700L) + (1_000 * 2_005_400L) + 999_999) / 1_000_000, servizi.GetRequiredService<IDescrizioneImmagini>().Stima());
 
-        // La trascrizione serve dalla fase 4: la risorsa può non esserci.
-        Assert.Null(servizi.GetService<ITrascrizione>());
-        using var conAudio = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
-        Assert.Equal(328_200, conAudio.GetRequiredService<ITrascrizione>().Stima(TimeSpan.FromHours(1)));
+        Assert.Equal(328_200, servizi.GetRequiredService<ITrascrizione>().Stima(TimeSpan.FromHours(1)));
     }
 
     /// <summary>
@@ -166,7 +165,7 @@ public class CasiTest
     [Fact] // SPEC 11, 12
     public void I_fornitori_veri_usano_solo_l_identita_gestita_e_un_client_prudente()
     {
-        using var servizi = Avvia(new(Vera()) { ["Ai:Trascrizione:Endpoint"] = "https://inventato.cognitiveservices.azure.com", ["Ai:Trascrizione:PrezzoOra"] = "0.3282" });
+        using var servizi = Avvia(Vera());
         foreach (var tipo in new[] { typeof(ICatalogatore), typeof(IDescrizioneImmagini), typeof(IRiconoscimentoTesto), typeof(ITrascrizione), typeof(IVettori) })
         {
             var usati = Dentro(servizi.GetRequiredService(tipo));
@@ -233,6 +232,8 @@ public class CasiTest
     [InlineData("Production", "Ai:Visione:PrezzoUscita", "2,0054")]
     [InlineData("Production", "Ai:Embedding:Distribuzione", null)]
     [InlineData("Production", "Ai:Embedding:PrezzoIngresso", "0")]
+    [InlineData("Production", "Ai:Trascrizione:Endpoint", null)]
+    [InlineData("Production", "Ai:Trascrizione:PrezzoOra", "0")]
     [InlineData("Production", "Ai:Visione:TokenUscita", "0")]
     [InlineData("Production", "Ai:Visione:Ragionamento", "tanto")]
     public void I_fornitori_veri_non_si_attivano_per_errore(string ambiente, string nome, string? valore) =>
@@ -416,7 +417,7 @@ public class CasiTest
         Assert.Equal("2026-07-02T00:30", (string)dati["dataRiferimento"]!);
         Assert.Null(spia.Opzioni!.Tools);
         Assert.IsType<ChatResponseFormatJson>(spia.Opzioni.ResponseFormat);
-        Assert.Equal(("prova", "estrazione-2", 1_000_002), (risposta.Modello, risposta.VersionePrompt, risposta.Costo));
+        Assert.Equal(("prova", "estrazione-3", 1_000_002), (risposta.Modello, risposta.VersionePrompt, risposta.Costo));
         Assert.True(catalogatore.Stima(Vuota with { Pagine = [new PaginaTesto(1, new string('x', 60_000))] }) > catalogatore.Stima(Vuota) + 15_000);
     }
 

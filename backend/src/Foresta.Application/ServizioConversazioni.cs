@@ -8,8 +8,9 @@ namespace Foresta.Application;
 public sealed record PaginaConversazioni(IReadOnlyList<Conversazione> Voci, string? Cursore);
 
 /// <summary>Ciò che i messaggi citano, com'è al momento della lettura. Manca chi non è più disponibile (F-ELI-03).</summary>
-/// <param name="Voci">Titoli di eventi e pagamenti.</param>
-public sealed record Citati(IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, string> Voci);
+/// <param name="Azioni">Nate da ogni risposta, per identificativo della risposta (F-CHA-05).</param>
+public sealed record Citati(
+    IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, VoceAgenda> Voci, IReadOnlyDictionary<string, IReadOnlyList<AzioneMostrata>> Azioni);
 
 public sealed record PaginaMessaggi(Conversazione Conversazione, IReadOnlyList<MessaggioChat> Messaggi, string? Cursore, Citati Citati);
 
@@ -20,7 +21,7 @@ public sealed record DomandaAccolta(
 
 /// <summary>Cronologia personale della chat (F-CHA-03). Il membro viene solo dalla sessione: è la partizione.</summary>
 public sealed class ServizioConversazioni(
-    IDeposito deposito, IRicercaConversazioni ricerca, IRicercaContenuti contenuti, IRicercaAgenda agenda, ImpostazioniChat impostazioni, TimeProvider orologio)
+    IDeposito deposito, IRicercaConversazioni ricerca, IRicercaContenuti contenuti, IRicercaAgenda agenda, ServizioAzioni azioni, ImpostazioniChat impostazioni, TimeProvider orologio)
 {
     private const int CaratteriDomanda = 2000;
 
@@ -76,22 +77,33 @@ public sealed class ServizioConversazioni(
             await Citati(chi, pagina, annulla));
     }
 
-    public async Task<Citati> Citati(Chiamante chi, IReadOnlyCollection<MessaggioChat> messaggi, CancellationToken annulla)
+    /// <param name="conAzioni">Falso quando serve solo sapere che cosa si può ancora citare.</param>
+    public async Task<Citati> Citati(Chiamante chi, IReadOnlyCollection<MessaggioChat> messaggi, CancellationToken annulla, bool conAzioni = true)
     {
         var ids = messaggi.SelectMany(m => m.Fonti).Select(f => f.ContenutoId).Distinct().ToList();
         var fonti = ids.Count == 0 ? Task.FromResult<IReadOnlyList<Contenuto>>([]) : contenuti.Alcuni(chi.FamigliaId, ids, annulla);
         var voci = messaggi.SelectMany(m => m.Voci).ToHashSet();
         var eventi = Alcune<Evento>(TipoVoce.Evento);
         var pagamenti = Alcune<Pagamento>(TipoVoce.Pagamento);
-        await Task.WhenAll(fonti, eventi, pagamenti);
+        var nate = Azioni();
+        await Task.WhenAll(fonti, eventi, pagamenti, nate);
         return new Citati(
             (await fonti).Where(c => c.Consultabile).ToDictionary(c => c.Id),
-            (await eventi).Concat(await pagamenti).ToDictionary(v => v.Voce, v => v.Titolo));
+            (await eventi).Concat(await pagamenti).ToDictionary(v => v.Citata, v => v.Voce),
+            await nate);
 
-        async Task<List<(VoceCitata Voce, string Titolo)>> Alcune<T>(TipoVoce tipo) where T : VoceAgenda
+        async Task<IReadOnlyDictionary<string, IReadOnlyList<AzioneMostrata>>> Azioni()
+        {
+            var risposte = conAzioni ? messaggi.Where(m => m.Autore == AutoreMessaggio.Foresta).Select(m => m.Id).ToList() : [];
+            return risposte.Count == 0 ? new Dictionary<string, IReadOnlyList<AzioneMostrata>>()
+                : (await azioni.Mostra(chi, await ricerca.Azioni(Membro(chi).Id, risposte, annulla), annulla))
+                    .GroupBy(a => a.Azione.MessaggioId).ToDictionary(g => g.Key, g => (IReadOnlyList<AzioneMostrata>)[.. g]);
+        }
+
+        async Task<List<(VoceCitata Citata, VoceAgenda Voce)>> Alcune<T>(TipoVoce tipo) where T : VoceAgenda
         {
             var quali = Ids(voci, tipo);
-            return quali.Count == 0 ? [] : [.. (await agenda.Alcune<T>(chi.FamigliaId, quali, annulla)).Select(v => (new VoceCitata(tipo, v.Id), v.Nome))];
+            return quali.Count == 0 ? [] : [.. (await agenda.Alcune<T>(chi.FamigliaId, quali, annulla)).Select(v => (new VoceCitata(tipo, v.Id), (VoceAgenda)v))];
         }
     }
 
@@ -125,6 +137,12 @@ public sealed class ServizioConversazioni(
             await deposito.Elimina<MessaggioChat>(membroId, id, annulla);
         }
 
+        // Dopo i messaggi: senza la risposta da cui nasce un'azione nuova non si scrive più. Ciò che hanno creato resta.
+        foreach (var id in await ricerca.IdAzioni(membroId, conversazioneId, annulla))
+        {
+            await deposito.Elimina<AzioneChat>(membroId, id, annulla);
+        }
+
         await deposito.Elimina<Conversazione>(membroId, conversazioneId, annulla);
     }
 
@@ -142,6 +160,11 @@ public sealed class ServizioConversazioni(
         foreach (var id in await ricerca.IdMessaggi(membroId, annulla))
         {
             await deposito.Elimina<MessaggioChat>(membroId, id, annulla);
+        }
+
+        foreach (var id in await ricerca.IdAzioni(membroId, null, annulla))
+        {
+            await deposito.Elimina<AzioneChat>(membroId, id, annulla);
         }
     }
 

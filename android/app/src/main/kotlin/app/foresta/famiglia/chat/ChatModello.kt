@@ -7,10 +7,12 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.models.AutoreMessaggio
+import app.foresta.contratto.models.Azione
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.ConversazioneConMessaggi
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
 import app.foresta.dati.Domanda
@@ -56,6 +58,7 @@ data class InArrivo(
     val rispostaId: String? = null,
     val testo: String = "",
     val fonti: List<Fonte> = emptyList(),
+    val azioni: List<Azione> = emptyList(),
     val cerca: Boolean = false,
     val strumento: StrumentoChat? = null,
     val riprende: Boolean = false,
@@ -71,6 +74,8 @@ data class InArrivo(
  * @property messaggi dal più vecchio.
  * @property letta vero se i messaggi sono quelli del server, e non solo quelli scritti da qui.
  * @property cursore per i messaggi più vecchi.
+ * @property inDecisione le azioni su cui si sta aspettando il server.
+ * @property erroriAzione perché l'ultima decisione su un'azione non è riuscita.
  * @property conclusa la risposta appena finita: TalkBack la legge una volta sola, intera.
  */
 data class StatoChat(
@@ -85,6 +90,8 @@ data class StatoChat(
     val lettiAlle: Instant? = null,
     val arrivo: InArrivo? = null,
     val conclusa: String? = null,
+    val inDecisione: Set<String> = emptySet(),
+    val erroriAzione: Map<String, ErroreForesta> = emptyMap(),
     @param:StringRes val avviso: Int? = null,
 ) {
     val vuota get() = conversazioneId == null && messaggi.isEmpty() && arrivo == null
@@ -345,6 +352,7 @@ class ChatModello(
         is EventoRisposta.Cerca -> arriva { copy(cerca = true, strumento = evento.strumento) }
         is EventoRisposta.Pezzo -> arriva { copy(testo = testo + evento.testo, cerca = false) }
         is EventoRisposta.Usata -> arriva { copy(fonti = if (evento.fonte in fonti) fonti else fonti + evento.fonte) }
+        is EventoRisposta.Agito -> arriva { copy(azioni = azioni.filter { it.id != evento.azione.id } + evento.azione, cerca = false) }
         EventoRisposta.Riprendo -> arriva { copy(riprende = true, cerca = false) }
         is EventoRisposta.Fine -> concludi(evento.messaggio)
         is EventoRisposta.Errore -> concludi(evento.messaggio ?: fallita(evento.codice))
@@ -362,6 +370,7 @@ class ChatModello(
             evidenza = null,
             fonti = arrivo?.fonti.orEmpty(),
             creatoIl = adesso(),
+            azioni = arrivo?.azioni.orEmpty(),
             codiceErrore = codice,
         )
     }
@@ -466,7 +475,8 @@ class ChatModello(
         _stato.update { it.copy(leggo = true, errore = it.errore.takeIf { _ -> it.letta }) }
         daRileggere = false
         try {
-            val letta = foresta.conversazioni.leggi(mio, id)
+            val letta = foresta.conversazioni.leggi(mio, id).finoAlleIncerte(id)
+            val riletti = letta.messaggi.flatMap { it.azioni.orEmpty() }.map(Azione::id).toSet()
             _stato.update {
                 val messaggi = letta.messaggi.asReversed()
                 val gia = it.lettiAlle != null
@@ -477,6 +487,8 @@ class ChatModello(
                     letta = true,
                     leggo = false,
                     errore = null,
+                    // Adesso com'è finita si vede.
+                    erroriAzione = it.erroriAzione.filterNot { (azione, e) -> e is ErroreForesta.EsitoIncerto && azione in riletti },
                     lettiAlle = orologio.instant(),
                 )
             }
@@ -515,12 +527,60 @@ class ChatModello(
         }
     }
 
+    /** Aggiunge le pagine più vecchie finché c'è un'azione di cui non si sa com'è finita: può essere più su. */
+    private suspend fun ConversazioneConMessaggi.finoAlleIncerte(id: String): ConversazioneConMessaggi {
+        var letta = this
+        while (true) {
+            val cursore = letta.cursore ?: return letta
+            val lette = letta.messaggi.flatMap { it.azioni.orEmpty() }.map(Azione::id).toSet()
+            if (_stato.value.erroriAzione.none { (azione, e) -> e is ErroreForesta.EsitoIncerto && azione !in lette }) return letta
+            val altra = foresta.conversazioni.leggi(mio, id, cursore)
+            letta = letta.copy(messaggi = letta.messaggi + altra.messaggi, cursore = altra.cursore)
+        }
+    }
+
     /** Vero se c'è la risposta, o se si ritrova la domanda di cui non si può più chiedere. */
     private fun ConversazioneConMessaggi.contiene(s: Sospesa) = messaggi.any {
         if (s.scaduta) {
             it.autore == AutoreMessaggio.persona && stessaDomanda(it.testo, s.testo) && it.creatoIl > s.quando.minus(OROLOGI_DIVERSI)
         } else {
             it.id == s.rispostaId && it.stato != StatoMessaggio.in_corso
+        }
+    }
+
+    /**
+     * F-CHA-05, F-CHA-06. Un secondo tocco, mentre si aspetta il server, non conta. Se la risposta si perde si
+     * rilegge la conversazione, che dice com'è finita: lo stato delle azioni lo sa solo il server. Se intanto
+     * se n'è aperta un'altra non c'è niente da dire: tornando a questa la si rilegge comunque.
+     *
+     * @param fai vero per eseguirla, o rifarla; falso per annullarla, o rinunciare.
+     */
+    fun decidi(azione: Azione, fai: Boolean) {
+        val gia = if (fai) StatoAzione.eseguita else StatoAzione.annullata
+        if (azione.id in _stato.value.inDecisione || azione.stato == gia) return
+        val conversazione = _stato.value.conversazioneId
+        _stato.update { it.copy(inDecisione = it.inDecisione + azione.id, erroriAzione = it.erroriAzione - azione.id) }
+        viewModelScope.launch {
+            var errore: ErroreForesta? = null
+            try {
+                val decisa = foresta.conversazioni.run { if (fai) conferma(mio, azione.id) else annulla(mio, azione.id) }
+                _stato.update { s ->
+                    s.copy(messaggi = s.messaggi.map { m -> m.copy(azioni = m.azioni?.map { if (it.id == decisa.id) decisa else it }) })
+                }
+            } catch (e: ErroreForesta) {
+                errore = e
+            }
+            if (_stato.value.conversazioneId != conversazione) return@launch
+            _stato.update {
+                it.copy(
+                    inDecisione = it.inDecisione - azione.id,
+                    erroriAzione = if (errore == null) it.erroriAzione else it.erroriAzione + (azione.id to errore),
+                )
+            }
+            // Una lettura partita prima coprirebbe ciò che si è appena deciso.
+            val superata = lettura?.isActive == true
+            if (superata) lettura?.cancel()
+            if (superata || errore != null && errore !is ErroreForesta.ReteAssente) rileggi(riprende = false)
         }
     }
 

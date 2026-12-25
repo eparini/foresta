@@ -18,7 +18,7 @@ public enum PassoElaborazione { InCoda, LetturaTesto, Catalogazione }
 
 public enum ErroreElaborazione
 {
-    FileIlleggibile, FileProtetto, FileNonCorrispondente, ServizioNonDisponibile, Sconosciuto,
+    FileIlleggibile, FileProtetto, FileNonCorrispondente, AudioTroppoLungo, ServizioNonDisponibile, Sconosciuto,
 }
 
 public sealed record Contenuto : IDocumento
@@ -48,9 +48,18 @@ public sealed record Contenuto : IDocumento
     public DatiEstratti DatiEstratti { get; init; } = new();
     public IReadOnlyList<string> CampiCorretti { get; init; } = [];
 
+    /// <summary>
+    /// Tra i campi corretti, quelli che ha corretto un'azione della chat, con il suo identificativo: finché resta
+    /// scritto qui l'azione si può annullare senza perdere la correzione di una persona (F-CHA-05).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> CorrettiDaAzioni { get; init; } = new Dictionary<string, string>();
+
     /// <summary>La prima domanda aperta; le altre restano in <see cref="AltreDomande"/>.</summary>
     public DomandaVerifica? DomandaVerifica { get; init; }
     public IReadOnlyList<DomandaVerifica> AltreDomande { get; init; } = [];
+
+    /// <summary>Tutte quelle aperte.</summary>
+    public IEnumerable<DomandaVerifica> Domande => DomandaVerifica is null ? [] : AltreDomande.Prepend(DomandaVerifica);
 
     /// <summary>Solo per le note. Per i file il testo sta in `testo.json`.</summary>
     public string? Testo { get; init; }
@@ -67,7 +76,7 @@ public sealed record Contenuto : IDocumento
     public DateTimeOffset? EliminatoIl { get; init; }
 
     public Contenuto AvviaElaborazione(DateTimeOffset adesso) =>
-        EliminatoIl is null && Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore
+        EliminatoIl is null && (Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore || Trascrivibile)
             ? InCoda(adesso)
             : throw RegolaViolata.StatoNonCompatibile();
 
@@ -100,6 +109,13 @@ public sealed record Contenuto : IDocumento
                 AggiornatoIl = adesso,
             }
             : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>
+    /// Un audio archiviato prima che ci fosse la trascrizione. Trascriverlo costa, quindi lo chiede una persona e mai il
+    /// server da solo (SPEC 8.4).
+    /// </summary>
+    public bool Trascrivibile =>
+        Stato == StatoContenuto.Pronto && Categoria == Categoria.Audio && File is { Trascritto: false } file && FormatoFile.TestoRicercabile(file.Mime);
 
     /// <summary>Si può mostrare a tutto il nucleo: non è nel cestino né ancora in arrivo.</summary>
     public bool Consultabile => EliminatoIl is null && Stato != StatoContenuto.InCaricamento;
@@ -171,6 +187,7 @@ public sealed record Contenuto : IDocumento
         var corretto = this with
         {
             CampiCorretti = [.. CampiCorretti.Union(campi)],
+            CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).ToDictionary(),
             AggiornatoIl = adesso,
         };
         if (Stato != StatoContenuto.DaVerificare || DomandaVerifica is null)
@@ -180,6 +197,98 @@ public sealed record Contenuto : IDocumento
 
         return corretto.ConDomande(
             [.. AltreDomande.Prepend(DomandaVerifica).Where(d => !campi.Contains(d.Campo))]);
+    }
+
+    public ValoriContenuto Valori() => new(Titolo, TipoDocumento, Riassunto, PersoneIds, AreeIds, DataDocumento, DatiEstratti);
+
+    /// <summary>F-CHA-04: come una correzione fatta a mano. Ripetuta non cambia nulla.</summary>
+    /// <exception cref="RegolaViolata">`azione_superata` se il contenuto non è più quello mostrato nella scheda.</exception>
+    public Contenuto Correggi(Correzione correzione, string azioneId, DateTimeOffset adesso)
+    {
+        var campi = correzione.Campi;
+        if (!Consultabile)
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+
+        if (CorrettiDa(azioneId, campi))
+        {
+            return this;
+        }
+
+        return Valori().Uguali(correzione.Prima, campi) && campi.Where(CampiCorretti.Contains).SequenceEqual(correzione.GiaCorretti)
+            ? RegistraCorrezione(campi, adesso).Con(correzione.Dopo, campi) with
+            {
+                CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).Concat(campi.Select(c => KeyValuePair.Create(c, azioneId))).ToDictionary(),
+            }
+            : throw RegolaViolata.AzioneSuperata();
+    }
+
+    /// <summary>
+    /// L'azione ha corretto questo contenuto e nessuno l'ha annullata: ne resta traccia finché una persona non ha
+    /// corretto tutti i suoi campi.
+    /// </summary>
+    public bool CorrettoDa(string azioneId) => CorrettiDaAzioni.Values.Contains(azioneId);
+
+    /// <summary>F-CHA-05: tornano i valori, le domande e i campi liberi di prima. Ripetuta non cambia nulla.</summary>
+    /// <param name="eseguita">Falso se per quanto si sa la correzione non è in vigore: se non ce n'è traccia non c'è nulla da annullare.</param>
+    /// <exception cref="RegolaViolata">`azione_superata` se intanto qualcuno ha corretto uno di quei campi.</exception>
+    public Contenuto AnnullaCorrezione(Correzione correzione, string azioneId, bool eseguita, DateTimeOffset adesso)
+    {
+        var campi = correzione.Campi;
+        if (!eseguita && !CorrettoDa(azioneId))
+        {
+            return this;
+        }
+
+        if (!Consultabile)
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+
+        if (!CorrettiDa(azioneId, campi) || !Valori().Uguali(correzione.Dopo, campi))
+        {
+            return Valori().Uguali(correzione.Prima, campi) && campi.Where(CampiCorretti.Contains).SequenceEqual(correzione.GiaCorretti)
+                ? this
+                : throw RegolaViolata.AzioneSuperata();
+        }
+
+        var tornato = Con(correzione.Prima, campi) with
+        {
+            CampiCorretti = [.. CampiCorretti.Where(c => !campi.Contains(c) || correzione.GiaCorretti.Contains(c))],
+            CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).ToDictionary(),
+            AggiornatoIl = adesso,
+        };
+
+        // Se intanto si sta rielaborando, le domande le farà l'elaborazione.
+        return Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare && correzione.Domande.Count > 0
+            ? tornato.ConDomande([.. correzione.Domande, .. Domande.Where(d => correzione.Domande.All(c => c.Id != d.Id))])
+            : tornato;
+    }
+
+    private bool CorrettiDa(string azioneId, IEnumerable<string> campi) => campi.All(c => CorrettiDaAzioni.GetValueOrDefault(c) == azioneId);
+
+    private Contenuto Con(ValoriContenuto valori, IReadOnlyList<string> campi)
+    {
+        var dati = valori.DatiEstratti;
+        return this with
+        {
+            Titolo = campi.Contains("titolo") ? valori.Titolo : Titolo,
+            TipoDocumento = campi.Contains("tipoDocumento") ? valori.TipoDocumento : TipoDocumento,
+            Riassunto = campi.Contains("riassunto") ? valori.Riassunto : Riassunto,
+            PersoneIds = campi.Contains("personeIds") ? valori.PersoneIds : PersoneIds,
+            AreeIds = campi.Contains("areeIds") ? valori.AreeIds : AreeIds,
+            DataDocumento = campi.Contains("dataDocumento") ? valori.DataDocumento : DataDocumento,
+            DatiEstratti = DatiEstratti with
+            {
+                Fornitore = campi.Contains("fornitore") ? dati.Fornitore : DatiEstratti.Fornitore,
+                ImportoCentesimi = campi.Contains("importoCentesimi") ? dati.ImportoCentesimi : DatiEstratti.ImportoCentesimi,
+                Valuta = campi.Contains("importoCentesimi") ? dati.Valuta : DatiEstratti.Valuta,
+                Scadenza = campi.Contains("scadenza") ? dati.Scadenza : DatiEstratti.Scadenza,
+                PeriodoDa = campi.Contains("periodoDa") ? dati.PeriodoDa : DatiEstratti.PeriodoDa,
+                PeriodoA = campi.Contains("periodoA") ? dati.PeriodoA : DatiEstratti.PeriodoA,
+            },
+        };
     }
 
     public Contenuto Elimina(string membroId, DateTimeOffset adesso) =>
@@ -378,6 +487,12 @@ public sealed record FileContenuto
     /// <summary>Estensione con cui è stata salvata la copia accettata: non segue le correzioni di nome o tipo.</summary>
     public string? Estensione { get; init; }
     public int? Pagine { get; init; }
+
+    /// <summary>Solo per un audio, da quando il server lo ha misurato.</summary>
+    public int? DurataSecondi { get; init; }
+
+    /// <summary>Solo per un audio: la trascrizione c'è, anche se senza parole.</summary>
+    public bool Trascritto { get; init; }
 }
 
 public sealed record Elaborazione
@@ -473,6 +588,10 @@ public sealed record Frammento : IDocumento
     public required int Ordine { get; init; }
     public int? Pagina { get; init; }
     public double? InizioSecondi { get; init; }
+
+    /// <summary>Solo per un audio: il secondo in cui comincia ogni riga di `Testo`.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Secondi { get; init; }
     public required string Testo { get; init; }
 
     /// <summary>Del contenuto. Si cerca anche qui: il brano da solo spesso non dice di che cosa parla.</summary>

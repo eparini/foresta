@@ -103,8 +103,8 @@ fun ProposteContenuto(
 fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -> Unit, vai: VersoProposte, altro: Letto<Pagamento> = Letto()) {
     val oggi = LocalOggi.current()
     // Di un pagamento letto prima, se la ricevuta adesso è di un altro, non si dice nulla.
-    val collegabile = altro.daPagare?.takeIf { it.id == proposta.ricevutaDi }
-    val nonCePiu = altro.sparito || altro.dati != null && altro.daPagare == null
+    val collegabile = altro.collegabile?.takeIf { it.id == proposta.ricevutaDi }
+    val nonCePiu = altro.sparito || altro.dati != null && altro.collegabile == null
     val collega = proposta.ricevutaDi != null && !nonCePiu
     @Composable
     fun scelta(testo: Int, scelta: Scelta) = Azione(stringResource(testo)) { decidi(scelta) }
@@ -137,6 +137,7 @@ fun PannelloProposta(proposta: Proposta, azione: StatoAzione, decidi: (Scelta) -
         },
         when {
             proposta.ricevutaDi == null -> null
+            collegabile?.stato == StatoPagamento.pagato -> stringResource(R.string.abbina_gia_pagato, collegabile.nome)
             collegabile != null ->
                 stringResource(R.string.abbina_spiegazione, collegabile.nome, scadenzaDetta(collegabile.scadenza, collegabile.inRitardo, oggi))
             nonCePiu -> stringResource(R.string.abbina_sparito)

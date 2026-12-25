@@ -106,6 +106,15 @@ class SchermateProposteTest(private val scala: Float) {
         compose.fotografa("proposta-ricevuta-$scala")
     }
 
+    @Test
+    fun `F-PAG-05 di un pagamento già segnato a mano si dice che chi e quando non cambiano`() {
+        mostra(listOf(ricevuta()), altro = Letto(bolletta.copy(stato = StatoPagamento.pagato)))
+        c("Sembra la ricevuta di «Bolletta della luce», che risulta già pagato. Se la colleghi, chi ha pagato e quando non cambia.")
+        nonC("lo segno come pagato")
+        premi("Collega")
+        assertEquals("ABBINA", scelte.single().substringBefore(' '))
+    }
+
     private val bolletta = voci.aggiungiPagamento("Bolletta della luce", 8_430, oggi.plusDays(3), "Energia inventata")
     private fun ricevuta() = Proposta.DiPagamento(voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", da = nota, saldato = true))
 
@@ -136,9 +145,9 @@ class SchermateProposteTest(private val scala: Float) {
     }
 
     @Test
-    fun `F-PAG-05 se il pagamento non è più da pagare non si propone di collegarla`() {
-        mostra(listOf(ricevuta()), altro = Letto(bolletta.copy(stato = StatoPagamento.pagato)))
-        c("non è più da pagare")
+    fun `F-PAG-05 se il pagamento ha già una ricevuta non si propone di collegarla`() {
+        mostra(listOf(ricevuta()), altro = Letto(bolletta.copy(stato = StatoPagamento.pagato, ricevuta = ricevuta().provenienza!!.fonte)))
+        c("non si può più collegare")
         nonC("Collega")
         premi("Già pagato")
         assertEquals(1, scelte.size)

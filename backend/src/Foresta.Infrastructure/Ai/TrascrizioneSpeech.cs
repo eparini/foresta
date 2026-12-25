@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -16,11 +17,13 @@ public sealed class TrascrizioneSpeech(ClientAzure client, long prezzoOra) : ITr
 
     public long Stima(TimeSpan durata) => (long)Math.Ceiling(durata.TotalHours * prezzoOra);
 
-    public async Task<Trascrizione> Trascrivi(string mime, Stream file, CancellationToken annulla)
+    public async Task<Trascrizione> Trascrivi(string mime, ReadOnlyMemory<byte> audio, CancellationToken annulla)
     {
+        var dati = new ReadOnlyMemoryContent(audio);
+        dati.Headers.ContentType = new MediaTypeHeaderValue(mime);
         using var corpo = new MultipartFormDataContent
         {
-            { await ClientAzure.Corpo(mime, file, annulla), "audio", "audio" },
+            { dati, "audio", "audio" },
             { new StringContent(Definizione, Encoding.UTF8, "application/json"), "definition" },
         };
         using var risposta = await client.Invia(

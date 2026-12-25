@@ -326,6 +326,83 @@ public class PagamentiTest(Ambiente ambiente)
         await anna.Rifiutata(HttpStatusCode.BadRequest, "dati_non_validi", HttpMethod.Put, $"{Pagamenti}/{Id(dopo)}/ricevuta", new { contenutoId = "" }, etag: Etag(dopo));
     }
 
+    [Fact] // F-PAG-05, SPEC 7.6
+    public async Task La_ricevuta_va_prima_al_pagamento_gia_segnato_a_mano_e_non_ne_cambia_chi_e_quando()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        var anna = scena.Anna;
+        var (_, brunoId) = await ambiente.Aggiungi(anna);
+        await anna.Crea(Pagamenti, Dati(null, $"{Oggi:yyyy-MM-dd}"));
+        await anna.Crea(Pagamenti, Dati(Oggi.AddDays(-62)));
+        await anna.Crea(Pagamenti, Dati(Oggi.AddDays(-40)));
+        var vicino = await anna.Crea(Pagamenti, Dati(Oggi.AddDays(-10)));
+        var ricevutaId = await Proponi(scena, [], [Bolletta(pagato: true, data: $"{Oggi.AddDays(-12):yyyy-MM-dd}")]);
+        var proposta = await Leggi(anna, Proposta(ricevutaId));
+        Assert.Equal(Id(vicino), (string)proposta["abbinabileA"]!);
+
+        var abbinato = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/conferma",
+            new { esito = "abbina", abbinaA = Id(vicino), pagato = new { pagatoDa = scena.Chi.Membro!.Id, pagatoIl = $"{Oggi:yyyy-MM-dd}" } }, etag: Etag(proposta));
+        Assert.Equal((Id(vicino), ricevutaId), (Id(abbinato), (string)abbinato["ricevuta"]!["contenutoId"]!));
+        Rimasto(abbinato);
+        var pagati = await Leggi(anna, $"{Pagamenti}?stato=pagato");
+        Assert.Equal((3, 3 * 8430), ((int)pagati["numero"]!, (int)pagati["totaleCentesimi"]!));
+
+        var riproposta = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/riproponi", etag: Etag(await Leggi(anna, Proposta(ricevutaId))));
+        Assert.Equal(("proposto", Id(vicino)), ((string)riproposta["stato"]!, (string)riproposta["abbinabileA"]!));
+        var tornato = await Leggi(anna, $"{Pagamenti}/{Id(vicino)}");
+        Assert.Null(tornato["ricevuta"]);
+        Rimasto(tornato);
+
+        void Rimasto(JsonNode p) =>
+            Assert.Equal(("pagato", brunoId, $"{Oggi.AddDays(-10):yyyy-MM-dd}"), ((string)p["stato"]!, (string)p["pagatoDa"]!["membroId"]!, (string)p["pagatoIl"]!));
+
+        object Dati(DateOnly? pagato, string? scadenza = null) => new
+        {
+            fornitore = "Fornitore Energia",
+            importoCentesimi = 8430,
+            areaId = "area-casa",
+            scadenza,
+            pagato = pagato is { } giorno ? new { pagatoDa = brunoId, pagatoIl = $"{giorno:yyyy-MM-dd}" } : null,
+        };
+    }
+
+    [Fact] // F-PAG-05, SPEC 7.6: un canone mensile, sempre uguale
+    public async Task Tra_i_pagamenti_possibili_la_ricevuta_va_al_piu_vicino_alla_sua_data()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+
+        // In ordine: ognuno è più vicino di quelli prima. Gli importi separano i casi.
+        await Prova(100, 1, Da(31), Scade(0));
+        await Prova(200, 1, Scade(-40), Da(10));
+        await Prova(300, 0, Da(5), Scade(5));
+        await Prova(400, 0, Da(5), Scade(-5));
+        await Prova(500, 0, Scade(40), Scade(null));
+        await Prova(600, 0, Da(59), Scade(null));
+        await Prova(700, 1, Scade(20), Scade(-3), Scade(9));
+
+        async Task Prova(int importo, int atteso, params (DateOnly? Pagato, DateOnly? Scadenza)[] possibili)
+        {
+            var ids = new List<string>();
+            foreach (var (pagato, scadenza) in possibili)
+            {
+                ids.Add(Id(await scena.Anna.Crea(Pagamenti, new
+                {
+                    fornitore = "Fornitore Energia",
+                    importoCentesimi = importo,
+                    areaId = "area-casa",
+                    scadenza = scadenza is { } s ? $"{s:yyyy-MM-dd}" : null,
+                    pagato = pagato is { } p ? new { pagatoDa = scena.Chi.Membro!.Id, pagatoIl = $"{p:yyyy-MM-dd}" } : null,
+                })));
+            }
+
+            var ricevuta = await Proponi(scena, [], [Bolletta(importo, pagato: true, data: $"{Oggi:yyyy-MM-dd}")]);
+            Assert.Equal((importo, atteso), (importo, ids.IndexOf((string)(await Leggi(scena.Anna, Proposta(ricevuta)))["abbinabileA"]!)));
+        }
+
+        (DateOnly?, DateOnly?) Da(int giorni) => (Oggi.AddDays(-giorni), null);
+        (DateOnly?, DateOnly?) Scade(int? fra) => (null, fra is { } g ? Oggi.AddDays(g) : null);
+    }
+
     [Fact] // F-PAG-05
     public async Task Riproporre_il_pagamento_abbinato_riapre_anche_la_ricevuta()
     {

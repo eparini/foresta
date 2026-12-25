@@ -9,6 +9,7 @@ import app.foresta.contratto.apis.ContenutiApi
 import app.foresta.contratto.apis.FamigliaApi
 import app.foresta.contratto.apis.HomeApi
 import app.foresta.contratto.apis.InvitiApi
+import app.foresta.contratto.apis.ListeApi
 import app.foresta.contratto.apis.NotificheApi
 import app.foresta.contratto.apis.PagamentiApi
 import app.foresta.contratto.models.Area
@@ -40,6 +41,7 @@ internal class Api(retrofit: Retrofit) {
     val flusso: FlussoApi = retrofit.create()
     val home: HomeApi = retrofit.create()
     val notifiche: NotificheApi = retrofit.create()
+    val liste: ListeApi = retrofit.create()
 }
 
 /**

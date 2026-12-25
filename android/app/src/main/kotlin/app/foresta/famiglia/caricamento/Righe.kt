@@ -39,6 +39,7 @@ import app.foresta.design.componenti.IconaSuFondo
 import app.foresta.design.componenti.Pulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.DialogoConferma
+import app.foresta.famiglia.registrazione.ConfermaButta
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -159,15 +160,37 @@ private fun motivo(motivo: MotivoFerma) = when (motivo) {
     MotivoFerma.INTERROTTA -> R.string.scansione_interrotta
 }
 
-/** F-ACQ-07. Non è ancora in coda: le pagine ci sono ancora. */
+@StringRes
+private fun motivoVoce(motivo: MotivoFerma) = when (motivo) {
+    MotivoFerma.SPAZIO -> R.string.nota_vocale_ferma
+    MotivoFerma.PROTEZIONE -> R.string.nota_vocale_non_protetta
+    MotivoFerma.INTERROTTA -> R.string.nota_vocale_interrotta
+}
+
+/** F-ACQ-06, F-ACQ-07. Non è ancora in coda, ma non si è perso nulla. */
 @Composable
-fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togli: (ScansioneFerma) -> Unit) =
+fun RigaFerma(scansione: ScansioneFerma, riprova: (ScansioneFerma) -> Unit, togli: (ScansioneFerma) -> Unit) {
+    if (scansione.vocale) return RigaVoceFerma(scansione, { riprova(scansione) }, { togli(scansione) })
     RigaFile(IconaVoce.DOCUMENTO, scansione.nome, comandi = {
         Comandi {
             Pulsante(stringResource(R.string.riprova), { riprova(scansione) })
             AzioneDistruttiva(stringResource(R.string.togli_file), { togli(scansione) })
         }
     }) { Dettaglio(stringResource(if (scansione.alSicuro) motivo(scansione.motivo) else R.string.scansione_non_al_sicuro), errore = true) }
+}
+
+/** Una voce non si può rifare uguale: prima di buttarla si chiede. */
+@Composable
+private fun RigaVoceFerma(nota: ScansioneFerma, salva: () -> Unit, butta: () -> Unit) {
+    var chiede by rememberSaveable { mutableStateOf(false) }
+    RigaFile(IconaVoce.NOTE, nota.nome, comandi = {
+        Comandi {
+            Pulsante(stringResource(R.string.salva), salva)
+            AzioneDistruttiva(stringResource(R.string.butta_via), { chiede = true })
+        }
+    }) { Dettaglio(stringResource(motivoVoce(nota.motivo)), errore = true) }
+    if (chiede) ConfermaButta(butta) { chiede = false }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -4,7 +4,8 @@ using Foresta.Domain;
 namespace Foresta.Application;
 
 /// <summary>Un pezzo di contenuto che uno strumento ha restituito al modello.</summary>
-public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo)
+/// <param name="Secondi">Solo per un audio: quando comincia ogni riga del testo.</param>
+public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo, IReadOnlyList<int>? Secondi = null)
 {
     internal DatiLetti Dati => new(
         Contenuto.Titolo, Testo, [.. new[] { Contenuto.DatiEstratti.ImportoCentesimi }.OfType<long>()],

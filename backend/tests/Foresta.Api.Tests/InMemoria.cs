@@ -1,14 +1,16 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json;
 using Foresta.Application;
 using Foresta.Domain;
 using Foresta.Infrastructure.Cosmos;
+using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.AI;
 
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche, IRicercaListe
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -38,6 +40,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) =>
         Cerca<Utente>(_ => true, u => u.Dispositivi.Any(d => d.Fid == fid));
+
+    public async Task<IReadOnlyList<RiferimentoLista>> ConEliminateEntro(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<Lista>(_ => true, l => l.EliminatoIl <= istante || l.Voci.Any(v => v.EliminataIl <= istante))).Select(l => new RiferimentoLista(l.Valore.FamigliaId, l.Valore.Id))];
 
     public async Task<IReadOnlyList<LavoroNotifica>> DaRiaccodare(DateTimeOffset adesso, CancellationToken annulla) =>
         [.. (await Cerca<Notifica>(_ => true, n => n.ConclusaIl is null && n.RiaccodaDal <= adesso)).Select(n => new LavoroNotifica(n.Valore.FamigliaId, n.Valore.Id))];
@@ -138,9 +143,10 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
             }).Select(g => new GruppoSpesa(
                 g.Key, per == Raggruppamento.Fornitore ? g.Select(p => p.Fornitore).Max(StringComparer.Ordinal) : null, g.Sum(p => p.ImportoCentesimi)))];
 
-    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla) =>
+    public Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, DateOnly pagatiDal, CancellationToken annulla) =>
         Cerca<Pagamento>(k => k.Partizione == famigliaId, p =>
-            p is { EliminatoIl: null, Stato: StatoPagamento.DaPagare, RicevutaContenutoId: null, FornitoreNormalizzato: { } f } && fornitori.Contains(f));
+            p is { EliminatoIl: null, RicevutaContenutoId: null, FornitoreNormalizzato: { } f }
+            && (p.Stato == StatoPagamento.DaPagare || (p.Stato == StatoPagamento.Pagato && p.PagatoIl >= pagatiDal)) && fornitori.Contains(f));
 
     public Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda =>
         Cerca<T>(k => k.Partizione == famigliaId, v => v.ContenutoId == contenutoId || (v as Pagamento)?.RicevutaContenutoId == contenutoId);
@@ -237,12 +243,19 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
 
+    public async Task<IReadOnlyList<AzioneChat>> Azioni(string membroId, IReadOnlyCollection<string> messaggiIds, CancellationToken annulla) =>
+        [.. (await Cerca<AzioneChat>(k => k.Partizione == membroId, a => messaggiIds.Contains(a.MessaggioId))).Select(d => d.Valore).OrderBy(a => a.Numero)];
+
+    public async Task<IReadOnlyList<string>> IdAzioni(string membroId, string? conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<AzioneChat>(k => k.Partizione == membroId, a => conversazioneId is null || a.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
+
     public async Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla) =>
         [.. (await Cerca<Conversazione>(_ => true, c => c.Eliminata)).Select(d => (d.Valore.MembroId, d.Valore.Id))];
 
     public async Task<IReadOnlyList<(string FamigliaId, string MembroId)>> Proprietari(CancellationToken annulla) =>
         [.. (await Cerca<Conversazione>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId))
-            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
+            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))
+            .Union((await Cerca<AzioneChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
 
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Id(k => k.Partizione == famigliaId, c => c.PersoneIds.Contains(membroId));
@@ -369,6 +382,12 @@ internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile 
 {
     public int Scritti { get; private set; }
 
+    /// <summary>
+    /// Scritture che l'emulatore di Cosmos DB, quando il computer è carico, ha interrotto da solo per il tempo: nei suoi
+    /// log è l'errore 57014 di PostgreSQL, qui arriva 500 con sottostato 0. In memoria non succede mai.
+    /// </summary>
+    public int Annullate { get; private set; }
+
     /// <summary>Contenuti inventati che hanno ogni parola cercata.</summary>
     public IReadOnlyList<string> InPiu { get; set; } = [];
 
@@ -383,7 +402,16 @@ internal sealed class FrammentiFragile(IArchivioFrammenti vero, DepositoFragile 
             throw new IOException(deposito.Messaggio);
         }
 
-        await vero.Salva(famigliaId, frammenti, annulla);
+        try
+        {
+            await vero.Salva(famigliaId, frammenti, annulla);
+        }
+        catch (CosmosException e) when (e is { StatusCode: HttpStatusCode.InternalServerError, SubStatusCode: 0 })
+        {
+            Annullate++;
+            throw;
+        }
+
         Scritti += frammenti.Count;
     }
 
@@ -600,6 +628,7 @@ internal sealed class GoogleFinto : IVerificaGoogle
 /// <summary>Lascia passare un numero fisso di scritture, poi si interrompe come farebbe un processo che muore.</summary>
 internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 {
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> seguite = [];
     private int rimaste = int.MaxValue;
 
     public int ScrittureRimaste { set => rimaste = value; }
@@ -619,15 +648,36 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Le prossime scritture di un documento di quel tipo falliscono, senza lasciare nulla.</summary>
     public (Type Tipo, int Volte)? Guasto { get; set; }
 
+    /// <summary>Ogni scrittura di un documento di quel tipo trova che un'altra è arrivata prima.</summary>
+    public Type? Conteso { get; set; }
+
     public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         // Come un database vero.
         annulla.ThrowIfCancellationRequested();
+        Segna<T>(partizione);
         return vero.Leggi<T>(partizione, id, annulla);
     }
 
-    public Task<IReadOnlyList<Documento<T>>> Elenca<T>(string partizione, CancellationToken annulla) where T : class, IDocumento =>
-        vero.Elenca<T>(partizione, annulla);
+    public Task<IReadOnlyList<Documento<T>>> Elenca<T>(string partizione, CancellationToken annulla) where T : class, IDocumento
+    {
+        Segna<T>(partizione);
+        return vero.Elenca<T>(partizione, annulla);
+    }
+
+    /// <summary>Da adesso ricorda le letture di quella partizione: le altre prove usano lo stesso deposito.</summary>
+    public void Segui(string partizione) => seguite[partizione] = [];
+
+    /// <summary>I tipi letti, in ordine.</summary>
+    public IReadOnlyList<string> Seguite(string partizione) => [.. seguite[partizione]];
+
+    private void Segna<T>(string partizione)
+    {
+        if (seguite.TryGetValue(partizione, out var lette))
+        {
+            lette.Enqueue(typeof(T).Name);
+        }
+    }
 
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         vero.InvitiInAttesa(famigliaId, annulla);
@@ -647,6 +697,11 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
         {
             Guasto = (guasto, volte - 1);
             throw new IOException(Messaggio);
+        }
+
+        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso))
+        {
+            throw new ConflittoScrittura();
         }
 
         if (PrimaDiScrivere is var (atteso, prima)
@@ -834,6 +889,27 @@ internal sealed class OcrFragile(IRiconoscimentoTesto vero) : IRiconoscimentoTes
         await (Durante?.Invoke() ?? Task.CompletedTask);
         var letto = Guasto is null ? await vero.Riconosci(mime, file, pagine, annulla) : throw Guasto;
         return Cambia?.Invoke(letto) ?? letto;
+    }
+}
+
+internal sealed class TrascrizioneFragile(ITrascrizione vera) : ITrascrizione
+{
+    public int Chiamate { get; private set; }
+
+    public string? Mime { get; private set; }
+
+    public Exception? Guasto { get; set; }
+
+    public Func<Task>? Durante { get; set; }
+
+    public long Stima(TimeSpan durata) => vera.Stima(durata);
+
+    public async Task<Trascrizione> Trascrivi(string mime, ReadOnlyMemory<byte> audio, CancellationToken annulla)
+    {
+        Chiamate++;
+        Mime = mime;
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        return Guasto is null ? await vera.Trascrivi(mime, audio, annulla) : throw Guasto;
     }
 }
 

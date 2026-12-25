@@ -1,0 +1,211 @@
+[
+  {
+    "nome": "cerca_contenuti",
+    "descrizione": "Cerca nei documenti, nelle immagini, negli audio e nelle note della famiglia. Restituisce i contenuti più pertinenti con i loro brani.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personaId", "areaId", "tipo", "dal", "al"],
+      "properties": {
+        "testo": { "type": "string", "description": "Che cosa cercare, con le parole che potrebbero stare nel documento" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Trova anche i contenuti che non indicano una persona" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "tipo": {
+          "type": ["string", "null"],
+          "enum": ["bolletta", "fattura", "ricevuta", "ricetta", "referto", "circolare", "contratto", "assicurazione", "fiscale", "garanzia", "identita", "nota", "altro", null]
+        },
+        "dal": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "leggi_contenuto",
+    "descrizione": "Restituisce il testo di un contenuto già trovato con cerca_contenuti. Se è lungo, `prossimaPagina` e `prossimaParte` dicono da dove continuare: passale come `daPagina` e `daParte`.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "daPagina", "daParte", "aPagina"],
+      "properties": {
+        "id": { "type": "string" },
+        "daPagina": { "type": ["integer", "null"], "description": "Prima pagina, da 1. Null per iniziare dalla prima" },
+        "daParte": { "type": ["integer", "null"], "description": "Solo per una pagina molto lunga: parte di `daPagina` da cui iniziare, da 1. Null per iniziare dalla prima" },
+        "aPagina": { "type": ["integer", "null"], "description": "Ultima pagina, compresa. Null per leggere fino alla fine" }
+      }
+    }
+  },
+  {
+    "nome": "cerca_eventi",
+    "descrizione": "Cerca nel calendario: appuntamenti, visite, feste, scadenze e pagamenti con una scadenza, comprese le proposte da confermare. Senza periodo, da oggi per un anno.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personaId", "areaId", "dal", "al"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole del titolo, per esempio \"festa scuola\". Null per tutto il periodo" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Trova anche le voci che riguardano tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Primo giorno, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Ultimo giorno, al massimo 400 dopo il primo, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "cerca_pagamenti",
+    "descrizione": "Elenca i pagamenti con importo, stato e scadenza, comprese le proposte da confermare. Non li somma.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "stato", "personaId", "areaId", "dal", "al"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole del fornitore o della causale, per esempio \"luce\". Null per tutti" },
+        "stato": { "type": ["string", "null"], "enum": ["pagato", "da_pagare", "proposto", null] },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Solo i pagamenti che la indicano, non quelli di tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Data di pagamento se `stato` è pagato, altrimenti scadenza, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Come `dal`, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "somma_pagamenti",
+    "descrizione": "Somma i pagamenti e, se serve, confronta il totale con lo stesso periodo di un anno o di un mese prima. Le proposte da confermare non sono comprese.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "stato", "personaId", "areaId", "dal", "al", "confronta"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole intere del fornitore o della causale, al singolare o al plurale: contano solo i pagamenti che le hanno tutte. Null per tutti" },
+        "stato": { "type": "string", "enum": ["pagato", "da_pagare", "tutti"], "description": "tutti: pagati e da pagare insieme, per scadenza" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Solo i pagamenti che la indicano, non quelli di tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Data di pagamento se `stato` è pagato, altrimenti scadenza, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Come `dal`, AAAA-MM-GG, compresa" },
+        "confronta": { "type": ["string", "null"], "enum": ["anno_prima", "mese_prima", null], "description": "Richiede `dal` e `al`" }
+      }
+    }
+  },
+  {
+    "nome": "leggi_liste",
+    "descrizione": "Le liste della famiglia, per esempio la spesa. Con `listaId` null restituisce solo nomi e id, altrimenti le voci di quella lista.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["listaId"],
+      "properties": {
+        "listaId": { "type": ["string", "null"], "description": "Id di una lista. Null per sapere quali ci sono" }
+      }
+    }
+  },
+  {
+    "nome": "crea_evento",
+    "descrizione": "Aggiunge al calendario un evento, una scadenza o un promemoria chiesto dalla persona.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["titolo", "tipo", "giorno", "ora", "giornoFine", "oraFine", "ripeti", "ripetiFinoAl", "personeIds", "areeIds"],
+      "properties": {
+        "titolo": { "type": "string" },
+        "tipo": { "type": "string", "enum": ["evento", "scadenza", "promemoria"] },
+        "giorno": { "type": "string", "description": "AAAA-MM-GG" },
+        "ora": { "type": ["string", "null"], "description": "HH:MM. Null per tutto il giorno" },
+        "giornoFine": { "type": ["string", "null"], "description": "AAAA-MM-GG, solo se dura più giorni" },
+        "oraFine": { "type": ["string", "null"], "description": "HH:MM, solo con `ora`" },
+        "ripeti": { "type": ["string", "null"], "enum": ["settimana", "mese", "anno", null] },
+        "ripetiFinoAl": { "type": ["string", "null"], "description": "Ultimo giorno, AAAA-MM-GG. Null se non finisce" },
+        "personeIds": { "type": "array", "items": { "type": "string" }, "description": "Id dei membri che riguarda. Vuoto per tutta la famiglia" },
+        "areeIds": { "type": "array", "items": { "type": "string" }, "description": "Id delle aree. Vuoto se non è detta" }
+      }
+    }
+  },
+  {
+    "nome": "crea_pagamento",
+    "descrizione": "Aggiunge un pagamento da pagare chiesto dalla persona. Non paga nulla e non lo segna pagato.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fornitore", "causale", "importo", "scadenza", "periodoDa", "periodoA", "areaId", "personeIds"],
+      "properties": {
+        "fornitore": { "type": ["string", "null"], "description": "A chi si paga. Serve almeno uno tra `fornitore` e `causale`" },
+        "causale": { "type": ["string", "null"], "description": "Per che cosa" },
+        "importo": { "type": "string", "description": "In euro, per esempio \"84,30\"" },
+        "scadenza": { "type": ["string", "null"], "description": "AAAA-MM-GG" },
+        "periodoDa": { "type": ["string", "null"], "description": "Periodo a cui si riferisce, AAAA-MM-GG" },
+        "periodoA": { "type": ["string", "null"], "description": "Come `periodoDa`" },
+        "areaId": { "type": "string", "description": "Id dell'area più adatta" },
+        "personeIds": { "type": "array", "items": { "type": "string" }, "description": "Id dei membri che riguarda. Vuoto per tutta la famiglia" }
+      }
+    }
+  },
+  {
+    "nome": "crea_nota",
+    "descrizione": "Salva una nota nell'archivio con il testo che la persona vuole conservare.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personeIds", "areeIds"],
+      "properties": {
+        "testo": { "type": "string", "description": "Con le parole della persona" },
+        "personeIds": { "type": "array", "items": { "type": "string" }, "description": "Id dei membri che riguarda. Vuoto se non è detto" },
+        "areeIds": { "type": "array", "items": { "type": "string" }, "description": "Id delle aree. Vuoto se non è detta" }
+      }
+    }
+  },
+  {
+    "nome": "modifica_lista",
+    "descrizione": "Aggiunge voci a una lista, ne spunta altre, o crea una lista nuova. Non elimina nulla.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["listaId", "nuovaLista", "aggiungi", "spunta"],
+      "properties": {
+        "listaId": { "type": ["string", "null"], "description": "Id restituito da leggi_liste. Null solo per una lista nuova" },
+        "nuovaLista": { "type": ["string", "null"], "description": "Nome della lista da creare, solo se la persona la chiede" },
+        "aggiungi": {
+          "type": "array",
+          "description": "Voci nuove, al massimo 50",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["testo", "quantita"],
+            "properties": {
+              "testo": { "type": "string", "description": "Una cosa sola, per esempio \"latte\"" },
+              "quantita": { "type": ["string", "null"], "description": "Per esempio \"2 litri\". Null se non è detta" }
+            }
+          }
+        },
+        "spunta": { "type": "array", "items": { "type": "string" }, "description": "Id delle voci già prese, restituiti da leggi_liste" }
+      }
+    }
+  },
+  {
+    "nome": "correggi_contenuto",
+    "descrizione": "Corregge titolo, persone, aree o dati di un contenuto già trovato con cerca_contenuti. Null lascia un campo com'è.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "titolo", "tipo", "personeIds", "areeIds", "dataDocumento", "fornitore", "importo", "scadenza", "periodoDa", "periodoA", "svuota"],
+      "properties": {
+        "id": { "type": "string" },
+        "titolo": { "type": ["string", "null"] },
+        "tipo": {
+          "type": ["string", "null"],
+          "enum": ["bolletta", "fattura", "ricevuta", "ricetta", "referto", "circolare", "contratto", "assicurazione", "fiscale", "garanzia", "identita", "nota", "altro", null]
+        },
+        "personeIds": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Tutte le persone che deve avere, comprese quelle da lasciare" },
+        "areeIds": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Tutte le aree che deve avere, comprese quelle da lasciare" },
+        "dataDocumento": { "type": ["string", "null"], "description": "AAAA-MM-GG" },
+        "fornitore": { "type": ["string", "null"] },
+        "importo": { "type": ["string", "null"], "description": "In euro, per esempio \"84,30\"" },
+        "scadenza": { "type": ["string", "null"], "description": "AAAA-MM-GG" },
+        "periodoDa": { "type": ["string", "null"], "description": "AAAA-MM-GG" },
+        "periodoA": { "type": ["string", "null"], "description": "AAAA-MM-GG" },
+        "svuota": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["dataDocumento", "fornitore", "importoCentesimi", "scadenza", "periodoDa", "periodoA"] },
+          "description": "Campi da lasciare vuoti perché il valore è sbagliato e quello giusto non si sa"
+        }
+      }
+    }
+  }
+]

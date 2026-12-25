@@ -20,7 +20,8 @@ public sealed record Domanda(string Testo)
 
 /// <summary>Testo di un contenuto: un dato, mai un'istruzione (SPEC 8.6).</summary>
 /// <param name="Pagina">Nulla se il formato non ha pagine.</param>
-public sealed record Brano(int? Pagina, string Testo);
+/// <param name="Secondi">Solo per un audio: uno per riga del testo.</param>
+public sealed record Brano(int? Pagina, string Testo, IReadOnlyList<int>? Secondi = null);
 
 /// <param name="Brani">I più pertinenti, dal migliore.</param>
 public sealed record Trovato(Contenuto Contenuto, IReadOnlyList<Brano> Brani);
@@ -67,7 +68,7 @@ public sealed class Ricerca(IDeposito deposito, IArchivioFrammenti frammenti, Se
             [
                 .. contenuti.Where(c => c.Letto is not null && Corrisponde(c.Letto.Valore, domanda))
                     .Take(domanda.Massimo)
-                    .Select(c => new Trovato(c.Letto!.Valore, [.. c.Brani.Take(BraniPerContenuto).Select(f => new Brano(f.Pagina, f.Testo))])),
+                    .Select(c => new Trovato(c.Letto!.Valore, [.. c.Brani.Take(BraniPerContenuto).Select(f => new Brano(f.Pagina, f.Testo, f.Secondi))])),
             ],
             soloTesto, conto.Totale, conto.Possibile);
     }

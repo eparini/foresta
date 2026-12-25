@@ -8,10 +8,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- F-ACQ-06: la nota vocale, anche a schermo spento. Il permesso si chiede la prima volta che si registra. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Si può usare Foresta anche senza microfono. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <!-- F-ACQ-10: lo sblocco prima di aprire un contenuto dal pannello di condivisione. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- F-CHA-07: per sapere se c'è chi ascolta. Il microfono lo usa quell'app, non Foresta. -->
+    <!-- F-CHA-07: per sapere se c'è chi ascolta. Per dettare il microfono lo usa quell'app, non Foresta. -->
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -28,10 +35,12 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Tema.Foresta">
+        <!-- adjustResize: la tastiera la evitano le schermate, con gli inset. Senza, Android sposta anche la finestra. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -42,6 +51,7 @@
         <activity
             android:name=".caricamento.CondividiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:documentLaunchMode="always"
             android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@style/Tema.Foresta.Pannello">
@@ -75,6 +85,10 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <service
+            android:name=".registrazione.ServizioRegistrazione"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- F-CHA-02: legge PDF e foto, che possono essere ostili, senza permessi, rete né file dell'app. -->
         <service
             android:name=".visore.LettoreServizio"
