@@ -93,7 +93,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Dettare "latte, pane e uova": tre voci da rivedere, poi aggiungerle (F-LIS-03)
 - [ ] Più voci di seguito senza che la tastiera si chiuda (F-LIS-03)
 - [ ] TalkBack: spuntare più voci di seguito, dice voce, quantità e stato e il fuoco non salta
-- [ ] Testo del telefono al massimo: liste leggibili e comandi raggiungibili
+- [ ] Testo del telefono al massimo: liste leggibili e comandi raggiungibili, comprese le finestre di modifica e di conferma
 - [ ] "Annulla" dopo una voce eliminata, le spuntate tolte e una lista eliminata (F-ELI-01)
 - [ ] Lista eliminata dall'altro telefono mentre la si guarda: avviso chiaro (F-LIS-05)
 - [ ] Uscita dall'account con modifiche in attesa: la conferma avvisa che si perdono (F-LIS-05)
