@@ -119,7 +119,7 @@ class PagamentiModello(
     private val mio = foresta.turno
     private var quanti = PAGINA
 
-    val dati = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+    val dati = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
         val s = _scelte.value
         when (s.vista) {
             VistaPagamenti.DA_PAGARE -> DatiPagamenti.DaPagare(

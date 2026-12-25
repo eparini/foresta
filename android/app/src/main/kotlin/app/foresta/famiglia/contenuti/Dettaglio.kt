@@ -160,14 +160,23 @@ class DettaglioModello(
         riletture.iniziata()
         _stato.update { it.copy(inCorso = true, errore = it.errore.takeIf { _ -> it.contenuto != null }) }
         lavoro = viewModelScope.launch {
+            foresta.lettura.value.errore?.let { if (it is ErroreForesta.ReteAssente) ricorda(it) } // Si sa già che manca la rete: non si aspetta.
             try {
                 mostra(foresta.contenuti.leggi(mio, id))
                 _stato.update { it.copy(inCorso = false, errore = null, lettoAlle = Instant.now()) }
             } catch (e: ErroreForesta) {
+                ricorda(e)
                 _stato.update { it.copy(inCorso = false, errore = e) }
             }
             riletture.finita(riuscita = _stato.value.errore == null, aspetta = aspetta())
         }
+    }
+
+    /** Se il server non risponde si vede com'era l'ultima volta, anche a processo chiuso. */
+    private suspend fun ricorda(motivo: ErroreForesta) {
+        if (_stato.value.contenuto != null) return
+        val ricordato = foresta.dallaCopia(motivo) { foresta.contenuti.leggi(mio, id) } ?: return
+        _stato.update { it.copy(contenuto = ricordato.dati, errore = motivo, lettoAlle = ricordato.alle) }
     }
 
     private fun aspetta() = _stato.value.contenuto?.let { inLettura(it.stato, it.elaborazione) } == true ||

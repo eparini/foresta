@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -91,7 +93,7 @@ class Foresta(
     private fun retrofit(client: Call.Factory) =
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
-    private val copia = Copia(copia) { turno }
+    private val copia = Copia(copia, orologio) { turno }
     private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
         _lettura.value = Lettura()
         dimenticaCopia(uscito)
@@ -278,11 +280,72 @@ class Foresta(
         aTurno(mio, modifica).also { rileggiDopo(mio, conConteggi) }
 
     /** Una risposta che arriva dopo la fine della sessione non è di chi è entrato dopo. */
-    internal suspend fun <T> leggiInSessione(mio: Turno, chiamata: suspend Api.() -> Response<T>): T = try {
-        mio.chiama(chiamata).also { richiedi(mio) }
-    } catch (e: ErroreForesta) {
-        richiedi(mio)
-        throw e
+    internal suspend fun <T> leggiInSessione(mio: Turno, chiamata: suspend Api.() -> Response<T>): T {
+        currentCoroutineContext()[DallaCopia]?.let { throw it.motivo } // Questa risposta non si conserva.
+        return try {
+            mio.chiama(chiamata).also { richiedi(mio) }
+        } catch (e: ErroreForesta) {
+            richiedi(mio)
+            throw e
+        }
+    }
+
+    /** Come [leggiInSessione], e la risposta resta sul telefono per [dallaCopia], se è [conservabile]. */
+    internal suspend fun <T> leggiEConserva(
+        mio: Turno,
+        risposta: Risposta,
+        tipo: KSerializer<T>,
+        conservabile: (T) -> Boolean = { true },
+        chiamata: suspend Api.() -> Response<T>,
+    ): T {
+        val dallaCopia = currentCoroutineContext()[DallaCopia]
+        if (dallaCopia != null) {
+            val salvata = withContext(Dispatchers.IO) { copia.leggi(mio, risposta, tipo) } ?: throw dallaCopia.motivo
+            richiedi(mio)
+            dallaCopia.usata(salvata.istante)
+            return salvata.dati
+        }
+        val chiesta = orologio.instant()
+        val versione = mio.versione
+        val letta = try {
+            leggiInSessione(mio, chiamata)
+        } catch (e: ErroreForesta.Rifiutato) {
+            if (e.codice == CodiceErrore.non_trovato) withContext(Dispatchers.IO) { copia.togli(mio, risposta) }
+            throw e
+        }
+        withContext(Dispatchers.IO) {
+            if (!conservabile(letta)) {
+                copia.togli(mio, risposta)
+            } else if (mio.versione == versione) { // Altrimenti può essere di prima di una modifica.
+                copia.scrivi(mio, risposta, tipo, letta, chiesta)
+            }
+        }
+        return letta
+    }
+
+    /**
+     * Ripete [leggi] con le risposte rimaste sul telefono. Nullo se ne manca una, o se il server ha risposto che quei
+     * dati non si possono vedere.
+     *
+     * @param motivo perché il server non li ha dati.
+     */
+    suspend fun <T : Any> dallaCopia(motivo: ErroreForesta, leggi: suspend () -> T): Ricordato<T>? {
+        val rifiutati = motivo is ErroreForesta.SessioneFinita ||
+            motivo is ErroreForesta.Rifiutato && motivo.stato < 500 && motivo.stato != 429
+        if (rifiutati) return null
+        val copie = DallaCopia(motivo)
+        return try {
+            val dati = withContext(copie) { leggi() }
+            copie.alle?.let { Ricordato(dati, it) }
+        } catch (_: ErroreForesta) {
+            null
+        }
+    }
+
+    /** Dopo una modifica: le risposte chieste prima mostrerebbero ciò che non c'è più. Non fa aspettare chi chiama. */
+    internal fun dimentica(mio: Turno, ids: Set<String>, tutte: Risposta.Tipo? = null) {
+        val adesso = orologio.instant()
+        inDisparte { copia.dimentica(mio, adesso, ids, tutte) }
     }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */

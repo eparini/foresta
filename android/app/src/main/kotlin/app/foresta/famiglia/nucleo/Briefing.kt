@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 class BriefingModello(foresta: Foresta) : ViewModel() {
     /** Quello di chi ha aperto la schermata, che non gli sopravvive. */
     private val mio = foresta.turno
-    val lettore = Lettore(viewModelScope, foresta.contenuti.cambiamenti, foresta.voci.cambiamenti) { foresta.giornata.leggi(mio) }
+    val lettore = Lettore(viewModelScope, foresta, foresta.contenuti.cambiamenti, foresta.voci.cambiamenti) { foresta.giornata.leggi(mio) }
 
     init {
         viewModelScope.launch {

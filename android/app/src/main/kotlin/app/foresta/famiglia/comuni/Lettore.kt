@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Foresta
 import app.foresta.famiglia.contenuti.Riletture
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -33,10 +34,12 @@ data class Letto<out T : Any>(
 
 /**
  * Una lettura che si aggiorna da sola: quando uno dei [cambiamenti] avvisa, quando torna la rete e quando si
- * torna sulla schermata dopo un po'. Solo finché è davanti.
+ * torna sulla schermata dopo un po'. Solo finché è davanti. Se il server non risponde si vede ciò che si era letto
+ * l'ultima volta, anche a processo chiuso.
  */
 class Lettore<T : Any>(
     private val ambito: CoroutineScope,
+    private val foresta: Foresta,
     vararg cambiamenti: Flow<*>,
     private val leggi: suspend () -> T,
 ) {
@@ -68,13 +71,21 @@ class Lettore<T : Any>(
         riletture.iniziata()
         _stato.update { it.copy(inCorso = true, errore = it.errore.takeIf { _ -> it.dati != null }) }
         lavoro = ambito.launch {
+            foresta.lettura.value.errore?.let { if (it is ErroreForesta.ReteAssente) ricorda(it) } // Si sa già che manca la rete: non si aspetta.
             try {
                 _stato.value = Letto(leggi(), alle = Instant.now())
             } catch (e: ErroreForesta) {
+                ricorda(e)
                 _stato.update { it.copy(inCorso = false, errore = e) }
             }
             riletture.finita(riuscita = _stato.value.errore == null, aspetta = senzaRete())
         }
+    }
+
+    private suspend fun ricorda(motivo: ErroreForesta) {
+        if (_stato.value.dati != null) return
+        val ricordato = foresta.dallaCopia(motivo, leggi) ?: return
+        _stato.update { if (it.dati == null) it.copy(dati = ricordato.dati, errore = motivo, alle = ricordato.alle) else it }
     }
 
     private fun senzaRete() = _stato.value.errore is ErroreForesta.ReteAssente

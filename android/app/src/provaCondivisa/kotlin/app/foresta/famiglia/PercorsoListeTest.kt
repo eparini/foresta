@@ -74,7 +74,7 @@ class PercorsoListeTest {
 
     @After
     fun chiudi() {
-        listOf("casa", "briefing", "liste").forEach(copia::cancella)
+        copia.elenco().forEach { copia.cancella(it.nome) }
         cartella.deleteRecursively()
         File(compose.activity.noBackupFilesDir, "scansioni").deleteRecursively()
         backend.close()

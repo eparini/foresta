@@ -128,7 +128,7 @@ class CalendarioModello(
     private val mio = foresta.turno
 
     // Un contenuto eliminato o ripristinato può portare con sé i suoi eventi.
-    val voci = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+    val voci = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
         val s = _scelte.value
         val (dal, al) = s.giorni
         foresta.voci.calendario(mio, dal, al, s.tipo, s.filtro)

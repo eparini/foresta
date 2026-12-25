@@ -106,6 +106,7 @@ class ElencoModello(
         // Senza dati un nuovo tentativo mostra il caricamento; con i dati resta l'avviso di prima.
         _stato.update { it.copy(inCorso = true, errore = it.errore.takeIf { _ -> it.voci != null }, erroreAltre = null) }
         lavoro = viewModelScope.launch {
+            foresta.lettura.value.errore?.let { if (it is ErroreForesta.ReteAssente) ricorda(filtro, it) } // Si sa già che manca la rete: non si aspetta.
             try {
                 val lette = mutableListOf<ContenutoSintesi>()
                 var cursore: String? = null
@@ -116,10 +117,19 @@ class ElencoModello(
                 } while (cursore != null && lette.size < quante)
                 _stato.value = StatoElenco(filtro, lette.distinctBy { it.id }, cursore, lettiAlle = Instant.now())
             } catch (e: ErroreForesta) {
+                ricorda(filtro, e)
                 _stato.update { it.copy(inCorso = false, errore = e) }
             }
             riletture.finita(riuscita = _stato.value.errore == null, aspetta = aspetta())
         }
+    }
+
+    /** Se il server non risponde si vede la prima pagina com'era l'ultima volta, anche a processo chiuso. */
+    private suspend fun ricorda(filtro: FiltroContenuti, motivo: ErroreForesta) {
+        if (_stato.value.voci != null) return
+        val ricordata = foresta.dallaCopia(motivo) { foresta.contenuti.elenca(mio, filtro) } ?: return
+        val pagina = ricordata.dati
+        _stato.update { it.copy(voci = pagina.voci, cursore = pagina.cursoreSuccessivo, errore = motivo, lettiAlle = ricordata.alle) }
     }
 
     /** La pagina seguente. Non parte mentre si rilegge: la riga in fondo la richiederà dopo. */

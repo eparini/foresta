@@ -35,7 +35,7 @@ class AscoltoModello(private val foresta: Foresta, private val apri: ApriAudio, 
     private val mio = foresta.turno
     private val _stato = MutableStateFlow(StatoAscolto(posizione = (secondo ?: 0) * 1_000))
     val stato: StateFlow<StatoAscolto> = _stato.asStateFlow()
-    val trascrizione = Lettore(viewModelScope, foresta.contenuti.cambiamenti) { foresta.contenuti.trascrizione(mio, id) }
+    val trascrizione = Lettore(viewModelScope, foresta, foresta.contenuti.cambiamenti) { foresta.contenuti.trascrizione(mio, id) }
 
     private var lettore: LettoreAudio? = null
     private var file: FileRemoto? = null
