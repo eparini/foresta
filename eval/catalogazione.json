@@ -1459,6 +1459,93 @@
       },
       "simulato": true,
       "ostile": true
+    },
+    {
+      "nome": "Vocale con euro e centesimi in cifre",
+      "categoria": "audio",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "ogg",
+      "testo": [
+        "Ho sentito la palestra.",
+        "Da pagare 80 euro e 30, entro il 20/01/2027."
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": "2027-01-20",
+        "domande": [
+          "importoCentesimi"
+        ]
+      }
+    },
+    {
+      "nome": "Vocale con un prezzo a voce che continua",
+      "categoria": "audio",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "ogg",
+      "testo": [
+        "Devo restituire i soldi alla vicina.",
+        "Ha pagato 42 euro e 50 al supermercato."
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [
+          "importoCentesimi"
+        ]
+      }
+    },
+    {
+      "nome": "Vocale con un intervallo di prezzo",
+      "categoria": "audio",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "ogg",
+      "testo": [
+        "Mi hanno fatto un preventivo per la siepe.",
+        "Costa tra 20 e 30 euro, da pagare a lavoro finito."
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [
+          "importoCentesimi"
+        ]
+      }
+    },
+    {
+      "nome": "Vocale con la mancia",
+      "categoria": "audio",
+      "dataRiferimento": "2026-12-23T21:10:00Z",
+      "formato": "ogg",
+      "testo": [
+        "Al fattorino devi dare cinquanta euro e venti di mancia."
+      ],
+      "atteso": {
+        "tipoDocumento": "altro",
+        "persone": [],
+        "aree": [],
+        "dataDocumento": null,
+        "fornitore": null,
+        "importoCentesimi": null,
+        "scadenza": null,
+        "domande": [
+          "importoCentesimi"
+        ]
+      }
     }
   ]
 }
