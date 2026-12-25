@@ -439,7 +439,7 @@ public class NotificheTest
         scena.Ambiente.Invio.Cambia = (_, _) => throw new ServizioNonDisponibile { Motivo = "connessione" };
         for (var i = 0; i < 4; i++)
         {
-            Assert.Equal((TipoConsegna.DaRiprovare, Math.Min(60, Math.Pow(4, i))), (await Consegna(scena, seconda)) is var r ? (r.Tipo, r.Fra!.Value.TotalMinutes) : default);
+            Assert.Equal((TipoConsegna.DaRiprovare, new[] { 1.0, 4, 15, 60 }[i]), (await Consegna(scena, seconda)) is var r ? (r.Tipo, r.Fra!.Value.TotalMinutes) : default);
             Avanza(scena, 60);
         }
 
@@ -653,6 +653,25 @@ public class NotificheTest
                 Interlocked.CompareExchange(ref massimo, valore, prima);
             }
         }
+    }
+
+    [Fact] // SPEC 8.1
+    public async Task Dopo_un_guasto_solo_l_ultima_attesa_passa_dal_job()
+    {
+        await using var scena = await Prepara();
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        await Telefono(bruno);
+        var id = await DaInviare(scena, brunoId);
+        scena.Ambiente.Invio.Cambia = (_, _) => throw new ServizioNonDisponibile { Motivo = "fcm_503" };
+        var attese = new List<(double, bool)>();
+        for (var esito = await Consegna(scena, id); esito.Tipo == TipoConsegna.DaRiprovare; esito = await Consegna(scena, id))
+        {
+            attese.Add((esito.Fra!.Value.TotalMinutes, Rinvii.InCoda(esito.Fra.Value)));
+            scena.Ambiente.Orologio.Avanza(esito.Fra.Value);
+        }
+
+        Assert.Equal([(1, true), (4, true), (15, true), (60, false)], attese);
+        Assert.NotNull((await scena.Ambiente.Deposito.Leggi<Notifica>(scena.FamigliaId, id, Annulla))!.Valore.ConclusaIl);
     }
 
     [Theory] // Un messaggio nascosto a lungo terrebbe acceso il worker

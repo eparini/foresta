@@ -36,18 +36,17 @@ public sealed class Consegna(
     /// <summary>Quando deve pensarci il job: a un'attesa breve pensa il messaggio, finché non si perde.</summary>
     internal static DateTimeOffset RiaccodaDal(DateTimeOffset adesso, TimeSpan fra) => adesso + fra + (Rinvii.InCoda(fra) ? MessaggioPerso : TimeSpan.Zero);
 
-    /// <summary>[A]</summary>
-    private const int Tentativi = 5;
-
     /// <summary>[A] Telefoni avvisati insieme.</summary>
     private const int InParallelo = 5;
 
     /// <summary>Chi registra un identificativo nuovo mentre si invia al vecchio si cerca ancora, ma non all'infinito.</summary>
     private const int Giri = 3;
 
-    /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica, fino a un'ora.</summary>
-    private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
+    /// <summary>
+    /// [A] Quanto si aspetta dopo ogni guasto, prima di arrendersi. Per un limite superato Firebase chiede almeno un minuto.
+    /// Solo l'ultima supera <see cref="Rinvii.Massimo"/> e aspetta il job.
+    /// </summary>
+    private static readonly TimeSpan[] Attese = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
 
     /// <summary>
     /// [A] Occupa un posto del worker. È meno di <see cref="DurataPresa"/>, che è meno di quanto il messaggio resta nascosto.
@@ -123,9 +122,9 @@ public sealed class Consegna(
             causa = "tempo_scaduto";
         }
 
-        var minima = TimeSpan.FromTicks(Math.Min((PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi)).Ticks, MassimaAttesa.Ticks));
-        attesa = attesa > minima ? attesa : minima;
-        if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi || attesa >= FineValidita(corrente.Valore) - Adesso)
+        var finiti = corrente.Valore.Tentativi >= Attese.Length;
+        attesa = finiti || attesa > Attese[corrente.Valore.Tentativi] ? attesa : Attese[corrente.Valore.Tentativi];
+        if (causa is null || finiti || attesa >= FineValidita(corrente.Valore) - Adesso)
         {
             await Salva(n => n with { ConclusaIl = Adesso, Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1 });
             return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
