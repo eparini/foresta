@@ -33,7 +33,13 @@ trap 'printf "\n## Fermo durante: %s. Risolto il problema, rilancia ./deploy.sh:
 titolo "1. Controlli"
 REGIONE=italynorth GRUPPO=foresta BUDGET_MENSILE=10 TESTO_ITALIANO=false API_SEMPRE_ACCESA=0
 FIREBASE_PROGETTO='' FIREBASE_RISORSA='' FIREBASE_PROVIDER='' FIREBASE_ACCOUNT='' FIRMA_FILE='' FIRMA_ALIAS=foresta
-configurazione "${FORESTA_CONFIGURAZIONE:-infra/.env}"
+file_configurazione=${FORESTA_CONFIGURAZIONE:-infra/.env}
+if [ "$prova" = si ] && [ ! -f "$file_configurazione" ]; then
+  avviso "manca $file_configurazione: uso valori di esempio"
+  SOTTOSCRIZIONE=00000000-0000-0000-0000-000000000000 EMAIL_CREATORI=esempio@example.com EMAIL_AVVISI=esempio@example.com
+else
+  configurazione "$file_configurazione"
+fi
 REGIONE_SPEECH=${REGIONE_SPEECH:-$REGIONE} REGIONE_OCR=${REGIONE_OCR:-$REGIONE}
 
 for strumento in az docker git curl; do
