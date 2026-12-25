@@ -204,7 +204,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 ### 4.13 Sicurezza dell'app
 
-- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A].
+- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A]. Se il telefono non ha un blocco schermo l'app si apre senza sblocco, come il pannello Condividi, e Impostazioni lo segnala e porta alle impostazioni di Android per metterlo [A].
 - **F-SIC-02** Lo sblocco viene richiesto di nuovo dopo 5 minuti in background [A].
 - **F-SIC-03** L'anteprima nelle app recenti è oscurata.
 - **F-SIC-04** Una condivisione da altre app può essere accodata senza sblocco, ma non mostra dati esistenti.
