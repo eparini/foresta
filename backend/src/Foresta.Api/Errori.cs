@@ -25,7 +25,7 @@ internal sealed class Errori(ILogger<Errori> log, TimeProvider orologio) : IExce
             DatiNonValidi => "dati_non_validi",
             FileGiaPresente => "file_gia_presente",
             TettoSuperato => "tetto_ai_raggiunto",
-            ConflittoScrittura => "stato_non_compatibile",
+            ConflittoScrittura => "scritture_in_corso",
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => "file_troppo_grande",
             BadHttpRequestException => "dati_non_validi",
             _ => "errore_interno",
@@ -34,6 +34,12 @@ internal sealed class Errori(ILogger<Errori> log, TimeProvider orologio) : IExce
         {
             contesto.Response.Headers.RetryAfter =
                 Math.Max(1, (int)Math.Ceiling((tetto.Riprende - orologio.GetUtcNow()).TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (codice == "scritture_in_corso")
+        {
+            // Nulla è cambiato: la stessa richiesta, ripetuta, va a buon fine appena passa la ressa.
+            contesto.Response.Headers.RetryAfter = "1";
         }
 
         if (codice == "errore_interno")
@@ -100,7 +106,7 @@ internal sealed class Errori(ILogger<Errori> log, TimeProvider orologio) : IExce
         "versione_mancante" => 428,
         "troppe_richieste" or "tetto_ai_raggiunto" => 429,
         "errore_interno" => 500,
-        "chat_non_disponibile" => 503,
+        "chat_non_disponibile" or "scritture_in_corso" => 503,
         _ => 409,
     };
 }

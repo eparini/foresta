@@ -631,6 +631,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Le prossime scritture di un documento di quel tipo falliscono, senza lasciare nulla.</summary>
     public (Type Tipo, int Volte)? Guasto { get; set; }
 
+    /// <summary>Ogni scrittura di un documento di quel tipo trova che un'altra è arrivata prima.</summary>
+    public Type? Conteso { get; set; }
+
     public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         // Come un database vero.
@@ -677,6 +680,11 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
         {
             Guasto = (guasto, volte - 1);
             throw new IOException(Messaggio);
+        }
+
+        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso))
+        {
+            throw new ConflittoScrittura();
         }
 
         if (PrimaDiScrivere is var (atteso, prima)

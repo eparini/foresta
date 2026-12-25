@@ -237,7 +237,7 @@ public sealed partial class StrumentiAzioni(ServizioAzioni azioni, ServizioListe
         string nome;
         if (a.NuovaLista is not null)
         {
-            nome = convalida.Nome("nuovaLista", Pulito(a.NuovaLista)!);
+            nome = ModificheVoci.Riga(convalida, "nuovaLista", a.NuovaLista!, 60);
             convalida.Concludi();
             if (tutte.FirstOrDefault(l => Riscontri.Normalizza(l.Nome) == Riscontri.Normalizza(nome)) is { } uguale)
             {
@@ -260,8 +260,8 @@ public sealed partial class StrumentiAzioni(ServizioAzioni azioni, ServizioListe
         var aggiunte = a.Aggiungi
             .Select((v, i) => new VoceDaCambiare(
                 Identificativo.DaChiave($"{azione.Id}:voce:{i}"),
-                convalida.Testo($"aggiungi[{i}].testo", Pulito(v.Testo)!, 200),
-                Pulito(v.Quantita) is { Length: > 0 } quantita ? convalida.Testo($"aggiungi[{i}].quantita", quantita, 40) : null)).ToList();
+                ModificheVoci.Riga(convalida, $"aggiungi[{i}].testo", v.Testo, 200),
+                v.Quantita is null || ModificheVoci.Riga(convalida, $"aggiungi[{i}].quantita", v.Quantita, 40, minimo: 0) is not { Length: > 0 } quantita ? null : quantita)).ToList();
         convalida.Concludi();
 
         // Una voce uguale ancora da prendere basta, a meno che non si dica quanta ne serve.

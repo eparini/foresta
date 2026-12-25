@@ -32,13 +32,17 @@ public sealed record ModificheVoci(IReadOnlyList<ModificaVoce> Modifiche)
             convalida.Richiedi($"{campo}.voceId", Identificativo.Valido(m?.VoceId), "ULID non valido");
             return m is null ? new ModificaVoce("") : m with
             {
-                Testo = m.Testo is null ? null : convalida.Testo($"{campo}.testo", m.Testo, 200),
-                Quantita = m.Quantita is null ? null : convalida.Testo($"{campo}.quantita", m.Quantita, 40, minimo: 0),
+                Testo = m.Testo is null ? null : Riga(convalida, $"{campo}.testo", m.Testo, 200),
+                Quantita = m.Quantita is null ? null : Riga(convalida, $"{campo}.quantita", m.Quantita, 40, minimo: 0),
             };
         }).ToList();
         convalida.Concludi();
         return pulite;
     }
+
+    /// <summary>Senza a capo né caratteri invisibili. Il doppio della misura basta per accorgersi che è troppo lunga.</summary>
+    internal static string Riga(Convalida convalida, string campo, string testo, int massimo, int minimo = 1) =>
+        convalida.Testo(campo, Riscontri.Riga(testo, massimo * 2), massimo, minimo);
 }
 
 /// <summary>Liste condivise (F-LIS-01…08). Non generano notifiche (F-LIS-06).</summary>
@@ -46,6 +50,16 @@ public sealed class ServizioListe(IDeposito deposito, TimeProvider orologio)
 {
     /// <summary>Tutta la famiglia può scrivere insieme sulla stessa lista: più tentativi del solito.</summary>
     private const int Tentativi = 10;
+
+    /// <summary>[A] Oltre, l'app riprova da sola: aspettare di più supererebbe il suo tempo massimo.</summary>
+    private static readonly TimeSpan AttesaInFila = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Ogni modifica cambia anche il registro del nucleo, quindi si contenderebbero anche liste diverse: qui le
+    /// scritture dello stesso nucleo vanno in fila. Tra processi diversi decide l'ETag. Due nuclei nella stessa fila
+    /// si aspettano e basta.
+    /// </summary>
+    private static readonly SemaphoreSlim[] File = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1))];
 
     /// <summary>In ordine di creazione, senza le eliminate.</summary>
     /// <param name="giaVista">Dice se chi chiede ha già la versione con quell'ETag: allora basta una lettura per identificativo.</param>
@@ -78,7 +92,7 @@ public sealed class ServizioListe(IDeposito deposito, TimeProvider orologio)
     public Task<Documento<Lista>> Salva(Chiamante chi, string listaId, string nome, CancellationToken annulla)
     {
         var convalida = new Convalida();
-        nome = convalida.Nome("nome", nome);
+        nome = ModificheVoci.Riga(convalida, "nome", nome, 60);
         convalida.Concludi();
         return Cambia(chi.FamigliaId, listaId, attuale =>
         {
@@ -166,24 +180,40 @@ public sealed class ServizioListe(IDeposito deposito, TimeProvider orologio)
     /// Lista e registro cambiano nella stessa transazione. Senza cambiamenti non scrive, così chi ha la lista aperta
     /// continua a ricevere `304`.
     /// </summary>
-    private Task<Documento<Lista>> Cambia(string famigliaId, string listaId, Func<Lista?, Lista> cambia, CancellationToken annulla) =>
-        Ripetizioni.SuConflitto(async () =>
+    /// <exception cref="ConflittoScrittura">Troppe scritture insieme: non è cambiato nulla.</exception>
+    private async Task<Documento<Lista>> Cambia(string famigliaId, string listaId, Func<Lista?, Lista> cambia, CancellationToken annulla)
+    {
+        var fila = File[(uint)famigliaId.GetHashCode(StringComparison.Ordinal) % File.Length];
+        if (!await fila.WaitAsync(AttesaInFila, annulla))
         {
-            var registro = await Registro(famigliaId, annulla);
-            var letta = await deposito.Leggi<Lista>(famigliaId, listaId, annulla);
-            var nuova = cambia(letta?.Valore);
-            if (letta is not null && ReferenceEquals(nuova, letta.Valore))
-            {
-                return letta;
-            }
+            throw new ConflittoScrittura();
+        }
 
-            var etags = await deposito.Scrivi(famigliaId,
-            [
-                letta is null ? new Scrittura.Crea(nuova) : new Scrittura.Sostituisci(nuova, letta.Etag),
-                new Scrittura.Sostituisci(registro.Valore.Con(nuova), registro.Etag),
-            ], annulla);
-            return new Documento<Lista>(nuova, etags[0]);
-        }, Tentativi);
+        try
+        {
+            return await Ripetizioni.SuConflitto(async () =>
+            {
+                var registro = await Registro(famigliaId, annulla);
+                var letta = await deposito.Leggi<Lista>(famigliaId, listaId, annulla);
+                var nuova = cambia(letta?.Valore);
+                if (letta is not null && ReferenceEquals(nuova, letta.Valore))
+                {
+                    return letta;
+                }
+
+                var etags = await deposito.Scrivi(famigliaId,
+                [
+                    letta is null ? new Scrittura.Crea(nuova) : new Scrittura.Sostituisci(nuova, letta.Etag),
+                    new Scrittura.Sostituisci(registro.Valore.Con(nuova), registro.Etag),
+                ], annulla);
+                return new Documento<Lista>(nuova, etags[0]);
+            }, Tentativi);
+        }
+        finally
+        {
+            fila.Release();
+        }
+    }
 
     /// <summary>
     /// F-LIS-01: le liste iniziali nascono la prima volta che qualcuno apre le liste, insieme al registro. Vale per i

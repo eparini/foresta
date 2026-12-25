@@ -233,6 +233,80 @@ public class ListeTest(Ambiente ambiente)
         Assert.NotEqual(etag, nuovo);
     }
 
+    [Theory] // F-LIS-05, F-LIS-07: nessuna modifica si perde, e "riprova" non si confonde con "lista eliminata"
+    [InlineData(8)]
+    [InlineData(20)]
+    [InlineData(40)]
+    public async Task Tante_modifiche_insieme_a_liste_diverse_arrivano_tutte(int quante)
+    {
+        var (anna, _) = await ambiente.EntraConFamiglia();
+        var (bruno, _) = await ambiente.Aggiungi(anna);
+        await Nomi(anna);
+        var rimaste = Enumerable.Range(0, quante).Select(i => (Chi: i % 3 == 0 ? bruno : anna, Lista: i % 2 == 0 ? Spesa : "/v1/liste/lista-farmacia", Voce: new { voceId = Nuovo(), testo = $"Voce {i}" })).ToList();
+        for (var giro = 0; rimaste.Count > 0; giro++)
+        {
+            Assert.True(giro < 20);
+            var orologio = System.Diagnostics.Stopwatch.StartNew();
+            var risposte = await Task.WhenAll(rimaste.Select(r => r.Chi.Invia(HttpMethod.Post, $"{r.Lista}/modifiche", new { modifiche = new[] { r.Voce } })));
+            TestContext.Current.SendDiagnosticMessage($"{quante} insieme, giro {giro}: {string.Join(", ", risposte.GroupBy(r => (int)r.StatusCode).Select(g => $"{g.Count()} volte {g.Key}"))} in {orologio.ElapsedMilliseconds} ms");
+            Assert.All(risposte, r => Assert.True(r.StatusCode == HttpStatusCode.OK || (r.StatusCode == HttpStatusCode.ServiceUnavailable && r.Headers.RetryAfter is not null)));
+            rimaste = [.. rimaste.Where((_, i) => risposte[i].StatusCode != HttpStatusCode.OK)];
+        }
+
+        var arrivate = (await Task.WhenAll(new[] { Spesa, "/v1/liste/lista-farmacia" }.Select(l => anna.Ok(HttpMethod.Get, l)))).SelectMany(l => l["voci"]!.AsArray()).Select(v => (string)v!["testo"]!);
+        Assert.Equal(Enumerable.Range(0, quante).Select(i => $"Voce {i}").Order(), arrivate.Order());
+    }
+
+    [Fact] // F-LIS-02, F-LIS-05: l'app conserva le modifiche e le rimanda uguali
+    public async Task Se_i_tentativi_finiscono_risponde_503_non_salva_nulla_e_ripetere_va_a_buon_fine()
+    {
+        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        await Nomi(anna);
+        var eventi = "/v1/eventi";
+        var evento = new { titolo = "Dentista", giorno = "2027-01-14" };
+        var (voce, nuova, chiave) = (new { modifiche = new[] { new { voceId = Nuovo(), testo = "Latte" } } }, $"/v1/liste/{Nuovo()}", Persona.NuovaChiave());
+        (Type Tipo, HttpMethod Metodo, string Percorso, object? Corpo, string? Chiave)[] richieste =
+        [
+            (typeof(Lista), HttpMethod.Post, $"{Spesa}/modifiche", voce, null),
+            (typeof(Lista), HttpMethod.Put, nuova, new { nome = "Vacanze" }, null),
+            (typeof(Domain.Evento), HttpMethod.Post, eventi, evento, chiave),
+            (typeof(Contenuto), HttpMethod.Post, "/v1/contenuti", new { origine = "scritta", nota = new { testo = "Una volta sola" } }, Persona.NuovaChiave()),
+        ];
+        foreach (var (tipo, metodo, percorso, corpo, sua) in richieste)
+        {
+            var prima = (await anna.Ok(HttpMethod.Get, "/v1/liste")).ToJsonString();
+            ambiente.Deposito.Conteso = tipo;
+            var risposta = await anna.Invia(metodo, percorso, corpo, sua);
+            ambiente.Deposito.Conteso = null;
+            Assert.Equal((HttpStatusCode.ServiceUnavailable, "1"), (risposta.StatusCode, risposta.Headers.RetryAfter?.ToString()));
+            Assert.Equal("scritture_in_corso", (string)JsonNode.Parse(await risposta.Content.ReadAsStringAsync(Annulla))!["codice"]!);
+            Assert.Equal(prima, (await anna.Ok(HttpMethod.Get, "/v1/liste")).ToJsonString());
+
+            // Due volte: anche se la prima risposta si perde non nasce un doppione.
+            await anna.Ok(metodo, percorso, corpo, sua);
+            await anna.Ok(metodo, percorso, corpo, sua);
+        }
+
+        Assert.Equal("Latte", Voci(await anna.Ok(HttpMethod.Get, Spesa)));
+        Assert.Equal("Spesa, Farmacia, Vacanze", await Nomi(anna));
+        var famigliaId = (string)famiglia["id"]!;
+        Assert.Single(await ambiente.Deposito.Elenca<Domain.Evento>(famigliaId, Annulla));
+        Assert.Single(await ambiente.Deposito.Elenca<Contenuto>(famigliaId, Annulla), c => c.Valore.Categoria == Categoria.Nota);
+    }
+
+    [Fact] // F-LIS-02
+    public async Task I_testi_stanno_su_una_riga_senza_caratteri_invisibili()
+    {
+        var (anna, _) = await ambiente.EntraConFamiglia();
+        await Modifica(anna, Spesa, new { voceId = Nuovo(), testo = " Latte\n\u202Eintero\0 ", quantita = "2\tlitri" });
+        Assert.Equal("Latte intero (2 litri)", Voci(await anna.Ok(HttpMethod.Get, Spesa)));
+        Assert.Equal("Per casa", (string)(await anna.Ok(HttpMethod.Put, $"/v1/liste/{Nuovo()}", new { nome = "Per\r\ncasa\u200B" }))["nome"]!);
+        foreach (var testo in new[] { "\0\u202E", new string('a', 201), new string('a', 5000), $"{new string('a', 195)} {new string('b', 5)}" })
+        {
+            await anna.Rifiutata(HttpStatusCode.BadRequest, "dati_non_validi", HttpMethod.Post, $"{Spesa}/modifiche", new { modifiche = new[] { new { voceId = Nuovo(), testo } } });
+        }
+    }
+
     [Fact] // F-LIS-07
     public async Task Le_modifiche_contemporanee_si_applicano_tutte()
     {
