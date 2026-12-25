@@ -107,9 +107,11 @@ uguale "$(chiamate 'foresta-budget')" 1 "budget creato"
 caso "l'ordine degli indirizzi non dipende dalla lingua del computer"
 nuovo
 echo 'EMAIL_AVVISI=ab@example.com,a-c@example.com' >> "$FORESTA_CONFIGURAZIONE"
-LC_ALL=en_US.UTF-8 lancia 0 SI deploy.sh --senza-apk
+# In italiano o in inglese il trattino non conta nell'ordine, nel codice sì.
+lingua=$(locale -a | grep -Eim 1 '^(it_IT|en_US)\.utf-?8$' || echo C)
+LC_ALL=$lingua lancia 0 SI deploy.sh --senza-apk
 : > "$FINTO/chiamate"
-LC_ALL=en_US.UTF-8 lancia 0 SI deploy.sh --senza-apk
+LC_ALL=$lingua lancia 0 SI deploy.sh --senza-apk
 uguale "$(chiamate 'foresta-budget')" 0 "budget rifatto"
 
 caso "sottoscrizione nuova: senza budget continua, lo ripete alla fine e poi lo crea"
@@ -169,6 +171,8 @@ note=$(sed -n '/case .nome in/,/printf -v/p' infra/comuni.sh | grep -oE '[A-Z]+(
 uguale "$(sed -nE 's/^([A-Z_]+)=.*/\1/p' infra/.env.example | sort -u)" "$note" "voci di .env.example"
 
 caso "mai una versione più vecchia"
+nuovo
+lancia 0 SI deploy.sh --senza-apk
 git commit -q --allow-empty -m "Più nuova"
 git rev-parse HEAD > "$FINTO/commit"
 git reset -q --hard HEAD~1
