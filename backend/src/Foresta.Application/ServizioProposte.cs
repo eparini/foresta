@@ -202,6 +202,7 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 PersoneIds = [.. e.PersoneIds.Where(persone.Contains).Distinct()],
                 AreeIds = [.. e.AreeIds.Where(aree.Contains).Distinct()],
                 Impronta = Impronta(Riscontri.Normalizza(e.Titolo), e.Giorno, e.Ora),
+                Parole = Parole(contenutoId, e.Titolo),
             };
         }), finche, annulla);
         var esitoPagamenti = await Allinea(famigliaId, contenutoId, Valide(pagamenti, p =>
@@ -248,9 +249,15 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
 
         static string? Citazione(string? testo) => testo is null ? null : Riscontri.Riga(testo, 500);
 
-        string[] Impronta(params object?[] parti) =>
-            [.. parti.Select(p => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{contenutoId}|{Convert.ToString(p, CultureInfo.InvariantCulture)}")))[..16])];
+        string[] Impronta(params object?[] parti) => [.. parti.Select(p => Hash(contenutoId, p))];
     }
+
+    private static string Hash(string contenutoId, object? valore) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{contenutoId}|{Convert.ToString(valore, CultureInfo.InvariantCulture)}")))[..16];
+
+    /// <summary>Senza parole vuote né numeri, e senza badare a singolare e plurale.</summary>
+    private static IReadOnlyList<string> Parole(string contenutoId, string titolo) =>
+        [.. TerminiRicerca.Di(Riscontri.Normalizza(titolo)).Where(p => p.Any(char.IsLetter)).Select(TerminiRicerca.Radice).Distinct().Select(p => Hash(contenutoId, p))];
 
     private async Task<(int Create, int Aggiornate, int Ritirate)> Allinea<T>(
         string famigliaId, string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, Func<Contenuto, bool>? finche, CancellationToken annulla) where T : VoceAgenda
@@ -329,16 +336,21 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
     /// scelto altre parole, o qualcuno ha corretto la data. Altrimenti è un'altra voce e prende un posto libero, anche
     /// se al suo c'è una proposta già decisa: non deve sparire con quella.
     /// </summary>
+    /// <remarks>
+    /// Con un evento su cui una persona ha già scelto si è più severi, perché corrispondergli vuol dire non mostrarsi.
+    /// In un altro giorno è sempre un evento nuovo: una riunione scartata non nasconde la successiva. Nello stesso
+    /// giorno, con un altro titolo, è lo stesso solo se i titoli hanno in comune una parola significativa.
+    /// </remarks>
     private static List<(T Voce, Documento<T>? Attuale)> Assegna<T>(
         string contenutoId, IReadOnlyList<(int Posizione, T Voce)> nuove, IReadOnlyDictionary<string, Documento<T>> esistenti) where T : VoceAgenda
     {
         var prese = new HashSet<string>();
         var scelte = new Documento<T>?[nuove.Count];
         Cerca((nuova, salvata, _) => nuova.Impronta.SequenceEqual(salvata.Impronta));
-        Cerca((nuova, salvata, _) => Uguale(nuova, salvata, 0));
+        Cerca((nuova, salvata, _) => Uguale(nuova, salvata, 0) && (!Scelto(salvata) || Uguale(nuova, salvata, 1)));
 
         // Fuori posto il giorno o l'importo non bastano: due cose diverse possono averlo uguale.
-        Cerca((nuova, salvata, suoPosto) => suoPosto && Uguale(nuova, salvata, 1));
+        Cerca((nuova, salvata, suoPosto) => suoPosto && Uguale(nuova, salvata, 1) && (!Scelto(salvata) || ParoleDi(salvata).Intersect(nuova.Parole).Any()));
 
         var assegnate = new List<(T, Documento<T>?)>();
         var libero = nuove.Count == 0 ? 0 : nuove.Max(n => n.Posizione) + 1;
@@ -368,6 +380,11 @@ public sealed class ServizioProposte(IDeposito deposito, IRicercaAgenda ricerca,
                 }
             }
         }
+
+        static bool Scelto(T voce) => voce is Evento && DiPersone(voce);
+
+        // Le proposte salvate prima che le parole si conservassero hanno ancora il titolo, se non sono state cancellate.
+        IReadOnlyList<string> ParoleDi(T voce) => voce is Evento { Parole.Count: 0 } evento ? Parole(contenutoId, evento.Titolo) : voce.Parole;
 
         static bool Uguale(T a, T b, int parte) => a.Impronta.Count > parte && b.Impronta.Count > parte && a.Impronta[parte] == b.Impronta[parte];
     }

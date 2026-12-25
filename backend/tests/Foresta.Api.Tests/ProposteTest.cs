@@ -95,9 +95,10 @@ public class ProposteTest
         await Allinea(scena, id, [.. proposte.Select(p => p with { Dati = p.Dati with { Titolo = $"{p.Dati.Titolo} bis" } })]);
         Assert.Equal(attesi.Select(a => a.Replace("Libera", "Libera bis")), await Eventi(scena, id));
 
-        // Lo stesso evento spostato: cambia solo il giorno.
+        // In un altro giorno: quella che nessuno ha toccato si sposta, accanto alle altre ne nasce una nuova.
         await Allinea(scena, id, [.. proposte.Select(p => p with { Dati = p.Dati with { Giorno = new DateOnly(2027, 3, 3) } })]);
-        Assert.Equal(attesi, await Eventi(scena, id));
+        Assert.Equal(
+            attesi.Concat(["Proposto Confermata", "Proposto Eliminata", "Proposto Modificata", "Proposto Riproposta", "Proposto Scartata"]).Order(), await Eventi(scena, id));
 
         // Scivolati di un posto perché ce n'è uno nuovo in cima: quelli di prima restano loro.
         PropostaEvento[] conNuovo = [Festa("Nuova"), .. proposte];
@@ -108,6 +109,58 @@ public class ProposteTest
         // Senza più nulla nel testo si ritirano solo quelle che nessuno ha toccato.
         await Allinea(scena, id, []);
         Assert.Equal(["Confermato Confermata", "Proposto Mia", "Proposto Riproposta", "Scartato Scartata"], await Eventi(scena, id));
+    }
+
+    [Theory] // F-CAL-03: una riunione scartata non nasconde la successiva, ma la stessa non torna
+    [InlineData("scarta")]
+    [InlineData("conferma")]
+    [InlineData("elimina")]
+    [InlineData("cancella")]
+    public async Task Un_evento_gia_deciso_nasconde_solo_se_stesso(string azione)
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa("Riunione di classe", "2027-05-10"), Festa("Riunione di classe", "2027-05-17")], []);
+        foreach (var i in new[] { 0, 1 })
+        {
+            if (azione is "elimina" or "cancella")
+            {
+                await scena.Anna.Ok(HttpMethod.Delete, $"{AgendaTest.Eventi}/{Id<Evento>(id, i)}");
+            }
+            else
+            {
+                await Decidi(scena, id, i, azione);
+            }
+        }
+
+        if (azione == "cancella")
+        {
+            await JobDopo(scena, 31);
+            Assert.Equal("", (await Letta<Evento>(scena, Id<Evento>(id)))!.Titolo);
+        }
+
+        async Task Nuovi(int quanti, params PropostaEvento[] eventi)
+        {
+            await Allinea(scena, id, eventi);
+            Assert.Equal(quanti, (await Eventi(scena, id)).Count(e => e.StartsWith("Proposto", StringComparison.Ordinal)));
+        }
+
+        // Stesso giorno e stesso titolo, anche con un'altra ora, scambiati di posto o detti con altre parole.
+        await Nuovi(0, Festa("Riunione di classe", "2027-05-17") is var spostata ? spostata with { Dati = spostata.Dati with { Ora = new TimeOnly(9, 15) } } : spostata);
+        await Nuovi(0, Festa("Riunioni con le maestre", "2027-05-10"), Festa("Classe: riunione", "2027-05-17"));
+
+        // Un altro giorno, o un'altra cosa nello stesso giorno.
+        await Nuovi(1, Festa("Riunione di classe", "2027-05-17"), Festa("Riunione di classe", "2027-05-24"));
+        await Nuovi(1, Festa("Saggio di danza", "2027-05-10"), Festa("Riunione di classe", "2027-05-17"));
+        await Nuovi(1, Festa("Saggio di 10 bambini", "2027-05-10"));
+    }
+
+    [Fact] // F-CAL-03: due cose diverse possono avere lo stesso giorno, fuori posto non basta
+    public async Task Lo_stesso_giorno_si_cerca_solo_al_proprio_posto()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Proponi(scena, [Festa("Gita", "2027-05-10"), Festa("Saggio", "2027-05-11")], []);
+        Assert.Equal(new EsitoProposte(1, 0, 2, 0), await Allinea(scena, id, [Festa("Recita", "2027-05-11")]));
+        Assert.Equal(["Proposto Recita"], await Eventi(scena, id));
     }
 
     [Fact] // F-CAL-03, F-PAG-02: ciò che era deciso non fa sparire una voce diversa che ne ha preso il posto.
@@ -133,16 +186,16 @@ public class ProposteTest
             Assert.DoesNotContain(await scena.Ambiente.Services.GetRequiredService<IRicercaAgenda>().Di<Pagamento>(scena.FamigliaId, id, Annulla), p => p.Valore is { DaDecidere: true, EliminatoIl: null });
         }
 
-        // Stesso giorno di quella scartata, che intanto si è spostata: il titolo conta più del posto.
+        // Stesso giorno di quella scartata, con un altro titolo; e lo stesso titolo in un altro giorno.
         var altro = await Proponi(scena, [Festa("Festa", "2027-01-10")], []);
         await Decidi(scena, altro, 0, "scarta");
         await Allinea(scena, altro, [Festa("Riunione", "2027-01-10"), Festa("Festa", "2027-01-11")]);
-        Assert.Equal(["Proposto Riunione", "Scartato Festa"], await Eventi(scena, altro));
+        Assert.Equal(["Proposto Festa", "Proposto Riunione", "Scartato Festa"], await Eventi(scena, altro));
 
         // Anche al posto di una cancellata in modo definitivo, di cui resta solo il segno.
         await JobDopo(scena, 31);
         Assert.Equal("", (await Letta<Evento>(scena, Id<Evento>(id, 1)))!.Titolo);
-        await Allinea(scena, id, [Festa("Zero", "2027-06-01"), Festa("Uno", "2027-06-02"), Festa("Eliminata", "2027-06-03")]);
+        await Allinea(scena, id, [Festa("Zero", "2027-06-01"), Festa("Uno", "2027-06-02"), Festa("Eliminata")]);
         Assert.Equal(["Proposto Uno", "Proposto Zero", "Scartato Scartata"], await Eventi(scena, id));
 
         // Il massimo, tutte diverse da quelle di prima: una sola transazione.
@@ -243,6 +296,7 @@ public class ProposteTest
         var id = await Proponi(scena, [Festa("Confermata"), Festa("Proposta"), Festa("Scartata")], [Bolletta()]);
         await Decidi(scena, id, 0, "conferma");
         await Decidi(scena, id, 2, "scarta");
+        Assert.True((await Letta<Evento>(scena, Id<Evento>(id))) is { Impronta.Count: 3, Parole.Count: 1 });
         var aMano = await anna.Crea(Pagamenti, new { causale = "Mia", importoCentesimi = 5, areaId = "area-casa", pagato = new { } });
         aMano = await anna.Ok(HttpMethod.Put, $"{Pagamenti}/{aMano["id"]}/ricevuta", new { contenutoId = id }, etag: Etag(aMano));
 
@@ -255,7 +309,10 @@ public class ProposteTest
         var confermata = await anna.Ok(HttpMethod.Get, $"{AgendaTest.Eventi}/{Id<Evento>(id)}");
         Assert.Equal(("confermato", "Confermata", "2027-01-20"), ((string)confermata["stato"]!, (string)confermata["titolo"]!, (string)confermata["giorno"]!));
         Assert.True(confermata["provenienza"] is null && confermata["eliminatoIl"] is null && confermata["decisione"] is not null);
-        Assert.Null((await Letta<Evento>(scena, Id<Evento>(id)))!.Citazione);
+
+        // Finché il contenuto c'era, le impronte servivano a non riproporre: adesso non resta nulla di ciò che diceva.
+        var sciolto = (await Letta<Evento>(scena, Id<Evento>(id)))!;
+        Assert.True(sciolto is { Citazione: null, ContenutoId: null, Impronta.Count: 0, Parole.Count: 0 });
         foreach (var sparito in new[] { Id<Evento>(id, 1), Id<Evento>(id, 2), Id<Evento>(conCollegati) })
         {
             Assert.Null(await Letta<Evento>(scena, sparito));

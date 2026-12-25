@@ -36,6 +36,9 @@ public abstract record VoceAgenda : IDocumento
     /// </summary>
     public IReadOnlyList<string> Impronta { get; init; } = [];
 
+    /// <summary>Le parole significative del titolo di un evento proposto, anche queste come hash e per lo stesso motivo.</summary>
+    public IReadOnlyList<string> Parole { get; init; } = [];
+
     /// <summary>Una persona l'ha modificata, riproposta o ripristinata: rielaborare il contenuto non la cambia più.</summary>
     public bool Toccata { get; init; }
     public string? DecisoDa { get; init; }
@@ -97,7 +100,7 @@ public static class VociAgenda
     /// <summary>F-ELI-02: il contenuto non c'è più, la voce confermata resta. La citazione era testo del contenuto.</summary>
     public static T Sciogli<T>(this T voce, string contenutoId) where T : VoceAgenda
     {
-        var sciolta = voce.ContenutoId == contenutoId ? voce with { ContenutoId = null, Citazione = null, Impronta = [] } : voce;
+        var sciolta = voce.ContenutoId == contenutoId ? voce with { ContenutoId = null, Citazione = null, Impronta = [], Parole = [] } : voce;
         return sciolta is Pagamento { RicevutaContenutoId: var ricevuta } p && ricevuta == contenutoId
             ? (T)(VoceAgenda)(p with { RicevutaContenutoId = null })
             : sciolta;
@@ -165,6 +168,7 @@ public sealed record Evento : VoceAgenda
         ContenutoId = ContenutoId,
         CreatoIl = CreatoIl,
         Impronta = Impronta,
+        Parole = Parole,
         EliminatoIl = EliminatoIl,
         CancellatoIl = adesso,
     };
