@@ -484,6 +484,31 @@ public class ChatAgendaTest
         Assert.Empty(Precedenti(scena));
     }
 
+    [Fact] // F-CAL-04, F-CHA-02: la stessa data del testo e del dettaglio, anche rileggendo la conversazione più avanti
+    public async Task Un_evento_che_si_ripete_e_citato_con_la_prossima_data()
+    {
+        await using var scena = await Prepara();
+        var oggi = Roma.Giorno(scena.Ambiente.Orologio.GetUtcNow());
+        var lezione = oggi.AddDays(-68);
+        string[] ids =
+        [
+            Id(await scena.Anna.Crea(AgendaTest.Eventi, new { titolo = "Lezione inventata", giorno = lezione, ripetizione = new { ogni = "settimana" } })),
+            Id(await scena.Anna.Crea(AgendaTest.Eventi, new { titolo = "Lezione finita", giorno = lezione, ripetizione = new { ogni = "settimana", finoAl = lezione.AddDays(20) } })),
+            Id(await scena.Anna.Crea(AgendaTest.Eventi, new { titolo = "Lezione unica", giorno = lezione })),
+        ];
+        var conversazione = await Apri(scena.Anna);
+        var chiamata = Eventi("lezione", $"{lezione:yyyy-MM-dd}", $"{oggi:yyyy-MM-dd}");
+        var fine = await Rispondi(scena, conversazione, Risposta("Ci sono tre lezioni.", null, ids), chiamata);
+        Assert.Equal(Attesi(2), Giorni(fine));
+
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(3));
+        await scena.Anna.Accedi();
+        Assert.Equal(Attesi(9), Giorni((await Messaggi(scena.Anna, conversazione)).Single(m => (string)m!["autore"]! == "foresta")!));
+
+        string[] Attesi(int prossima) => [.. new[] { oggi.AddDays(prossima), lezione.AddDays(14), lezione }.Select(g => $"{g:yyyy-MM-dd}")];
+        string[] Giorni(JsonNode messaggio) => [.. ids.Select(id => (string)messaggio["voci"]!.AsArray().Single(v => Id(v) == id)!["giorno"]!)];
+    }
+
     [Theory] // F-ELI-02, F-ELI-03, come per i contenuti
     [InlineData(true)]
     [InlineData(false)]
