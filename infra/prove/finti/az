@@ -8,7 +8,7 @@ if [ -f "$FINTO/guasto" ] && grep -Eq -f "$FINTO/guasto" <<< "$chiamata"; then
   rimasti=$(cat "$FINTO/guasti-rimasti" 2>/dev/null || echo 1000)
   if [ "$rimasti" -gt 0 ]; then
     echo $((rimasti - 1)) > "$FINTO/guasti-rimasti"
-    echo "ERROR: guasto finto" >&2
+    cat "$FINTO/guasto-messaggio" >&2 2>/dev/null || echo "ERROR: guasto finto" >&2
     exit 1
   fi
 fi
@@ -26,7 +26,7 @@ case $chiamata in
   "role assignment list"*) stato ruoli ;;
   "cognitiveservices model list"*) stato modelli ;;
   "cognitiveservices account list-skus"*) echo S0 ;;
-  "cognitiveservices usage list"*) printf '0.0\t1000.0\r\n' ;;
+  "cognitiveservices usage list"*) [ -f "$FINTO/senza-quota" ] || printf '0.0\t1000.0\r\n' ;;
   "cognitiveservices account list-deleted"*) stato ai-cestino ;;
   "cognitiveservices account purge"*) rm -f "$FINTO/ai-cestino" ;;
   "group exists"*) [ -f "$FINTO/gruppo" ] && echo true || echo false ;;
@@ -42,7 +42,9 @@ case $chiamata in
   "provider show"*) echo Registered ;;
   "provider register"*) ;;
   "deployment group create"*foresta-base*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-base" ; touch "$FINTO/base" ;;
-  "deployment group create"*foresta-budget*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-budget"; echo "10.0|avvisi@example.com" > "$FINTO/budget" ;;
+  "deployment group create"*foresta-budget*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-budget"; 
+    # Come Azure CLI: importo con la virgola mobile, indirizzi in ordine di codice.
+    node -e "const p=JSON.parse(require('fs').readFileSync(0));console.log(p.importo.value+'.0|'+p.email.value.sort().join(','))" < "$FINTO/parametri-budget" > "$FINTO/budget" ;;
   "deployment group create"*foresta-app*)
     parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-app"
     sed -nE 's/.*"commit":\{"value":"([0-9a-f]{40})".*/\1/p' "$FINTO/parametri-app" > "$FINTO/commit" ;;
@@ -56,7 +58,7 @@ case $chiamata in
   "keyvault list-deleted"*) stato kv-cestino ;;
   "keyvault purge"*) rm -f "$FINTO/kv-cestino" ;;
   "containerapp job start"*) echo foresta-job-1 ;;
-  "containerapp job execution show"*) echo Succeeded ;;
+  "containerapp job execution show"*) cat "$FINTO/stato-job" 2>/dev/null || echo Succeeded ;;
   "containerapp revision list"*) echo "Healthy Running" ;;
   *) echo "az finto: chiamata non prevista: $chiamata" >&2; exit 64 ;;
 esac

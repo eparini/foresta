@@ -161,8 +161,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
         minReplicas: 0
         maxReplicas: 1
         pollingInterval: 15
-        // Un messaggio in lavorazione è nascosto fino a 12 minuti (ImpostazioniElaborazione.MessaggioNascosto): spegnere
-        // prima interromperebbe un documento già in parte pagato.
+        // Quanto resta acceso a coda vuota: più documenti di seguito pagano un avvio solo.
         cooldownPeriod: 900
         rules: [
           {
@@ -174,8 +173,9 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
                 accountName: archivio.name
                 queueName: 'elaborazione'
                 queueLength: '5'
-                // Contando anche i nascosti, un contenuto rimandato a domani terrebbe acceso il worker tutto il giorno.
-                queueLengthStrategy: 'visibleonly'
+                // Un messaggio in lavorazione è nascosto, e un'esportazione dura fino a 30 minuti: va contato anche lui, o il
+                // worker si spegne mentre lavora. I rinvii lunghi non stanno in coda: li riaccoda il job, e il worker si spegne.
+                queueLengthStrategy: 'all'
               }
             }
           }

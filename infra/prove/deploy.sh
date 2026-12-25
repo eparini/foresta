@@ -51,6 +51,9 @@ senza_modifiche() { [ "$(modifiche)" = 0 ] || errore "ha modificato qualcosa: $(
 chiamate() { grep -c -- "$1" "$FINTO/chiamate" || true; }
 uguale() { [ "$1" = "$2" ] || errore "$3: $1 invece di $2"; }
 
+caso "il worker conta anche i messaggi in lavorazione, o si spegne durante un'esportazione"
+uguale "$(sed -nE "s/^ *queueLengthStrategy: '([a-z]+)'.*/\1/p" infra/app.bicep)" all "queueLengthStrategy del worker"
+
 caso "la prova a vuoto non chiama nulla"
 nuovo
 lancia 0 '' deploy.sh --prova
@@ -100,6 +103,70 @@ echo BUDGET_MENSILE=20 >> "$FORESTA_CONFIGURAZIONE"
 lancia 0 SI deploy.sh --senza-apk
 uguale "$(chiamate 'rest --method delete')" 1 "budget eliminato"
 uguale "$(chiamate 'foresta-budget')" 1 "budget creato"
+
+caso "l'ordine degli indirizzi non dipende dalla lingua del computer"
+nuovo
+echo 'EMAIL_AVVISI=ab@example.com,a-c@example.com' >> "$FORESTA_CONFIGURAZIONE"
+LC_ALL=en_US.UTF-8 lancia 0 SI deploy.sh --senza-apk
+: > "$FINTO/chiamate"
+LC_ALL=en_US.UTF-8 lancia 0 SI deploy.sh --senza-apk
+uguale "$(chiamate 'foresta-budget')" 0 "budget rifatto"
+
+caso "sottoscrizione nuova: senza budget continua, lo ripete alla fine e poi lo crea"
+for guasto in 'rest --method get' '--name foresta-budget'; do
+  nuovo
+  printf '%s\n' "$guasto" > "$FINTO/guasto"
+  echo 'ERROR: {"code": "DeploymentFailed", "details": [{"code": "SubscriptionNotFound", "message": "x"}]}' > "$FINTO/guasto-messaggio"
+  lancia 0 SI deploy.sh
+  uguale "$(grep -c 'BUDGET NON CREATO' "$lavoro/uscita")" 2 "avvisi sul budget"
+  tail -n 1 "$lavoro/uscita" | grep -q 'BUDGET NON CREATO' || errore "il budget manca nel riepilogo"
+  [ -f "build/foresta-$(cat "$FINTO/versione").apk" ] || errore "manca l'APK"
+  [ ! -f "$FINTO/budget" ] || errore "il budget non doveva esserci"
+  rm "$FINTO/guasto"
+  lancia 0 SI deploy.sh --senza-apk
+  [ -f "$FINTO/budget" ] || errore "rilanciato, il budget non si crea"
+  if grep -q 'BUDGET NON CREATO' "$lavoro/uscita"; then errore "avviso di troppo"; fi
+done
+
+caso "un altro errore del budget ferma"
+for guasto in 'rest --method get' '--name foresta-budget'; do
+  nuovo
+  printf '%s\n' "$guasto" > "$FINTO/guasto"
+  echo 'ERROR: (RBACAccessDenied) vietato' > "$FINTO/guasto-messaggio"
+  lancia 1 SI deploy.sh
+  contiene 'RBACAccessDenied'
+  contiene 'il budget non si crea'
+  uguale "$(chiamate 'foresta-app')" 0 "programmi installati"
+done
+
+caso "il job non riesce: APK e riepilogo ci sono, e l'uscita è 2"
+nuovo
+echo Failed > "$FINTO/stato-job"
+lancia 2 SI deploy.sh
+uguale "$(chiamate 'containerapp job start')" 3 "tentativi del job"
+uguale "$(grep -c 'IL JOB ORARIO NON HA FINITO BENE (Failed)' "$lavoro/uscita")" 2 "avvisi sul job"
+contiene 'App:        build/'
+[ -f "build/foresta-$(cat "$FINTO/versione").apk" ] || errore "manca l'APK"
+
+caso "un job lento si aspetta quanto può durare, una volta sola"
+nuovo
+echo Running > "$FINTO/stato-job"
+lancia 2 SI deploy.sh --senza-apk
+uguale "$(chiamate 'containerapp job start')" 1 "tentativi del job"
+uguale "$(($(chiamate 'job execution show') * 15))" "$(($(sed -nE 's/^ *replicaTimeout: ([0-9]+).*/\1/p' infra/app.bicep) + 300))" "secondi di attesa"
+
+caso "quota non riportata: avvisa"
+nuovo
+touch "$FINTO/senza-quota"
+lancia 0 SI deploy.sh --senza-apk
+contiene 'non riporta la quota di gpt-5-mini'
+
+caso "tutte le voci di .env.example sono accettate, e non ne manca nessuna"
+nuovo
+grep -E '^(REGIONE|TESTO|API)[A-Z_]*=' infra/.env.example >> "$FORESTA_CONFIGURAZIONE"
+lancia 0 '' deploy.sh --prova
+note=$(sed -n '/case .nome in/,/printf -v/p' infra/comuni.sh | grep -oE '[A-Z]+(_[A-Z]+)*' | sort -u)
+uguale "$(sed -nE 's/^([A-Z_]+)=.*/\1/p' infra/.env.example | sort -u)" "$note" "voci di .env.example"
 
 caso "mai una versione più vecchia"
 git commit -q --allow-empty -m "Più nuova"

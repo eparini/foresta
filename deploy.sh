@@ -13,6 +13,8 @@ readonly MODELLO_CHAT=gpt-5-mini VERSIONE_CHAT=2025-08-07 CAPACITA_CHAT=100
 readonly MODELLO_VETTORI=text-embedding-3-small VERSIONE_VETTORI=1 CAPACITA_VETTORI=100
 readonly PAUSA=${FORESTA_PAUSA:-15} # Secondi tra un tentativo e l'altro.
 readonly PROGRAMMI=(api worker job)
+job_da_guardare=no
+da_ricordare=() # Ciò che non ha fermato il deploy ma va sistemato: torna nel riepilogo.
 
 apk=si
 for argomento in "$@"; do
@@ -165,8 +167,9 @@ if [ "$gruppo" = si ]; then
 else
   quota() {
     local usati
-    usati=$(leggi "0	1000" cognitiveservices usage list --location "$REGIONE" --query "[?name.value=='OpenAI.DataZoneStandard.$1'].[currentValue,limit]") \
-      || { avviso "non riesco a leggere la quota di $1"; return 0; }
+    usati=$(leggi $'0\t1000' cognitiveservices usage list --location "$REGIONE" --query "[?name.value=='OpenAI.DataZoneStandard.$1'].[currentValue,limit]") \
+      || { avviso "non riesco a leggere la quota di $1: se non basta, il passo 3 si ferma"; return 0; }
+    [ -n "$usati" ] || { avviso "Azure non riporta la quota di $1 in $REGIONE: se manca, il passo 3 si ferma. Una prova gratuita può non averne"; return 0; }
     awk -v servono="$2" 'NF == 2 && $2 - $1 < servono { male = 1 } END { exit male }' <<< "$usati" \
       || fermo "la sottoscrizione non ha abbastanza quota per $1 in $REGIONE: chiedila nel portale, o riduci CAPACITA in deploy.sh"
   }
@@ -238,13 +241,28 @@ deposito=$(leggi foresta-prova deployment group show --resource-group "$GRUPPO" 
 
 # La data di inizio di un budget deve stare nel mese in corso: se è già giusto non si tocca, se è cambiato si rifà.
 indirizzo_budget="https://management.azure.com/subscriptions/$SOTTOSCRIZIONE/resourceGroups/$GRUPPO/providers/Microsoft.Consumption/budgets"
-email_ordinate=$(printf '%s\n' "${avvisi[@]}" | sort | paste -sd, -)
+email_ordinate=$(printf '%s\n' "${avvisi[@]}" | LC_ALL=C sort | paste -sd, -) # Lo stesso ordine di Azure CLI.
+# Su una sottoscrizione nuova la gestione dei costi può mancare fino a 48 ore, e risponde SubscriptionNotFound:
+# https://learn.microsoft.com/azure/cost-management-billing/costs/cost-management-error-codes (25 dicembre 2026).
+# Solo questo errore si tollera: la sottoscrizione esiste di certo, il passo prima ci ha appena creato le risorse.
+senza_budget() {
+  if ! grep -qw SubscriptionNotFound "$lavoro/errore"; then
+    cat "$lavoro/errore" >&2
+    fermo "il budget non si crea, e senza non continuo. Se la sottoscrizione ha meno di 48 ore, riprova domani"
+  fi
+  da_ricordare+=("BUDGET NON CREATO: nessuno ti avvisa se la spesa cresce. La sottoscrizione è nuova e può volerci fino a 48 ore: rilancia ./deploy.sh dopodomani")
+  avviso "${da_ricordare[-1]}"
+}
+budget_possibile=si
 attuale=$(leggi '' rest --method get --url "$indirizzo_budget?api-version=2024-08-01" \
-  --query "value[?name=='foresta'].join('|', [to_string(properties.amount), join(',', sort(properties.notifications.raggiunto.contactEmails))])")
-if [ "$attuale" != "$BUDGET_MENSILE|$email_ordinate" ] && [ "$attuale" != "$BUDGET_MENSILE.0|$email_ordinate" ]; then
+  --query "value[?name=='foresta'].join('|', [to_string(properties.amount), join(',', sort(properties.notifications.raggiunto.contactEmails))])" 2> "$lavoro/errore") || { senza_budget; budget_possibile=no; }
+[ "$prova" = no ] || cat "$lavoro/errore" >&2
+if [ "$budget_possibile" = si ] && [ "$attuale" != "$BUDGET_MENSILE|$email_ordinate" ] && [ "$attuale" != "$BUDGET_MENSILE.0|$email_ordinate" ]; then
   [ -z "$attuale" ] || scrivi rest --method delete --url "$indirizzo_budget/foresta?api-version=2024-08-01"
-  scrivi deployment group create --resource-group "$GRUPPO" --name foresta-budget --mode Incremental --template-file infra/budget.bicep \
-    --parameters "$(parametri budget "importo=$BUDGET_MENSILE" "email=$(json_elenco "${avvisi[@]}")" "inizio=\"$(date -u +%Y-%m-01)\"")"
+  if ! scrivi deployment group create --resource-group "$GRUPPO" --name foresta-budget --mode Incremental --template-file infra/budget.bicep \
+    --parameters "$(parametri budget "importo=$BUDGET_MENSILE" "email=$(json_elenco "${avvisi[@]}")" "inizio=\"$(date -u +%Y-%m-01)\"")" 2> "$lavoro/errore"; then
+    senza_budget
+  fi
 fi
 
 # ---------------------------------------------------------------- 4. segreti
@@ -356,20 +374,30 @@ else
   dico "API: attiva, e chiusa a chi non è entrato"
 
   # Il job usa davvero database, file e coda con la sua identità.
+  # Si aspetta quanto può durare, riprese comprese (replicaTimeout), più 5 minuti per l'avvio.
+  limite=$(sed -nE 's/^ *replicaTimeout: ([0-9]+).*/\1/p' infra/app.bicep)
   for tentativo in 1 2 3; do
     esecuzione=$(leggi '' containerapp job start --resource-group "$GRUPPO" --name foresta-job --query name)
     stato=
-    for _ in $(seq 60); do
+    for _ in $(seq $(((limite + 300) / 15))); do
       stato=$(leggi '' containerapp job execution show --resource-group "$GRUPPO" --name foresta-job --job-execution-name "$esecuzione" --query properties.status) || stato=
       case $stato in Succeeded | Failed | Stopped | Degraded) break ;; esac
       sleep "$PAUSA"
     done
-    [ "$stato" != Succeeded ] || break
-    [ "$tentativo" -lt 3 ] || fermo "il job non riesce (${stato:-nessuna risposta}). Log: az containerapp job logs show -g $GRUPPO -n foresta-job --container job"
+    # Se non ha finito in tempo, rilanciarlo farebbe solo aspettare ancora.
+    case $stato in Failed | Stopped | Degraded) ;; *) break ;; esac
+    [ "$tentativo" -lt 3 ] || break
     dico "il job non è riuscito, riprovo: i permessi appena dati possono non essere ancora attivi"
     sleep $((PAUSA * 4))
   done
-  dico "job: database, file e coda raggiungibili"
+  if [ "$stato" = Succeeded ]; then
+    dico "job: database, file e coda raggiungibili"
+  else
+    # Il job segnala un errore anche per una sola voce non riuscita, e la riprende da solo ogni ora: non basta per fermarsi.
+    job_da_guardare=si
+    da_ricordare+=("IL JOB ORARIO NON HA FINITO BENE (${stato:-nessuna risposta}): può essere una sola voce, o un permesso che manca. Guarda perché: az containerapp job logs show -g $GRUPPO -n foresta-job --container job")
+    avviso "${da_ricordare[-1]}"
+  fi
 
   stato=$(leggi '' containerapp revision list --resource-group "$GRUPPO" --name foresta-worker --query "[?properties.active].join(' ', [to_string(properties.healthState), to_string(properties.runningState)])")
   if grep -Eq 'Unhealthy|Failed|Degraded' <<< "$stato"; then fermo "il worker non parte. Log: az containerapp logs show -g $GRUPPO -n foresta-worker"; fi
@@ -405,3 +433,6 @@ dico "Segreti:    in Key Vault $deposito"
 [ "$firebase" != null ] || dico "Da fare:    notifiche (infra/PREREQUISITI.md, Firebase)"
 dico "Spesa:      https://portal.azure.com → Gestione dei costi. L'avviso è a $BUDGET_MENSILE al mese e non ferma la spesa."
 dico "Per eliminare tutto: infra/elimina.sh"
+for cosa in ${da_ricordare[@]+"${da_ricordare[@]}"}; do avviso "$cosa"; done
+# Installato, ma da guardare: chi lancia deploy.sh da un altro programma lo capisce dall'uscita.
+[ "$job_da_guardare" = no ] || exit 2
