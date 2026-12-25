@@ -54,6 +54,8 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] Due pagamenti uguali e una ricevuta: pagato il primo da un altro telefono, "Collega" nomina il secondo (F-PAG-05)
 - [ ] Evento spostato da un altro telefono e aperto dal calendario non ancora aggiornato: il giorno è quello nuovo (F-CAL-02)
 - [ ] In chat, evento e pagamento citati: si aprono; eliminati e riaperta la conversazione, risultano non disponibili (F-CHA-02)
+- [ ] In chat, un totale di spesa: è uguale a quello della schermata Pagamenti con gli stessi filtri (F-CHA-01, F-PAG-07)
+- [ ] Lo stesso totale con una proposta in sospeso: la risposta dice che non è compresa (F-CHA-01)
 - [ ] In aereo la Home si apre con il briefing di prima e si aggiorna al ritorno della rete (F-HOM-04)
 - [ ] Home aperta, modalità aereo, uscire e rientrare dopo mezzo minuto: compare "Sei offline". Tolta la modalità aereo, l'avviso sparisce da solo entro mezzo minuto (F-HOM-04)
 - [ ] Spegnere un canale da Impostazioni: arriva solo l'altro (F-NOT-05)
