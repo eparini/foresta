@@ -42,6 +42,13 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
     public Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla) =>
         SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: fra, cancellationToken: annulla));
 
+    /// <summary>Le consegne le conta il servizio e non si azzerano: serve un messaggio nuovo.</summary>
+    public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
+    {
+        await coda.SendMessageAsync(messaggio.Testo, visibilityTimeout: fra, cancellationToken: annulla);
+        await Elimina(messaggio, annulla);
+    }
+
     /// <summary>Prima si copia e poi si elimina: interrotto a metà lascia un doppione, non una perdita.</summary>
     public async Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla)
     {

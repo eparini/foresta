@@ -484,6 +484,173 @@ public class NotificheTest
         Assert.Empty(Partiti(scena));
     }
 
+    /// <summary>Una notifica pronta da inviare, senza passare dal worker.</summary>
+    private static async Task<string> DaInviare(Scena scena, string membroId, VoceNotificata? voce = null)
+    {
+        var adesso = scena.Ambiente.Orologio.GetUtcNow();
+        var notifica = new Notifica
+        {
+            Id = Nuovo(),
+            FamigliaId = scena.FamigliaId,
+            Genere = voce is null ? TipoNotifica.NuoviContenuti : TipoNotifica.Promemoria,
+            CreataIl = adesso,
+            AutoreId = scena.Chi.Membro!.Id,
+            ContenutiIds = voce is null ? [await scena.Pronto("Avviso", ["testo"])] : [],
+            Voce = voce,
+            Destinatari = [membroId],
+            RiaccodaDal = adesso.AddHours(1),
+        };
+        await scena.Ambiente.Deposito.Scrivi(scena.FamigliaId, [new Scrittura.Crea(notifica)], Annulla);
+        return notifica.Id;
+    }
+
+    [Theory] // SPEC 8.1: Firebase e il servizio dei vettori non rispondono mai
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Con_gli_invii_bloccati_una_nota_nuova_e_subito_pronta(int inParallelo)
+    {
+        await using var scena = await Scena.Prepara("foresta-prove-notifiche", new Dictionary<string, string>(Scena.VettoriSenzaFretta.Select(v => KeyValuePair.Create(v.Nome, v.Valore)))
+        {
+            ["Worker:InParallelo"] = $"{inParallelo}",
+        });
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        await Telefono(bruno);
+        var fermi = 0;
+        scena.Ambiente.Invio.Durante = () =>
+        {
+            Interlocked.Increment(ref fermi);
+            return Task.Delay(Timeout.Infinite, Annulla);
+        };
+        scena.Ambiente.Vettori.Durante = scadenza =>
+        {
+            Interlocked.Increment(ref fermi);
+            return Task.Delay(Timeout.Infinite, scadenza);
+        };
+        var coda = scena.Ambiente.Services.GetRequiredService<ICodaNotifiche>();
+        for (var i = 0; i < 4; i++)
+        {
+            await coda.Accoda(new LavoroNotifica(scena.FamigliaId, await DaInviare(scena, brunoId)), TimeSpan.Zero, Annulla);
+            await scena.Ambiente.Coda.Accoda(new LavoroContenuto(scena.FamigliaId, await scena.Pronto($"Documento {i}", ["Testo inventato"])), Annulla);
+        }
+
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        await ciclo.StartAsync(Annulla);
+        try
+        {
+            await Fino(() => Task.FromResult(fermi == inParallelo - 1));
+            var nota = await Nota(scena.Anna);
+            await Fino(async () => (await scena.Leggi(nota)).Stato == StatoContenuto.Pronto);
+            Assert.Equal(inParallelo - 1, fermi);
+        }
+        finally
+        {
+            await ciclo.StopAsync(CancellationToken.None);
+        }
+
+        static async Task Fino(Func<Task<bool>> vero)
+        {
+            var inizio = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (!await vero())
+            {
+                Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(inizio) < TimeSpan.FromSeconds(20), "La nota è ancora in attesa");
+                await Task.Delay(20, Annulla);
+            }
+        }
+    }
+
+    [Fact] // SPEC 8.1: aspettare un posto non è un tentativo andato male
+    public async Task Chi_aspetta_un_posto_non_esaurisce_le_consegne_della_coda()
+    {
+        await using var scena = await Prepara();
+        if (scena.Ambiente.Services.GetRequiredService<ICodaLavori>() is not CodaInMemoria coda)
+        {
+            return; // Sugli emulatori la coda segue l'ora vera: ci vorrebbero minuti.
+        }
+
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        await Telefono(bruno);
+        var (dentro, fuori) = (new TaskCompletionSource(), new TaskCompletionSource());
+        scena.Ambiente.Invio.Durante = () =>
+        {
+            dentro.TrySetResult();
+            return fuori.Task;
+        };
+        var ciclo = scena.Ambiente.Services.GetRequiredService<CicloCoda>();
+        await coda.Accoda(new LavoroNotifica(scena.FamigliaId, await DaInviare(scena, brunoId)), TimeSpan.Zero, Annulla);
+        var primo = ciclo.TrattaProssimo(Annulla);
+        await dentro.Task.WaitAsync(Annulla);
+        var attesa = await DaInviare(scena, brunoId);
+        await coda.Accoda(new LavoroNotifica(scena.FamigliaId, attesa), TimeSpan.Zero, Annulla);
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.True(await ciclo.TrattaProssimo(Annulla));
+            Assert.False(await ciclo.TrattaProssimo(Annulla)); // Non torna subito: la coda si può leggere.
+            Avanza(scena, 0.26);
+        }
+
+        fuori.SetResult();
+        await primo;
+
+        // Il primo guasto vero non è l'ultimo permesso.
+        scena.Ambiente.Deposito.Guasto = (typeof(Notifica), 1);
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        Assert.Empty(coda.Errori);
+        Avanza(scena, 12.1);
+        Assert.True(await ciclo.TrattaProssimo(Annulla));
+        Assert.Contains(Partiti(scena), p => p.NotificaId == attesa);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Con_un_posto_solo_il_worker_non_parte(int inParallelo)
+    {
+        await using var scena = await Prepara();
+        Assert.Contains("Worker:InParallelo", Assert.Throws<InvalidOperationException>(() => ActivatorUtilities.CreateInstance<CicloCoda>(scena.Ambiente.Services, inParallelo)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact] // SPEC 10
+    public async Task Si_invia_a_pochi_telefoni_insieme_e_chi_non_si_raggiunge_in_tempo_si_riprova()
+    {
+        await using var scena = await Prepara();
+        var (bruno, brunoId) = await scena.Ambiente.Aggiungi(scena.Anna);
+        for (var i = 0; i < 6; i++)
+        {
+            Avanza(scena, 0.1);
+            await Telefono(bruno, fid: NuovoFid("lento"));
+        }
+
+        await Telefono(bruno, fid: NuovoFid("buono"));
+        var id = await DaInviare(scena, brunoId);
+        var (insieme, massimo) = (0, 0);
+        scena.Ambiente.Invio.Durante = async () =>
+        {
+            var ora = Interlocked.Increment(ref insieme);
+            InterlockedMassimo(ref massimo, ora);
+            await Task.Delay(50, Annulla);
+            Interlocked.Decrement(ref insieme);
+        };
+        scena.Ambiente.Invio.Bloccato = fid => Nome(fid) == "lento";
+        var breve = ActivatorUtilities.CreateInstance<Consegna>(scena.Ambiente.Services, TimeSpan.FromSeconds(1));
+        Assert.Equal(new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.FromMinutes(1), "tempo_scaduto"), await breve.Invia(new LavoroNotifica(scena.FamigliaId, id), Annulla));
+
+        // Al secondo tentativo non cominciano gli stessi.
+        Avanza(scena, 1);
+        Assert.Equal((TipoConsegna.DaRiprovare, 1), (await breve.Invia(new LavoroNotifica(scena.FamigliaId, id), Annulla)) is var e ? (e.Tipo, e.Inviati) : default);
+        Avanza(scena, 4);
+        scena.Ambiente.Invio.Bloccato = null;
+        Assert.Equal(new EsitoConsegna(TipoConsegna.Conclusa, Inviati: 6), await Consegna(scena, id));
+        Assert.Equal((5, 7, 7), (massimo, Partiti(scena).Length, (await scena.Ambiente.Deposito.Leggi<Notifica>(scena.FamigliaId, id, Annulla))!.Valore.Avvisati.Count));
+
+        static void InterlockedMassimo(ref int massimo, int valore)
+        {
+            for (var prima = massimo; valore > prima; prima = massimo)
+            {
+                Interlocked.CompareExchange(ref massimo, valore, prima);
+            }
+        }
+    }
+
     [Fact] // SPEC 8.1, 10
     public async Task Passa_dalla_stessa_coda_dell_elaborazione()
     {

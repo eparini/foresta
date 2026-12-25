@@ -18,6 +18,12 @@ public interface ICodaLavori
 
     Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla);
 
+    /// <summary>
+    /// Come <see cref="Rimanda"/>, per chi non è stato trattato perché non c'era posto: torna in coda da nuovo, con le
+    /// consegne contate da capo.
+    /// </summary>
+    Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla);
+
     /// <summary>Lo sposta nella coda separata di SPEC 8.1.</summary>
     Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla);
 }

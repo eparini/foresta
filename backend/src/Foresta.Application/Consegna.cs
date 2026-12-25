@@ -23,12 +23,12 @@ public enum TipoConsegna
 public sealed record EsitoConsegna(TipoConsegna Tipo, TimeSpan? Fra = null, string? Causa = null, int Inviati = 0);
 
 /// <summary>
-/// Invia una notifica (SPEC 10). Dopo ogni telefono si salva che è stato avvisato: chi riprende non ripete. Solo se il
-/// processo muore tra l'invio e il salvataggio quel telefono riceve lo stesso messaggio due volte, con lo stesso
-/// `notificaId`: l'app ne mostra una.
+/// Invia una notifica (SPEC 10), a pochi telefoni per volta e per poco tempo: chi non si raggiunge si riprova. Dopo ogni
+/// telefono si salva che è stato avvisato: chi riprende non ripete. Solo se il processo muore tra l'invio e il
+/// salvataggio quel telefono riceve lo stesso messaggio due volte, con lo stesso `notificaId`: l'app ne mostra una.
 /// </summary>
 public sealed class Consegna(
-    IDeposito deposito, IRicercaContenuti contenuti, IInvioNotifiche invio, ServizioDispositivi dispositivi, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti contenuti, IInvioNotifiche invio, ServizioDispositivi dispositivi, TimeProvider orologio, TimeSpan? tempoMassimo = null)
 {
     /// <summary>[A] Dopo tanto un messaggio che nessuno ha trattato si considera perso.</summary>
     internal static readonly TimeSpan MessaggioPerso = TimeSpan.FromMinutes(15);
@@ -36,12 +36,17 @@ public sealed class Consegna(
     /// <summary>[A]</summary>
     private const int Tentativi = 5;
 
+    /// <summary>[A] Telefoni avvisati insieme.</summary>
+    private const int InParallelo = 5;
+
     /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica.</summary>
     private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
 
-    /// <summary>Meno di <see cref="DurataPresa"/>, che è meno di quanto il messaggio resta nascosto.</summary>
-    private static readonly TimeSpan TempoMassimo = TimeSpan.FromMinutes(8);
+    /// <summary>
+    /// [A] Occupa un posto del worker. È meno di <see cref="DurataPresa"/>, che è meno di quanto il messaggio resta nascosto.
+    /// </summary>
+    private readonly TimeSpan tempoMassimo = tempoMassimo ?? TimeSpan.FromMinutes(1);
     private static readonly TimeSpan DurataPresa = TimeSpan.FromMinutes(10);
 
     /// <summary>Molti più di quanti se ne aggiungano insieme: serve solo a non leggere senza fine.</summary>
@@ -60,7 +65,8 @@ public sealed class Consegna(
         var corrente = presa;
         var (inviati, causa, rifiuto, attesa) = (0, (string?)null, (string?)null, TimeSpan.Zero);
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
-        tempo.CancelAfter(TempoMassimo);
+        tempo.CancelAfter(tempoMassimo);
+        using var unoPerVolta = new SemaphoreSlim(1);
         try
         {
             if (!invio.Attivo || !await DaInviare(corrente.Valore, tempo.Token))
@@ -69,42 +75,15 @@ public sealed class Consegna(
                 return new EsitoConsegna(TipoConsegna.Conclusa, Causa: invio.Attivo ? "NonServePiu" : "SenzaFornitore");
             }
 
-            foreach (var membroId in corrente.Valore.Destinatari!)
-            {
-                foreach (var (utenteId, dispositivo) in await Telefoni(lavoro.FamigliaId, membroId, tempo.Token))
-                {
-                    var chiave = $"{membroId}:{dispositivo.Id}";
-                    if (corrente.Valore.Avvisati.Contains(chiave))
-                    {
-                        continue;
-                    }
+            var telefoni = (await Telefoni(lavoro.FamigliaId, corrente.Valore.Destinatari!, tempo.Token))
+                .Where(t => !corrente.Valore.Avvisati.Contains(t.Chiave)).ToList();
 
-                    try
-                    {
-                        switch (await invio.Invia(dispositivo.Fid, Messaggio(corrente.Valore, membroId), tempo.Token))
-                        {
-                            case EsitoInvio.Inviato:
-                                inviati++;
-                                break;
-                            case EsitoInvio.NonRegistrato:
-                                // Solo se è ancora quello: intanto l'app può averne registrato uno nuovo.
-                                await dispositivi.Togli(utenteId, d => d == dispositivo, CancellationToken.None);
-                                break;
-                            default:
-                                rifiuto = "Rifiutato";
-                                break;
-                        }
-                    }
-                    catch (ServizioNonDisponibile e)
-                    {
-                        causa = e.Motivo ?? e.GetType().Name;
-                        attesa = e.Attesa is { } chiesta && chiesta > attesa ? chiesta : attesa;
-                        continue;
-                    }
-
-                    await Salva(n => n with { Avvisati = [.. n.Avvisati, chiave] });
-                }
-            }
+            // Ogni tentativo comincia da altri: pochi telefoni lenti non devono escludere sempre gli stessi.
+            var primo = telefoni.Count == 0 ? 0 : corrente.Valore.Tentativi * InParallelo % telefoni.Count;
+            await Parallel.ForEachAsync(
+                telefoni.Skip(primo).Concat(telefoni.Take(primo)),
+                new ParallelOptions { MaxDegreeOfParallelism = InParallelo, CancellationToken = tempo.Token },
+                async (telefono, ferma) => await Avvisa(telefono, ferma));
         }
         catch (ConflittoScrittura)
         {
@@ -122,16 +101,52 @@ public sealed class Consegna(
             causa = "tempo_scaduto";
         }
 
+        var minima = PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi);
+        attesa = TimeSpan.FromTicks(Math.Min(Math.Max(attesa.Ticks, minima.Ticks), MassimaAttesa.Ticks));
         if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi)
         {
             await Salva(n => n with { ConclusaIl = Adesso, Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1 });
             return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
         }
 
-        var minima = PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi);
-        attesa = TimeSpan.FromTicks(Math.Min(Math.Max(attesa.Ticks, minima.Ticks), MassimaAttesa.Ticks));
         await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, RiaccodaDal = Adesso + attesa + MessaggioPerso });
         return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
+
+        async Task Avvisa(Telefono telefono, CancellationToken ferma)
+        {
+            EsitoInvio esito;
+            try
+            {
+                esito = await invio.Invia(telefono.Dispositivo.Fid, Messaggio(corrente.Valore, telefono.MembroId), ferma);
+            }
+            catch (ServizioNonDisponibile e)
+            {
+                await unoPerVolta.WaitAsync(CancellationToken.None);
+                causa = e.Motivo ?? e.GetType().Name;
+                attesa = e.Attesa is { } chiesta && chiesta > attesa ? chiesta : attesa;
+                unoPerVolta.Release();
+                return;
+            }
+
+            if (esito == EsitoInvio.NonRegistrato)
+            {
+                // Solo se è ancora quello: intanto l'app può averne registrato uno nuovo.
+                await dispositivi.Togli(telefono.UtenteId, d => d == telefono.Dispositivo, CancellationToken.None);
+            }
+
+            // È partito: si salva anche se intanto il tempo è finito.
+            await unoPerVolta.WaitAsync(CancellationToken.None);
+            try
+            {
+                inviati += esito == EsitoInvio.Inviato ? 1 : 0;
+                rifiuto = esito == EsitoInvio.Rifiutato ? "Rifiutato" : rifiuto;
+                await Salva(n => n with { Avvisati = [.. n.Avvisati, telefono.Chiave] });
+            }
+            finally
+            {
+                unoPerVolta.Release();
+            }
+        }
 
         async Task Salva(Func<Notifica, Notifica> cambia)
         {
@@ -216,11 +231,27 @@ public sealed class Consegna(
     }
 
     /// <summary>Un promemoria non serve più quando il suo giorno è finito.</summary>
-    private MessaggioNotifica Messaggio(Notifica notifica, string membroId) => new(
-        notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : Roma.InizioDi(Roma.Giorno(Adesso).AddDays(1)) - Adesso);
+    private MessaggioNotifica Messaggio(Notifica notifica, string membroId) =>
+        new(notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : Roma.InizioDi(Roma.Giorno(Adesso).AddDays(1)) - Adesso);
+
+    private sealed record Telefono(string MembroId, string UtenteId, Dispositivo Dispositivo)
+    {
+        public string Chiave => $"{MembroId}:{Dispositivo.Id}";
+    }
+
+    private async Task<IReadOnlyList<Telefono>> Telefoni(string famigliaId, IReadOnlyList<string> membri, CancellationToken annulla)
+    {
+        var telefoni = new List<Telefono>();
+        foreach (var membroId in membri)
+        {
+            telefoni.AddRange(await Telefoni(famigliaId, membroId, annulla));
+        }
+
+        return telefoni;
+    }
 
     /// <summary>Vuoto se nel frattempo il membro è stato rimosso. Un telefono la cui sessione è finita non conta più (F-NUC-08).</summary>
-    private async Task<IReadOnlyList<(string UtenteId, Dispositivo Dispositivo)>> Telefoni(string famigliaId, string membroId, CancellationToken annulla)
+    private async Task<IReadOnlyList<Telefono>> Telefoni(string famigliaId, string membroId, CancellationToken annulla)
     {
         if (await deposito.Leggi<Membro>(famigliaId, membroId, annulla) is not { Valore: { RimossoIl: null, UtenteId: { } utenteId } }
             || await deposito.Leggi<Utente>(utenteId, utenteId, annulla) is not { Valore: var utente }
@@ -229,12 +260,12 @@ public sealed class Consegna(
             return [];
         }
 
-        var telefoni = new List<(string, Dispositivo)>();
+        var telefoni = new List<Telefono>();
         foreach (var dispositivo in utente.Dispositivi)
         {
             if (await deposito.Leggi<Sessione>(utenteId, dispositivo.SessioneId, annulla) is { Valore: var sessione } && sessione.Valida(Adesso))
             {
-                telefoni.Add((utenteId, dispositivo));
+                telefoni.Add(new Telefono(membroId, utenteId, dispositivo));
             }
         }
 

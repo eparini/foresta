@@ -767,6 +767,12 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
         return Task.CompletedTask;
     }
 
+    public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
+    {
+        await Aggiungi(messaggio.Testo, messaggio.Lavoro, messaggio.Notifica, fra);
+        await Elimina(messaggio, annulla);
+    }
+
     public Task MettiTraGliErrori(MessaggioLavoro messaggio, CancellationToken annulla)
     {
         Errori.Enqueue(messaggio);
@@ -862,11 +868,19 @@ internal sealed class InvioFinto : IInvioNotifiche
     /// <summary>Mentre il servizio lavora.</summary>
     public Func<Task>? Durante { get; set; }
 
+    /// <summary>Quel telefono non risponde finché non si smette di aspettare.</summary>
+    public Func<string, bool>? Bloccato { get; set; }
+
     private readonly ConcurrentDictionary<string, int> prove = [];
 
     public async Task<EsitoInvio> Invia(string fid, MessaggioNotifica messaggio, CancellationToken annulla)
     {
-        await (Durante?.Invoke() ?? Task.CompletedTask);
+        await (Durante?.Invoke() ?? Task.CompletedTask).WaitAsync(annulla);
+        if (Bloccato?.Invoke(fid) == true)
+        {
+            await Task.Delay(Timeout.Infinite, annulla);
+        }
+
         var esito = Cambia?.Invoke(fid, prove.AddOrUpdate(fid, 1, (_, n) => n + 1)) ?? EsitoInvio.Inviato;
         if (esito == EsitoInvio.Inviato)
         {

@@ -16,7 +16,7 @@ namespace Foresta.Infrastructure.Notifiche;
 /// </summary>
 internal sealed class InvioFirebase(HttpClient http, IdentitaGoogleCloud identita, string progetto) : IInvioNotifiche
 {
-    /// <summary>[A] Un telefono per volta: uno bloccato non deve fermare gli altri a lungo.</summary>
+    /// <summary>[A] Per ogni telefono: uno bloccato non deve fermare gli altri a lungo.</summary>
     private static readonly TimeSpan Scadenza = TimeSpan.FromSeconds(20);
 
     private static readonly JsonSerializerOptions Opzioni = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
