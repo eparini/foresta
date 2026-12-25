@@ -122,6 +122,7 @@ fun statoDi(modello: ModelloAzioni): State<StatoAzione> {
 fun testoDi(errore: ErroreForesta): Int? = when (errore) {
     is ErroreForesta.ReteAssente -> R.string.errore_rete
     is ErroreForesta.CopiaNonScritta -> R.string.errore_copia
+    is ErroreForesta.ListeBloccate -> R.string.liste_bloccate_modifica
     is ErroreForesta.SessioneFinita -> null // Si torna all'accesso, che lo spiega.
     is ErroreForesta.Imprevisto -> R.string.errore_server
     is ErroreForesta.EsitoIncerto -> R.string.errore_esito_incerto
@@ -142,6 +143,7 @@ fun testoDi(errore: ErroreForesta): Int? = when (errore) {
         CodiceErrore.versione_superata -> R.string.errore_versione
         CodiceErrore.stato_non_compatibile -> R.string.errore_stato
         CodiceErrore.troppe_richieste -> R.string.errore_troppe_richieste
+        CodiceErrore.scritture_in_corso -> R.string.errore_scritture_in_corso
         else -> R.string.errore_server
     }
 }

@@ -54,7 +54,7 @@ fun inLettura(stato: StatoContenuto, elaborazione: Elaborazione) =
 
 /** F-ACQ-14: che cosa manca prima che sia pronto. Nullo se è pronto. */
 @Composable
-fun statoLettura(stato: StatoContenuto, elaborazione: Elaborazione): String? = when (stato) {
+fun statoLettura(stato: StatoContenuto, elaborazione: Elaborazione, categoria: Categoria): String? = when (stato) {
     StatoContenuto.pronto -> null
     StatoContenuto.in_caricamento -> stringResource(R.string.lettura_caricamento)
     StatoContenuto.da_verificare -> stringResource(R.string.da_verificare)
@@ -62,7 +62,7 @@ fun statoLettura(stato: StatoContenuto, elaborazione: Elaborazione): String? = w
     StatoContenuto.in_elaborazione -> elaborazione.rinviataAl?.let { stringResource(R.string.lettura_rinviata, scadenza(it)) }
         ?: stringResource(
             when (elaborazione.passo) {
-                PassoElaborazione.lettura_testo -> R.string.lettura_testo
+                PassoElaborazione.lettura_testo -> if (categoria == Categoria.audio) R.string.lettura_trascrivo else R.string.lettura_testo
                 PassoElaborazione.catalogazione -> R.string.lettura_catalogazione
                 PassoElaborazione.in_coda, null -> R.string.lettura_in_coda
             },
@@ -74,6 +74,7 @@ fun causa(errore: ErroreElaborazione?): Int = when (errore) {
     ErroreElaborazione.file_illeggibile -> R.string.causa_illeggibile
     ErroreElaborazione.file_protetto -> R.string.causa_protetto
     ErroreElaborazione.file_non_corrispondente -> R.string.causa_non_corrispondente
+    ErroreElaborazione.audio_troppo_lungo -> R.string.causa_audio_lungo
     ErroreElaborazione.servizio_non_disponibile -> R.string.causa_servizio
     ErroreElaborazione.sconosciuto, null -> R.string.causa_sconosciuta
 }
@@ -117,7 +118,7 @@ private fun contesto(voce: ContenutoSintesi, famiglia: Famiglia, persona: Boolea
 fun RigaContenuto(voce: ContenutoSintesi, famiglia: Famiglia, apri: () -> Unit, persona: Boolean = false) = Riga(
     voce.titolo,
     Modifier.semantics { role = Role.Button },
-    dettaglio = statoLettura(voce.stato, voce.elaborazione) ?: contesto(voce, famiglia, persona),
+    dettaglio = statoLettura(voce.stato, voce.elaborazione, voce.categoria) ?: contesto(voce, famiglia, persona),
     urgente = voce.stato == StatoContenuto.errore,
     premi = apri,
 ) { IconaSuFondo(icona(voce, famiglia.aree)) }

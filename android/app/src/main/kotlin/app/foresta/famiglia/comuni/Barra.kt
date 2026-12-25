@@ -45,11 +45,12 @@ enum class Scheda(@param:StringRes val nome: Int, val icona: ImageVector) {
     HOME(R.string.home, Icone.home),
     CALENDARIO(R.string.calendario, Icone.calendario),
     ARCHIVIO(R.string.archivio, Icone.archivio),
+    LISTE(R.string.liste, Icone.liste),
 }
 
 /**
- * Come `BarraNavigazione` del design system, che mostra sempre anche Liste: quella
- * entra quando esisterà. Allora questa si toglie.
+ * Come `BarraNavigazione` del design system, che però vuole sempre una scheda attuale: sopra Aggiungi non ce n'è
+ * nessuna.
  */
 @Composable
 fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
@@ -71,6 +72,7 @@ fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
         ) { Icon(Icone.aggiungi, null, tint = Colori.bosco) }
     }
     Voce(Scheda.ARCHIVIO, attuale, vai)
+    Voce(Scheda.LISTE, attuale, vai)
 }
 
 @Composable
@@ -115,6 +117,9 @@ fun AnnullaEliminazione(eliminato: Eliminato?, annulla: (Eliminato) -> Unit, sca
                 Eliminato.Tipo.CONTENUTO -> R.string.spostato_nel_cestino
                 Eliminato.Tipo.EVENTO -> R.string.evento_eliminato
                 Eliminato.Tipo.PAGAMENTO -> R.string.pagamento_eliminato
+                Eliminato.Tipo.LISTA -> R.string.lista_eliminata
+                Eliminato.Tipo.VOCE -> R.string.voce_eliminata
+                Eliminato.Tipo.SPUNTATE -> R.string.spuntate_tolte
             },
         ),
         { annulla(eliminato) },

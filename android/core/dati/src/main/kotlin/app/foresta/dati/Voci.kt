@@ -126,6 +126,11 @@ class Voci internal constructor(private val foresta: Foresta) {
     private suspend fun <T> chiedi(mio: Turno, chiamata: suspend Api.() -> Response<T>): T =
         cambia(mio) { foresta.chiamaERileggi(mio, chiamata) }
 
+    /** Un'azione della chat può averne creata o cambiata una qualsiasi (F-CHA-04). */
+    internal fun forseCambiate(mio: Turno) {
+        if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
+    }
+
     /** Anche un rifiuto o una risposta persa dicono che ciò che si vede può essere vecchio. */
     private suspend fun <T> cambia(mio: Turno, modifica: suspend () -> T): T {
         try {

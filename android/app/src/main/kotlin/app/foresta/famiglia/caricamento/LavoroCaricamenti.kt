@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.foresta.famiglia.Dipendenze
+import app.foresta.famiglia.liste.LavoroListe
 import app.foresta.famiglia.notifiche.LavoroNotifica
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
@@ -78,6 +79,7 @@ class FabbricaLavori(private val dipendenze: () -> Dipendenze) : WorkerFactory()
         when (workerClassName) {
             LavoroCaricamenti::class.java.name -> LavoroCaricamenti(appContext, workerParameters, dipendenze())
             LavoroNotifica::class.java.name -> LavoroNotifica(appContext, workerParameters, dipendenze())
+            LavoroListe::class.java.name -> LavoroListe(appContext, workerParameters, dipendenze())
             else -> null
         }
 }

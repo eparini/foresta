@@ -43,6 +43,7 @@ import androidx.lifecycle.viewModelScope
 import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Contenuto
+import app.foresta.contratto.models.ErroreElaborazione
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Pagamento
 import app.foresta.contratto.models.StatoContenuto
@@ -63,6 +64,8 @@ import app.foresta.design.componenti.RigaErrore
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
+import app.foresta.famiglia.audio.AscoltoModello
+import app.foresta.famiglia.audio.Audio
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DialogoConferma
@@ -235,6 +238,7 @@ private fun immagine(dati: InputStream): ImageBitmap? {
 /**
  * @param subito arrivando da una fonte che dice la pagina, il visore si apre da sé (F-CHA-02).
  * @param mostra apre il visore, per i file che sa mostrare.
+ * @param secondo di un audio, se si arriva da una fonte che lo dice: si apre lì, senza suonare.
  */
 @Composable
 fun Dettaglio(
@@ -248,6 +252,8 @@ fun Dettaglio(
     mostra: () -> Unit,
     proposte: ProposteModello,
     versoProposte: VersoProposte,
+    ascolto: AscoltoModello,
+    secondo: Int? = null,
 ) {
     val azione by statoDi(modello)
     LifecycleResumeEffect(modello) {
@@ -292,6 +298,7 @@ fun Dettaglio(
                 }
             },
             avviso = { NonAggiornati(stato.errore, stato.lettoAlle) },
+            audio = { Audio(ascolto, contenuto, mostraPunto = secondo != null, trascrivi = modello::riprova.takeUnless { azione.inCorso }) },
             collegati = AzioniCollegati(
                 evento = { id -> contenuto.collegati.eventi.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiEvento(it)) } },
                 pagamento = { id -> contenuto.collegati.pagamenti.find { it.id == id }?.let { versoProposte.apri?.invoke(Proposta.DiPagamento(it)) } },
@@ -316,6 +323,7 @@ fun DettaglioContenuto(
     elimina: (Boolean) -> Unit,
     usa: (Uso) -> Unit,
     avviso: @Composable () -> Unit = {},
+    audio: @Composable () -> Unit = {},
     collegati: AzioniCollegati = AzioniCollegati(),
 ) {
     var chiede by rememberSaveable { mutableStateOf(false) }
@@ -341,6 +349,7 @@ fun DettaglioContenuto(
         // Una decisione per schermata: prima la domanda sul contenuto.
         if (!eliminato && contenuto.stato != StatoContenuto.da_verificare) Decisioni(contenuto, azione, collegati)
         Presentazione(contenuto, anteprima, famiglia)
+        if (!eliminato && caricato && contenuto.documento?.let { FormatoFile.audio(it.mime) } == true) audio()
         contenuto.testo?.let { testo ->
             SelectionContainer {
                 Text(testo, Modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.carta).padding(16.dp))
@@ -381,10 +390,14 @@ private fun Situazione(contenuto: Contenuto, azione: StatoAzione, rispondi: (Str
         }
         contenuto.stato == StatoContenuto.da_verificare ->
             PannelloVerifica(contenuto.sintesi(), azione, rispondi, correggi, apri = null)
+        // Riprovare darebbe lo stesso risultato.
+        contenuto.stato == StatoContenuto.errore && contenuto.elaborazione.errore == ErroreElaborazione.audio_troppo_lungo -> SchedaElenco {
+            Riga(stringResource(R.string.lettura_fallita), dettaglio = stringResource(R.string.causa_audio_lungo))
+        }
         contenuto.stato == StatoContenuto.errore -> SchedaElenco {
             RigaErrore(stringResource(R.string.lettura_fallita), stringResource(causa(contenuto.elaborazione.errore)), riprova)
         }
-        else -> statoLettura(contenuto.stato, contenuto.elaborazione)?.let {
+        else -> statoLettura(contenuto.stato, contenuto.elaborazione, contenuto.categoria)?.let {
             SchedaElenco { Riga(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
     }
@@ -406,7 +419,7 @@ private fun Presentazione(contenuto: Contenuto, anteprima: ImageBitmap?, famigli
                 style = Stili.dettaglio,
                 color = Colori.muschio,
             )
-            if (contenuto.stato == StatoContenuto.pronto && contenuto.documento?.testoRicercabile == false) {
+            if (contenuto.stato == StatoContenuto.pronto && contenuto.documento?.run { !testoRicercabile && !trascrivibile } == true) {
                 Text(stringResource(R.string.non_ricercabile), style = Stili.dettaglio, color = Colori.muschio)
             }
         }

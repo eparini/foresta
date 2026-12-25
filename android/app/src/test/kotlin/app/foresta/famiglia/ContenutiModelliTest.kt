@@ -67,7 +67,7 @@ class ContenutiModelliTest {
     private val backend = BackendFinto()
     private val deposito = BozzeFinte()
     private lateinit var foresta: Foresta
-    private val dipendenze by lazy { Dipendenze(foresta, GoogleFinto(), deposito, contesto) }
+    private val dipendenze by lazy { backend.segui(Dipendenze(foresta, GoogleFinto(), deposito, contesto)) }
     private val operazioni get() = dipendenze.operazioni
     private val contesto get() = RuntimeEnvironment.getApplication()
     private val giulia = membro('G', "Giulia", Colore.petalo)
@@ -420,7 +420,7 @@ class ContenutiModelliTest {
         entra()
         val modello = nota()
         modello.testo.setTextAndPlaceCursorAtEnd("Visita")
-        backend.close()
+        backend.spegni()
         runBlocking { foresta.aggiorna() } // Consuma la connessione rimasta aperta: da qui nessuna richiesta parte.
         repeat(2) {
             modello.salva()
@@ -679,7 +679,7 @@ class ContenutiModelliTest {
     @Test
     fun `F-SEZ-04 il file si copia per un'altra app e sparisce con la sessione`() {
         entra()
-        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("../bolletta.pdf", "application/pdf", 12, 1, true)) }.id
+        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("../bolletta.pdf", "application/pdf", 12, 1, null, false, true)) }.id
         val modello = dettaglio(id)
         modello.prepara(Uso.APRI)
         modello.fino()
@@ -734,7 +734,7 @@ class ContenutiModelliTest {
     @Test
     fun `F-SEZ-04 il file di chi e uscito non resta sul telefono`() {
         entra()
-        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", "application/pdf", 12, 1, true)) }.id
+        val id = backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", "application/pdf", 12, 1, null, false, true)) }.id
         val lente = CountDownLatch(1)
         backend.archivio = lente
         val lavoro = operazioni.ambito.async {

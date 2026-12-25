@@ -474,7 +474,7 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     @Test
     fun `F-PAG-04 F-PAG-05 il dettaglio pagato, con la ricevuta`() {
         val p = voci.aggiungiPagamento("Luce", 8_430, stato = StatoPagamento.pagato) {
-            copy(pagatoDa = Autore(sara.id, "Sara"), pagatoIl = LocalDate.of(2026, 12, 3), ricevuta = app.foresta.contratto.models.Fonte(nota.id, null, null, null, true))
+            copy(pagatoDa = Autore(sara.id, "Sara"), pagatoIl = LocalDate.of(2026, 12, 3), ricevuta = app.foresta.contratto.models.Fonte(nota.id, null, null, null, null, true))
         }
         pagamento(p, StatoAzione(avviso = R.string.voce_cambiata))
         c("Pagato da Sara")
@@ -544,7 +544,7 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     @Test
     fun `F-ELI-04 di un pagamento di cui e solo la ricevuta non si chiede nulla`() {
         val ricevuta = finto.contenuti.aggiungi("Ricevuta")
-        voci.cambiaPagamento(luce.id) { copy(ricevuta = app.foresta.contratto.models.Fonte(ricevuta.id, null, null, null, true)) }
+        voci.cambiaPagamento(luce.id) { copy(ricevuta = app.foresta.contratto.models.Fonte(ricevuta.id, null, null, null, null, true)) }
         dettaglio(ricevuta)
         premi("Sposta nel cestino")
         nonC("Elimina anche")

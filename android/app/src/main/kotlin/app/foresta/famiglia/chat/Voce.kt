@@ -6,6 +6,7 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.result.ActivityResult
 import androidx.core.content.edit
+import app.foresta.famiglia.registrazione.NoteVocali
 
 /** F-CHA-07. Dietro un'interfaccia perché nelle prove non c'è nessuno che ascolti. */
 interface RiconoscimentoVocale {
@@ -29,6 +30,15 @@ class VoceDelTelefono(private val contesto: Context, private val invito: String)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         .putExtra(RecognizerIntent.EXTRA_PROMPT, invito)
+}
+
+/** Il microfono è uno solo: chi comincia a dettare mette in pausa la nota vocale (F-ACQ-06). */
+class VoceConNota(private val voce: RiconoscimentoVocale, private val note: NoteVocali) : RiconoscimentoVocale {
+    override fun disponibile() = voce.disponibile()
+    override fun richiesta(): Intent {
+        note.cedi()
+        return voce.richiesta()
+    }
 }
 
 sealed interface EsitoVoce {

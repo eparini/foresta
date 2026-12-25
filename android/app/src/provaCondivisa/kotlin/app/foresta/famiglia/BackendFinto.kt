@@ -31,7 +31,9 @@ import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
+import app.foresta.contratto.models.Trascrizione
 import app.foresta.contratto.models.UrlLettura
+import app.foresta.dati.ArchivioListe
 import app.foresta.dati.Cifra
 import app.foresta.dati.DepositoBozze
 import app.foresta.dati.DepositoToken
@@ -48,11 +50,14 @@ import java.net.URI
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import javax.crypto.AEADBadTagException
 import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import mockwebserver3.Dispatcher
@@ -62,6 +67,7 @@ import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okio.Buffer
 
 /**
  * Il server del contratto, in memoria e con dati inventati. Copia le regole di
@@ -84,12 +90,28 @@ class BackendFinto : AutoCloseable {
     val chat = ChatFinta(this)
     val voci = VociFinte(this)
     val giornata = GiornataFinta(this)
+    val liste = ListeFinte(this)
 
     /** Le attese della chat, che qui non aspettano. */
     val pause = CopyOnWriteArrayList<Long>()
 
     /** Ciò che risponde l'archivio dei file. */
     var file: () -> MockResponse = { MockResponse.Builder().body("contenuto inventato").build() }
+
+    /** Audio che si leggono a pezzi, per contenuto. */
+    val suoni = ConcurrentHashMap<String, ByteArray>()
+
+    /** Le trascrizioni pronte, per contenuto. */
+    val trascrizioni = ConcurrentHashMap<String, Trascrizione>()
+
+    /** Gli indirizzi firmati già dati scadono, come dopo cinque minuti. */
+    @Volatile
+    var scaduti = 0
+
+    /** Quanti indirizzi firmati ha dato. */
+    @Volatile
+    var indirizzi = 0
+        private set
 
     /** Le connessioni cadono, come senza rete. */
     @Volatile
@@ -128,6 +150,10 @@ class BackendFinto : AutoCloseable {
      */
     @Volatile
     var rispostePerse = 0
+
+    /** Quante modifiche rifiutare perché scrivono in troppi: non salva nulla, e chiede di ripetere. */
+    @Volatile
+    var occupato = 0
 
     /** Finché non arriva a zero le letture aspettano, come con una rete lenta. */
     @Volatile
@@ -209,6 +235,10 @@ class BackendFinto : AutoCloseable {
         }
         davanti?.let { return MockResponse.Builder().code(it).body("<html>").build() }
         richieste += request
+        if (occupato > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
+            occupato--
+            return problema(503, "scritture_in_corso", null).newBuilder().addHeader("Retry-After", "1").build()
+        }
         val risposta = rispondi(request)
         if (request.url.encodedPath.endsWith("/completa") && caricamenti.muto(request.url.pathSegments.let { it[it.size - 2] })) return caduta
         if (rispostePerse > 0 && request.method != "GET" && "auth/" !in request.url.encodedPath) {
@@ -218,7 +248,16 @@ class BackendFinto : AutoCloseable {
         return risposta
     }
 
+    private val ambiti = CopyOnWriteArrayList<CoroutineScope>()
+
+    /** I lavori in sottofondo di [app] finiscono con la prova: sopravvivendo guasterebbero la successiva. */
+    fun segui(app: Dipendenze): Dipendenze = app.also { ambiti += it.operazioni.ambito }
+
+    /** Da qui nessuno risponde più, ma l'app va avanti. */
+    fun spegni() = server.close()
+
     override fun close() {
+        ambiti.forEach { it.cancel() }
         letture.countDown()
         modifiche.countDown()
         archivio.countDown()
@@ -230,7 +269,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC()) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -239,6 +278,7 @@ class BackendFinto : AutoCloseable {
             durantePausa()
         },
         copia = copia,
+        modificheListe = modificheListe,
         orologio = orologio,
     )
 
@@ -306,7 +346,8 @@ class BackendFinto : AutoCloseable {
         }
         if (r.url.encodedPath.startsWith("/file/")) {
             // L'archivio dei file non è l'API: il token non gli deve arrivare.
-            return if (r.headers["Authorization"] == null) file() else MockResponse.Builder().code(400).build()
+            if (r.headers["Authorization"] != null) return MockResponse.Builder().code(400).build()
+            return suoni[r.url.pathSegments[1]]?.let { suono(it, r) } ?: file()
         }
         val percorso = r.url.encodedPath.removePrefix("/v1/").split('/')
         val chiamata = "${r.method} ${percorso.joinToString("/")}"
@@ -335,6 +376,7 @@ class BackendFinto : AutoCloseable {
         }
         if (chiamata == "GET io") return json(Io.serializer(), io)
         if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
+        if (percorso[0] == "azioni") return chat.decidi(percorso[1], conferma = percorso[2] == "conferma")
         if (percorso[0] == "conversazioni") return chat.esegui(r, percorso)
         r.headers["Idempotency-Key"]?.let { chiave ->
             guasti.removeFirstOrNull()?.let { return problema(it, "errore_interno") }
@@ -350,6 +392,7 @@ class BackendFinto : AutoCloseable {
             return crea(chiamata, r).also { if (it.status.contains("201")) creazioni[chiave] = corpo to it }
         }
         if (percorso[0] in setOf("calendario", "eventi", "pagamenti") && famiglia != null) return voci.esegui(r, percorso)
+        if (percorso[0] == "liste" && famiglia != null && io.membroId != null) return liste.esegui(r, percorso)
         if (percorso[0] == "dispositivi") {
             if (r.method == "PUT") giornata.registra(percorso[1], r) else giornata.dispositivi.remove(percorso[1])
             return VUOTA
@@ -447,6 +490,13 @@ class BackendFinto : AutoCloseable {
         else -> problema(404, "non_trovato")
     }
 
+    private fun suono(dati: ByteArray, r: RecordedRequest): MockResponse {
+        if (r.url.queryParameter("firma")!!.toInt() <= scaduti) return MockResponse.Builder().code(403).build()
+        val (da, a) = Regex("bytes=(\\d+)-(\\d+)").matchEntire(r.headers["Range"].orEmpty())!!.destructured
+        val pezzo = dati.copyOfRange(da.toInt(), minOf(a.toInt() + 1, dati.size))
+        return MockResponse.Builder().code(206).body(Buffer().write(pezzo)).build()
+    }
+
     private fun suiContenuti(r: RecordedRequest, percorso: List<String>): MockResponse {
         val id = percorso.getOrNull(1)
         return when ("${r.method} ${listOfNotNull(percorso[0], id?.let { "id" }, percorso.getOrNull(2)).joinToString("/")}") {
@@ -462,8 +512,9 @@ class BackendFinto : AutoCloseable {
             }
             "GET contenuti/id/file" -> json(
                 UrlLettura.serializer(),
-                UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"))), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
+                UrlLettura(URI(contenuti.file(id!!, r.url.queryParameter("variante"), ++indirizzi)), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5)),
             )
+            "GET contenuti/id/trascrizione" -> json(Trascrizione.serializer(), trascrizioni[contenuti.leggi(id!!).id] ?: throw Rifiuto(404, "non_trovato"))
             "POST contenuti/id/completa" -> json(Contenuto.serializer(), caricamenti.completa(id!!), 202)
             "POST contenuti/id/caricamento" -> json(Caricamento.serializer(), caricamenti.rinnova(id!!))
             "POST contenuti/id/riprova" -> json(Contenuto.serializer(), contenuti.riprova(id!!), 202)
@@ -594,11 +645,15 @@ class CifraFinta : Cifra {
     @Volatile
     var guasta = false
 
+    /** Guasti che vanno e vengono: si chiede ogni volta. */
+    @Volatile
+    var capriccio: () -> Boolean = { false }
+
     /** Con un'altra non si leggono più le voci di prima. */
     @Volatile
     var chiave: Byte = 1
     private fun gira(dati: ByteArray) = ByteArray(dati.size) { (dati[it].toInt() xor 0x5A).toByte() }
-    private fun controlla() = check(!guasta) { "inventato" }
+    private fun controlla() = check(!guasta && !capriccio()) { "inventato" }
     override fun cifra(testo: String): ByteArray {
         controlla()
         return byteArrayOf(chiave) + gira(testo.encodeToByteArray())

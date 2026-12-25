@@ -535,6 +535,11 @@ class ForestaTest {
         assertTrue(creando(html) is ErroreForesta.EsitoIncerto)
         assertTrue("un 429 non toglie il dubbio", creando(html, troppe) is ErroreForesta.EsitoIncerto)
         assertEquals(CodiceErrore.troppe_richieste, creando(troppe)?.codice)
+        // Non ha salvato nulla e va ripetuta uguale: si ripete da sola una volta.
+        val occupato = problema(503, "scritture_in_corso")
+        assertNull(creando(occupato, json(membro("Giulia", 1), 201)))
+        assertEquals(CodiceErrore.scritture_in_corso, creando(occupato)?.codice)
+        assertTrue("del primo tentativo non dice nulla", creando(html, occupato) is ErroreForesta.EsitoIncerto)
         assertEquals(CodiceErrore.gia_presente, creando(html, problema(409, "gia_presente"))?.codice)
     }
 

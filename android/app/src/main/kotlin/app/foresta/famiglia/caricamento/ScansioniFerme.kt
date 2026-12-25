@@ -1,16 +1,24 @@
 package app.foresta.famiglia.caricamento
 
+import androidx.annotation.StringRes
+import app.foresta.contratto.models.Origine
 import app.foresta.dati.Caricamenti
+import app.foresta.dati.ErroreForesta
+import app.foresta.dati.EsitoCopia
 import app.foresta.dati.Foresta
+import app.foresta.dati.Sorgente
 import app.foresta.dati.StatoSessione
+import app.foresta.dati.Turno
 import app.foresta.dati.Utente
 import app.foresta.dati.nuovoUlid
+import app.foresta.famiglia.R
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Clock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,7 +36,7 @@ enum class MotivoFerma {
 }
 
 /**
- * Una scansione che non è ancora nella coda. È solo di [utente].
+ * Una scansione, o una nota vocale, che non è ancora nella coda. È solo di [utente].
  *
  * @property alSicuro falso se non si è potuta spostare: se l'app si chiude non si ritrova.
  */
@@ -38,18 +46,22 @@ data class ScansioneFerma(
     val utente: Utente,
     val motivo: MotivoFerma = MotivoFerma.INTERROTTA,
     val alSicuro: Boolean = true,
-)
+) {
+    /** F-ACQ-06: registrata nell'app. Lo scanner dà solo PDF. */
+    val vocale get() = nome.endsWith(".ogg")
+}
 
 /**
  * Le scansioni dal ritorno dello scanner alla coda. Ognuna si sposta subito in [cartella], fuori dai
  * backup: spostare non occupa spazio, e il nome del file dice già di chi è, quindi si ritrova anche se
- * l'app si chiude mentre si fa posto. Quelle degli altri non si vedono, e dopo
+ * l'app si chiude mentre si fa posto. Le note vocali si registrano già qui (vedi [nuova]). Quelle degli altri non si vedono, e dopo
  * [Caricamenti.ATTESA_PADRONE] senza chi le ha fatte si eliminano.
  */
 class ScansioniFerme(
     private val cartella: File,
     private val foresta: Foresta,
     private val scanner: ScannerDocumenti,
+    private val coda: Caricamenti,
     private val orologio: () -> Clock,
 ) {
     private val serratura = Any()
@@ -63,7 +75,7 @@ class ScansioniFerme(
 
     /** Da qui la scansione è di Foresta. Se non si riesce a spostarla resta dov'è, e vale finché l'app è aperta. */
     fun prendi(pdf: File, nome: String, utente: Utente): ScansioneFerma = synchronized(serratura) {
-        val qui = File(cartella, listOf(utente.utenteId, utente.famigliaId, nuovoUlid(orologio()), nome).joinToString("."))
+        val qui = posto(nome, utente)
         val dove = try {
             creaCartella()
             Files.move(pdf.toPath(), qui.toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -73,6 +85,57 @@ class ScansioniFerme(
         }
         inCorso += dove
         ScansioneFerma(dove, nome, utente, alSicuro = dove == qui)
+    }
+
+    private fun posto(nome: String, utente: Utente) =
+        File(cartella, listOf(utente.utenteId, utente.famigliaId, nuovoUlid(orologio()), nome).joinToString("."))
+
+    /** F-ACQ-06: dove registrare. Finché non si chiama [tieni] o [accoda] non è ferma. Lancia [IOException]. */
+    fun nuova(nome: String, utente: Utente): ScansioneFerma = synchronized(serratura) {
+        creaCartella()
+        val qui = posto(nome, utente)
+        inCorso += qui
+        ScansioneFerma(qui, nome, utente)
+    }
+
+    /**
+     * La mette in coda. Il file si elimina solo se è in coda, o se riprovare non servirebbe: altrimenti torna ferma.
+     *
+     * @param mio chi l'ha fatta. Nullo se intanto Android ha chiuso l'app: allora vale chi c'è adesso.
+     * @return perché non si potrà mai aggiungere.
+     */
+    suspend fun accoda(scansione: ScansioneFerma, mio: Turno?): Rifiutato? {
+        var ferma: MotivoFerma? = MotivoFerma.INTERROTTA
+        try {
+            val suo = turnoDi(mio, scansione.utente) ?: return null
+            val file = scansione.pdf
+            val (origine, mime) = if (scansione.vocale) Origine.registrazione to "audio/ogg" else Origine.scanner to "application/pdf"
+            // Un passo solo: o è in coda, o il file è ancora qui, anche se Android chiude l'app a metà.
+            val esito = coda.aggiungi(suo, nuovoUlid(), origine, Sorgente(scansione.nome, mime, file) { file.inputStream() })
+            ferma = when {
+                esito == EsitoCopia.SenzaSpazio -> MotivoFerma.SPAZIO
+                esito == EsitoCopia.NonProtetto -> MotivoFerma.PROTEZIONE
+                esito == EsitoCopia.NonLeggibile && file.exists() -> MotivoFerma.INTERROTTA
+                else -> null
+            }
+            return if (ferma == null) esito.rifiutato(scansione.nome, scansione.illeggibile) else null
+        } catch (_: ErroreForesta) {
+            return null // Chi l'ha fatta non è più dentro: la ritrova se rientra.
+        } finally {
+            withContext(NonCancellable) { ferma?.let { tieni(scansione, it) } ?: elimina(scansione) }
+        }
+    }
+
+    @get:StringRes
+    private val ScansioneFerma.illeggibile get() = if (vocale) R.string.nota_vocale_illeggibile else R.string.scansione_illeggibile
+
+    /** @return nullo se dentro non c'è più [utente], in quel nucleo. */
+    private suspend fun turnoDi(mio: Turno?, utente: Utente): Turno? {
+        foresta.avvia()
+        val turno = mio ?: foresta.turno
+        if (foresta.statoSessione.value != StatoSessione.Aperta) return null
+        if (foresta.utente.value == null) foresta.aggiorna()
+        return turno.takeIf { foresta.turno === it && foresta.utente.value == utente }
     }
 
     /** Lancia [IOException]. Anche una cartella vuota vuole un po' di spazio, uno spostamento no. */

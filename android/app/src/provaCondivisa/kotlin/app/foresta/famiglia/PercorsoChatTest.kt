@@ -17,15 +17,20 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.foresta.contratto.models.Battuta
+import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.TipoVoce
-import app.foresta.contratto.models.VoceCitata
 import app.foresta.design.TemaForesta
+import app.foresta.famiglia.audio.AudioSulTelefono
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
 import java.time.LocalDate
@@ -46,6 +51,7 @@ class PercorsoChatTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
     private val backend = BackendFinto().conFamiglia()
     private val voce = VoceFinta()
+    private val audio = AudioFinto(subito = 9_000)
 
     /** Ciò che "sente" il telefono, e quante volte ha ascoltato. */
     private var sentito = "Quando è la festa?"
@@ -73,9 +79,10 @@ class PercorsoChatTest {
             val pdf = pdfInventato(3)
             backend.file = { MockResponse.Builder().body(Buffer().write(pdf)).build() }
         }
-        val dipendenze = Dipendenze(
+        val dipendenze = backend.segui(Dipendenze(
             backend.foresta(DepositoFinto("refresh")), GoogleFinto(), BozzeFinte(), compose.activity.application, voce = voce, pagine = pagine,
-        )
+            audio = if (conRobolectric) audio else AudioSulTelefono(compose.activity.application),
+        ))
         compose.activity.mostraSempre {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registro) { TemaForesta { Radice(dipendenze) } }
         }
@@ -94,7 +101,7 @@ class PercorsoChatTest {
     @Test
     fun domandaRispostaFonteECronologia() { // F-CHA-01, F-CHA-02, F-CHA-03
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, null, true))) }
         backend.chat.cancello = CountDownLatch(1)
         apri()
         tocca(hasText("Chiedi a Foresta"))
@@ -137,9 +144,38 @@ class PercorsoChatTest {
     }
 
     @Test
+    fun fonteDiUnAudioSiApreAlSuoMinuto() { // F-CHA-02, F-SEZ-04, F-ACQ-06
+        val battute = listOf(Battuta(0, "Ricordati il latte."), Battuta(3, "La festa è il 12 giugno."), Battuta(6, "Fine."))
+        val nota = backend.contenuti.aggiungiAudio("Nota vocale", suonoInventato(9), battute, durata = 9)
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(nota.id, nota.titolo, "ogg", null, 3, true, Categoria.audio))) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Quando è la festa?")
+        tocca(hasContentDescription("Invia"))
+        tocca(hasContentDescription("Nota vocale, OGG, da 3 secondi"))
+        aspetta(hasContentDescription("Da 3 secondi: La festa è il 12 giugno.") and isSelected())
+        compose.waitForIdle()
+        assertEquals("non parte da solo", 0, backend.indirizzi)
+        aspetta(hasContentDescription("Ascolta"))
+        tocca(hasContentDescription("Da 6 secondi: Fine."))
+        aspetta(hasContentDescription("Pausa"))
+        aspetta(hasContentDescription("Da 6 secondi: Fine.") and isSelected())
+        if (conRobolectric) audio.ultimo.ascolta.finito()
+        aspetta(hasContentDescription("Ascolta")) // Arrivato in fondo.
+        assertTrue(conRobolectric || backend.indirizzi > 0)
+        // Chi se ne va non lo sente più.
+        tocca(hasContentDescription("Ascolta"))
+        aspetta(hasContentDescription("Pausa"))
+        tocca(hasContentDescription("Indietro"))
+        aspetta(hasText("È il 12."))
+        if (conRobolectric) compose.waitUntil(10_000) { !audio.ultimo.suona }
+    }
+
+    @Test
     fun fonteSenzaPaginaApreIlDettaglio() { // F-CHA-02
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, null, true))) }
         apri()
         tocca(hasText("Chiedi a Foresta"))
         aspetta(campo)
@@ -159,17 +195,17 @@ class PercorsoChatTest {
         val festa = backend.voci.aggiungiEvento("Festa della scuola", LocalDate.of(2027, 6, 12))
         val quota = backend.voci.aggiungiPagamento("Quota della festa", 1_500)
         backend.chat.risponde = {
-            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(VoceCitata(TipoVoce.evento, festa.id, festa.titolo, true), VoceCitata(TipoVoce.pagamento, quota.id, quota.causale, true)))
+            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(backend.voci.citata(TipoVoce.evento, festa.id), backend.voci.citata(TipoVoce.pagamento, quota.id)))
         }
         apri()
         tocca(hasText("Chiedi a Foresta"))
         aspetta(campo)
         compose.onNode(campo).performTextInput("Quando è la festa?")
         tocca(hasContentDescription("Invia"))
-        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        tocca(hasContentDescription("Quota della festa, Pagamento, 15 euro"))
         aspetta(hasText("Segna pagato"))
         tocca(hasContentDescription("Indietro"))
-        tocca(hasText("Festa della scuola") and hasText("Evento"))
+        tocca(hasText("Festa della scuola") and hasText("Evento, ", substring = true))
         tocca(hasText("Elimina evento"))
         // Eliminato da qui: tornando alla risposta non si apre più.
         aspetta(hasText("Evento non disponibile"))
@@ -182,8 +218,81 @@ class PercorsoChatTest {
         tocca(hasContentDescription("Conversazioni precedenti"))
         tocca(hasText("Quando è la festa?"))
         aspetta(hasText("Evento non disponibile"))
-        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        tocca(hasContentDescription("Quota della festa, Pagamento, 15 euro"))
         aspetta(hasText("Segna pagato"))
+    }
+
+    @Test
+    fun schedaDaConfermareEAnnullare() { // F-CHA-04, F-CHA-05, F-CHA-06
+        val cena = backend.chat.creaEvento(NuovoEvento("Cena dai nonni", LocalDate.of(2027, 1, 9), ora = "19:30"), daConfermare = true)
+        backend.chat.risponde = { RispostaFinta(listOf("Controlla la scheda."), azioni = listOf(cena)) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Segna la cena")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Aggiungo al calendario?"))
+        assertTrue("senza conferma non succede nulla", backend.voci.tuttiEventi.isEmpty())
+        tocca(hasText("Conferma"))
+        tocca(hasText("Aggiunto al calendario"))
+        aspetta(hasText("Elimina evento"))
+        tocca(hasContentDescription("Indietro"))
+        tocca(hasText("Annulla"))
+        aspetta(hasText("Evento non aggiunto"))
+        assertTrue(backend.voci.tuttiEventi.single().eliminatoIl != null)
+        tocca(hasText("Ripristina"))
+        aspetta(hasText("Aggiunto al calendario"))
+        assertTrue(backend.voci.tuttiEventi.single().eliminatoIl == null)
+    }
+
+    @Test
+    fun dallaSchedaAllaListaESiVedeSubito() { // F-CHA-05, F-CHA-06, F-LIS-04
+        val scheda = backend.chat.modificaLista("Garze", "Cerotti", id = ListeFinte.FARMACIA, daConfermare = true)
+        backend.chat.risponde = { RispostaFinta(listOf("Controlla la scheda."), azioni = listOf(scheda)) }
+        apri()
+        tocca(hasText("Liste"))
+        aspetta(hasText("Qui non c’è ancora niente", substring = true))
+        tocca(hasText("Home"))
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Aggiungi garze e cerotti")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Conferma"))
+        assertEquals("senza conferma non succede nulla", emptyList<String>(), backend.liste.voci(ListeFinte.FARMACIA))
+        tocca(hasText("Conferma"))
+        aspetta(hasText("Annulla"))
+        // Si apre la sua, non la prima.
+        tocca(hasText("Farmacia", substring = true))
+        aspetta(hasText("Mancano 2 cose", substring = true))
+        aspetta(hasText("Garze") and isToggleable())
+        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        tocca(hasText("Annulla"))
+        aspetta(hasText("Ripristina"))
+        assertEquals(emptyList<String>(), backend.liste.voci(ListeFinte.FARMACIA))
+    }
+
+    @Test
+    fun laListaDellaSchedaNonCePiu() { // F-CHA-05, F-LIS-01
+        val scheda = backend.chat.modificaLista("Viti", nuova = "Ferramenta")
+        backend.chat.risponde = { RispostaFinta(listOf("Fatto."), azioni = listOf(scheda)) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Crea la lista Ferramenta")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Lista creata", substring = true))
+        backend.liste.eliminaAltrove(backend.liste.tutte.single { it.nome == "Ferramenta" }.id)
+        repeat(2) {
+            tocca(hasText("Lista creata", substring = true))
+            aspetta(hasText("Questa lista non c’è più", substring = true))
+            assertEquals("non si scrive in un'altra", 0, quanti(campo))
+            compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            aspetta(hasText("Lista creata", substring = true))
+        }
+        tocca(hasText("Lista creata", substring = true))
+        tocca(hasText("Vedi le altre liste"))
+        aspetta(hasText("Qui non c’è ancora niente", substring = true))
+        aspetta(campo)
     }
 
     @Test

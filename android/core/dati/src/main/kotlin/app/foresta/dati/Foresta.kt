@@ -3,6 +3,7 @@ package app.foresta.dati
 import app.foresta.contratto.apis.AccessoApi
 import app.foresta.contratto.apis.ServizioApi
 import app.foresta.contratto.models.Area
+import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Invito
@@ -65,6 +66,7 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
  *
  * @param copia dove resta ciò che serve ad aprire l'app senza rete (F-HOM-04). Nullo se non deve restare.
+ * @param modificheListe dove aspettano le modifiche alle liste (F-LIS-05). Nullo se non devono restare.
  * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
 class Foresta(
@@ -74,6 +76,7 @@ class Foresta(
     client: OkHttpClient = OkHttpClient(),
     pausa: suspend (Long) -> Unit = { delay(it) },
     copia: DepositoBozze? = null,
+    modificheListe: ArchivioListe? = null,
 ) {
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
@@ -89,9 +92,9 @@ class Foresta(
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
     private val copia = Copia(copia) { turno }
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) {
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
         _lettura.value = Lettura()
-        this.copia.cancella()
+        dimenticaCopia(uscito)
     }
 
     /** Quello di adesso: da prendere al momento del tocco e passare a ciò che si chiede. */
@@ -105,6 +108,7 @@ class Foresta(
     val giornata = Giornata(this, this.copia, orologio)
     val avvisi = Avvisi(this)
     val voci = Voci(this)
+    val liste = Liste(this, this.copia, modificheListe, orologio)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -130,7 +134,10 @@ class Foresta(
     suspend fun avvia() = withContext(Dispatchers.IO) {
         sessione.leggiDeposito()
         val mio = turno
-        if (statoSessione.value is StatoSessione.Assente) copia.cancella()
+        if (statoSessione.value is StatoSessione.Assente) {
+            copia.cancella()
+            liste.controlla()
+        }
         if (mio.utente == null || lettura.value.dati != null) return@withContext
         val salvata = copia.leggi(mio, Copia.CASA, CasaSalvata.serializer()) ?: return@withContext
         val dati = salvata.dati.run { Dati(io, famiglia, conteggi, salvata.istante) }
@@ -317,34 +324,38 @@ class Foresta(
         throw e
     }
 
-    /** Se l'esito è ignoto riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
+    /** Se l'esito è ignoto, o se il server chiede di ripetere perché scrivono in troppi, riprova una volta: [chiamata] porta la stessa `Idempotency-Key`, quindi non crea doppioni. */
     internal suspend fun <T> crea(mio: Turno, chiamata: suspend Api.() -> Response<T>): T = try {
         chiamaERileggi(mio, chiamata)
     } catch (prima: ErroreForesta) {
-        if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente) throw prima
+        if (prima.senzaEffetto && prima !is ErroreForesta.ReteAssente && prima.codice != CodiceErrore.scritture_in_corso) throw prima
         withContext(Dispatchers.IO) { delay(PAUSA) }
         richiedi(mio)
         try {
             chiamaERileggi(mio, chiamata)
         } catch (dopo: ErroreForesta) {
-            // Con la stessa chiave un rifiuto vale anche per il primo tentativo, tranne un 429: non l'ha guardata.
-            val chiarito = dopo.senzaEffetto &&
-                (prima.senzaEffetto || dopo !is ErroreForesta.ReteAssente && (dopo as? ErroreForesta.Rifiutato)?.stato != 429)
+            // Con la stessa chiave un rifiuto vale anche per il primo tentativo, tranne quelli [daRipetere].
+            val chiarito = dopo.senzaEffetto && (prima.senzaEffetto || dopo !is ErroreForesta.ReteAssente && !dopo.daRipetere)
             if (chiarito) throw dopo
             rileggiDopo(mio)
             throw ErroreForesta.EsitoIncerto(dopo)
         }
     }
 
-    /** Non fa aspettare chi chiama. */
-    internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
+    /** Non fa aspettare chi chiama, che non saprà se non riesce. */
+    internal fun inDisparte(fai: suspend () -> Unit) {
         ambito.launch {
             try {
-                rileggi(mio, conConteggi)
+                fai()
             } catch (_: ErroreForesta) {
-                // Già in `lettura`: si riprova alla prossima schermata.
+                // Lo dice chi chiama.
             }
         }
+    }
+
+    /** Non fa aspettare chi chiama. */
+    internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
+        inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
     }
 
     /** Non fa aspettare le modifiche: se intanto ce n'è stata una, ciò che ha letto può essere vecchio e rilegge. */
@@ -396,11 +407,16 @@ class Foresta(
         pubblica(mio) { Lettura(letti) }
         withContext(Dispatchers.IO) {
             if (letti.famiglia == null) {
-                if (turno === mio) copia.cancella()
+                if (turno === mio) dimenticaCopia(uscito = null)
             } else {
                 copia.scrivi(mio, Copia.CASA, CasaSalvata.serializer(), CasaSalvata(letti.io, letti.famiglia, letti.conteggi), letti.lettiAlle)
             }
         }
+    }
+
+    private fun dimenticaCopia(uscito: Utente?) {
+        liste.dimentica(uscito)
+        copia.cancella()
     }
 
     private suspend fun leggiConteggi(mio: Turno): Conteggi? = try {

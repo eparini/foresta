@@ -52,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foresta.contratto.models.AutoreMessaggio
+import app.foresta.contratto.models.Azione as AzioneChat
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
+import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
 import app.foresta.contratto.models.StatoMessaggio
@@ -85,23 +87,35 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.NonAggiornati
+import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.PaginaElenco
 import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.blocco
+import app.foresta.famiglia.comuni.giornoIntero
+import app.foresta.famiglia.comuni.importo
+import app.foresta.famiglia.comuni.importoLetto
+import app.foresta.famiglia.comuni.tempo
+import app.foresta.famiglia.comuni.tempoLetto
 import app.foresta.famiglia.comuni.testoDi
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
-/** I comandi della chat. [fonte] apre un contenuto, alla pagina se è nota, [voce] un evento o un pagamento. [parla] è nullo se il telefono non sa ascoltare. */
+/**
+ * I comandi della chat. [fonte] apre un contenuto, alla pagina o al minuto se si sanno, [voce] un evento o un pagamento.
+ * [parla] è nullo se il telefono non sa ascoltare. [decidi] vero per fare ciò che dice una scheda, falso per annullarlo.
+ * [risultato] è nullo se ciò che un'azione ha fatto non si può aprire.
+ */
 class AzioniChat(
     val indietro: () -> Unit,
     val cronologia: () -> Unit,
-    val fonte: (String, Int?) -> Unit,
+    val fonte: (Fonte) -> Unit,
     val voce: (VoceCitata) -> Unit,
+    val decidi: (AzioneChat, Boolean) -> Unit,
+    val risultato: (AzioneChat) -> (() -> Unit)?,
     val invia: () -> Unit,
     val parla: (() -> Unit)?,
     val riprova: () -> Unit,
@@ -122,8 +136,9 @@ fun Chat(
     parlaSubito: Boolean,
     indietro: () -> Unit,
     cronologia: () -> Unit,
-    fonte: (String, Int?) -> Unit,
+    fonte: (Fonte) -> Unit,
     apriVoce: (VoceCitata) -> Unit,
+    risultato: (AzioneChat) -> (() -> Unit)?,
 ) {
     LifecycleResumeEffect(modello) {
         modello.davanti(true)
@@ -171,6 +186,8 @@ fun Chat(
             cronologia = cronologia,
             fonte = fonte,
             voce = apriVoce,
+            decidi = modello::decidi,
+            risultato = risultato,
             invia = modello::invia,
             parla = parla.takeIf { disponibile },
             riprova = modello::riprova,
@@ -208,12 +225,13 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     },
 ) {
     val visibili = stato.visibili
+    val famiglia = lettura.dati?.famiglia
     if (stato.eliminata) {
         blocco("eliminata") { StatoVuoto(stringResource(R.string.chat_eliminata), azione = Azione(stringResource(R.string.cronologia_nuova), azioni.nuova)) }
     }
     stato.arrivo?.let { arrivo ->
         if (arrivo.interrotta) blocco("interrotta") { Interrotta(arrivo, azioni.riprova) }
-        if (!arrivo.interrotta || arrivo.testo.isNotEmpty()) blocco(RISPOSTA) { RispostaInArrivo(arrivo, azioni.fonte) }
+        if (!arrivo.interrotta || arrivo.testo.isNotEmpty() || arrivo.azioni.isNotEmpty()) blocco(RISPOSTA) { RispostaInArrivo(arrivo, famiglia, azioni) }
         if (arrivo.domanda != null) blocco("domanda") { DomandaChat(arrivo.domanda) }
     }
     items(visibili.asReversed(), key = { if (it.id == stato.conclusa) RISPOSTA else it.id }) { messaggio ->
@@ -223,6 +241,8 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
             } else {
                 Risposta(
                     messaggio,
+                    stato,
+                    famiglia,
                     appenaFinita = messaggio.id == stato.conclusa,
                     azioni,
                     richiedi = { azioni.richiedi(messaggio) }.takeIf { stato.puoChiedere && stato.arrivo == null && messaggio.id == visibili.last().id },
@@ -271,7 +291,7 @@ private fun Esempi(proponi: (String) -> Unit) = Column(verticalArrangement = Arr
  * incomprensibile. Quella intera arriva alla fine, con [Risposta].
  */
 @Composable
-private fun RispostaInArrivo(arrivo: InArrivo, fonte: (String, Int?) -> Unit) {
+private fun RispostaInArrivo(arrivo: InArrivo, famiglia: Famiglia?, azioni: AzioniChat) {
     val fase = stringResource(fase(arrivo))
     val semantica = if (arrivo.interrotta) {
         Modifier
@@ -285,7 +305,9 @@ private fun RispostaInArrivo(arrivo: InArrivo, fonte: (String, Int?) -> Unit) {
         if (arrivo.testo.isNotEmpty() && !arrivo.interrotta && (arrivo.cerca || arrivo.riprende)) {
             Text(fase, style = Stili.dettaglio, color = Colori.muschio)
         }
-        Fonti(arrivo.fonti, fonte)
+        // Si decide quando la risposta è finita: finché cresce le schede si spostano sotto il dito.
+        arrivo.azioni.forEach { SchedaDi(it, famiglia, abilitata = false, errore = null, decidi = {}, apri = null) }
+        Fonti(arrivo.fonti, azioni.fonte)
     }
 }
 
@@ -297,6 +319,10 @@ private fun fase(arrivo: InArrivo): Int = when {
         StrumentoChat.cerca_contenuti -> R.string.chat_cerco
         StrumentoChat.cerca_eventi -> R.string.chat_cerco_eventi
         StrumentoChat.cerca_pagamenti, StrumentoChat.somma_pagamenti -> R.string.chat_cerco_pagamenti
+        StrumentoChat.leggi_liste -> R.string.chat_cerco_liste
+        StrumentoChat.crea_evento, StrumentoChat.crea_pagamento, StrumentoChat.crea_nota, StrumentoChat.modifica_lista,
+        StrumentoChat.correggi_contenuto,
+        -> R.string.chat_preparo
         null -> R.string.chat_lavoro
     }
     arrivo.testo.isNotEmpty() -> R.string.chat_scrivo
@@ -305,15 +331,37 @@ private fun fase(arrivo: InArrivo): Int = when {
 
 /** Il testo è testo e basta: niente link, immagini, HTML o markdown (SPEC 8.6). */
 @Composable
-private fun Risposta(messaggio: Messaggio, appenaFinita: Boolean, azioni: AzioniChat, richiedi: (() -> Unit)?) {
+private fun Risposta(
+    messaggio: Messaggio,
+    stato: StatoChat,
+    famiglia: Famiglia?,
+    appenaFinita: Boolean,
+    azioni: AzioniChat,
+    richiedi: (() -> Unit)?,
+) {
+    val altro: @Composable () -> Unit = {
+        messaggio.azioni.orEmpty().forEach { azione ->
+            SchedaDi(
+                azione,
+                famiglia,
+                abilitata = azione.id !in stato.inDecisione,
+                errore = stato.erroriAzione[azione.id],
+                decidi = { azioni.decidi(azione, it) },
+                apri = azioni.risultato(azione),
+            )
+        }
+        Citati(messaggio, azioni)
+    }
     val semantica = if (appenaFinita) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
     if (messaggio.stato != StatoMessaggio.errore) {
         // In corso è la risposta a una domanda fatta da un altro telefono.
         val testo = messaggio.testo.ifEmpty { stringResource(R.string.chat_lavoro) }
-        return RispostaChat(testo, semantica, messaggio.evidenza) { Citati(messaggio, azioni) }
+        return RispostaChat(testo, semantica, messaggio.evidenza) { altro() }
     }
     Column(semantica, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (messaggio.testo.isNotEmpty()) RispostaChat(messaggio.testo) { Citati(messaggio, azioni) }
+        // Ciò che è stato fatto resta fatto, anche se poi la risposta non è riuscita.
+        val preparata = stringResource(R.string.chat_a_meta).takeIf { !messaggio.azioni.isNullOrEmpty() }
+        (messaggio.testo.ifEmpty { null } ?: preparata)?.let { RispostaChat(it) { altro() } }
         SchedaElenco {
             val titolo = stringResource(R.string.chat_non_riuscita)
             val causa = stringResource(causa(messaggio.codiceErrore))
@@ -350,6 +398,7 @@ private fun causa(codice: CodiceErrore?): Int = when (codice) {
     CodiceErrore.chat_non_disponibile -> R.string.chat_non_disponibile
     CodiceErrore.risposta_in_corso -> R.string.chat_altra_in_corso
     CodiceErrore.troppe_richieste -> R.string.errore_troppe_richieste
+    CodiceErrore.scritture_in_corso -> R.string.errore_scritture_in_corso
     CodiceErrore.dati_non_validi -> R.string.chat_domanda_non_valida
     CodiceErrore.non_trovato -> R.string.chat_sparita
     else -> R.string.errore_server
@@ -370,20 +419,24 @@ private fun VoceUsata(voce: VoceCitata, apri: (VoceCitata) -> Unit) = Column {
     Riga(
         if (disponibile) voce.titolo.orEmpty() else stringResource(if (evento) R.string.chat_evento_sparito else R.string.chat_pagamento_sparito),
         if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
-        dettaglio = stringResource(
-            when {
-                !disponibile -> R.string.chat_voce_sparita_testo
-                evento -> R.string.evento
-                else -> R.string.pagamento
-            },
-        ),
+        dettaglio = if (disponibile) dettaglio(voce, ::importo) else stringResource(R.string.chat_voce_sparita_testo),
+        lettura = if (disponibile && voce.importoCentesimi != null) voce.titolo + ", " + dettaglio(voce, ::importoLetto) else null,
         premi = { apri(voce) }.takeIf { disponibile },
     ) { IconaSuFondo(if (evento) IconaVoce.FESTA else IconaVoce.REDDITI) }
 }
 
+/** "Pagamento, giovedì 28 gennaio, 214,60 €, da confermare": una proposta non è ancora nei totali. */
+@Composable
+private fun dettaglio(voce: VoceCitata, soldi: (Long, String?) -> String): String = listOfNotNull(
+    stringResource(if (voce.tipo == TipoVoce.evento) R.string.evento else R.string.pagamento),
+    voce.giorno?.let { giornoIntero(it, LocalOggi.current()) },
+    voce.importoCentesimi?.let { soldi(it, voce.valuta) },
+    stringResource(R.string.da_confermare).lowercase().takeIf { voce.daConfermare },
+).joinToString()
+
 /** F-CHA-02. Se la fonte dice la pagina, il documento si apre lì. */
 @Composable
-private fun Fonti(fonti: List<Fonte>, apri: (String, Int?) -> Unit) {
+private fun Fonti(fonti: List<Fonte>, apri: (Fonte) -> Unit) {
     if (fonti.isEmpty()) return
     Column {
         fonti.forEach { fonte ->
@@ -393,20 +446,24 @@ private fun Fonti(fonti: List<Fonte>, apri: (String, Int?) -> Unit) {
                 if (disponibile) fonte.titolo.orEmpty() else stringResource(R.string.chat_fonte_sparita),
                 if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
                 dettaglio = if (disponibile) {
-                    dettaglio(fonte)
+                    dettaglio(fonte, ::tempo)
                 } else {
                     stringResource(R.string.chat_fonte_sparita_testo)
                 },
-                premi = { apri(fonte.contenutoId, fonte.pagina) }.takeIf { disponibile },
+                lettura = fonte.secondo?.takeIf { disponibile }?.let { fonte.titolo + ", " + dettaglio(fonte, ::tempoLetto) },
+                premi = { apri(fonte) }.takeIf { disponibile },
             ) { IconaSuFondo(icona(fonte.categoria)) }
         }
     }
 }
 
-/** "PDF, pagina 1", o la parte che si sa. */
+/** "PDF, pagina 1", "OGG, da 2:05", o la parte che si sa. */
 @Composable
-private fun dettaglio(fonte: Fonte): String? {
+private fun dettaglio(fonte: Fonte, tempo: (Int) -> String): String? {
     val formato = fonte.estensione?.uppercase(Locale.ROOT)
+    fonte.secondo?.let {
+        return if (formato == null) stringResource(R.string.chat_minuto, tempo(it)) else stringResource(R.string.chat_formato_minuto, formato, tempo(it))
+    }
     val pagina = fonte.pagina ?: return formato
     return if (formato == null) stringResource(R.string.chat_pagina, pagina) else stringResource(R.string.chat_formato_pagina, formato, pagina)
 }
@@ -451,13 +508,13 @@ private fun CampoDomanda(testo: TextFieldState, abilitato: Boolean, invia: () ->
 
 /** Prima della prima volta: la voce può uscire dal telefono, e non verso Foresta. */
 @Composable
-fun FinestraVoce(continua: () -> Unit, chiudi: () -> Unit) = AlertDialog(
+fun FinestraVoce(continua: () -> Unit, chiudi: () -> Unit, @StringRes testo: Int = R.string.voce_avviso_testo) = AlertDialog(
     onDismissRequest = chiudi,
     confirmButton = { Pulsante(stringResource(R.string.continua), continua, stile = StilePulsante.AZIONE) },
     dismissButton = { Pulsante(stringResource(R.string.annulla), chiudi) },
     title = { Text(stringResource(R.string.voce_avviso), Modifier.semantics { heading() }, style = Stili.titoloDecisione) },
     text = {
-        Text(stringResource(R.string.voce_avviso_testo), Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco)
+        Text(stringResource(testo), Modifier.verticalScroll(rememberScrollState()), style = Stili.testo, color = Colori.bosco)
     },
     shape = Forme.scheda,
     containerColor = Colori.carta,

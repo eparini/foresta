@@ -75,7 +75,7 @@ class NotificheTest {
     /** Un processo nuovo, con ciò che è rimasto sul telefono. */
     private fun avvia(con: DepositoFinto = deposito) {
         foresta = backend.foresta(con, copia)
-        dipendenze = Dipendenze(foresta, GoogleFinto(), BozzeFinte(), app, postino = postino)
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), app, postino = postino))
         // Come MessaggiFirebase: la risposta arriva dopo, su un altro filo.
         postino.allaIscrizione = { dipendenze.operazioni.ambito.launch { dipendenze.ricezione.registra("fid-inventato") } }
     }
@@ -134,7 +134,10 @@ class NotificheTest {
         // Che cosa si vede davvero da bloccato lo prova NotificheBloccateTest, sull'emulatore.
         assertEquals(Notification.VISIBILITY_SECRET, notifica.visibility)
         assertNull(notifica.publicVersion)
-        assertTrue("84" !in notifica.extras.toString())
+        // Solo i testi: gli altri valori contengono numeri a caso, come il codice di un oggetto.
+        @Suppress("DEPRECATION")
+        val testi = notifica.extras.keySet().map { notifica.extras.get(it) }.filterIsInstance<CharSequence>()
+        assertTrue("$testi", "Visita inventata" in testi.map { it.toString() } && testi.none { "84" in it })
         assertEquals(bolletta.id, (meta(notifica) as Meta.Voce).id)
     }
 

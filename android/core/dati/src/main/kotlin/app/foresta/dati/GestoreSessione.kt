@@ -40,7 +40,8 @@ internal class GestoreSessione(
     client: OkHttpClient,
     retrofit: (Call.Factory) -> Retrofit,
     private val deposito: DepositoToken,
-    private val alCambio: () -> Unit,
+    /** Riceve chi ha scelto di uscire. Nullo se la sessione è scaduta, o se è entrato qualcuno. */
+    private val alCambio: (uscito: Utente?) -> Unit,
 ) : Interceptor, Authenticator {
     /** Senza questo gestore: le sue chiamate non devono chiedere altri rinnovi. */
     private val api = retrofit(client).create<AccessoApi>()
@@ -102,7 +103,7 @@ internal class GestoreSessione(
         val sessione = esito { api.accediConGoogle(AccessoGoogle(idToken)) }
         synchronized(serratura) {
             inizia(Turno(apiDi, sessione.refreshToken, sessione.tokenAccesso))
-            alCambio()
+            alCambio(null)
             colDeposito { cancella() } // Chi c'era prima non deve passare per chi entra.
             conserva(sessione.refreshToken)
             _stato.value = StatoSessione.Aperta
@@ -119,7 +120,7 @@ internal class GestoreSessione(
         inizia(Turno(apiDi))
         colDeposito { cancella() }
         _stato.value = StatoSessione.Assente(scaduta)
-        alCambio()
+        alCambio(chiuso.utente.takeIf { !scaduta })
         chiuso.takeIf { it.refresh != null }
     }
 
