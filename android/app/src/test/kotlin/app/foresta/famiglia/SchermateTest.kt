@@ -172,6 +172,13 @@ class SchermateTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-LIS-05 chi esce mentre delle modifiche non si aprono sa che andranno perse`() {
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = InSospeso(forseListe = true)) }
+        compose.onNodeWithText("Esci").performClick()
+        compose.onNode(hasText("Potrebbero esserci modifiche alle liste", substring = true)).assertExists()
+    }
+
+    @Test
     fun `F-NUC-08 anche chi toglie sé stesso sa che cosa resta indietro`() {
         val io = dati.copy(famiglia = dati.famiglia!!.let { f -> f.copy(membri = f.membri.map { if (it.haAccount) it.copy(ruolo = Ruolo.amministratore) else it }) })
         val me = io.mioMembro!!

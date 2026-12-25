@@ -48,11 +48,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-/** Ciò che resta indietro se si esce adesso. @property file anche quelli falliti o da decidere. */
-data class InSospeso(val file: Int = 0, val liste: Int = 0)
+/**
+ * Ciò che resta indietro se si esce adesso.
+ *
+ * @property file anche quelli falliti o da decidere.
+ * @property forseListe ci sono modifiche alle liste che non si aprono: non si sa quante, né se sono sue.
+ */
+data class InSospeso(val file: Int = 0, val liste: Int = 0, val forseListe: Boolean = false)
 
 fun inSospeso(caricamenti: Caricamenti, foresta: Foresta): Flow<InSospeso> = combine(caricamenti.file, foresta.liste.stato) { file, liste ->
-    InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, liste.inAttesa)
+    InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, liste.inAttesa, liste.bloccate)
 }
 
 /** Vale per chi esce e per chi toglie sé stesso dalla famiglia. */
@@ -61,6 +66,7 @@ fun testoUscita(inizio: String, inSospeso: InSospeso): String = listOfNotNull(
     inizio,
     inSospeso.file.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.esci_in_sospeso, it, it) },
     inSospeso.liste.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.esci_liste, it, it) },
+    if (inSospeso.forseListe) stringResource(R.string.esci_forse_liste) else null,
 ).joinToString("\n\n")
 
 class ImpostazioniModello(
