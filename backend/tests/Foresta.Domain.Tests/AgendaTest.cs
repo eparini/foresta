@@ -93,6 +93,9 @@ public class AgendaTest
     [InlineData("2029-02-01", "2029-02-28", true, null, "2028-02-01", "2028-02-29")]
     [InlineData("2027-03-01", "2027-03-31", false, "2027-12-25", "2027-02-01", "2027-02-28")]
     [InlineData("2027-03-10", "2027-03-20", false, null, "2027-02-10", "2027-02-20")]
+    [InlineData("2025-02-28", "2025-02-28", true, null, "2024-02-28", "2024-02-28")]
+    [InlineData("2028-02-29", "2028-02-29", true, null, "2027-02-28", "2027-02-28")]
+    [InlineData("2027-02-28", "2027-02-28", false, null, "2027-01-28", "2027-01-28")]
     public void Periodo_precedente_di_uno_qualsiasi(string dal, string al, bool anno, string? oggi, string primaDal, string primaAl) =>
         Assert.Equal(new Periodo(G(primaDal), G(primaAl)), Periodo.Precedente(new Periodo(G(dal), G(al)), anno, oggi is null ? null : G(oggi)));
 

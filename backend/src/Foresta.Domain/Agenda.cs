@@ -420,7 +420,7 @@ public sealed record Periodo(DateOnly Dal, DateOnly Al)
         return new Periodo(
             Prima(attuale.Dal),
             oggi is { } giorno && giorno >= attuale.Dal && giorno <= attuale.Al ? Prima(giorno)
-            : attuale.Al == UltimoDelMese(attuale.Al.Year, attuale.Al.Month) ? UltimoDelMese(al.Year, al.Month)
+            : attuale.Dal < attuale.Al && attuale.Al == UltimoDelMese(attuale.Al.Year, attuale.Al.Month) ? UltimoDelMese(al.Year, al.Month)
             : al);
     }
 
