@@ -649,7 +649,8 @@ public class ChatAgendaTest
         await using var scena = await Prepara();
         var id = await Paga(scena, "Caffè", 100, "2025-05-05");
         var modello = (await scena.Ambiente.Deposito.Leggi<Pagamento>(scena.FamigliaId, id, Annulla))!.Valore;
-        foreach (var gruppo in Enumerable.Range(1, 1000).Chunk(100))
+        // Gruppi piccoli: sotto carico l'emulatore interrompe una transazione da cento documenti.
+        foreach (var gruppo in Enumerable.Range(1, 1000).Chunk(20))
         {
             await scena.Ambiente.Deposito.Scrivi(scena.FamigliaId, [.. gruppo.Select(_ => new Scrittura.Crea(modello with { Id = Identificativo.Nuovo(modello.CreatoIl) }))], Annulla);
         }
