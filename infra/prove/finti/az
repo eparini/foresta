@@ -14,6 +14,11 @@ if [ -f "$FINTO/guasto" ] && grep -Eq -f "$FINTO/guasto" <<< "$chiamata"; then
 fi
 valore() { local cerca=$1; shift; while [ $# -gt 0 ]; do [ "$1" != "$cerca" ] || { printf '%s' "$2"; return; }; shift; done; }
 file() { local f; f=$(valore "$1" "${@:2}"); f=${f#@}; if command -v cygpath >/dev/null; then cygpath -u "$f"; else printf '%s' "$f"; fi; }
+parametri() {
+  local script; script="$(dirname "$0")/../parametri.mjs"
+  ! command -v cygpath >/dev/null || script=$(cygpath -m "$script")
+  node "$script" "$(valore --template-file "$@")"
+}
 stato() { cat "$FINTO/$1" 2>/dev/null || true; }
 case $chiamata in
   "account show"*) stato sottoscrizione ;;
@@ -36,10 +41,10 @@ case $chiamata in
   "resource list"*) printf 'Microsoft.DocumentDB/databaseAccounts\tforesta-finto\n' ;;
   "provider show"*) echo Registered ;;
   "provider register"*) ;;
-  "deployment group create"*foresta-base*) node -e "process.stdout.write(JSON.stringify(JSON.parse(require('fs').readFileSync(0)).parameters))" < "$(file --parameters "$@")" > "$FINTO/parametri-base" ; touch "$FINTO/base" ;;
-  "deployment group create"*foresta-budget*) node -e "process.stdout.write(JSON.stringify(JSON.parse(require('fs').readFileSync(0)).parameters))" < "$(file --parameters "$@")" > "$FINTO/parametri-budget"; echo "10.0|avvisi@example.com" > "$FINTO/budget" ;;
+  "deployment group create"*foresta-base*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-base" ; touch "$FINTO/base" ;;
+  "deployment group create"*foresta-budget*) parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-budget"; echo "10.0|avvisi@example.com" > "$FINTO/budget" ;;
   "deployment group create"*foresta-app*)
-    node -e "process.stdout.write(JSON.stringify(JSON.parse(require('fs').readFileSync(0)).parameters))" < "$(file --parameters "$@")" > "$FINTO/parametri-app"
+    parametri "$@" < "$(file --parameters "$@")" > "$FINTO/parametri-app"
     sed -nE 's/.*"commit":\{"value":"([0-9a-f]{40})".*/\1/p' "$FINTO/parametri-app" > "$FINTO/commit" ;;
   "deployment group show"*depositoSegreti*) echo foresta-finto ;;
   "deployment group show"*indirizzo*) echo https://api.finta.azurecontainerapps.io ;;

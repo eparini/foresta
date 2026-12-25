@@ -18,7 +18,14 @@ param modelloChat string
 param modelloVettori string
 
 @description('Euro per milione di token, per mille pagine e per ora di audio. Servono al tetto di spesa: meglio per eccesso.')
-param prezzi { chatIngresso: string, chatUscita: string, vettori: string, millePagine: string, oraAudio: string }
+// Listino https://prices.azure.com, italynorth, IVA esclusa, 25 dicembre 2026. Vanno rivisti se cambiano modelli, regione o listino.
+param prezzi { chatIngresso: string, chatUscita: string, vettori: string, millePagine: string, oraAudio: string } = {
+  chatIngresso: '0.26'
+  chatUscita: '2.01'
+  vettori: '0.021'
+  millePagine: '1.37'
+  oraAudio: '0.92'
+}
 
 @description('Tetto di spesa AI al giorno per nucleo. API e worker devono avere lo stesso valore.')
 param tettoGiornalieroCentesimi int = 50
