@@ -43,6 +43,7 @@ class NotificheSulTelefonoTest {
     @After
     fun chiudi() {
         WorkManager.getInstance(app).cancelAllWork().result.get()
+        WorkManager.getInstance(app).pruneWork().result.get() // Se no la corsa dopo troverebbe gli stessi messaggi già arrivati.
         app.dipendenze.operazioni.ambito.coroutineContext.job.cancel()
         app.finto.close()
         gestore.cancelAll()
@@ -69,5 +70,34 @@ class NotificheSulTelefonoTest {
         // Chi esce non lascia le notifiche a chi entra.
         runBlocking { app.dipendenze.foresta.esci(app.dipendenze.foresta.turno) }
         finche("la notifica tolta") { gestore.activeNotifications.none { it.tag == gruppo } }
+    }
+
+    @Test
+    fun ilToccoApreUnaVoceELasciaLeAltre() { // F-NOT-03
+        val schermo = Schermo(strumenti.uiAutomation)
+        val finto = app.finto
+        fun arriva(tipo: TipoAvviso, id: String) = runBlocking { app.dipendenze.ricezione.ricevi(Messaggio(tipo, id, ulid('E'))) }
+        fun presenti() = gestore.activeNotifications.map { it.tag }.toSet()
+        val sara = finto.giornata.avvisa(Autore(ulid('S'), "Sara"), finto.contenuti.aggiungi("Pagella inventata"))
+        val giulia = finto.giornata.avvisa(Autore(ulid('G'), "Giulia"), finto.contenuti.aggiungi("Referto inventato"))
+        val bolletta = finto.giornata.ricorda(finto.voci.aggiungiPagamento("Bolletta inventata", 100, oggiInventato()))
+        arriva(TipoAvviso.NUOVI_CONTENUTI, sara)
+        arriva(TipoAvviso.NUOVI_CONTENUTI, giulia)
+        arriva(TipoAvviso.PROMEMORIA, bolletta)
+        finche("le notifiche") { presenti().containsAll(setOf(sara, giulia, bolletta)) }
+        assertEquals(emptyList<String>(), gestore.raggruppate())
+        // Lo stesso messaggio, di nuovo.
+        val suoni = schermo.suoni(app.packageName)
+        arriva(TipoAvviso.NUOVI_CONTENUTI, giulia)
+        assertEquals(emptyList<String>(), gestore.raggruppate())
+        assertEquals(suoni, schermo.suoni(app.packageName))
+        assertEquals(setOf(sara, giulia, bolletta), presenti())
+        schermo.comando("cmd statusbar expand-notifications")
+        schermo.finche("la notifica") { schermo.quante("Giulia ha aggiunto 1 contenuto") == 1 }
+        schermo.tocca("Giulia ha aggiunto 1 contenuto")
+        schermo.finche("il suo contenuto") { schermo.leggibile().let { l -> "Referto inventato" in l && l.any { "Cosa ho letto" in it } } }
+        finche("solo quella tolta") { presenti() != setOf(sara, giulia, bolletta) }
+        assertEquals(emptyList<String>(), gestore.raggruppate())
+        assertEquals(setOf(sara, bolletta), presenti())
     }
 }

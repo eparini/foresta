@@ -76,6 +76,8 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
             .setContentIntent(apri(messaggio, meta))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            // Un gruppo per ognuna. Senza, già con due Android ne fa uno suo: toccarlo non apre nulla, e le toglie tutte.
+            .setGroup(messaggio.notificaId)
             // F-NOT-04: a telefono bloccato non compare. Una versione pubblica non basta: Android la usa solo per chi
             // ha scelto di nascondere i contenuti sensibili, e non è la scelta predefinita. Provato su Android 15:
             // nemmeno un riepilogo pubblico si vede, se la notifica del suo gruppo è segreta.
