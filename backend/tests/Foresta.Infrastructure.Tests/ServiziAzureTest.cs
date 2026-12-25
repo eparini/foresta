@@ -23,6 +23,8 @@ public sealed class ServiziAzureTest
           {"pageNumber":5}]}}
         """);
 
+    private static readonly Risposta Cancellata = new(204);
+
     private static CancellationToken Annulla => TestContext.Current.CancellationToken;
 
     private static OcrDocumentIntelligence Ocr(ServizioFinto servizio, OrologioSvelto? orologio = null) =>
@@ -42,7 +44,7 @@ public sealed class ServiziAzureTest
         var invio = servizio.Ricevute[0];
         Assert.Equal(("POST", "/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&pages=2,5,7", "application/pdf"), (invio.Metodo, invio.Percorso, invio.Tipo));
         Assert.Equal(File, invio.Corpo);
-        Assert.Equal([("GET", Analisi), ("GET", Analisi)], servizio.Ricevute.Skip(1).Select(r => (r.Metodo, r.Percorso)));
+        Assert.Equal([("GET", Analisi), ("GET", Analisi), ("DELETE", Analisi)], servizio.Ricevute.Skip(1).Select(r => (r.Metodo, r.Percorso)));
         Assert.All(servizio.Ricevute, r => Assert.Equal("Bearer token-inventato https://cognitiveservices.azure.com/.default", r.Autorizzazione));
     }
 
@@ -109,13 +111,45 @@ public sealed class ServiziAzureTest
         Assert.True((await Assert.ThrowsAsync<ServizioNonDisponibile>(() => Leggi(servizio))).ForsePagato);
     }
 
+    [Theory] // SPEC 11: il servizio non conserva il documento, comunque sia andata
+    [InlineData(200, "non è JSON")]
+    [InlineData(200, """{"status":"failed","error":{"code":"InternalServerError"}}""")]
+    [InlineData(404, "")]
+    public async Task Anche_un_analisi_non_riuscita_si_cancella(int stato, string corpo)
+    {
+        using var servizio = new ServizioFinto(Accettata, new Risposta(stato, corpo), Cancellata);
+        await Assert.ThrowsAsync<ServizioNonDisponibile>(() => Leggi(servizio));
+        Assert.Equal(("DELETE", Analisi), (servizio.Ricevute[^1].Metodo, servizio.Ricevute[^1].Percorso));
+    }
+
+    [Theory] // Il testo è già letto e pagato
+    [InlineData(403)]
+    [InlineData(404)]
+    [InlineData(500)]
+    public async Task Una_cancellazione_non_riuscita_non_ferma_il_documento(int stato)
+    {
+        using var servizio = new ServizioFinto(Accettata, Letta, new Risposta(stato));
+        Assert.Equal(2, (await Leggi(servizio)).Pagine.Count);
+        Assert.Single(servizio.Ricevute, r => r.Metodo == "DELETE");
+    }
+
+    [Fact] // L'annullamento dell'elaborazione non deve annullare anche la cancellazione
+    public async Task A_elaborazione_annullata_si_cancella_lo_stesso()
+    {
+        using var servizio = new ServizioFinto(Accettata, Cancellata);
+        using var annullata = CancellationTokenSource.CreateLinkedTokenSource(Annulla);
+        var ocr = new OcrDocumentIntelligence(servizio.Client, new Conversione(), 1) { Orologio = new AnnullaInAttesa(annullata) };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ocr.Riconosci(FormatoFile.Pdf, new MemoryStream(File), [2], annullata.Token));
+        Assert.Equal(["POST", "DELETE"], servizio.Ricevute.Select(r => r.Metodo));
+    }
+
     [Fact] // SPEC 14: file illeggibile
     public async Task Un_file_rifiutato_e_illeggibile_un_immagine_minuscola_solo_senza_testo()
     {
         static string Errore(string codice) => """{"error":{"code":"InvalidRequest","innererror":{"code":"CODICE"}}}""".Replace("CODICE", codice, StringComparison.Ordinal);
         using var servizio = new ServizioFinto(
             new(400, Errore("InvalidContent")),
-            Accettata, new(200, """{"status":"failed","error":{"code":"InternalServerError","details":[{"code":"InvalidContent"}]}}"""),
+            Accettata, new(200, """{"status":"failed","error":{"code":"InternalServerError","details":[{"code":"InvalidContent"}]}}"""), Cancellata,
             new(400, Errore("InvalidContentDimensions")),
             new(400, Errore("InvalidContentDimensions")));
         var rifiutato = await Assert.ThrowsAsync<FileNonLeggibile>(() => Leggi(servizio));
@@ -230,6 +264,16 @@ public sealed class ServiziAzureTest
         {
             Attese.Add(dueTime);
             return System.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
+    }
+
+    /// <summary>L'elaborazione si annulla mentre si aspetta il risultato.</summary>
+    private sealed class AnnullaInAttesa(CancellationTokenSource annullata) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            annullata.Cancel();
+            return System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
         }
     }
 
