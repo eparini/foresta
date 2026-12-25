@@ -143,10 +143,13 @@ public class AgendaTest
         Assert.Equal(daPagare, pagato.SciogliAbbinamento(ricevuta));
 
         // Corretto a mano: chi e quando, un'altra ricevuta, di nuovo da pagare e di nuovo pagato.
-        Assert.Equal(daPagare, pagato.SegnaPagato("N", G("2026-12-20")).SciogliAbbinamento(ricevuta));
+        Assert.Equal(daPagare.SegnaPagato("N", G("2026-12-20")), pagato.SegnaPagato("N", G("2026-12-20")).SciogliAbbinamento(ricevuta));
+        Assert.Equal(daPagare, pagato.SegnaPagato("M", G("2026-12-24")).SciogliAbbinamento(ricevuta));
+        Assert.Equal(daPagare, pagato.AnnullaPagato().SciogliAbbinamento(ricevuta));
+        Assert.Same(pagato, pagato.SciogliAbbinamento(ricevuta with { Id = "ALTRA" }));
         Assert.Equal(daPagare with { RicevutaContenutoId = "ALTRA" }, pagato.ConRicevuta("ALTRA").SciogliAbbinamento(ricevuta));
         var dinuovo = pagato.AnnullaPagato().SegnaPagato("N", G("2026-12-20"));
-        Assert.Equal(dinuovo with { RicevutaContenutoId = null }, dinuovo.SciogliAbbinamento(ricevuta));
+        Assert.Equal(dinuovo with { RicevutaContenutoId = null, AbbinatoCon = null }, dinuovo.SciogliAbbinamento(ricevuta));
     }
 
     [Fact] // F-PAG-05

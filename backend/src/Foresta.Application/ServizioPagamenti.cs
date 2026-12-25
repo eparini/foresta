@@ -199,7 +199,7 @@ public sealed class ServizioPagamenti(
 
     /// <summary>
     /// Annulla la decisione e, nella stessa transazione, l'abbinamento che ne era nato. Se è il pagamento abbinato a
-    /// tornare una proposta, torna da decidere anche la ricevuta.
+    /// tornare una proposta, torna da decidere anche la ricevuta, a meno che qualcuno non l'abbia eliminata.
     /// </summary>
     public async Task<Documento<Pagamento>> Riproponi(Chiamante chi, string pagamentoId, string etag, CancellationToken annulla)
     {
@@ -226,10 +226,13 @@ public sealed class ServizioPagamenti(
                 cambiati.Add((sciolto, pagato.Etag));
             }
 
-            if (attuale.AbbinatoCon is { } conRicevuta && await deposito.Leggi<Pagamento>(chi.FamigliaId, conRicevuta, annulla) is { Valore.EliminatoIl: null } ricevuta)
+            if (attuale.AbbinatoCon is { } conRicevuta && await deposito.Leggi<Pagamento>(chi.FamigliaId, conRicevuta, annulla) is { } ricevuta)
             {
                 cambiati[0] = (attuale.SciogliAbbinamento(ricevuta.Valore).Riproponi(), letto.Etag);
-                cambiati.Add((ricevuta.Valore.Riproponi(), ricevuta.Etag));
+                if (ricevuta.Valore.EliminatoIl is null)
+                {
+                    cambiati.Add((ricevuta.Valore.Riproponi(), ricevuta.Etag));
+                }
             }
 
             var etags = await deposito.Scrivi(chi.FamigliaId, [.. cambiati.Select(c => new Scrittura.Sostituisci(c.Nuovo, c.Etag))], annulla);

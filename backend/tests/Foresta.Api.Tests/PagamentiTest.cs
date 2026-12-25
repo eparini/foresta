@@ -307,6 +307,51 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal("proposto", (string)(await Leggi(scena.Anna, Proposta(ricevutaId)))["stato"]!);
     }
 
+    [Theory] // F-PAG-05: ciò che una persona ha corretto resta, l'abbinamento si annulla sempre per intero.
+    [InlineData("nulla", "da_pagare")]
+    [InlineData("tolto", "da_pagare")]
+    [InlineData("corretto", "pagato 2026-11-11")]
+    public async Task Riproporre_annulla_l_abbinamento_da_tutti_e_due_i_lati(string correzione, string allaFine)
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        foreach (var dallaRicevuta in new[] { true, false })
+        {
+            var importo = dallaRicevuta ? 500 : 600;
+            var bolletta = Proposta(await Proponi(scena, [], [Bolletta(importo)]));
+            await scena.Anna.Ok(HttpMethod.Post, $"{bolletta}/conferma", new { esito = "da_pagare" }, etag: Etag(await Leggi(scena.Anna, bolletta)));
+            var ricevuta = Proposta(await Proponi(scena, [], [Bolletta(importo, pagato: true, data: "2026-12-01")]));
+            var pagato = await scena.Anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", new { esito = "abbina", abbinaA = bolletta.Split('/')[^1] }, etag: Etag(await Leggi(scena.Anna, ricevuta)));
+            if (correzione != "nulla")
+            {
+                await scena.Anna.Ok(correzione == "tolto" ? HttpMethod.Delete : HttpMethod.Put, $"{bolletta}/pagato", correzione == "tolto" ? null : new { pagatoIl = "2026-11-11" }, etag: Etag(pagato));
+            }
+
+            var riproposto = dallaRicevuta ? ricevuta : bolletta;
+            await scena.Anna.Ok(HttpMethod.Post, $"{riproposto}/riproponi", etag: Etag(await Leggi(scena.Anna, riproposto)));
+            var (b, r) = (await Leggi(scena.Anna, bolletta), await Leggi(scena.Anna, ricevuta));
+            Assert.Equal(("proposto", null), ((string)r["stato"]!, b["ricevuta"]));
+            Assert.Equal(dallaRicevuta ? allaFine : "proposto", $"{b["stato"]} {b["pagatoIl"]}".Trim());
+            if (dallaRicevuta && allaFine == "da_pagare")
+            {
+                Assert.Equal(bolletta.Split('/')[^1], (string)r["abbinabileA"]!);
+            }
+        }
+    }
+
+    [Fact] // F-PAG-05
+    public async Task Riproporre_la_bolletta_stacca_anche_una_ricevuta_eliminata()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        var bolletta = Proposta(await Proponi(scena, [], [Bolletta()]));
+        await scena.Anna.Ok(HttpMethod.Post, $"{bolletta}/conferma", new { esito = "da_pagare" }, etag: Etag(await Leggi(scena.Anna, bolletta)));
+        var ricevuta = Proposta(await Proponi(scena, [], [Bolletta(pagato: true)]));
+        await scena.Anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", new { esito = "abbina", abbinaA = bolletta.Split('/')[^1] }, etag: Etag(await Leggi(scena.Anna, ricevuta)));
+        await scena.Anna.Ok(HttpMethod.Delete, ricevuta);
+        var riproposta = await scena.Anna.Ok(HttpMethod.Post, $"{bolletta}/riproponi", etag: Etag(await Leggi(scena.Anna, bolletta)));
+        Assert.Equal(("proposto", null), ((string)riproposta["stato"]!, riproposta["ricevuta"]));
+        Assert.NotNull((await Leggi(scena.Anna, ricevuta))["eliminatoIl"]);
+    }
+
     [Fact] // F-PAG-05: mai a metà.
     public async Task Un_abbinamento_interrotto_o_conteso_non_resta_a_meta()
     {

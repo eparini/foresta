@@ -255,8 +255,14 @@ public sealed record Pagamento : VoceAgenda
     /// <summary>Su una proposta abbinata: il pagamento che ne ha ricevuto la ricevuta (F-PAG-05).</summary>
     public string? AbbinatoA { get; init; }
 
-    /// <summary>Il contrario di <see cref="AbbinatoA"/>: la proposta da cui viene l'essere pagato.</summary>
+    /// <summary>
+    /// Il contrario di <see cref="AbbinatoA"/>: la proposta che gli ha dato la ricevuta. Resta finché l'abbinamento non
+    /// si annulla, anche se intanto qualcuno corregge il pagamento.
+    /// </summary>
     public string? AbbinatoCon { get; init; }
+
+    /// <summary>Falso appena una persona corregge chi o quando, o toglie il "pagato": da lì vale la sua scelta.</summary>
+    public bool PagatoConAbbinamento { get; init; }
 
     public override bool DaDecidere => Stato == StatoPagamento.Proposto;
 
@@ -295,30 +301,35 @@ public sealed record Pagamento : VoceAgenda
     public (Pagamento Proposta, Pagamento Abbinato) Abbina(Pagamento altro, string membroId, DateTimeOffset adesso, string pagatoDa, DateOnly pagatoIl) =>
         SiAbbinaA(altro)
             ? (Decidi(EsitoProposta.Abbina, membroId, adesso) with { Stato = StatoPagamento.Scartato, AbbinatoA = altro.Id },
-                altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id })
+                altro.Paga(pagatoDa, pagatoIl) with { RicevutaContenutoId = ContenutoId, AbbinatoCon = Id, PagatoConAbbinamento = true })
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>Annulla la decisione. Un abbinamento va annullato anche sull'altro pagamento.</summary>
     public Pagamento Riproponi() =>
         !NataComeProposta || EliminatoIl is not null ? throw RegolaViolata.StatoNonCompatibile()
         : DaDecidere ? this
-        : NonPagato() with { Stato = StatoPagamento.Proposto, DecisoDa = null, DecisoIl = null, Esito = null, AbbinatoA = null, Toccata = true };
+        : NonPagato() with { Stato = StatoPagamento.Proposto, DecisoDa = null, DecisoIl = null, Esito = null, AbbinatoA = null, AbbinatoCon = null, Toccata = true };
 
     /// <summary>
     /// Toglie ciò che era venuto dall'abbinamento con `proposta`, e solo quello: se nel frattempo una persona ha
-    /// cambiato la ricevuta o segnato di nuovo il pagamento, la sua scelta resta.
+    /// cambiato la ricevuta, chi ha pagato o quando, la sua scelta resta.
     /// </summary>
     public Pagamento SciogliAbbinamento(Pagamento proposta)
     {
-        var senza = RicevutaContenutoId is not null && RicevutaContenutoId == proposta.ContenutoId ? this with { RicevutaContenutoId = null } : this;
-        return senza.AbbinatoCon == proposta.Id ? senza.NonPagato() with { Stato = StatoPagamento.DaPagare } : senza;
+        if (AbbinatoCon != proposta.Id)
+        {
+            return this;
+        }
+
+        var senza = this with { AbbinatoCon = null, RicevutaContenutoId = RicevutaContenutoId == proposta.ContenutoId ? null : RicevutaContenutoId };
+        return PagatoConAbbinamento ? senza.NonPagato() with { Stato = StatoPagamento.DaPagare } : senza;
     }
 
     /// <summary>F-PAG-04, anche per correggere chi e quando. Una proposta si conferma, non si segna.</summary>
     public Pagamento SegnaPagato(string membroId, DateOnly giorno)
     {
         RichiediConfermato();
-        return Paga(membroId, giorno);
+        return Stato == StatoPagamento.Pagato && PagatoDa == membroId && PagatoIl == giorno ? this : Paga(membroId, giorno);
     }
 
     public Pagamento AnnullaPagato()
@@ -360,9 +371,10 @@ public sealed record Pagamento : VoceAgenda
         PagatoIl = giorno,
         AnnoPagamento = giorno.Year,
         MesePagamento = giorno.Month,
+        PagatoConAbbinamento = false,
     };
 
-    private Pagamento NonPagato() => this with { PagatoDa = null, PagatoIl = null, AnnoPagamento = null, MesePagamento = null, AbbinatoCon = null };
+    private Pagamento NonPagato() => this with { PagatoDa = null, PagatoIl = null, AnnoPagamento = null, MesePagamento = null, PagatoConAbbinamento = false };
 
     private void RichiediConfermato()
     {
