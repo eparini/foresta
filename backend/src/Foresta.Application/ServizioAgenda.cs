@@ -32,23 +32,33 @@ public sealed record VociCollegate(IReadOnlyList<Documento<Evento>> Eventi, IRea
 public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, IRicercaContenuti contenuti, TimeProvider orologio)
 {
     /// <summary>F-CAL-01. Le voci dei pagamenti si calcolano ogni volta dal pagamento (F-CAL-09).</summary>
-    public async Task<IReadOnlyList<VoceCalendario>> Calendario(Chiamante chi, FiltroCalendario filtro, CancellationToken annulla)
+    public Task<IReadOnlyList<VoceCalendario>> Calendario(Chiamante chi, FiltroCalendario filtro, CancellationToken annulla) =>
+        Calendario(chi.FamigliaId, filtro, annulla);
+
+    /// <inheritdoc cref="Calendario(Chiamante, FiltroCalendario, CancellationToken)"/>
+    internal async Task<IReadOnlyList<VoceCalendario>> Calendario(string famigliaId, FiltroCalendario filtro, CancellationToken annulla)
     {
         var (dal, al, tipo, membroId, areaId) = filtro;
         var oggi = Roma.Giorno(orologio.GetUtcNow());
-        var eventi = tipo == TipoVoce.Pagamento ? [] : await ricerca.EventiTra(chi.FamigliaId, dal, al, membroId, areaId, annulla);
-        var pagamenti = tipo == TipoVoce.Evento ? [] : await ricerca.ScadenzeTra(chi.FamigliaId, dal, al, membroId, areaId, annulla);
+        var eventi = tipo == TipoVoce.Pagamento ? [] : await ricerca.EventiTra(famigliaId, dal, al, membroId, areaId, annulla);
+        var pagamenti = tipo == TipoVoce.Evento ? [] : await ricerca.ScadenzeTra(famigliaId, dal, al, membroId, areaId, annulla);
         return
         [
-            .. eventi.SelectMany(e => e.Occorrenze(dal, al).Select(giorno => new VoceCalendario(
-                    TipoVoce.Evento, e.Id, e.Titolo, giorno, e.Ora, e.GiornoFine is null ? null : giorno.AddDays(e.Durata), e.OraFine,
-                    e.Ripetizione is not null, null, null, null, false, e.PersoneIds, e.AreeIds)))
-                .Concat(pagamenti.Select(p => new VoceCalendario(
-                    TipoVoce.Pagamento, p.Id, p.Causale ?? p.Fornitore ?? "", p.Scadenza!.Value, null, null, null,
-                    false, p.ImportoCentesimi, p.Valuta, p.Stato, p.InRitardo(oggi), p.PersoneIds, [p.AreaId])))
+            .. eventi.SelectMany(e => e.Occorrenze(dal, al).Select(giorno => VoceDi(e, giorno)))
+                .Concat(pagamenti.Select(p => VoceDi(p, oggi)))
                 .OrderBy(v => v.Giorno).ThenBy(v => v.Ora is not null).ThenBy(v => v.Ora).ThenBy(v => v.Id, StringComparer.Ordinal),
         ];
     }
+
+    /// <param name="giorno">Di inizio della ricorrenza.</param>
+    internal static VoceCalendario VoceDi(Evento e, DateOnly giorno) => new(
+        TipoVoce.Evento, e.Id, e.Titolo, giorno, e.Ora, e.GiornoFine is null ? null : giorno.AddDays(e.Durata), e.OraFine,
+        e.Ripetizione is not null, null, null, null, false, e.PersoneIds, e.AreeIds);
+
+    /// <param name="p">Con una scadenza.</param>
+    internal static VoceCalendario VoceDi(Pagamento p, DateOnly oggi) => new(
+        TipoVoce.Pagamento, p.Id, p.Causale ?? p.Fornitore ?? "", p.Scadenza!.Value, null, null, null,
+        false, p.ImportoCentesimi, p.Valuta, p.Stato, p.InRitardo(oggi), p.PersoneIds, [p.AreaId]);
 
     /// <summary>F-SEZ-04, F-ELI-04: senza scartati ed eliminati.</summary>
     public async Task<VociCollegate> Collegati(Chiamante chi, string contenutoId, CancellationToken annulla)

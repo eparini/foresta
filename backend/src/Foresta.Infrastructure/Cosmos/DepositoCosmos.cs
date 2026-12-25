@@ -41,6 +41,10 @@ public sealed class DepositoCosmos(Database database) : IDeposito
             Converti<Invito>,
             annulla);
 
+    public Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) =>
+        Contenitore(typeof(Membro)).Cerca(
+            new QueryDefinition("SELECT * FROM c WHERE c.tipo = 'membro' AND c.rimossoIl = null AND c.utenteId != null"), null, r => Converti<Membro>(r).Valore, annulla);
+
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
         var contenitore = SchemaDatabase.ContenitoreDi(scritture);

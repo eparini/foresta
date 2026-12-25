@@ -33,6 +33,9 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         Cerca<Invito>(_ => true, i => i.FamigliaId == famigliaId && i.Stato == StatoInvito.InAttesa);
 
+    public async Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) =>
+        [.. (await Cerca<Membro>(_ => true, m => m is { RimossoIl: null, UtenteId: not null })).Select(d => d.Valore)];
+
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
         await Task.Yield();
@@ -122,6 +125,13 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda =>
         Cerca<T>(k => k.Partizione == famigliaId, v => v.ContenutoId == contenutoId || (v as Pagamento)?.RicevutaContenutoId == contenutoId);
 
+    public Task<IReadOnlyList<Documento<T>>> DaDecidere<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda =>
+        Cerca<T>(k => k.Partizione == famigliaId, v => v.DaDecidere && v.EliminatoIl is null);
+
+    public async Task<IReadOnlyList<ContenutoAggiunto>> AggiuntiDagliAltri(string famigliaId, string lettore, DateOnly dal, CancellationToken annulla) =>
+        [.. (await Cerca<Contenuto>(k => k.Partizione == famigliaId, c => c.EliminatoIl is null && c.Stato != StatoContenuto.InCaricamento && c.CreatoDa != lettore && c.CreatoIl >= Roma.InizioDi(dal)))
+            .Select(d => d.Valore).Select(c => new ContenutoAggiunto(c.Id, c.CreatoDa, c.CreatoIl, c.PersoneIds, c.AreeIds))];
+
     public async Task<IReadOnlyList<string>> ConEtichetta<T>(string famigliaId, string membroId, CancellationToken annulla) where T : VoceAgenda =>
         [.. (await Cerca<T>(k => k.Partizione == famigliaId, v => v.PersoneIds.Contains(membroId))).Select(d => d.Valore.Id)];
 
@@ -154,6 +164,8 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
             && (f.AreaId is null || c.AreeIds.Contains(f.AreaId))
             && (f.Stati.Count == 0 || f.Stati.Contains(c.Stato))
             && (f.LottoId is null || c.LottoId == f.LottoId)
+            && (f.AutoreId is null || c.CreatoDa == f.AutoreId)
+            && (f.AggiuntiDal is null || Roma.Giorno(c.CreatoIl) >= f.AggiuntiDal)
             && (f.Dal is null || Giorno(c) >= f.Dal)
             && (f.Al is null || Giorno(c) <= f.Al)
             && (f.Dopo is null || Istante(c) < f.Dopo.Istante || (Istante(c) == f.Dopo.Istante && string.CompareOrdinal(c.Id, f.Dopo.Id) < 0)));
@@ -598,6 +610,8 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 
     public Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla) =>
         vero.InvitiInAttesa(famigliaId, annulla);
+
+    public Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) => vero.MembriConAccount(annulla);
 
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {

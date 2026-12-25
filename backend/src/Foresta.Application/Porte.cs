@@ -29,6 +29,9 @@ public interface IDeposito
     /// <summary>Inviti nello stato `in_attesa` del nucleo, anche scaduti.</summary>
     Task<IReadOnlyList<Documento<Invito>>> InvitiInAttesa(string famigliaId, CancellationToken annulla);
 
+    /// <summary>In tutti i nuclei, solo per il job: i membri attivi con un account (F-CAL-07).</summary>
+    Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla);
+
     /// <summary>
     /// Tutto o niente, su documenti dello stesso contenitore e della stessa partizione.
     /// Restituisce i nuovi ETag nello stesso ordine.

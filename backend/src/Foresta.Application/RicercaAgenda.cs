@@ -84,6 +84,9 @@ public interface IRicercaAgenda
     /// <summary>Tutto ciò che nasce da un contenuto o di cui è la ricevuta, anche scartato, eliminato o svuotato.</summary>
     Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda;
 
+    /// <summary>Le proposte ancora da decidere (F-HOM-05), senza ordine.</summary>
+    Task<IReadOnlyList<Documento<T>>> DaDecidere<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda;
+
     /// <summary>Con l'etichetta di quel membro, anche scartati o eliminati.</summary>
     Task<IReadOnlyList<string>> ConEtichetta<T>(string famigliaId, string membroId, CancellationToken annulla) where T : VoceAgenda;
 

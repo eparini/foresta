@@ -50,6 +50,7 @@ public static class SchemaDatabase
         nameof(Evento) => "eventi",
         nameof(Pagamento) => "pagamenti",
         nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
+        nameof(BriefingPreparato) => "briefing",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
 

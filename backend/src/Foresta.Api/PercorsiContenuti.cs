@@ -90,6 +90,8 @@ internal sealed record FiltriElenco(
     string? Dal,
     string? Al,
     string? LottoId,
+    string? AutoreId,
+    string? AggiuntiDal,
     bool? Cestino,
     string? Cursore,
     int? Limite)
@@ -105,6 +107,7 @@ internal sealed record FiltriElenco(
         convalida.Richiedi("testo", parole.Length <= MassimoParole, $"Al massimo {MassimoParole} parole");
         convalida.Etichette(MembroId, AreaId);
         convalida.Richiedi("lottoId", LottoId is null || Identificativo.Valido(LottoId), "ULID non valido");
+        convalida.Richiedi("autoreId", AutoreId is null || Identificativo.Valido(AutoreId), "ULID non valido");
         convalida.Richiedi("limite", Limite is null or (>= 1 and <= 100), "Da 1 a 100");
         var filtro = new FiltroContenuti
         {
@@ -118,6 +121,8 @@ internal sealed record FiltriElenco(
             Dal = convalida.Data("dal", Dal),
             Al = convalida.Data("al", Al),
             LottoId = LottoId,
+            AutoreId = AutoreId,
+            AggiuntiDal = convalida.Data("aggiuntiDal", AggiuntiDal),
             Cestino = Cestino ?? false,
             Massimo = Limite ?? 30,
         };

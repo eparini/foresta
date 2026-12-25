@@ -44,6 +44,8 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
         Aggiungi("ARRAY_CONTAINS(c.areeIds, @areaId)", "@areaId", filtro.AreaId);
         Aggiungi("ARRAY_CONTAINS(@stati, c.stato)", "@stati", filtro.Stati.Count == 0 ? null : filtro.Stati.Select(s => Nome<StatoContenuto>(s)).ToArray());
         Aggiungi("c.lottoId = @lottoId", "@lottoId", filtro.LottoId);
+        Aggiungi("c.creatoDa = @autoreId", "@autoreId", filtro.AutoreId);
+        Aggiungi("c.creatoIl >= @aggiuntiDal", "@aggiuntiDal", filtro.AggiuntiDal is { } aggiuntiDal ? Testo(Roma.InizioDi(aggiuntiDal)) : null);
         if (filtro.Dal is { } dal)
         {
             parametri["@dalIstante"] = Testo(Roma.InizioDi(dal));
@@ -76,6 +78,17 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
             }
         }
     }
+
+    public Task<IReadOnlyList<ContenutoAggiunto>> AggiuntiDagliAltri(string famigliaId, string lettore, DateOnly dal, CancellationToken annulla) =>
+        Contenitore.Cerca(
+            new QueryDefinition($"SELECT c.id, c.creatoDa, c.creatoIl, c.personeIds, c.areeIds {Attivi} AND c.stato != 'in_caricamento' AND c.creatoDa != @lettore AND c.creatoIl >= @dal")
+                .WithParameter("@lettore", lettore).WithParameter("@dal", Testo(Roma.InizioDi(dal))),
+            new PartitionKey(famigliaId),
+            r => new ContenutoAggiunto(
+                r.GetProperty("id").GetString()!, r.GetProperty("creatoDa").GetString()!, r.GetProperty("creatoIl").GetDateTimeOffset(), Elenco(r, "personeIds"), Elenco(r, "areeIds")),
+            annulla);
+
+    private static IReadOnlyList<string> Elenco(JsonElement riga, string campo) => [.. riga.GetProperty(campo).EnumerateArray().Select(v => v.GetString()!)];
 
     public async Task<Conteggi> Conta(string famigliaId, CancellationToken annulla)
     {

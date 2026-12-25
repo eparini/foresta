@@ -99,6 +99,9 @@ public sealed class AgendaCosmos(Database database) : IRicercaAgenda
         return Cerca<Documento<T>, T>($"SELECT * FROM c WHERE {condizioni.Testo}", condizioni, famigliaId, DepositoCosmos.Converti<T>, annulla);
     }
 
+    public Task<IReadOnlyList<Documento<T>>> DaDecidere<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda =>
+        Cerca<Documento<T>, T>("SELECT * FROM c WHERE c.eliminatoIl = null AND c.stato = 'proposto'", new Condizioni(""), famigliaId, DepositoCosmos.Converti<T>, annulla);
+
     public Task<IReadOnlyList<string>> ConEtichetta<T>(string famigliaId, string membroId, CancellationToken annulla) where T : VoceAgenda
     {
         var condizioni = new Condizioni("ARRAY_CONTAINS(c.personeIds, @membroId)").Con("@membroId", membroId);
