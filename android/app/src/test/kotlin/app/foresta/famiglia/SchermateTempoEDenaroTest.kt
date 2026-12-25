@@ -67,6 +67,7 @@ import app.foresta.famiglia.pagamenti.ModificaPagamento
 import app.foresta.famiglia.pagamenti.ModificaPagamentoModello
 import app.foresta.famiglia.pagamenti.PagamentiContenuto
 import app.foresta.famiglia.pagamenti.PagamentoContenuto
+import app.foresta.famiglia.pagamenti.RigaPagamento
 import app.foresta.famiglia.pagamenti.SceltePagamenti
 import app.foresta.famiglia.pagamenti.VersoPagamenti
 import app.foresta.famiglia.pagamenti.VersoPagamento
@@ -192,6 +193,21 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         c("Gennaio 2027")
         c("Mostra altri 3 mesi")
         compose.fotografa("agenda-$scala")
+    }
+
+    @Test
+    fun `F-CAL-01 un evento lungo già cominciato c'è ancora, nel mese che si guarda`() {
+        val lungo = evento("Mercatini", LocalDate.of(2026, 11, 28), fine = LocalDate.of(2027, 1, 6))
+        calendario(mese, Letto(listOf(lungo)))
+        c("Mercatini, sabato 28 novembre, Tutta la famiglia, fino a mercoledì 6 gennaio 2027")
+        listOf("martedì 1 dicembre, con voci", "giovedì 31 dicembre, con voci").forEach(::c)
+    }
+
+    @Test
+    fun `F-CAL-01 nell'agenda un evento già cominciato sta nel primo mese`() {
+        calendario(mese.copy(vista = Vista.AGENDA), Letto(listOf(evento("Mercatini", LocalDate.of(2026, 11, 28), fine = LocalDate.of(2027, 1, 6)))))
+        c("Dicembre 2026")
+        nonC("Novembre 2026")
     }
 
     @Test
@@ -360,6 +376,21 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         nonC("Da confermare")
         premi("Mostra altri")
         assertEquals(listOf("altri"), fatto)
+    }
+
+    @Test
+    fun `F-PAG-10 con altre pagine il totale non dice entro quando`() {
+        pagamenti(VistaPagamenti.DA_PAGARE, DatiPagamenti.DaPagare(pagina(luce, mensa, cursore = "30"), emptyList()))
+        c("2 pagamenti")
+        nonC("entro")
+    }
+
+    @Test
+    fun `F-PAG-05 una proposta collegata non si dice scartata nemmeno in elenco`() {
+        val p = voci.aggiungiPagamento("Luce", 8_430, da = nota, stato = StatoPagamento.scartato).copy(abbinatoA = "ALTRO")
+        verifica { RigaPagamento(p, famiglia) {} }
+        c("Collegato a un altro pagamento")
+        nonC("Scartato")
     }
 
     @Test

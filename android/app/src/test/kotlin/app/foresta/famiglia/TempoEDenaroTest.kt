@@ -327,7 +327,8 @@ class TempoEDenaroTest {
 
     // Pagamenti
 
-    private fun pagamenti(filtro: FiltroVoci = FiltroVoci()) = PagamentiModello(banco.foresta, SavedStateHandle(), filtro) { oggi }.also {
+    private fun pagamenti(filtro: FiltroVoci = FiltroVoci(), salvato: SavedStateHandle = SavedStateHandle()) =
+        PagamentiModello(banco.foresta, salvato, filtro) { oggi }.also {
         it.dati.davanti(true)
         banco.fino(it.dati)
     }
@@ -370,6 +371,48 @@ class TempoEDenaroTest {
         assertEquals(25_000L, modello.letti<DatiPagamenti.Spese>().riepilogo.periodo.totaleCentesimi)
         modello.mese(YearMonth.of(2025, 6))
         assertEquals(listOf("Bollo 2025"), modello.letti<DatiPagamenti.Pagati>().pagina.voci.map { it.causale })
+    }
+
+    @Test
+    fun `F-PAG-08 le spese di una persona o di un'area sono solo le sue`() {
+        val giorno = LocalDate.of(2026, 12, 3)
+        pagato("Bollo", 10_000, giorno, "area-auto")
+        voci.cambiaPagamento(pagato("Mensa", 2_000, giorno, "area-scuola").id) { copy(personeIds = setOf(sara.id)) }
+        voci.cambiaPagamento(pagato("Revisione", 300, giorno, "area-auto").id) { copy(personeIds = setOf(sara.id)) }
+        val modello = pagamenti()
+        modello.vista(VistaPagamenti.SPESE)
+        fun totale(filtro: FiltroVoci): Pair<Long, Set<String>> {
+            modello.filtra(filtro)
+            return modello.letti<DatiPagamenti.Spese>().riepilogo.run { periodo.totaleCentesimi to perArea.map { it.areaId }.toSet() }
+        }
+        assertEquals(12_300L to setOf("area-auto", "area-scuola"), totale(FiltroVoci()))
+        assertEquals(2_300L to setOf("area-auto", "area-scuola"), totale(FiltroVoci(membroId = sara.id)))
+        assertEquals(10_300L to setOf("area-auto"), totale(FiltroVoci(areaId = "area-auto")))
+        assertEquals(300L to setOf("area-auto"), totale(FiltroVoci(sara.id, "area-auto")))
+    }
+
+    @Test
+    fun `F-PAG-10 il filtro scelto resta se Android chiude l'app, anche se si era partiti da una sezione`() {
+        voci.aggiungiPagamento("Luce", 100, oggi, area = "area-casa")
+        voci.aggiungiPagamento("Bollo", 200, oggi, area = "area-auto")
+        val salvato = SavedStateHandle()
+        val sezione = FiltroVoci(areaId = "area-casa")
+        pagamenti(sezione, salvato).filtra(FiltroVoci(areaId = "area-auto"))
+        @Suppress("RestrictedApi")
+        fun riaperta(da: SavedStateHandle) = SavedStateHandle.createHandle(da.savedStateProvider().saveState(), null)
+        val dopo = riaperta(salvato)
+        assertEquals(listOf("Bollo"), pagamenti(sezione, dopo).letti<DatiPagamenti.DaPagare>().pagina.voci.map { it.causale })
+        // Anche se si era tolto del tutto.
+        pagamenti(sezione, dopo).filtra(FiltroVoci())
+        assertEquals(300L, pagamenti(sezione, riaperta(dopo)).letti<DatiPagamenti.DaPagare>().pagina.totaleCentesimi)
+    }
+
+    @Test
+    fun `un pagamento nuovo non nasce in un'area archiviata`() {
+        banco.backend.cambiaAreaAltrove("area-auto") { copy(archiviata = true) }
+        kotlinx.coroutines.runBlocking { banco.foresta.aggiorna() }
+        fun area(id: String) = ModificaPagamentoModello(banco.foresta, banco.operazioni, SavedStateHandle(), null, FiltroVoci(areaId = id)) { oggi }.stato.value.modulo!!.area
+        assertEquals("area-casa" to null, area("area-casa") to area("area-auto"))
     }
 
     @Test
@@ -528,13 +571,5 @@ class TempoEDenaroTest {
         modello.segnaPagato(modello.stato.value.contenuto!!.collegati.pagamenti.single())
         banco.finche("riletto") { modello.stato.value.contenuto!!.collegati.pagamenti.single().stato == StatoPagamento.pagato }
         assertNotEquals(p.etag, voci.pagamento(p.id).etag)
-    }
-
-    @Test
-    fun `un pagamento nuovo non nasce in un'area archiviata`() {
-        banco.backend.cambiaAreaAltrove("area-auto") { copy(archiviata = true) }
-        kotlinx.coroutines.runBlocking { banco.foresta.aggiorna() }
-        fun area(id: String) = ModificaPagamentoModello(banco.foresta, banco.operazioni, SavedStateHandle(), null, FiltroVoci(areaId = id)) { oggi }.stato.value.modulo!!.area
-        assertEquals("area-casa" to null, area("area-casa") to area("area-auto"))
     }
 }

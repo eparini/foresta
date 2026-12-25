@@ -194,6 +194,44 @@ class ProposteTest {
     }
 
     @Test
+    fun `F-HOM-05 se un altro decide e poi ci ripensa, la proposta torna da decidere senza errore`() {
+        banco.entra(sara)
+        val proposta = evento()
+        voci.cambiaEvento(proposta.id) { copy(stato = StatoEvento.scartato, decisione = voci.decisione(Autore(sara.id, "Sara"))) }
+        // Il rifiuto è già partito quando viene riproposta.
+        banco.backend.primaDiRispondere = { r ->
+            if (r.url.encodedPath.endsWith("/conferma")) voci.cambiaEvento(proposta.id) { copy(stato = StatoEvento.proposto, decisione = null) }
+        }
+        decidi(proposta, Scelta.CALENDARIO)
+        assertNull(esito)
+        assertNull(modello.azione.value.avviso)
+        assertEquals(1, modello.stato.value.daMostrare(listOf(Proposta.DiEvento(voci.evento(proposta.id)))).size)
+        banco.backend.primaDiRispondere = {}
+        decidi(Proposta.DiEvento(voci.evento(proposta.id)), Scelta.CALENDARIO)
+        assertEquals(StatoEvento.confermato, voci.evento(proposta.id).stato)
+    }
+
+    @Test
+    fun `se si perde la risposta di Annulla, ripeterlo trova la proposta già tornata`() {
+        banco.entra(sara)
+        val proposta = evento()
+        decidi(proposta, Scelta.CALENDARIO)
+        // Anche quelle ripetute da OkHttp.
+        banco.backend.rispostePerse = 100
+        modello.annulla()
+        banco.fino(modello)
+        banco.backend.rispostePerse = 0
+        assertEquals("il server l'ha eseguito", StatoEvento.proposto, voci.evento(proposta.id).stato)
+        assertTrue(modello.azione.value.avviso != null)
+        assertTrue(esito is EsitoProposta.Mia)
+        modello.annulla()
+        banco.fino(modello)
+        assertNull(modello.azione.value.avviso)
+        assertNull(esito)
+        assertEquals(StatoEvento.proposto, voci.evento(proposta.id).stato)
+    }
+
+    @Test
     fun `una proposta scartata non torna se il suo contenuto è nel cestino`() {
         banco.entra(sara)
         val nota = nota()
