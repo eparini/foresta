@@ -20,10 +20,14 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import app.foresta.contratto.models.Colore
+import app.foresta.dati.Lettura
+import app.foresta.dati.StatoSessione
 import app.foresta.famiglia.blocco.Blocco
 import app.foresta.famiglia.blocco.EsitoSblocco
 import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.notifiche.Meta
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -211,6 +215,22 @@ class BloccoSchermataTest {
         schermata!!.onActivity { assertEquals(View.VISIBLE, it.findViewById<View>(android.R.id.content).visibility) }
         sblocca()
         aspetta(isDialog()) // La domanda di prima, com'era.
+    }
+
+    @Test
+    fun `F-SIC-01 F-ESP-02 se la sessione finisce da bloccata si passa all'accesso senza scoprire nulla`() {
+        val fuori = StatoSessione.Assente(scaduta = true)
+        assertTrue("la schermata è ancora quella di prima", protetta(true, fuori, StatoRadice.Dentro("m")))
+        assertTrue(protetta(true, StatoSessione.Aperta, StatoRadice.Avvio(Lettura())))
+        assertFalse(protetta(true, fuori, StatoRadice.Fuori(true)))
+        assertFalse(protetta(false, StatoSessione.Aperta, StatoRadice.Dentro("m")))
+        apri()
+        nullaSiVede()
+        app.finto.eliminaAltrove()
+        // Non si aspetta qui: una lettura della schermata può essere in corso su questo stesso thread.
+        app.dipendenze.operazioni.ambito.launch(Dispatchers.IO) { app.dipendenze.foresta.aggiorna() }
+        aspetta(hasText("La famiglia è stata eliminata", substring = true))
+        assertEquals(0, quanti(bloccata))
     }
 
     @Test
