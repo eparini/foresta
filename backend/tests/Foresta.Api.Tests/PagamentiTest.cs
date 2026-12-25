@@ -213,6 +213,26 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal(1830, (int)r["perArea"]!.AsArray().Single()!["totaleCentesimi"]!);
     }
 
+    [Fact] // F-PAG-07
+    public async Task Fornitori_senza_lettere_restano_distinti()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        string[] nomi = ["½", "²", "🍕", "🍔", "\u0301", "Bar 1½", "Bar 1²", "#"];
+        foreach (var (n, nome) in nomi.Index())
+        {
+            await scena.Anna.Crea(Pagamenti, new { fornitore = nome, importoCentesimi = n + 1, areaId = "area-casa", pagato = new { } });
+        }
+
+        await scena.Anna.Crea(Pagamenti, new { fornitore = "BAR  1½", importoCentesimi = 100, areaId = "area-casa", pagato = new { } });
+        var riepilogo = await Leggi(scena.Anna, $"{Pagamenti}/riepilogo?anno={Oggi.Year}");
+        Assert.Equal(["1", "2", "3", "4", "5", "7", "8", "106"], riepilogo["perFornitore"]!.AsArray().Select(f => (int)f!["totaleCentesimi"]!).Order().Select(c => $"{c}"));
+        foreach (var (n, nome) in nomi.Index().Where(x => x.Item != "Bar 1½"))
+        {
+            var trovati = (await Leggi(scena.Anna, $"{Pagamenti}?stato=pagato&fornitore={Uri.EscapeDataString(nome)}"))["voci"]!.AsArray();
+            Assert.Equal(n + 1, (int)trovati.Single()!["importoCentesimi"]!);
+        }
+    }
+
     [Fact] // F-PAG-02, F-PAG-10
     public async Task Una_proposta_si_conferma_da_pagare_o_gia_pagata()
     {

@@ -107,7 +107,7 @@ public sealed record NuovoPagamento(
             FamigliaId = famigliaId,
             Stato = StatoPagamento.DaPagare,
             Fornitore = fornitore,
-            FornitoreNormalizzato = fornitore is null ? null : Riscontri.Normalizza(fornitore),
+            FornitoreNormalizzato = fornitore is null ? null : Riscontri.Fornitore(fornitore),
             Causale = Causale is null ? null : convalida.Testo("causale", Causale, 200),
             ImportoCentesimi = ImportoCentesimi,
             Scadenza = Scadenza,
@@ -150,7 +150,7 @@ public sealed record ModificaPagamento(
         var nuovo = pagamento with
         {
             Fornitore = fornitore,
-            FornitoreNormalizzato = fornitore is null ? null : Riscontri.Normalizza(fornitore),
+            FornitoreNormalizzato = fornitore is null ? null : Riscontri.Fornitore(fornitore),
             Causale = vuoti.Contains("causale") ? null : Causale is null ? pagamento.Causale : convalida.Testo("causale", Causale, 200),
             ImportoCentesimi = ImportoCentesimi ?? pagamento.ImportoCentesimi,
             Scadenza = vuoti.Contains("scadenza") ? null : Scadenza ?? pagamento.Scadenza,

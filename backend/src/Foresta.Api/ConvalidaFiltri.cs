@@ -47,5 +47,5 @@ internal static class ConvalidaFiltri
     }
 
     public static string? Fornitore(this Convalida convalida, string? fornitore) =>
-        fornitore is null ? null : Riscontri.Normalizza(convalida.Testo("fornitore", fornitore, 200));
+        fornitore is null ? null : Riscontri.Fornitore(convalida.Testo("fornitore", fornitore, 200));
 }

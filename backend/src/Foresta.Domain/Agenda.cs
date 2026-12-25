@@ -225,7 +225,7 @@ public sealed record Pagamento : VoceAgenda
     public required StatoPagamento Stato { get; init; }
     public string? Fornitore { get; init; }
 
-    /// <summary>Su questo si filtra, si raggruppa e si abbina.</summary>
+    /// <summary>Su questo si filtra, si raggruppa e si abbina. Mai vuoto se il fornitore c'è.</summary>
     public string? FornitoreNormalizzato { get; init; }
     public string? Causale { get; init; }
     public required long ImportoCentesimi { get; init; }
