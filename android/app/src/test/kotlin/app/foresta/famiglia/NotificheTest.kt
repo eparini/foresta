@@ -226,7 +226,7 @@ class NotificheTest {
 
     @Test
     fun `lo stesso messaggio due volte è una notifica sola`() {
-        entra()
+        registrato() // Se no la registrazione può arrivare fra le richieste contate sotto.
         val gruppo = backend.giornata.avvisa(autrice, backend.contenuti.aggiungi("Pagella", autore = sara))
         val messaggio = Messaggio(TipoAvviso.NUOVI_CONTENUTI, gruppo, ulid('E'))
         pianificaNotifica(app, messaggio, urgente = true)
