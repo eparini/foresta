@@ -30,6 +30,9 @@ import app.foresta.famiglia.notifiche.pianificaNotifica
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -270,18 +273,122 @@ class NotificheTest {
         assertEquals(1, backend.giornata.dispositivi.size)
     }
 
-    @Test
-    fun `F-NOT-01 chi esce non riceve più nulla, anche senza rete`() {
+    private fun registrato() {
         entra()
         finche("la registrazione") { backend.giornata.dispositivi.isNotEmpty() }
-        ricevi(TipoAvviso.NUOVI_CONTENUTI, backend.giornata.avvisa(autrice, backend.contenuti.aggiungi("Pagella", autore = sara)))
+    }
+
+    private fun arriva() = backend.giornata.avvisa(autrice, backend.contenuti.aggiungi("Pagella", autore = sara))
+        .also { ricevi(TipoAvviso.NUOVI_CONTENUTI, it) }
+
+    @Test
+    fun `F-NOT-01 chi esce senza rete non lascia notifiche, e la disiscrizione si riprova finché riesce`() {
+        registrato()
+        val gruppo = arriva()
         assertEquals(1, mostrate().size)
+        fun disiscrizioni() = postino.chiamate.count { it == "disiscrivi" }
         backend.offline = true
+        postino.rete = false
         runBlocking { foresta.esci(foresta.turno) }
-        finche("la disiscrizione") { postino.chiamate.last() == "disiscrivi" }
+        finche("la disiscrizione") { disiscrizioni() == 1 }
         assertEquals(0, mostrate().size)
         assertEquals(StatoSessione.Assente(false), foresta.statoSessione.value)
         assertTrue(copia.scritte.isEmpty())
+        dipendenze.notifiche.appDavanti()
+        finche("il secondo tentativo, riaprendo l'app") { disiscrizioni() == 2 }
+        // Un messaggio che arriva lo stesso non si mostra, e serve a riprovare.
+        ricevi(TipoAvviso.NUOVI_CONTENUTI, gruppo)
+        assertEquals(3, disiscrizioni())
+        avvia(DepositoFinto()) // Anche dopo che il processo è morto.
+        postino.rete = true
+        ricevi(TipoAvviso.NUOVI_CONTENUTI, gruppo)
+        finche("il quarto") { disiscrizioni() == 4 }
+        ricevi(TipoAvviso.NUOVI_CONTENUTI, gruppo)
+        dipendenze.notifiche.appDavanti()
+        ozia()
+        assertEquals("riuscita, non si riprova più", 4, disiscrizioni())
+        assertEquals(0, mostrate().size)
+    }
+
+    private fun ozia() = repeat(40) {
+        shadowOf(app.mainLooper).idle()
+        Thread.sleep(5)
+    }
+
+    @Test
+    fun `F-NOT-01 chi entra mentre si riprova non viene disiscritto`() {
+        registrato()
+        val gruppo = arriva()
+        val risposta = CompletableDeferred<Unit>()
+        postino.rete = false
+        postino.primaDiDisiscrivere = { risposta.await() }
+        runBlocking { foresta.esci(foresta.turno) }
+        finche("il primo tentativo") { postino.chiamate.last() == "disiscrivi" }
+        // Il secondo aspetta il primo, e intanto qualcuno entra.
+        val secondo = CoroutineScope(Dispatchers.Default).launch { dipendenze.ricezione.ricevi(Messaggio(TipoAvviso.NUOVI_CONTENUTI, gruppo, ulid('E'))) }
+        Thread.sleep(200)
+        runBlocking {
+            foresta.accedi("token-inventato")
+            foresta.aggiorna()
+        }
+        backend.giornata.dispositivi.clear()
+        risposta.complete(Unit)
+        finche("la registrazione di chi è entrato") { secondo.isCompleted && backend.giornata.dispositivi.isNotEmpty() }
+        dipendenze.notifiche.appDavanti()
+        ozia()
+        assertEquals(listOf("iscrivi", "disiscrivi", "iscrivi"), postino.chiamate.toList())
+    }
+
+    @Test
+    fun `F-NOT-01 all'uscita le notifiche non aspettano una registrazione in corso, e chi rientra si registra`() {
+        registrato()
+        arriva()
+        val risposta = CountDownLatch(1)
+        backend.primaDiRispondere = { if ("dispositivi" in it.url.encodedPath) risposta.await() }
+        val inCorso = CoroutineScope(Dispatchers.Default).launch { dipendenze.ricezione.registra("fid-nuovo") }
+        try {
+            finche("la richiesta") { backend.richieste.count { "dispositivi" in it.url.encodedPath } == 2 }
+            runBlocking { foresta.esci(foresta.turno) }
+            finche("le notifiche tolte") { mostrate().isEmpty() }
+            assertTrue(inCorso.isActive)
+            // Rientra prima che quella registrazione finisca.
+            runBlocking {
+                foresta.accedi("token-inventato")
+                foresta.aggiorna()
+            }
+            ozia()
+            assertEquals(1, postino.chiamate.size)
+        } finally {
+            risposta.countDown()
+        }
+        finche("la nuova registrazione") { postino.chiamate.toList() == listOf("iscrivi", "iscrivi") }
+    }
+
+    @Test
+    fun `F-NOT-01 chi esce e rientra prima che l'uscita si veda si registra di nuovo`() {
+        registrato()
+        runBlocking {
+            foresta.esci(foresta.turno)
+            foresta.accedi("token-inventato")
+            foresta.aggiorna()
+        }
+        finche("la nuova registrazione") { postino.chiamate.toList() == listOf("iscrivi", "iscrivi") }
+    }
+
+    @Test
+    fun `F-NOT-01 un identificativo cambiato ad app chiusa arriva al server`() {
+        registrato()
+        val id = backend.giornata.dispositivi.keys.single()
+        avvia() // Il processo era morto, e l'ha svegliato Firebase.
+        runBlocking { dipendenze.ricezione.registra("fid-nuovo") }
+        assertEquals(mapOf(id to "fid-nuovo"), backend.giornata.dispositivi.toMap())
+        copia.scritte.clear()
+        avvia()
+        runBlocking { dipendenze.ricezione.registra("fid-nuovissimo") }
+        assertEquals(mapOf(id to "fid-nuovissimo"), backend.giornata.dispositivi.toMap())
+        avvia(DepositoFinto())
+        runBlocking { dipendenze.ricezione.registra("fid-di-nessuno") }
+        assertEquals(mapOf(id to "fid-nuovissimo"), backend.giornata.dispositivi.toMap())
     }
 
     @Test

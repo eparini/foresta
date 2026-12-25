@@ -6,6 +6,7 @@ import app.foresta.contratto.models.CodiceErrore
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
+import app.foresta.dati.Turno
 import app.foresta.dati.nuovoUlid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -49,60 +50,79 @@ class Ricezione(
         get() = preferenze.getString(ISCRITTO, null)
         set(membroId) = preferenze.edit { putString(ISCRITTO, membroId) }
 
-    /** Per chi questo processo ha già registrato il telefono: farlo a ogni apertura dell'app basta (Firebase). */
-    @Volatile
-    private var fatto: String? = null
+    /** Per quale sessione, e per chi, questo processo ha già registrato il telefono: a ogni avvio dell'app basta (Firebase). */
+    private var fatto: Pair<Turno, String>? = null
     private val unaAllaVolta = Mutex()
 
     private val io get() = foresta.lettura.value.dati?.io?.membroId
 
     /** @param aperture cambia quando l'app torna davanti: le notifiche possono essere state accese o spente. */
-    fun osserva(ambito: CoroutineScope, aperture: Flow<Int>) = ambito.launch {
-        combine(foresta.statoSessione, foresta.lettura, aperture) { sessione, lettura, volte -> Triple(sessione, lettura.dati?.io?.membroId, volte) }
-            .distinctUntilChanged()
-            .collect { (sessione, membroId, volte) ->
-                when {
-                    sessione is StatoSessione.Assente -> congeda()
-                    // Se nessuno ha aperto l'app l'ha svegliata Android, magari per un messaggio: è già registrata.
-                    sessione == StatoSessione.Aperta && membroId != null && volte > 0 -> allinea(membroId)
+    fun osserva(ambito: CoroutineScope, aperture: Flow<Int>) {
+        // Contengono i titoli di chi c'era prima: si tolgono subito, senza aspettare una registrazione in corso.
+        ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) notifiche.togliTutte() } }
+        ambito.launch {
+            combine(foresta.statoSessione, foresta.lettura, aperture) { sessione, _, volte -> Quando(sessione, foresta.turno, io, volte) }
+                .distinctUntilChanged()
+                .collect {
+                    when {
+                        it.sessione is StatoSessione.Assente -> congeda()
+                        // Se nessuno ha aperto l'app l'ha svegliata Android, magari per un messaggio: è già registrata.
+                        it.sessione == StatoSessione.Aperta && it.volte > 0 -> allinea()
+                    }
                 }
-            }
+        }
     }
 
-    private suspend fun allinea(membroId: String) = unaAllaVolta.withLock {
+    /** @param turno chi esce e rientra subito è un'altra sessione, anche se l'uscita non si fa in tempo a vederla. */
+    private data class Quando(val sessione: StatoSessione, val turno: Turno, val membroId: String?, val volte: Int)
+
+    private suspend fun allinea() = unaAllaVolta.withLock {
+        val membroId = io ?: return@withLock
         val accese = notifiche.accese()
-        if (accese && fatto != membroId) {
+        if (accese && fatto != Pair(foresta.turno, membroId)) {
             postino.iscrivi()
         } else if (!accese && iscritto != null) {
             // Messaggi che non si vedono farebbero perdere la priorità a quelli dopo (Firebase).
             try {
                 foresta.avvisi.togli(foresta.turno, dispositivoId)
-                postino.disiscrivi()
-                iscritto = null
                 fatto = null
+                if (postino.disiscrivi()) iscritto = null
             } catch (_: ErroreForesta) {
                 // Si riprova alla prossima apertura.
             }
         }
     }
 
-    /** Il server elimina il telefono con la sessione; se è uscito senza rete, se ne accorge perché qui non arriva più nulla. */
-    private fun congeda() {
-        fatto = null
-        notifiche.togliTutte() // Contengono i titoli di chi c'era prima.
-        if (iscritto == null) return
-        postino.disiscrivi()
-        iscritto = null
+    /**
+     * Il server elimina il telefono con la sessione, se chi esce ha la rete. Senza, i messaggi continuano ad
+     * arrivare, e non si mostrano: si riprova a ogni apertura e a ogni messaggio, finché la disiscrizione riesce.
+     */
+    private suspend fun congeda() = unaAllaVolta.withLock {
+        // Aspettando può essere entrato qualcuno: il telefono adesso è suo.
+        if (iscritto == null || foresta.statoSessione.value !is StatoSessione.Assente) return@withLock
+        if (postino.disiscrivi()) iscritto = null
     }
 
-    /** Firebase ha dato l'identificativo, o l'ha cambiato. */
-    suspend fun registra(fid: String) = unaAllaVolta.withLock {
+    /** Se l'app l'ha svegliata Android, la sessione e chi è dentro possono non essere ancora letti. */
+    private suspend fun riprendi() {
+        foresta.avvia()
+        if (io == null) foresta.aggiorna() // La copia sul telefono può mancare.
+    }
+
+    /** Firebase ha dato l'identificativo, o l'ha cambiato: può succedere anche ad app chiusa. */
+    suspend fun registra(fid: String) {
+        riprendi()
+        unaAllaVolta.withLock { registraOra(fid) }
+    }
+
+    private suspend fun registraOra(fid: String) {
         val mio = foresta.turno
-        val membroId = io ?: return@withLock
+        val membroId = io ?: return
+        if (!notifiche.accese()) return
         iscritto = membroId // Prima: se la risposta si perde, il server può averlo già.
         try {
             foresta.avvisi.registra(mio, dispositivoId, fid)
-            fatto = membroId
+            fatto = Pair(mio, membroId)
         } catch (_: ErroreForesta) {
             // Si riprova alla prossima apertura.
         }
@@ -110,9 +130,9 @@ class Ricezione(
 
     /** Non fallisce: se i dettagli non arrivano in tempo resta un testo generico (SPEC 10). */
     suspend fun ricevi(messaggio: Messaggio) {
-        foresta.avvia()
+        riprendi()
+        if (foresta.statoSessione.value is StatoSessione.Assente) return congeda()
         val mio = foresta.turno
-        if (io == null) foresta.aggiorna() // La copia sul telefono può mancare.
         if (foresta.statoSessione.value != StatoSessione.Aperta || io != messaggio.membroId) return
         val dettagli = try {
             withTimeoutOrNull(attesa) { foresta.avvisi.leggi(mio, messaggio.notificaId) }

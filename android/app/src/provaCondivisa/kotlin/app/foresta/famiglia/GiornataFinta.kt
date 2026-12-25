@@ -114,8 +114,14 @@ class PostinoFinto : Postino {
         chiamate += "iscrivi"
         allaIscrizione()
     }
-    override fun disiscrivi() {
+
+    @Volatile
+    var rete = true
+    var primaDiDisiscrivere: suspend () -> Unit = {}
+    override suspend fun disiscrivi(): Boolean {
         chiamate += "disiscrivi"
+        primaDiDisiscrivere()
+        return rete
     }
 }
 
