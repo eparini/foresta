@@ -175,7 +175,7 @@ class ChatModello(
     private var pronta = false
     private var davanti = false
 
-    /** Un contenuto è cambiato: una fonte può avere un altro titolo, o non esserci più. */
+    /** Un contenuto, un evento o un pagamento è cambiato: una fonte può avere un altro titolo, o non esserci più. */
     private var daRileggere = false
 
     init {
@@ -187,6 +187,9 @@ class ChatModello(
         }
         viewModelScope.launch {
             foresta.contenuti.cambiamenti.collect { daRileggere = true }
+        }
+        viewModelScope.launch {
+            foresta.voci.cambiamenti.collect { daRileggere = true }
         }
         viewModelScope.launch {
             val salvate = bozze.leggi(nome)?.let {

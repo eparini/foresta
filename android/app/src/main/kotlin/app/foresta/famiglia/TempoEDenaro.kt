@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.FiltroContenuti
 import app.foresta.dati.FiltroVoci
 import app.foresta.famiglia.calendario.Calendario
@@ -57,6 +59,9 @@ internal data class RottaModificaPagamento(val id: String? = null)
 
 @Serializable
 internal data class RottaRicevuta(val id: String)
+
+/** Dove porta un evento o un pagamento citato nella chat. */
+internal fun rottaDi(voce: VoceCitata): Any = if (voce.tipo == TipoVoce.evento) RottaEvento(voce.id) else RottaPagamento(voce.id)
 
 internal fun versoCalendario(apri: (Any) -> Unit) = VersoCalendario(
     evento = { id, giorno -> apri(RottaEvento(id, giorno.toString())) },

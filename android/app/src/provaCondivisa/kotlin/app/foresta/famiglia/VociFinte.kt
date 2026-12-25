@@ -30,6 +30,7 @@ import app.foresta.contratto.models.TipoEvento
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.TotalePeriodo
 import app.foresta.contratto.models.VoceCalendario
+import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.FormatoJson
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -132,6 +133,17 @@ class VociFinte(private val backend: BackendFinto) {
             eliminatoIl = null,
             etag = backend.etag(),
         ).cambia().also { pagamenti[it.id] = it }.also { if (saldato) saldati += it.id }.let(::completo)
+    }
+
+    /** Come la chat cita un evento o un pagamento, com'è adesso. */
+    fun citata(tipo: TipoVoce, id: String): VoceCitata = synchronized(backend) {
+        val titolo = if (tipo == TipoVoce.evento) {
+            eventi[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoEvento.scartato && nonNascosta(it.stato == StatoEvento.proposto, it.provenienza) }?.titolo
+        } else {
+            pagamenti[id]?.takeIf { it.eliminatoIl == null && it.stato != StatoPagamento.scartato && nonNascosta(it.stato == StatoPagamento.proposto, it.provenienza) }
+                ?.let { it.causale ?: it.fornitore }
+        }
+        VoceCitata(tipo, id, titolo, titolo != null)
     }
 
     /** Un altro membro decide, o cambia qualcosa. */
