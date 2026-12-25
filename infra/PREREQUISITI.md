@@ -142,7 +142,7 @@ echo "FIREBASE_PROVIDER=//iam.googleapis.com/projects/$NUMERO/locations/global/w
 echo "FIREBASE_ACCOUNT=$ACCOUNT"
 ```
 
-Copiare le ultime quattro righe in `infra/.env` e rilanciare `./deploy.sh`.
+Copiare le ultime quattro righe in `infra/.env` e rilanciare `./deploy.sh`. Se un giorno si elimina e si reinstalla tutto, l'identità del worker cambia: vanno aggiornati i due punti che contengono `$WORKER`.
 
 ### 8.4 Se le notifiche non arrivano
 

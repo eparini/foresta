@@ -103,12 +103,14 @@ if [ "$apk" = si ]; then
   fi
   if [ "$prova" = no ]; then
     [ -f "$FIRMA_FILE" ] || fermo "FIRMA_FILE non esiste: crea la chiave di firma (infra/PREREQUISITI.md), o usa --senza-apk"
-    if [ -z "${FORESTA_FIRMA_PASSWORD:-}" ]; then
-      read -rsp "   Password della chiave di firma dell'app: " FORESTA_FIRMA_PASSWORD
+    # Solo keytool e apksigner la ricevono, nel loro ambiente: né gli altri programmi né la riga di comando la vedono.
+    parola=${FORESTA_FIRMA_PASSWORD:-}
+    unset FORESTA_FIRMA_PASSWORD
+    if [ -z "$parola" ]; then
+      read -rsp "   Password della chiave di firma dell'app: " parola
       printf '\n'
     fi
-    export FORESTA_FIRMA_PASSWORD
-    keytool -list -keystore "$(percorso "$FIRMA_FILE")" -alias "$FIRMA_ALIAS" -storepass:env FORESTA_FIRMA_PASSWORD >/dev/null 2>&1 \
+    FORESTA_FIRMA_PASSWORD=$parola keytool -list -keystore "$(percorso "$FIRMA_FILE")" -alias "$FIRMA_ALIAS" -storepass:env FORESTA_FIRMA_PASSWORD >/dev/null 2>&1 \
       || fermo "password o alias della chiave di firma sbagliati"
   fi
 fi
@@ -370,11 +372,10 @@ if [ "$apk" = si ]; then
   if [ "$prova" = si ]; then
     dico "[prova] compilerei l'app con foresta.indirizzoApi=$indirizzo/v1/ e la firmerei con FIRMA_FILE"
   else
-    (cd android && "${FORESTA_GRADLEW:-./gradlew}" --quiet :app:assembleRelease "-Pforesta.indirizzoApi=$indirizzo/v1/")
+    (cd android && ANDROID_HOME="$(percorso "$sdk")" "${FORESTA_GRADLEW:-./gradlew}" --quiet :app:assembleRelease "-Pforesta.indirizzoApi=$indirizzo/v1/")
     mkdir -p build
     file_apk="build/foresta-$versione.apk"
-    # La password passa dall'ambiente: sulla riga di comando la vedrebbero gli altri programmi.
-    java -jar "$(percorso "$strumenti_apk/lib/apksigner.jar")" sign --ks "$(percorso "$FIRMA_FILE")" --ks-key-alias "$FIRMA_ALIAS" --ks-pass env:FORESTA_FIRMA_PASSWORD \
+    FORESTA_FIRMA_PASSWORD=$parola java -jar "$(percorso "$strumenti_apk/lib/apksigner.jar")" sign --ks "$(percorso "$FIRMA_FILE")" --ks-key-alias "$FIRMA_ALIAS" --ks-pass env:FORESTA_FIRMA_PASSWORD \
       --out "$file_apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
     java -jar "$(percorso "$strumenti_apk/lib/apksigner.jar")" verify --print-certs "$file_apk" > "$lavoro/firma"
     sha1=$(sed -nE 's/.*certificate SHA-1 digest: ([0-9a-f]{40}).*/\1/p' "$lavoro/firma" | head -n 1 | sed 's/../&:/g; s/:$//' | tr '[:lower:]' '[:upper:]')
