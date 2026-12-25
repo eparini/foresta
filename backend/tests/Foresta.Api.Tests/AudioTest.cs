@@ -143,14 +143,7 @@ public class AudioTest
         await SenzaTrascrizione(scena.Anna, lungo);
 
         // Un Vorbis dice solo un minuto, ma i suoi pacchetti possono durarne più di 60.
-        using var dubbio = new MemoryStream();
-        Audio.Pagina(dubbio, 0, [[1, .. "vorbis"u8, 0, 0, 0, 0, 1, 0x40, 0x1F, 0, 0, .. new byte[12], 0xD6, 1]]);
-        for (var i = 0; i < 73; i++)
-        {
-            Audio.Pagina(dubbio, 60 * 8_000, [.. Enumerable.Repeat(new byte[2], 100)]);
-        }
-
-        var incerto = await Aggiungi(scena, dubbio.ToArray());
+        var incerto = await Aggiungi(scena, Vorbis(TimeSpan.FromMinutes(1), pagine: 73));
         esito = await Elabora(scena, incerto);
         Assert.Equal((TipoEsito.NonLeggibile, 0, 0, 0), (esito.Tipo, esito.Costo, esito.CostoPossibile, scena.Ambiente.Trascrizione.Chiamate));
         Assert.Equal("audio_troppo_lungo", (string)(await Vedi(scena, incerto))["elaborazione"]!["errore"]!);
@@ -178,6 +171,26 @@ public class AudioTest
 
         scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
         Assert.Equal((TipoEsito.Concluso, 1), ((await Elabora(scena, id)).Tipo, scena.Ambiente.Trascrizione.Chiamate));
+
+        // Un Vorbis che dice un minuto e può durarne cinquanta: si prenotano i cinquanta.
+        var dubbio = await Aggiungi(scena, Vorbis(TimeSpan.FromMinutes(1), pagine: 58));
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromDays(1));
+        await budget.Spendi(scena.FamigliaId, tetto - stima + 1, () => Task.FromResult(tetto - stima + 1), c => c, Annulla);
+        Assert.Equal((TipoEsito.Rinviato, 1), ((await Elabora(scena, dubbio)).Tipo, scena.Ambiente.Trascrizione.Chiamate));
+        Assert.Equal((60, false, true), await DatiFile(scena, dubbio));
+    }
+
+    /// <summary>Dichiara una durata, ma ogni pagina può contenere fino a 51,2 secondi.</summary>
+    private static byte[] Vorbis(TimeSpan dichiarata, int pagine)
+    {
+        using var file = new MemoryStream();
+        Audio.Pagina(file, 0, [[1, .. "vorbis"u8, 0, 0, 0, 0, 1, 0x40, 0x1F, 0, 0, .. new byte[12], 0xD6, 1]]);
+        for (var i = 0; i < pagine; i++)
+        {
+            Audio.Pagina(file, (long)dichiarata.TotalSeconds * 8_000, [.. Enumerable.Repeat(new byte[2], 100)]);
+        }
+
+        return file.ToArray();
     }
 
     [Fact] // SPEC 11: se il servizio dice un'altra durata, si conta la più lunga

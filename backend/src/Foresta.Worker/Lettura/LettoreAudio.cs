@@ -79,7 +79,7 @@ internal static class LettoreAudio
     /// </summary>
     private static AudioMisurato Ogg(ReadOnlySpan<byte> dati)
     {
-        var (contati, posizione, pacchetti, estranei, firme) = (TimeSpan.Zero, 0L, 0L, 0, 0);
+        var (contati, posizione, pacchetti, suonati, estranei, firme) = (TimeSpan.Zero, 0L, 0L, 0L, 0, 0);
         var primo = ReadOnlySpan<byte>.Empty;
         var nuovo = true;
         for (var pagina = 0; pagina < dati.Length;)
@@ -118,8 +118,11 @@ internal static class LettoreAudio
                 if (nuovo)
                 {
                     var pacchetto = dati.Slice(da, lungo);
-                    contati += pacchetto.StartsWith("Opus"u8) ? TimeSpan.Zero : Opus(pacchetto);
-                    pacchetti += lungo == 0 || (pacchetto[0] & 1) == 0 ? 1 : 0;
+                    contati += pacchetti < 2 && pacchetto.StartsWith("Opus"u8) ? TimeSpan.Zero : Opus(pacchetto);
+                    pacchetti++;
+
+                    // Solo in Vorbis un primo byte dispari dice che non è suono (Vorbis I, 4.3.1).
+                    suonati += lungo == 0 || (pacchetto[0] & 1) == 0 ? 1 : 0;
                 }
 
                 nuovo = lungo < 255;
@@ -131,7 +134,7 @@ internal static class LettoreAudio
 
         return primo.StartsWith("OpusHead"u8) ? Misurato(contati.TotalSeconds)
             : primo.StartsWith("Speex   "u8) ? Misurato(pacchetti * Speex(primo))
-            : primo.StartsWith("\u0001vorbis"u8) ? Vorbis(primo, pacchetti, posizione)
+            : primo.StartsWith("\u0001vorbis"u8) ? Vorbis(primo, suonati, posizione)
             : throw Illeggibile();
     }
 
