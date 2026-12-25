@@ -247,6 +247,21 @@ class SchermateContenutiTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-HOM-02 chi è stato rimosso non diventa tutta la famiglia`() {
+        val rimossa = ulid('R')
+        val agenda = listOf(
+            evento.copy(personeIds = setOf(rimossa)),
+            evento.copy(titolo = "Recita", personeIds = setOf(giulia.id, rimossa)),
+            evento.copy(titolo = "Cena", personeIds = finto.famiglia!!.membri.map { it.id }.toSet()),
+        )
+        verifica { CasaCon(briefing { copy(agenda = agenda, pagamenti = listOf(bolletta.copy(personeIds = setOf(rimossa)))) }) }
+        listOf(
+            "Pranzo dai nonni, oggi, Persona rimossa, alle 12.30", "Recita, oggi, Giulia e Persona rimossa, alle 12.30",
+            "Cena, oggi, tutta la famiglia, alle 12.30", "Bolletta della luce, scade lunedì 28, Persona rimossa, 84 euro e 30",
+        ).forEach { compose.onNode(hasContentDescription(it)).assertExists() }
+    }
+
+    @Test
     fun `F-HOM-02 una decisione alla volta, le altre in coda`() {
         val altro = finto.contenuti.aggiungi("Modulo", domande = listOf(DomandaFinta("areeIds", "Di quale area?")))
         verifica { CasaCon(briefing(incerto, altro) { copy(altreDecisioni = 2) }) }

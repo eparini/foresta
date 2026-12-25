@@ -23,6 +23,7 @@ import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.importo
 import app.foresta.famiglia.comuni.importoLetto
+import app.foresta.famiglia.comuni.nomiPersone
 import app.foresta.famiglia.comuni.oraDetta
 import app.foresta.famiglia.comuni.scadenzaDetta
 import app.foresta.famiglia.comuni.urgente
@@ -87,9 +88,8 @@ fun quando(voce: VoceCalendario, oggi: LocalDate): String {
 @Composable
 fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: (() -> Unit)?) {
     val pagamento = voce.tipo == TipoVoce.pagamento
-    val persone = famiglia.membri.filter { it.id in voce.personeIds }.map { it.nome }
     val chi = when {
-        persone.isNotEmpty() && persone.size < famiglia.membri.size -> persone.joinToString()
+        voce.personeIds.isNotEmpty() && voce.personeIds != famiglia.membri.map { it.id }.toSet() -> nomiPersone(famiglia, voce.personeIds)
         pagamento -> null
         else -> stringResource(R.string.tutta_la_famiglia).replaceFirstChar(Char::lowercase)
     }
