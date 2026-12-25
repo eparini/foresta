@@ -176,7 +176,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-NOT-01** Quando un membro aggiunge un contenuto, gli altri membri con account ricevono una notifica. L'autore no.
 - **F-NOT-02** Gli inserimenti dello stesso autore entro 2 minuti diventano una sola notifica: "Ema ha aggiunto 8 contenuti".
 - **F-NOT-03** Un tocco apre il contenuto, o l'elenco del gruppo.
-- **F-NOT-04** La versione visibile sulla schermata bloccata non contiene titoli, importi o dati sanitari. A telefono sbloccato i promemoria mostrano il titolo.
+- **F-NOT-04** La versione visibile sulla schermata bloccata non contiene titoli, importi o dati sanitari. A telefono sbloccato i promemoria mostrano il titolo. Vale qualunque sia l'impostazione di Android sui contenuti sensibili.
 - **F-NOT-05** Canali Android separati: nuovi contenuti, promemoria. Ognuno li gestisce dalle impostazioni del telefono.
 
 ### 4.11 Eliminazione ed esportazione
@@ -623,6 +623,9 @@ In una nota vale solo una data intera e certa. Una data senza anno o relativa si
 - `famigliaId` e `membroId` li inserisce il server dalla sessione. Il modello non può indicarli.
 - Massimo 8 chiamate a strumenti per turno e tetto di token configurabile.
 - Le citazioni sono identificativi restituiti dagli strumenti. Il server scarta quelle inventate.
+- Una somma sceglie i pagamenti per parole intere, al singolare o al plurale, mai per parti di parola: "bollo" non comprende le bollette. Il codice scrive nella risposta quanti pagamenti ha contato e con quale filtro.
+- Le proposte in sospeso non entrano nei totali, e la frase che lo dice la scrive il codice.
+- Se una risposta che usa una somma contiene un importo in euro che non viene dagli strumenti né dalle fonti citate, il codice aggiunge il totale del database. Limite noto: percentuali e importi in lettere scritti dal modello non si riconoscono; il prompt li vieta e `eval/` li misura.
 - Il contesto comprende le ultime 10 interazioni. Ne restano fuori quelle preparate con un contenuto che ora è nel cestino o eliminato, e quelle che possono derivarne. Le interazioni nate dopo l'eliminazione restano; se il contenuto è ripristinato, rientrano tutte (F-ELI-03).
 
 ### 8.6 Difesa da istruzioni nei documenti
