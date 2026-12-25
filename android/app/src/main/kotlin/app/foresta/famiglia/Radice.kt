@@ -21,9 +21,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -96,6 +100,7 @@ import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioModello
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.audio.AscoltoModello
+import app.foresta.famiglia.blocco.Bloccata
 import app.foresta.famiglia.contenuti.FilePronto
 import app.foresta.famiglia.contenuti.NotaModello
 import app.foresta.famiglia.contenuti.Riletture
@@ -121,6 +126,7 @@ import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
 import app.foresta.famiglia.nucleo.inSospeso
 import app.foresta.famiglia.proposte.ProposteModello
+import app.foresta.famiglia.registrazione.NoteVocali
 import app.foresta.famiglia.registrazione.Registra
 import app.foresta.famiglia.registrazione.RigaSegno
 import app.foresta.famiglia.registrazione.segno
@@ -215,34 +221,60 @@ class RadiceModello(
 }
 
 @Composable
-fun Radice(dipendenze: Dipendenze) {
+fun Radice(dipendenze: Dipendenze, coperta: () -> Unit = {}) {
     val foresta = dipendenze.foresta
     val google = dipendenze.google
     val operazioni = dipendenze.operazioni
     val radice = viewModel { RadiceModello(foresta, operazioni, google) }
     val stato by radice.stato.collectAsStateWithLifecycle()
+    // Senza aspettare il ciclo di vita: tornando davanti deve sapersi prima di disegnare.
+    val chiuso by dipendenze.blocco.chiuso.collectAsState()
+    val sessione by foresta.statoSessione.collectAsState()
+    val protetta = chiuso && sessione == StatoSessione.Aperta
+    SideEffect { if (chiuso) coperta() }
     // Ogni passo ha i suoi modelli: si cancellano quando il passo finisce, insieme ai dati che contengono.
     when (val s = stato) {
-        is StatoRadice.Avvio -> Avvio(s.lettura, radice::riprova, radice::cambiaAccount)
+        is StatoRadice.Avvio -> Protetto(dipendenze, protetta) { Avvio(s.lettura, radice::riprova, radice::cambiaAccount) }
         is StatoRadice.Fuori -> Passo("fuori") {
             Accesso(viewModel { AccessoModello(foresta, operazioni, google) { radice.nomeDaGoogle = it } }, s.scaduta)
         }
         is StatoRadice.Invitato -> Passo(s.invito.id) {
-            Invito(viewModel { InvitoModello(foresta, operazioni, google) }, s.invito, s.email)
+            Protetto(dipendenze, protetta) { Invito(viewModel { InvitoModello(foresta, operazioni, google) }, s.invito, s.email) }
         }
         is StatoRadice.PuoCreare -> Passo(s.utenteId) {
-            CreaFamiglia(
-                viewModel { CreaFamigliaModello(foresta, operazioni, google, createSavedStateHandle(), radice.nomeDaGoogle) },
-            )
+            Protetto(dipendenze, protetta) {
+                CreaFamiglia(
+                    viewModel { CreaFamigliaModello(foresta, operazioni, google, createSavedStateHandle(), radice.nomeDaGoogle) },
+                )
+            }
         }
         is StatoRadice.SenzaInvito -> Passo("attesa") {
-            Attesa(viewModel { InvitoModello(foresta, operazioni, google) }, s.email)
+            Protetto(dipendenze, protetta) { Attesa(viewModel { InvitoModello(foresta, operazioni, google) }, s.email) }
         }
-        is StatoRadice.Dentro -> Passo(s.membroId) { Dentro(dipendenze, radice) }
+        is StatoRadice.Dentro -> Passo(s.membroId) { Protetto(dipendenze, protetta) { Dentro(dipendenze, radice) } }
     }
     val avvisi by operazioni.avvisi.collectAsStateWithLifecycle()
-    avvisi.firstOrNull()?.let { avviso -> FinestraAvviso(avviso) { operazioni.letto(avviso) } }
+    if (!protetta) avvisi.firstOrNull()?.let { avviso -> FinestraAvviso(avviso) { operazioni.letto(avviso) } }
 }
+
+/**
+ * F-SIC-01. Da bloccata la schermata non c'è: non resta nulla sotto, né una finestra di dialogo né un testo per
+ * TalkBack. Ciò che si stava scrivendo torna come girando il telefono: i modelli sono del [Passo], che resta.
+ */
+@Composable
+private fun Protetto(dipendenze: Dipendenze, chiusa: Boolean, contenuto: @Composable () -> Unit) {
+    val stati = rememberSaveableStateHolder()
+    if (chiusa) {
+        val segno by segnoDi(dipendenze.noteVocali)
+        Bloccata(dipendenze.blocco, segno) { dipendenze.verso.value = Verso.Registra }
+    } else {
+        stati.SaveableStateProvider("aperta", contenuto)
+    }
+}
+
+@Composable
+private fun segnoDi(note: NoteVocali): State<Int?> =
+    remember(note) { note.nota.map { it.segno }.distinctUntilChanged() }.collectAsStateWithLifecycle(note.nota.value.segno)
 
 @Composable
 fun Avvio(lettura: Lettura, riprova: () -> Unit, cambiaAccount: () -> Unit) = Pagina(
@@ -653,8 +685,7 @@ private fun ConBarra(
     // Aggiungendo una voce dopo l'altra lo spazio sopra la tastiera serve alla lista: resta solo il segno.
     val scrive = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val conBarra = scheda != null && !scrive || attuale?.hasRoute<RottaAggiungi>() == true
-    val nota = dipendenze.noteVocali.nota
-    val segno by remember(nota) { nota.map { it.segno }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
+    val segno by segnoDi(dipendenze.noteVocali)
     val registra = segno.takeIf { attuale?.hasRoute<RottaRegistra>() != true }
     val conPiede = conBarra || eliminato != null || registra != null
     val sotto = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)

@@ -1,5 +1,6 @@
 package app.foresta.famiglia.nucleo
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -111,18 +112,24 @@ fun Impostazioni(
     val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     var accese by remember { mutableStateOf(true) }
+    var protetto by remember { mutableStateOf(true) }
     LifecycleResumeEffect(contesto) {
         accese = NotificationManagerCompat.from(contesto).areNotificationsEnabled()
+        protetto = contesto.getSystemService(KeyguardManager::class.java).isDeviceSecure
         onPauseOrDispose {}
     }
     ImpostazioniContenuto(
         lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche,
+        protetto, contesto::apriSicurezza,
     )
 }
 
 /** F-IMP-08, F-NOT-05: i canali si regolano nella pagina di Android. */
 private fun Context.apriNotifiche() =
     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+
+/** F-SIC-01: il blocco schermo è di Android, l'app lo usa soltanto. */
+private fun Context.apriSicurezza() = startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
 
 /** F-IMP-02, F-IMP-07, F-IMP-08. Le voci non ancora pronte non si mostrano. */
 @Composable
@@ -138,6 +145,8 @@ fun ImpostazioniContenuto(
     inSospeso: InSospeso = InSospeso(),
     notificheAccese: Boolean = true,
     apriNotifiche: () -> Unit = {},
+    protetto: Boolean = true,
+    apriSicurezza: () -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -187,6 +196,14 @@ fun ImpostazioniContenuto(
                 valore = stringResource(if (notificheAccese) R.string.notifiche_attive else R.string.notifiche_spente),
                 altezza = 52.dp,
                 premi = apriNotifiche,
+            )
+            Divisorio()
+            RigaApribile(
+                stringResource(R.string.blocco),
+                dettaglio = if (protetto) null else stringResource(R.string.blocco_spento_testo),
+                valore = stringResource(if (protetto) R.string.blocco_attivo else R.string.blocco_spento),
+                altezza = 52.dp,
+                premi = apriSicurezza,
             )
             Divisorio()
             RigaApribile(stringResource(R.string.esci), altezza = 52.dp, premi = { esce = true })

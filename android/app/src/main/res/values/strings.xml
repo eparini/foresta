@@ -450,6 +450,15 @@
     <string name="riprova">Riprova</string>
     <string name="togli_file">Togli</string>
     <string name="sblocca_titolo">Sblocca per aprire</string>
+    <string name="sblocca">Sblocca</string>
+    <string name="sblocca_testo">Foresta è bloccata. Usa impronta, volto o PIN del telefono.</string>
+    <string name="sblocca_pin">Usa il PIN del telefono</string>
+    <string name="sblocca_troppi">Troppi tentativi. Aspetta un po’, o usa il PIN del telefono</string>
+    <string name="sblocca_errore">Il telefono non è riuscito a riconoscerti. Riprova, o usa il PIN del telefono</string>
+    <string name="blocco">Blocco con impronta o PIN</string>
+    <string name="blocco_attivo">Attivo</string>
+    <string name="blocco_spento">Spento</string>
+    <string name="blocco_spento_testo">Questo telefono non ha un blocco schermo: chi lo prende può aprire Foresta. Mettilo dalle impostazioni di Android</string>
     <string name="scelti_troppi">Al massimo %1$s file per volta: gli altri non li ho presi. Sceglili dopo.</string>
     <string name="scansiona">Scansiona un documento</string>
     <string name="scansiona_pagine">Una o più pagine</string>
