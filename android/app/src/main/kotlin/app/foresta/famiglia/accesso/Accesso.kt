@@ -75,16 +75,17 @@ class AccessoModello(
 }
 
 @Composable
-fun Accesso(modello: AccessoModello, scaduta: Boolean) {
+fun Accesso(modello: AccessoModello, scaduta: Boolean, famigliaEliminata: Boolean) {
     val stato by statoDi(modello)
     val attivita = LocalActivity.current
-    AccessoContenuto(stato, scaduta) { if (attivita != null) modello.accedi(attivita) }
+    AccessoContenuto(stato, scaduta, famigliaEliminata) { if (attivita != null) modello.accedi(attivita) }
 }
 
 @Composable
-fun AccessoContenuto(stato: StatoAzione, scaduta: Boolean, accedi: () -> Unit) = PaginaAlba(
+fun AccessoContenuto(stato: StatoAzione, scaduta: Boolean, famigliaEliminata: Boolean = false, accedi: () -> Unit) = PaginaAlba(
     piede = {
         Avviso(stato.avviso ?: R.string.accesso_scaduto.takeIf { scaduta && !stato.inCorso })
+        if (famigliaEliminata) Text(stringResource(R.string.accesso_famiglia_eliminata), Modifier.fillMaxWidth(), style = Stili.testo)
         PulsanteGoogle(
             stringResource(if (stato.inCorso) R.string.accesso_in_corso else R.string.accesso_google),
             accedi,

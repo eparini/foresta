@@ -9,6 +9,8 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.ContenutoCreato
+import app.foresta.contratto.models.EliminazioneFamiglia
+import app.foresta.contratto.models.Esportazione
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.IconaArea
 import app.foresta.contratto.models.Invito
@@ -31,6 +33,7 @@ import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.Salute
 import app.foresta.contratto.models.Sessione
+import app.foresta.contratto.models.StatoEsportazione
 import app.foresta.contratto.models.Trascrizione
 import app.foresta.contratto.models.UrlLettura
 import app.foresta.dati.ArchivioListe
@@ -41,6 +44,7 @@ import app.foresta.dati.Foresta
 import app.foresta.dati.FormatoJson
 import app.foresta.famiglia.accesso.AccessoGoogle
 import app.foresta.famiglia.accesso.EsitoGoogle
+import java.io.File
 import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -269,7 +273,7 @@ class BackendFinto : AutoCloseable {
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
      * a questo server, senza toccare la configurazione di rete.
      */
-    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null) = Foresta(
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null, eliminati: File? = null) = Foresta(
         "http://10.0.2.2:8080/v1/",
         deposito,
         client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
@@ -280,6 +284,7 @@ class BackendFinto : AutoCloseable {
         copia = copia,
         modificheListe = modificheListe,
         orologio = orologio,
+        eliminati = eliminati,
     )
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
@@ -328,6 +333,41 @@ class BackendFinto : AutoCloseable {
         copy(aree = aree.map { if (it.id == id) it.cambia().copy(etag = etag()) else it })
     }
 
+    /** Da qui ogni 401 dice perché, finché non accede qualcuno (F-ESP-02). */
+    private var eliminata = false
+
+    /** Un altro amministratore elimina la famiglia. */
+    @Synchronized
+    fun eliminaAltrove() {
+        sessione = null
+        eliminata = true
+        famiglia = null
+        io = io.copy(membroId = null, ruolo = null)
+    }
+
+    /** L'ultima esportazione chiesta. La prova la porta avanti: qui non diventa pronta da sola. */
+    @Volatile
+    var esportazione: Esportazione? = null
+
+    /** Quante ne ha preparate. */
+    @Volatile
+    var esportazioni = 0
+        private set
+
+    private fun esportazioni(r: RecordedRequest, id: String?): MockResponse {
+        if (io.ruolo != Ruolo.amministratore) return problema(403, "solo_amministratore")
+        if (r.method == "POST") {
+            guasti.removeFirstOrNull()?.let { return problema(it, if (it == 429) "troppe_richieste" else "errore_interno") }
+            val attuale = esportazione?.takeIf { it.stato == StatoEsportazione.in_preparazione }
+                ?: Esportazione(nuovoId(), StatoEsportazione.in_preparazione, OffsetDateTime.now(ZoneOffset.UTC)).also { esportazioni++ }
+            esportazione = attuale
+            return json(Esportazione.serializer(), attuale, 202)
+        }
+        val chiesta = esportazione?.takeIf { it.id == id } ?: return problema(404, "non_trovato")
+        val indirizzo = UrlLettura(URI("http://10.0.2.2:8080/file/esportazione?firma=${++indirizzi}"), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5))
+        return json(Esportazione.serializer(), chiesta.copy(download = indirizzo.takeIf { chiesta.stato == StatoEsportazione.pronta }))
+    }
+
     /** Come quando un altro amministratore rimuove chi sta usando l'app. */
     @Synchronized
     fun revocaSessione() {
@@ -339,6 +379,8 @@ class BackendFinto : AutoCloseable {
     } catch (e: Rifiuto) {
         problema(e.stato, e.codice, e.esistenteId)
     }
+
+    private fun nonValida() = problema(401, if (eliminata) "famiglia_eliminata" else "sessione_non_valida")
 
     private fun eseguita(r: RecordedRequest): MockResponse {
         if (r.url.encodedPath.startsWith("/carico/")) {
@@ -356,11 +398,12 @@ class BackendFinto : AutoCloseable {
             "POST auth/google" -> {
                 leggi(CorpoGoogle.serializer(), r)
                 sessione = SessioneFinta("")
+                eliminata = false
                 return ruota()
             }
             "POST auth/rinnova" -> {
                 val presentato = leggi(RefreshToken.serializer(), r).refreshToken
-                val attuale = sessione ?: return problema(401, "sessione_non_valida")
+                val attuale = sessione ?: return nonValida()
                 if (presentato == attuale.precedente) return json(attuale)
                 if (presentato == attuale.refresh) return ruota()
                 // Un riuso revoca la sessione di quel token, non quella di chi è entrato dopo.
@@ -368,7 +411,7 @@ class BackendFinto : AutoCloseable {
                 return problema(401, "sessione_non_valida")
             }
         }
-        if (r.headers["Authorization"] != sessione?.accesso?.let { "Bearer $it" }) return problema(401, "sessione_non_valida")
+        if (r.headers["Authorization"] != sessione?.accesso?.let { "Bearer $it" }) return nonValida()
         if (chiamata == "POST auth/esci") {
             sessione = null
             giornata.dispositivi.clear()
@@ -378,6 +421,7 @@ class BackendFinto : AutoCloseable {
         if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
         if (percorso[0] == "azioni") return chat.decidi(percorso[1], conferma = percorso[2] == "conferma")
         if (percorso[0] == "conversazioni") return chat.esegui(r, percorso)
+        if (percorso[0] == "esportazioni" && famiglia != null) return esportazioni(r, percorso.getOrNull(1))
         r.headers["Idempotency-Key"]?.let { chiave ->
             guasti.removeFirstOrNull()?.let { return problema(it, "errore_interno") }
             val corpo = r.body?.utf8().orEmpty()
@@ -406,6 +450,13 @@ class BackendFinto : AutoCloseable {
             "GET notifiche/${percorso.getOrNull(1)}" -> json(Notifica.serializer(), giornata.notifica(percorso[1]))
             "GET briefing" -> json(Briefing.serializer(), giornata.briefing())
             "GET archivio/conteggi" -> json(Conteggi.serializer(), conteggi ?: contenuti.conta())
+            "POST famiglia/elimina" -> {
+                if (io.ruolo != Ruolo.amministratore) return problema(403, "solo_amministratore")
+                val nome = leggi(EliminazioneFamiglia.serializer(), r).nomeConferma
+                if (!nome.trim().equals(nucleo.nome, ignoreCase = true)) return problema(400, "dati_non_validi")
+                eliminaAltrove()
+                MockResponse.Builder().code(202).build()
+            }
             "PATCH famiglia/membri" -> modificaMembro(nucleo, id!!, r)
             "DELETE famiglia/membri" -> {
                 if (nucleo.senzaAmministratori { filter { it.id != id } }) return problema(409, "ultimo_amministratore")

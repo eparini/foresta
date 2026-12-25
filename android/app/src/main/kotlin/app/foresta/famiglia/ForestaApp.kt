@@ -34,13 +34,13 @@ import app.foresta.famiglia.caricamento.avviaMlKit
 import app.foresta.famiglia.caricamento.connesso
 import app.foresta.famiglia.caricamento.pianificaCaricamenti
 import app.foresta.famiglia.chat.AvvisoVoce
-import app.foresta.famiglia.chat.ChatModello
 import app.foresta.famiglia.chat.RiconoscimentoVocale
 import app.foresta.famiglia.chat.VoceConNota
 import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.contenuti.TipoBozza
 import app.foresta.famiglia.liste.pianificaListe
 import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.notifiche.NotificheFamiglia
@@ -163,7 +163,9 @@ class Dipendenze(
 
     init {
         operazioni.ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) blocco.chiudi() } }
-        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(ChatModello.bozzaTesto(it), null) } }
+        operazioni.ambito.launch { foresta.uscite.collect { bozze.scrivi(TipoBozza.TESTO_CHAT.di(it), null) } }
+        operazioni.ambito.launch { foresta.statoSessione.collect { if (it == StatoSessione.Aperta) bozze.riapri() } }
+        operazioni.ambito.launch { cancellaNucleiEliminati() }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.
             foresta.statoSessione.collect { if (it != StatoSessione.Aperta) file.svuota() }
@@ -191,6 +193,23 @@ class Dipendenze(
         operazioni.ambito.launch { foresta.liste.stato.map { it.inAttesa > 0 || it.bloccate }.distinctUntilChanged().collect { if (it) pianificaListe() } }
         notifiche.osserva(operazioni.ambito)
         ricezione.osserva(operazioni.ambito, notifiche.aperture)
+    }
+
+    /**
+     * F-ESP-02. Ognuno una volta per avvio: ciò che adesso non si apre, o si sta ancora scrivendo, si riprova
+     * al prossimo. File aperti, scansioni non consegnate e notifiche spariscono già con la sessione.
+     */
+    private suspend fun cancellaNucleiEliminati() {
+        val fatti = mutableSetOf<String>()
+        foresta.daCancellare.collect { nuclei ->
+            nuclei.filter { fatti.add(it.famigliaId) }.forEach { nucleo ->
+                foresta.cancella(nucleo, bozze::elimina) {
+                    val file = caricamenti.eliminaNucleo(nucleo.famigliaId)
+                    val ferme = scansioniFerme.eliminaNucleo(nucleo.famigliaId)
+                    file && ferme
+                }
+            }
+        }
     }
 
     suspend fun riprovaCaricamenti() = try {
@@ -228,6 +247,7 @@ open class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
                 DepositoCifrato(this),
                 copia = BozzeCifrate(this, "copia"),
                 modificheListe = ArchivioListe(File(noBackupFilesDir, "liste")),
+                eliminati = File(noBackupFilesDir, "nuclei"),
             ),
             CredentialManagerGoogle(this),
             BozzeCifrate(this),

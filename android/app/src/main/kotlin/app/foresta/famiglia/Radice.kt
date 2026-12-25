@@ -121,6 +121,8 @@ import app.foresta.famiglia.nucleo.AggiungiModello
 import app.foresta.famiglia.nucleo.BriefingModello
 import app.foresta.famiglia.nucleo.Gruppo
 import app.foresta.famiglia.nucleo.Home
+import app.foresta.famiglia.nucleo.Esporta
+import app.foresta.famiglia.nucleo.EsportaModello
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
@@ -150,7 +152,7 @@ import kotlinx.serialization.Serializable
 sealed interface StatoRadice {
     /** Lettura iniziale, in corso o fallita. */
     data class Avvio(val lettura: Lettura) : StatoRadice
-    data class Fuori(val scaduta: Boolean) : StatoRadice
+    data class Fuori(val scaduta: Boolean, val famigliaEliminata: Boolean = false) : StatoRadice
     data class Invitato(val invito: InvitoRicevuto, val email: String) : StatoRadice
     data class PuoCreare(val utenteId: String) : StatoRadice
     data class SenzaInvito(val email: String) : StatoRadice
@@ -162,7 +164,7 @@ fun statoRadice(sessione: StatoSessione, lettura: Lettura): StatoRadice {
     val io = lettura.dati?.io
     val membroId = io?.membroId
     return when {
-        sessione is StatoSessione.Assente -> StatoRadice.Fuori(sessione.scaduta)
+        sessione is StatoSessione.Assente -> StatoRadice.Fuori(sessione.scaduta, sessione.famigliaEliminata)
         io == null -> StatoRadice.Avvio(lettura)
         membroId != null -> StatoRadice.Dentro(membroId)
         io.invitiRicevuti.isNotEmpty() -> StatoRadice.Invitato(io.invitiRicevuti.first(), io.email)
@@ -236,7 +238,7 @@ fun Radice(dipendenze: Dipendenze, coperta: () -> Unit = {}) {
     when (val s = stato) {
         is StatoRadice.Avvio -> Protetto(dipendenze, protetta) { Avvio(s.lettura, radice::riprova, radice::cambiaAccount) }
         is StatoRadice.Fuori -> Passo("fuori") {
-            Accesso(viewModel { AccessoModello(foresta, operazioni, google) { radice.nomeDaGoogle = it } }, s.scaduta)
+            Accesso(viewModel { AccessoModello(foresta, operazioni, google) { radice.nomeDaGoogle = it } }, s.scaduta, s.famigliaEliminata)
         }
         is StatoRadice.Invitato -> Passo(s.invito.id) {
             Protetto(dipendenze, protetta) { Invito(viewModel { InvitoModello(foresta, operazioni, google) }, s.invito, s.email) }
@@ -375,6 +377,9 @@ internal data class RottaNota(val incolla: Boolean = false)
 
 @Serializable
 internal data object RottaCestino
+
+@Serializable
+internal data object RottaEsporta
 
 /** @property parla dal pulsante della voce: si comincia ascoltando. */
 @Serializable
@@ -617,6 +622,14 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     aggiungi = { apri(RottaNuovoMembro()) },
                     apriAree = { apri(RottaAree) },
                     apriCestino = { apri(RottaCestino) },
+                    apriEsporta = { apri(RottaEsporta) },
+                )
+            }
+            composable<RottaEsporta> {
+                Esporta(
+                    viewModel { EsportaModello(foresta, dipendenze.operazioni, dipendenze.file, createSavedStateHandle()) },
+                    indietro,
+                    contesto::passa,
                 )
             }
             composable<RottaNuovoMembro> { voce ->

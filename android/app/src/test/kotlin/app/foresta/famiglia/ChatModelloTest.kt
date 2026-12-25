@@ -28,6 +28,7 @@ import app.foresta.famiglia.chat.EsitoVoce
 import app.foresta.famiglia.chat.InArrivo
 import app.foresta.famiglia.chat.StatoChat
 import app.foresta.famiglia.contenuti.Bozze
+import app.foresta.famiglia.contenuti.TipoBozza
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -586,8 +587,8 @@ class ChatModelloTest {
             prima.avvia()
             prima.aggiorna()
         }
-        val mio = ChatModello.bozzaTesto(backend.io.utenteId)
-        val altrui = ChatModello.bozzaTesto(ulid('W'))
+        val mio = TipoBozza.TESTO_CHAT.di(backend.io.utenteId)
+        val altrui = TipoBozza.TESTO_CHAT.di(ulid('W'))
         deposito.scritte += mapOf(mio to "Riservata", altrui to "Di un'altra persona")
         // Si riapre senza rete: resta la schermata di avvio, da cui si può cambiare account.
         backend.offline = true
@@ -769,7 +770,7 @@ class ChatModelloTest {
         magazzino.clear()
         backend.aereo = false
         val lente = CountDownLatch(1)
-        val nomeTesto = ChatModello.bozzaTesto(backend.io.utenteId)
+        val nomeTesto = TipoBozza.TESTO_CHAT.di(backend.io.utenteId)
         val leggo = CountDownLatch(1)
         lateinit var dopo: ChatModello
         entra {

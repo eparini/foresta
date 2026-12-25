@@ -56,7 +56,11 @@ class Operazioni(private val foresta: Foresta) {
                 _eliminato.value = null
                 when (it) {
                     // Si dice subito, a chi c'è: quando la modifica finirà potrebbe essere entrato qualcun altro.
-                    is StatoSessione.Assente -> if (modifiche.removeAll { m -> !m.chiudeSessione }) segnala(INTERROTTA)
+                    is StatoSessione.Assente -> {
+                        val interrotte = modifiche.removeAll { m -> !m.chiudeSessione }
+                        // Se la famiglia non c'è più lo dice la schermata di accesso, e non c'è nulla da rifare.
+                        if (interrotte && !it.famigliaEliminata) segnala(INTERROTTA)
+                    }
                     StatoSessione.Aperta -> {
                         modifiche.clear()
                         _avvisi.value = emptyList()
