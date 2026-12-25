@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import app.foresta.contratto.models.Azione
+import app.foresta.contratto.models.TipoAzione
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.VoceCitata
 import app.foresta.dati.FiltroContenuti
@@ -62,6 +64,16 @@ internal data class RottaRicevuta(val id: String)
 
 /** Dove porta un evento o un pagamento citato nella chat. */
 internal fun rottaDi(voce: VoceCitata): Any = if (voce.tipo == TipoVoce.evento) RottaEvento(voce.id) else RottaPagamento(voce.id)
+
+/** Dove porta ciò che ha fatto un'azione della chat. Nullo se non si può aprire. */
+internal fun rottaDi(azione: Azione): Any? = azione.risultatoId?.let {
+    when (azione.tipo) {
+        TipoAzione.crea_evento -> RottaEvento(it)
+        TipoAzione.crea_pagamento -> RottaPagamento(it)
+        TipoAzione.crea_nota, TipoAzione.correggi_contenuto -> RottaContenuto(it)
+        TipoAzione.modifica_lista -> null // Le liste arrivano con F-LIS: qui andrà `RottaListe(it)`.
+    }
+}
 
 internal fun versoCalendario(apri: (Any) -> Unit) = VersoCalendario(
     evento = { id, giorno -> apri(RottaEvento(id, giorno.toString())) },

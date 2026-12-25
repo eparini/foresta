@@ -766,4 +766,48 @@
         <item quantity="many">%1$d giorni fa</item>
         <item quantity="other">%1$d giorni fa</item>
     </plurals>
+
+    <!-- Fase 4: voce -->
+    <string name="chat_cerco_liste">Guardo le liste…</string>
+    <string name="chat_preparo">Preparo una scheda per te…</string>
+    <string name="azione_conferma">Conferma</string>
+    <string name="lascia_stare">No, lascia stare</string>
+    <string name="azione_evento">Aggiungo al calendario?</string>
+    <string name="azione_evento_fatta">Aggiunto al calendario</string>
+    <string name="azione_evento_annullata">Evento non aggiunto</string>
+    <string name="azione_pagamento">Aggiungo ai pagamenti?</string>
+    <string name="azione_pagamento_fatta">Aggiunto ai pagamenti</string>
+    <string name="azione_pagamento_annullata">Pagamento non aggiunto</string>
+    <string name="azione_nota">Salvo questa nota?</string>
+    <string name="azione_nota_fatta">Nota salvata</string>
+    <string name="azione_nota_annullata">Nota non salvata</string>
+    <string name="azione_lista">Aggiorno la lista?</string>
+    <string name="azione_lista_fatta">Lista aggiornata</string>
+    <string name="azione_lista_annullata">Lista non modificata</string>
+    <string name="azione_lista_nuova">Creo questa lista?</string>
+    <string name="azione_lista_nuova_fatta">Lista creata</string>
+    <string name="azione_lista_nuova_annullata">Lista non creata</string>
+    <string name="azione_correzione">Correggo questo contenuto?</string>
+    <string name="azione_correzione_fatta">Contenuto corretto</string>
+    <string name="azione_correzione_annullata">Contenuto non corretto</string>
+    <string name="azione_sconosciuta">Un’azione che non so mostrare</string>
+    <string name="azione_sconosciuta_testo">Aggiorna Foresta per vederla</string>
+    <string name="azione_sparita">Non c’è più</string>
+    <string name="azione_superata_conferma">Nel frattempo è cambiato qualcosa: da qui non posso più farlo</string>
+    <string name="azione_superata_annulla">Nel frattempo qualcuno l’ha modificato: da qui non posso più annullare</string>
+    <string name="azione_non_trovata">Questa scheda non vale più</string>
+    <string name="azione_lista_nome">Lista</string>
+    <string name="azione_contenuto">Contenuto</string>
+    <string name="azione_aggiungo">Aggiungo</string>
+    <string name="azione_spunto">Spunto</string>
+    <string name="azione_fine">Fine</string>
+    <string name="azione_pagato_si">Sì</string>
+    <string name="correzione_prima">Prima: %1$s</string>
+    <string name="correzione_dopo">Dopo: %1$s</string>
+    <string name="correzione_vuoto">vuoto</string>
+    <string name="chat_a_meta">Mi sono interrotta, ma questo l’avevo preparato:</string>
+    <string name="chat_formato_minuto">%1$s, da %2$s</string>
+    <string name="chat_minuto">Da %1$s</string>
+    <string name="causa_audio_lungo">Dura più di 60 minuti: non lo trascrivo, ma puoi ascoltarlo</string>
+    <string name="lettura_trascrivo">Lo sto trascrivendo</string>
 </resources>

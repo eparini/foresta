@@ -335,6 +335,7 @@ class BackendFinto : AutoCloseable {
         }
         if (chiamata == "GET io") return json(Io.serializer(), io)
         if (r.method == "PATCH" && r.headers["If-Match"] == null) return problema(428, "versione_mancante")
+        if (percorso[0] == "azioni") return chat.decidi(percorso[1], conferma = percorso[2] == "conferma")
         if (percorso[0] == "conversazioni") return chat.esegui(r, percorso)
         r.headers["Idempotency-Key"]?.let { chiave ->
             guasti.removeFirstOrNull()?.let { return problema(it, "errore_interno") }

@@ -23,8 +23,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.TipoVoce
-import app.foresta.contratto.models.VoceCitata
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
@@ -94,7 +94,7 @@ class PercorsoChatTest {
     @Test
     fun domandaRispostaFonteECronologia() { // F-CHA-01, F-CHA-02, F-CHA-03
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("La festa ", "è il 12 giugno."), "12 giugno", listOf(Fonte(circolare.id, circolare.titolo, "pdf", 2, null, true))) }
         backend.chat.cancello = CountDownLatch(1)
         apri()
         tocca(hasText("Chiedi a Foresta"))
@@ -139,7 +139,7 @@ class PercorsoChatTest {
     @Test
     fun fonteSenzaPaginaApreIlDettaglio() { // F-CHA-02
         val circolare = backend.contenuti.aggiungi("Circolare della scuola")
-        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, true))) }
+        backend.chat.risponde = { RispostaFinta(listOf("È il 12."), fonti = listOf(Fonte(circolare.id, circolare.titolo, "pdf", null, null, true))) }
         apri()
         tocca(hasText("Chiedi a Foresta"))
         aspetta(campo)
@@ -159,17 +159,17 @@ class PercorsoChatTest {
         val festa = backend.voci.aggiungiEvento("Festa della scuola", LocalDate.of(2027, 6, 12))
         val quota = backend.voci.aggiungiPagamento("Quota della festa", 1_500)
         backend.chat.risponde = {
-            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(VoceCitata(TipoVoce.evento, festa.id, festa.titolo, true), VoceCitata(TipoVoce.pagamento, quota.id, quota.causale, true)))
+            RispostaFinta(listOf("È il 12 giugno."), voci = listOf(backend.voci.citata(TipoVoce.evento, festa.id), backend.voci.citata(TipoVoce.pagamento, quota.id)))
         }
         apri()
         tocca(hasText("Chiedi a Foresta"))
         aspetta(campo)
         compose.onNode(campo).performTextInput("Quando è la festa?")
         tocca(hasContentDescription("Invia"))
-        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        tocca(hasContentDescription("Quota della festa, Pagamento, 15 euro"))
         aspetta(hasText("Segna pagato"))
         tocca(hasContentDescription("Indietro"))
-        tocca(hasText("Festa della scuola") and hasText("Evento"))
+        tocca(hasText("Festa della scuola") and hasText("Evento, ", substring = true))
         tocca(hasText("Elimina evento"))
         // Eliminato da qui: tornando alla risposta non si apre più.
         aspetta(hasText("Evento non disponibile"))
@@ -182,8 +182,31 @@ class PercorsoChatTest {
         tocca(hasContentDescription("Conversazioni precedenti"))
         tocca(hasText("Quando è la festa?"))
         aspetta(hasText("Evento non disponibile"))
-        tocca(hasText("Quota della festa") and hasText("Pagamento"))
+        tocca(hasContentDescription("Quota della festa, Pagamento, 15 euro"))
         aspetta(hasText("Segna pagato"))
+    }
+
+    @Test
+    fun schedaDaConfermareEAnnullare() { // F-CHA-04, F-CHA-05, F-CHA-06
+        val cena = backend.chat.creaEvento(NuovoEvento("Cena dai nonni", LocalDate.of(2027, 1, 9), ora = "19:30"), daConfermare = true)
+        backend.chat.risponde = { RispostaFinta(listOf("Controlla la scheda."), azioni = listOf(cena)) }
+        apri()
+        tocca(hasText("Chiedi a Foresta"))
+        aspetta(campo)
+        compose.onNode(campo).performTextInput("Segna la cena")
+        tocca(hasContentDescription("Invia"))
+        aspetta(hasText("Aggiungo al calendario?"))
+        assertTrue("senza conferma non succede nulla", backend.voci.tuttiEventi.isEmpty())
+        tocca(hasText("Conferma"))
+        tocca(hasText("Aggiunto al calendario"))
+        aspetta(hasText("Elimina evento"))
+        tocca(hasContentDescription("Indietro"))
+        tocca(hasText("Annulla"))
+        aspetta(hasText("Evento non aggiunto"))
+        assertTrue(backend.voci.tuttiEventi.single().eliminatoIl != null)
+        tocca(hasText("Ripristina"))
+        aspetta(hasText("Aggiunto al calendario"))
+        assertTrue(backend.voci.tuttiEventi.single().eliminatoIl == null)
     }
 
     @Test

@@ -305,9 +305,9 @@ internal data class RottaSezione(
 @Serializable
 internal data class RottaGruppo(val notificaId: String)
 
-/** [pagina] da 1, se si arriva da una fonte che la dice (F-CHA-02). */
+/** [pagina] da 1, o [secondo] di un audio, se si arriva da una fonte che lo dice (F-CHA-02). */
 @Serializable
-internal data class RottaContenuto(val id: String, val pagina: Int? = null)
+internal data class RottaContenuto(val id: String, val pagina: Int? = null, val secondo: Int? = null)
 
 @Serializable
 internal data class RottaVisore(val id: String, val pagina: Int? = null)
@@ -509,8 +509,9 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     voce.toRoute<RottaChat>().parla,
                     indietro,
                     cronologia = { apri(RottaCronologia) },
-                    fonte = ::apriContenuto,
+                    fonte = { apri(RottaContenuto(it.contenutoId, it.pagina, it.secondo)) },
                     apriVoce = { apri(rottaDi(it)) },
+                    risultato = { azione -> rottaDi(azione)?.let { { apri(it) } } },
                 )
             }
             composable<RottaCronologia> {

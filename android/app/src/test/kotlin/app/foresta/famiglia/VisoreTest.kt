@@ -60,7 +60,7 @@ class VisoreTest {
         }
         dipendenze
         gira()
-        return backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", mime, 12, 5, true)) }.id
+        return backend.contenuti.aggiungi("Bolletta") { copy(file = FileContenuto("bolletta.pdf", mime, 12, 5, null, false, true)) }.id
     }
 
     private fun gira() = shadowOf(contesto.mainLooper).idle()

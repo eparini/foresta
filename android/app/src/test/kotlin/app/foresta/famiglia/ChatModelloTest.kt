@@ -10,7 +10,9 @@ import app.foresta.contratto.models.AutoreMessaggio
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Fonte
+import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.Ruolo
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.ErroreForesta
@@ -28,6 +30,8 @@ import app.foresta.famiglia.contenuti.Bozze
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
@@ -114,7 +118,7 @@ class ChatModelloTest {
     private val ChatModello.testi get() = stato.value.messaggi.map { it.testo }
     private fun invii() = backend.richieste.filter { it.url.encodedPath.endsWith("/messaggi") }
     private fun chiavi() = invii().map { it.headers["Idempotency-Key"] }.toSet()
-    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", "pdf", 2, true)
+    private val fonte = Fonte(ulid('B'), "Bollo auto 2025", "pdf", 2, null, true)
 
     @Test
     fun `F-CHA-01 F-CHA-02 la risposta cresce e finisce con fonti e dato principale`() {
@@ -971,7 +975,7 @@ class ChatModelloTest {
     fun `una fonte eliminata si vede tornando alla chat`() {
         val modello = entra()
         val contenuto = backend.contenuti.aggiungi("Circolare")
-        val viva = Fonte(contenuto.id, "Circolare", null, null, true)
+        val viva = Fonte(contenuto.id, "Circolare", null, null, null, true)
         backend.chat.risponde = { RispostaFinta(listOf("Il 12."), fonti = listOf(viva)) }
         modello.chiedi("Quando?")
         modello.fino()
@@ -996,6 +1000,154 @@ class ChatModelloTest {
         gira()
         modello.davanti(true)
         finche("rilettura") { modello.stato.value.messaggi.last().voci!!.single().disponibile.not() }
+    }
+
+    // F-CHA-04, F-CHA-05, F-CHA-06
+
+    private val cena = NuovoEvento("Cena dai nonni", LocalDate.of(2027, 1, 9), ora = "19:30")
+    private val ChatModello.azioni get() = stato.value.messaggi.last().azioni.orEmpty()
+    private val eventi get() = backend.voci.tuttiEventi.filter { it.eliminatoIl == null }.map { it.titolo }
+    private fun decisioni() = backend.richieste.count { "/azioni/" in it.url.encodedPath }
+
+    /** Una conversazione con una scheda. */
+    private fun conAzione(azione: ChatFinta.() -> AzioneFinta): ChatModello {
+        val modello = entra()
+        val finta = backend.chat.azione()
+        backend.chat.risponde = { RispostaFinta(listOf("Ecco."), azioni = listOf(finta)) }
+        modello.chiedi("Segnalo")
+        modello.fino()
+        return modello
+    }
+
+    private fun ChatModello.deciso() = finche("decisione") { stato.value.inDecisione.isEmpty() && !stato.value.leggo }
+
+    @Test
+    fun `F-CHA-05 una scheda arriva con la risposta, si annulla e si ripristina`() {
+        val modello = entra()
+        backend.chat.cancello = CountDownLatch(1)
+        val finta = backend.chat.creaEvento(cena)
+        backend.chat.risponde = { RispostaFinta(listOf("Fatto."), azioni = listOf(finta)) }
+        modello.chiedi("Segna la cena")
+        finche("scheda") { modello.stato.value.arrivo?.azioni?.size == 1 }
+        backend.chat.cancello.countDown()
+        modello.fino()
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals(listOf("Cena dai nonni"), eventi)
+        modello.decidi(modello.azioni.single(), false)
+        modello.deciso()
+        assertEquals(StatoAzione.annullata to null, modello.azioni.single().run { stato to risultatoId })
+        assertEquals(emptyList<String>(), eventi)
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals("è lo stesso evento", 1, backend.voci.tuttiEventi.size)
+    }
+
+    @Test
+    fun `F-CHA-06 una scheda da confermare non fa nulla finché non si conferma, e un doppio tocco conta uno`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        assertEquals(emptyList<String>(), eventi)
+        backend.modifiche = CountDownLatch(1)
+        val scheda = modello.azioni.single()
+        modello.decidi(scheda, true)
+        modello.decidi(scheda, true)
+        modello.decidi(scheda, false)
+        assertEquals(setOf(scheda.id), modello.stato.value.inDecisione)
+        backend.modifiche.countDown()
+        modello.deciso()
+        gira()
+        assertEquals(1, decisioni())
+        assertEquals(listOf("Cena dai nonni"), eventi)
+        assertNotNull(modello.azioni.single().risultatoId)
+    }
+
+    @Test
+    fun `F-CHA-05 se la risposta si perde la conversazione dice com'è finita`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        backend.primaDiRispondere = { if ("/azioni/" in it.url.encodedPath) backend.spento = true }
+        backend.rispostePerse = 1
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertTrue(modello.stato.value.erroriAzione.values.single() is ErroreForesta.EsitoIncerto)
+        assertEquals("non si inventa", StatoAzione.da_confermare, modello.azioni.single().stato)
+        backend.primaDiRispondere = {}
+        backend.spento = false
+        modello.davanti(false)
+        modello.davanti(true)
+        finche("rilettura") { modello.azioni.single().stato == StatoAzione.eseguita }
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+        assertEquals(1, eventi.size)
+    }
+
+    @Test
+    fun `F-CHA-05 senza rete non si fa nulla e si può riprovare`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        backend.aereo = true
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertTrue(modello.stato.value.erroriAzione.values.single() is ErroreForesta.ReteAssente)
+        backend.aereo = false
+        modello.decidi(modello.azioni.single(), true)
+        modello.deciso()
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals(emptyMap<String, ErroreForesta>(), modello.stato.value.erroriAzione)
+    }
+
+    @Test
+    fun `F-CHA-05 ciò che qualcuno ha cambiato non si annulla, e si dice`() {
+        val modello = conAzione { creaEvento(cena) }
+        backend.voci.cambiaEvento(modello.azioni.single().risultatoId!!) { copy(titolo = "Cena dagli zii") }
+        modello.decidi(modello.azioni.single(), false)
+        modello.deciso()
+        assertEquals(CodiceErrore.azione_superata, modello.stato.value.erroriAzione.values.single().codice)
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+        assertEquals(listOf("Cena dagli zii"), eventi)
+    }
+
+    @Test
+    fun `F-CHA-03 F-CHA-05 dopo la chiusura dell'app la scheda si ritrova nella cronologia com'è adesso`() {
+        val prima = conAzione { creaEvento(cena, daConfermare = true) }
+        val conversazione = prima.stato.value.conversazioneId!!
+        prima.decidi(prima.azioni.single(), true)
+        prima.deciso()
+        magazzino.clear()
+        val dopo = entra()
+        dopo.apri(conversazione)
+        finche("letta") { dopo.stato.value.letta && dopo.azioni.isNotEmpty() }
+        assertEquals(StatoAzione.eseguita, dopo.azioni.single().stato)
+        // Un altro telefono la elimina dal calendario.
+        backend.voci.cambiaEvento(dopo.azioni.single().risultatoId!!) { copy(eliminatoIl = OffsetDateTime.now()) }
+        dopo.rileggi()
+        finche("sparita") { dopo.azioni.single().risultatoId == null }
+    }
+
+    @Test
+    fun `F-CHA-05 una lettura partita prima non copre la decisione`() {
+        val modello = conAzione { creaEvento(cena, daConfermare = true) }
+        val vecchia = CountDownLatch(1)
+        // La lettura è già eseguita, con lo stato di prima, ma la risposta tarda.
+        backend.primaDiRispondere = { if (it.method == "GET" && "/conversazioni/" in it.url.encodedPath) vecchia.await() }
+        val lette = backend.richieste.size
+        modello.rileggi()
+        finche("lettura partita") { backend.richieste.size > lette }
+        modello.decidi(modello.azioni.single(), true)
+        finche("decisa") { modello.azioni.single().stato == StatoAzione.eseguita }
+        backend.primaDiRispondere = {}
+        vecchia.countDown()
+        modello.deciso()
+        gira()
+        assertEquals(StatoAzione.eseguita, modello.azioni.single().stato)
+    }
+
+    @Test
+    fun `F-CHA-05 se la risposta non riesce le schede restano`() {
+        val modello = entra()
+        val finta = backend.chat.creaEvento(cena)
+        backend.chat.risponde = { RispostaFinta(emptyList(), errore = "errore_interno", azioni = listOf(finta)) }
+        modello.chiedi("Segna la cena")
+        modello.fino()
+        assertEquals(StatoMessaggio.errore, modello.stato.value.messaggi.last().stato)
+        assertEquals(finta.scheda.id, modello.azioni.single().id)
     }
 
     @Test

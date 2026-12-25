@@ -384,7 +384,7 @@ private fun Situazione(contenuto: Contenuto, azione: StatoAzione, rispondi: (Str
         contenuto.stato == StatoContenuto.errore -> SchedaElenco {
             RigaErrore(stringResource(R.string.lettura_fallita), stringResource(causa(contenuto.elaborazione.errore)), riprova)
         }
-        else -> statoLettura(contenuto.stato, contenuto.elaborazione)?.let {
+        else -> statoLettura(contenuto.stato, contenuto.elaborazione, contenuto.categoria)?.let {
             SchedaElenco { Riga(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
     }

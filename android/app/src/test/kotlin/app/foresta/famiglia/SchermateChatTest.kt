@@ -1,16 +1,22 @@
 package app.foresta.famiglia
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -18,16 +24,28 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
+import app.foresta.contratto.models.Azione
+import app.foresta.contratto.models.AzioneCorrezione
+import app.foresta.contratto.models.AzioneLista
+import app.foresta.contratto.models.CampoCorretto
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conversazione
 import app.foresta.contratto.models.Fonte
 import app.foresta.contratto.models.Messaggio
+import app.foresta.contratto.models.NuovaNota
+import app.foresta.contratto.models.NuovoEvento
+import app.foresta.contratto.models.NuovoPagamento
+import app.foresta.contratto.models.Ripetizione
+import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoMessaggio
 import app.foresta.contratto.models.StrumentoChat
+import app.foresta.contratto.models.TipoAzione
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.contratto.models.VoceCitata
+import app.foresta.contratto.models.VoceDaAggiungere
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
@@ -38,9 +56,10 @@ import app.foresta.famiglia.chat.CronologiaContenuto
 import app.foresta.famiglia.chat.DomandaSospesa
 import app.foresta.famiglia.chat.FinestraVoce
 import app.foresta.famiglia.chat.InArrivo
+import app.foresta.famiglia.chat.SchedaDi
 import app.foresta.famiglia.chat.StatoChat
 import app.foresta.famiglia.chat.StatoCronologia
-import app.foresta.famiglia.comuni.StatoAzione
+import app.foresta.famiglia.comuni.StatoAzione as StatoComando
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -63,8 +82,8 @@ class SchermateChatTest(private val scala: Float) {
     private val finto = BackendFinto().also { it.close() }.conFamiglia()
     private val chat = finto.chat
     private val lettura = Lettura(Dati(finto.io, finto.famiglia, null, Instant.parse("2026-12-24T09:00:00Z")))
-    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", "pdf", 2, true, Categoria.documento)
-    private val sparita = Fonte(ulid('Z'), null, null, null, false)
+    private val bollo = Fonte(ulid('B'), "Ricevuta del bollo auto 2025", "pdf", 2, null, true, Categoria.documento)
+    private val sparita = Fonte(ulid('Z'), null, null, null, null, false)
     private val domanda = chat.domanda("Quanto ho speso di bollo auto l’anno scorso?")
     private val risposta = chat.risposta("Un solo pagamento, il 28 gennaio 2025.", "214,60 €", listOf(bollo, sparita))
     private val toccate = mutableListOf<String>()
@@ -72,8 +91,10 @@ class SchermateChatTest(private val scala: Float) {
     private fun azioni(voce: Boolean = true) = AzioniChat(
         indietro = {},
         cronologia = { toccate += "cronologia" },
-        fonte = { id, pagina -> toccate += "$id $pagina" },
+        fonte = { toccate += "${it.contenutoId} ${it.pagina} ${it.secondo}" },
         voce = { toccate += "${it.tipo} ${it.id}" },
+        decidi = { azione, fai -> toccate += "${if (fai) "fai" else "annulla"} ${azione.id}" },
+        risultato = { azione -> { toccate += "apri ${azione.risultatoId}" }.takeIf { azione.risultatoId != null } },
         invia = { toccate += "invia" },
         parla = { val _ = toccate.add("parla") }.takeIf { voce },
         riprova = { toccate += "riprova" },
@@ -101,7 +122,7 @@ class SchermateChatTest(private val scala: Float) {
         c("PDF, pagina 2")
         compose.fotografa("Chat-$scala")
         compose.onNode(hasText("Ricevuta del bollo auto 2025") and hasClickAction()).performClick()
-        assertEquals(listOf("${bollo.contenutoId} 2"), toccate)
+        assertEquals(listOf("${bollo.contenutoId} 2 null"), toccate)
         compose.onNode(hasText("Contenuto non disponibile") and hasClickAction()).assertDoesNotExist()
         c("Contenuto non disponibile")
     }
@@ -109,23 +130,160 @@ class SchermateChatTest(private val scala: Float) {
     @Test
     fun `F-CHA-01 F-CHA-02 eventi e pagamenti citati si aprono, quelli spariti no`() {
         val voci = listOf(
-            VoceCitata(TipoVoce.evento, ulid('E'), "Festa della scuola", true),
-            VoceCitata(TipoVoce.pagamento, ulid('P'), "Bollo auto", true),
-            VoceCitata(TipoVoce.evento, ulid('X'), null, false),
-            VoceCitata(TipoVoce.pagamento, ulid('Y'), null, false),
+            VoceCitata(TipoVoce.evento, ulid('E'), "Festa della scuola", LocalDate.of(2027, 6, 12), null, null, false, true),
+            VoceCitata(TipoVoce.pagamento, ulid('P'), "Bollo auto", LocalDate.of(2027, 1, 28), 21_460, "EUR", true, true),
+            VoceCitata(TipoVoce.evento, ulid('X'), null, null, null, null, false, false),
+            VoceCitata(TipoVoce.pagamento, ulid('Y'), null, null, null, null, false, false),
         )
         verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = listOf(bollo), voci = voci))) }
         compose.fotografa("ChatVoci-$scala")
         val pulsante = SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)
         // Per TalkBack titolo e tipo sono un elemento solo.
-        compose.onNode(hasText("Festa della scuola") and hasText("Evento") and pulsante).performClick()
-        compose.onNode(hasText("Bollo auto") and hasText("Pagamento") and pulsante).performClick()
+        compose.onNode(hasText("Festa della scuola") and hasText("Evento, sabato 12 giugno 2027") and pulsante).performClick()
+        compose.onNodeWithText("Pagamento, giovedì 28 gennaio 2027, 214,60\u00A0€, da confermare", useUnmergedTree = true).assertExists()
+        compose.onNode(hasContentDescription("Bollo auto, Pagamento, giovedì 28 gennaio 2027, 214 euro e 60, da confermare") and pulsante).performClick()
         assertEquals(listOf("evento ${ulid('E')}", "pagamento ${ulid('P')}"), toccate)
         listOf("Evento non disponibile", "Pagamento non disponibile").forEach {
             compose.onNode(hasText(it) and hasText("È stato eliminato o scartato")).assertExists()
             compose.onNode(hasText(it) and hasClickAction()).assertDoesNotExist()
         }
         compose.onNode(hasText("Ricevuta del bollo auto 2025") and hasClickAction()).assertExists()
+    }
+
+    // F-CHA-04, F-CHA-05, F-CHA-06
+
+    private fun scheda(tipo: TipoAzione, stato: StatoAzione = StatoAzione.da_confermare, risultatoId: String? = null) = Azione(ulid('A'), tipo, stato, risultatoId)
+    private val cena = NuovoEvento(
+        "Cena dai nonni", LocalDate.of(2027, 1, 9), ora = "19:30", oraFine = "22:00", ripetizione = Ripetizione(Ripetizione.Ogni.anno),
+        personeIds = setOf(ulid('E')), areeIds = setOf("area-casa"),
+    )
+    private fun conAzioni(vararg azioni: Azione) = conMessaggi(domanda, chat.risposta("Ecco.").copy(azioni = azioni.toList()))
+
+    /** Nome e valore sono un elemento solo per TalkBack. */
+    private fun dato(nome: String, valore: String) = compose.onNode(hasText(nome) and hasText(valore)).assertExists()
+    private fun premi(testo: String) = compose.onNode(hasText(testo) and hasClickAction()).performScrollTo().performClick()
+
+    @Test
+    fun `F-CHA-06 da confermare si vedono i dati esatti e i due comandi`() {
+        verifica { Mostra(conAzioni(scheda(TipoAzione.crea_evento).copy(evento = cena))) }
+        c("Aggiungo al calendario?")
+        dato("Titolo", "Cena dai nonni")
+        dato("Giorno", "sabato 9 gennaio 2027, 19.30")
+        dato("Fine", "22.00")
+        dato("Si ripete", "Ogni anno")
+        dato("Per chi", "Ema")
+        compose.fotografa("SchedaEvento-$scala")
+        premi("Conferma")
+        premi("No, lascia stare")
+        assertEquals(listOf("fai ${ulid('A')}", "annulla ${ulid('A')}"), toccate)
+        nonC("Annulla")
+    }
+
+    @Test
+    fun `F-CHA-06 pagamento, nota e lista da confermare`() {
+        val luce = NuovoPagamento(8_430, "area-casa", "Luce Chiara", "Bolletta della luce", LocalDate.of(2027, 1, 12))
+        val nota = "Prima riga\nSeconda riga"
+        val spesa = AzioneLista("Spesa", false, listOf(VoceDaAggiungere("Latte", "2 litri"), VoceDaAggiungere("Pane", null)), listOf("Uova"))
+        verifica {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOf(
+                    scheda(TipoAzione.crea_pagamento).copy(pagamento = luce),
+                    scheda(TipoAzione.crea_nota).copy(nota = NuovaNota(nota)),
+                    scheda(TipoAzione.modifica_lista).copy(lista = spesa),
+                ).forEach { SchedaDi(it, finto.famiglia, true, null, {}, null) }
+            }
+        }
+        dato("Per che cosa", "Bolletta della luce")
+        dato("Fornitore", "Luce Chiara")
+        compose.onNode(hasContentDescription("Importo, 84 euro e 30")).assertExists()
+        dato("Scadenza", "martedì 12 gennaio 2027")
+        compose.onNodeWithText(nota).assertExists()
+        dato("Lista", "Spesa")
+        dato("Aggiungo", "Latte, 2 litri")
+        dato("Aggiungo", "Pane")
+        dato("Spunto", "Uova")
+        compose.fotografa("SchedeAzione-$scala")
+    }
+
+    private val correzione = AzioneCorrezione(
+        ulid('B'),
+        "Bolletta",
+        listOf(
+            CampoCorretto("importoCentesimi", "8430", "123450"),
+            CampoCorretto("scadenza", null, "2027-01-12"),
+            CampoCorretto("tipoDocumento", "altro", "bolletta"),
+            CampoCorretto("personeIds", null, "Sara"),
+            CampoCorretto("garanzia", "x", "y"),
+        ),
+    )
+
+    @Test
+    fun `F-CHA-04 una correzione mostra prima e dopo`() {
+        verifica { Mostra(conAzioni(scheda(TipoAzione.correggi_contenuto).copy(correzione = correzione))) }
+        dato("Contenuto", "Bolletta")
+        fun cambio(nome: String, prima: String, dopo: String) = compose.onNode(hasText(nome) and hasText("Prima: $prima") and hasText("Dopo: $dopo")).assertExists()
+        cambio("Importo", "84,30", "1.234,50")
+        cambio("Scadenza", "vuoto", "12 gennaio 2027")
+        cambio("Tipo", "Altro", "Bolletta")
+        cambio("Per chi", "Tutta la famiglia", "Sara")
+        cambio("garanzia", "x", "y")
+        compose.fotografa("SchedaCorrezione-$scala")
+    }
+
+    @Test
+    fun `F-CHA-05 eseguita si apre e si annulla, annullata si ripristina`() {
+        var azione by mutableStateOf(scheda(TipoAzione.crea_evento, StatoAzione.eseguita, ulid('R')).copy(evento = cena))
+        verifica { Mostra(conAzioni(azione)) }
+        compose.onNode(hasText("Aggiunto al calendario") and hasText("Cena dai nonni, sabato 9 gennaio 2027, 19.30") and hasClickAction()).performScrollTo().performClick()
+        premi("Annulla")
+        assertEquals(listOf("apri ${ulid('R')}", "annulla ${ulid('A')}"), toccate)
+        toccate.clear()
+        azione = azione.copy(risultatoId = null)
+        c("Non c’è più")
+        compose.onNode(hasText("Aggiunto al calendario") and hasClickAction()).assertDoesNotExist()
+        azione = azione.copy(stato = StatoAzione.annullata)
+        c("Evento non aggiunto")
+        nonC("Non c’è più")
+        compose.fotografa("SchedaAnnullata-$scala")
+        premi("Ripristina")
+        assertEquals(listOf("fai ${ulid('A')}"), toccate)
+    }
+
+    @Test
+    fun `F-CHA-05 mentre si decide i comandi sono spenti e un'azione superata si dice in chiaro`() {
+        val azione = scheda(TipoAzione.crea_evento, StatoAzione.eseguita, ulid('R')).copy(evento = cena)
+        var stato by mutableStateOf(conAzioni(azione).copy(inDecisione = setOf(azione.id)))
+        verifica { Mostra(stato) }
+        compose.onNode(hasText("Annulla") and hasClickAction()).assertIsNotEnabled()
+        stato = stato.copy(inDecisione = emptySet(), erroriAzione = mapOf(azione.id to ErroreForesta.Rifiutato(409, CodiceErrore.azione_superata)))
+        compose.onNode(hasText("Nel frattempo qualcuno l’ha modificato", substring = true) and annunciato).assertExists()
+        compose.onNode(hasText("Annulla") and hasClickAction()).assertIsEnabled()
+        compose.fotografa("SchedaSuperata-$scala")
+    }
+
+    @Test
+    fun `F-CHA-06 un'azione di un tipo nuovo si mostra senza comandi`() {
+        verifica { Mostra(conAzioni(scheda(TipoAzione.crea_evento))) }
+        c("Un’azione che non so mostrare")
+        listOf("Conferma", "No, lascia stare", "Annulla", "Ripristina").forEach { nonC(it) }
+    }
+
+    @Test
+    fun `F-CHA-05 una risposta non riuscita mostra ciò che aveva fatto`() {
+        val fallita = chat.risposta("", stato = StatoMessaggio.errore)
+            .copy(azioni = listOf(scheda(TipoAzione.crea_evento, StatoAzione.eseguita, ulid('R')).copy(evento = cena)), codiceErrore = CodiceErrore.errore_interno)
+        verifica { Mostra(conMessaggi(domanda, fallita)) }
+        c("Aggiunto al calendario")
+        c("Non riesco a rispondere")
+    }
+
+    @Test
+    fun `F-CHA-02 di un audio si dice da che minuto`() {
+        val audio = bollo.copy(titolo = "Nota vocale", estensione = "ogg", pagina = null, secondo = 125, categoria = Categoria.audio)
+        verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = listOf(audio)))) }
+        compose.onNodeWithText("OGG, da 2:05", useUnmergedTree = true).assertExists()
+        compose.onNode(hasContentDescription("Nota vocale, OGG, da 2 minuti e 5 secondi")).performClick()
+        assertEquals(listOf("${bollo.contenutoId} null 125"), toccate)
     }
 
     @Test
@@ -138,7 +296,7 @@ class SchermateChatTest(private val scala: Float) {
         verifica { Mostra(conMessaggi(domanda, chat.risposta("Ecco.", fonti = fonti))) }
         c("JPG")
         compose.onNodeWithText("Nota").performClick()
-        assertEquals(listOf("${bollo.contenutoId} null"), toccate)
+        assertEquals(listOf("${bollo.contenutoId} null null"), toccate)
         c("Pagina 3")
         nonC("null")
         compose.fotografa("ChatFonti-$scala")
@@ -195,7 +353,7 @@ class SchermateChatTest(private val scala: Float) {
         val sospese = listOf(DomandaSospesa("chiave", null, "Quando scade il passaporto?"))
         verifica {
             CronologiaContenuto(
-                StatoCronologia(emptyList()), StatoAzione(), {}, {}, {}, {}, {}, {},
+                StatoCronologia(emptyList()), StatoComando(), {}, {}, {}, {}, {}, {},
                 sospese = sospese, apriSospesa = { toccate += "apri $it" }, scarta = { toccate += "scarta $it" },
             )
         }
@@ -351,7 +509,7 @@ class SchermateChatTest(private val scala: Float) {
         fun voce(lettera: Char, titolo: String?, giorno: Int) = OffsetDateTime.parse("2026-12-${giorno}T09:00:00Z").let { Conversazione(ulid(lettera), titolo, it, it) }
         val voci = listOf(voce('C', "Quanto ho speso di bollo auto l’anno scorso?", 24), voce('D', null, 20))
         verifica {
-            CronologiaContenuto(StatoCronologia(voci), StatoAzione(), {}, { toccate += "apri $it" }, {}, { toccate += "elimina $it" }, {}, {}, LocalDate.of(2026, 12, 24))
+            CronologiaContenuto(StatoCronologia(voci), StatoComando(), {}, { toccate += "apri $it" }, {}, { toccate += "elimina $it" }, {}, {}, LocalDate.of(2026, 12, 24))
         }
         compose.fotografa("Cronologia-$scala")
         c("Le vedi solo tu")
@@ -371,7 +529,7 @@ class SchermateChatTest(private val scala: Float) {
     @Test
     fun `cronologia vuota e illeggibile`() {
         var stato by mutableStateOf(StatoCronologia(emptyList()))
-        verifica { CronologiaContenuto(stato, StatoAzione(), {}, {}, {}, {}, {}, {}) }
+        verifica { CronologiaContenuto(stato, StatoComando(), {}, {}, {}, {}, {}, {}) }
         c("Non hai ancora fatto domande")
         stato = StatoCronologia(errore = ErroreForesta.ReteAssente(IOException()))
         compose.waitForIdle()
