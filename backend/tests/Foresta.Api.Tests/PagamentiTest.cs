@@ -291,7 +291,9 @@ public class PagamentiTest(Ambiente ambiente)
         Assert.Equal((Id(prima), "pagato", ricevutaId, "2026-12-01"), (Id(pagato), (string)pagato["stato"]!, (string)pagato["ricevuta"]!["contenutoId"]!, (string)pagato["pagatoIl"]!));
         var scartata = await Leggi(anna, Proposta(ricevutaId));
         Assert.Equal("scartato", (string)scartata["stato"]!);
-        Assert.Null(scartata["abbinabileA"]);
+        Assert.Equal((null, Id(prima)), (scartata["abbinabileA"], (string)scartata["abbinatoA"]!));
+        Assert.Equal(Id(prima), (string)(await Leggi(anna, $"{Pagamenti}?stato=scartato"))["voci"]!.AsArray().Single()!["abbinatoA"]!);
+        Assert.True(pagato.ContainsKey("abbinatoA") && pagato["abbinatoA"] is null && proposta.ContainsKey("abbinatoA") && proposta["abbinatoA"] is null);
         Assert.Equal(Id(prima), Id((await Leggi(anna, $"/v1/contenuti/{ricevutaId}"))["collegati"]!["pagamenti"]!.AsArray().Single()));
 
         // La stessa decisione dà la stessa risposta, un'altra no.
@@ -300,7 +302,7 @@ public class PagamentiTest(Ambiente ambiente)
         await anna.Rifiutata(HttpStatusCode.Conflict, "gia_deciso", HttpMethod.Post, $"{Proposta(ricevutaId)}/scarta");
 
         var riproposta = await anna.Ok(HttpMethod.Post, $"{Proposta(ricevutaId)}/riproponi", etag: Etag(scartata));
-        Assert.Equal(("proposto", Id(prima)), ((string)riproposta["stato"]!, (string)riproposta["abbinabileA"]!));
+        Assert.Equal(("proposto", Id(prima), null), ((string)riproposta["stato"]!, (string)riproposta["abbinabileA"]!, riproposta["abbinatoA"]));
         var tornato = await Leggi(anna, $"{Pagamenti}/{Id(prima)}");
         Assert.True((string)tornato["stato"]! == "da_pagare" && tornato["ricevuta"] is null && tornato["pagatoIl"] is null && tornato["pagatoDa"] is null);
 
@@ -414,7 +416,7 @@ public class PagamentiTest(Ambiente ambiente)
     {
         var scena = await Scena.NuovoNucleo(ambiente);
         var id = await Proponi(scena, [], [Bolletta()]);
-        await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(id)}/scarta", etag: Etag(await Leggi(scena.Anna, Proposta(id))));
+        Assert.Null((await scena.Anna.Ok(HttpMethod.Post, $"{Proposta(id)}/scarta", etag: Etag(await Leggi(scena.Anna, Proposta(id)))))["abbinatoA"]);
         await scena.Anna.Ok(HttpMethod.Delete, $"/v1/contenuti/{id}");
         var scartata = await Leggi(scena.Anna, Proposta(id));
         await scena.Anna.Rifiutata(HttpStatusCode.Conflict, "stato_non_compatibile", HttpMethod.Post, $"{Proposta(id)}/riproponi", etag: Etag(scartata));

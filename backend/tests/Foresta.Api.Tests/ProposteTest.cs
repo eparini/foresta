@@ -407,7 +407,10 @@ public class ProposteTest
         await anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", abbina, etag: Etag(await anna.Ok(HttpMethod.Get, ricevuta)));
         await anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{pagamento}");
         Assert.NotNull((await anna.Ok(HttpMethod.Post, $"{ricevuta}/conferma", abbina))["eliminatoIl"]);
+        Assert.Equal(pagamento, (string)(await anna.Ok(HttpMethod.Get, ricevuta))["abbinatoA"]!);
         await JobDopo(scena, 31);
+        var orfana = await anna.Ok(HttpMethod.Get, ricevuta);
+        Assert.Equal(("scartato", null), ((string)orfana["stato"]!, orfana["abbinatoA"]));
         await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, $"{Pagamenti}/{pagamento}");
         await anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, $"{ricevuta}/conferma", abbina);
     }

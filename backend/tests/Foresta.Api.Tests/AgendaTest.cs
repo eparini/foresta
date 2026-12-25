@@ -120,8 +120,8 @@ public class AgendaTest(Ambiente ambiente)
     [Fact] // F-CAL-01, F-CAL-09
     public async Task Il_calendario_unisce_eventi_e_scadenze_in_ordine()
     {
-        var (anna, famiglia) = await ambiente.EntraConFamiglia();
-        var membro = Id(famiglia["membri"]![0]);
+        var scena = await Scena.NuovoNucleo(ambiente);
+        var (anna, membro) = (scena.Anna, scena.Chi.Membro!.Id);
         await anna.Crea(Eventi, new { titolo = "Tardi", giorno = "2027-01-10", ora = "18:00" });
         await anna.Crea(Eventi, new { titolo = "Presto", giorno = "2027-01-10", ora = "08:00", personeIds = new[] { membro } });
         await anna.Crea(Eventi, new { titolo = "Gita", giorno = "2027-01-08", giornoFine = "2027-01-11", areeIds = new[] { "area-scuola" } });
@@ -134,6 +134,15 @@ public class AgendaTest(Ambiente ambiente)
         Assert.Equal(["2027-01-10 - Acqua", "2027-01-10 08:00 Presto"], await Calendario(anna, $"dal=2027-01-10&al=2027-01-10&membroId={membro}"));
         Assert.Equal(["2027-01-08 - Gita"], await Calendario(anna, "dal=2027-01-10&al=2027-01-10&areaId=area-scuola"));
         Assert.Equal(["2027-01-10 - Acqua"], await Calendario(anna, "dal=2027-01-10&al=2027-01-10&areaId=area-casa"));
+
+        // La valuta c'è solo con l'importo, ma il campo sempre.
+        var estera = await Proponi(scena, [], [Bolletta(500, scadenza: "2027-01-10") with { Valuta = "CHF" }]);
+        await anna.Ok(HttpMethod.Post, $"{Pagamenti}/{ServizioProposte.IdDi<Pagamento>(estera, 0)}/conferma", new { esito = "da_pagare" },
+            etag: Etag(await anna.Ok(HttpMethod.Get, $"{Pagamenti}/{ServizioProposte.IdDi<Pagamento>(estera, 0)}")));
+        var voci = (await anna.Ok(HttpMethod.Get, "/v1/calendario?dal=2027-01-10&al=2027-01-10"))["voci"]!.AsArray();
+        Assert.All(voci, v => Assert.True(v!.AsObject().ContainsKey("valuta") && v["importoCentesimi"] is null == v["valuta"] is null));
+        Assert.Equal(["4200 EUR", "500 CHF"], voci.Where(v => v!["valuta"] is not null).Select(v => $"{v!["importoCentesimi"]} {v["valuta"]}").Order());
+        await anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{ServizioProposte.IdDi<Pagamento>(estera, 0)}");
 
         // La voce segue il pagamento: spostato, pagato, eliminato.
         var spostato = await anna.Ok(HttpMethod.Patch, $"{Pagamenti}/{Id(bolletta)}", new { scadenza = "2027-01-12", causale = "Acqua di casa" }, etag: Etag(bolletta));

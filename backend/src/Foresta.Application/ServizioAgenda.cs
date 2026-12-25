@@ -8,7 +8,7 @@ public enum TipoVoce { Evento, Pagamento }
 /// <param name="Giorno">Di inizio della ricorrenza: può venire prima del periodo chiesto, se dura più giorni.</param>
 public sealed record VoceCalendario(
     TipoVoce Tipo, string Id, string Titolo, DateOnly Giorno, TimeOnly? Ora, DateOnly? GiornoFine, TimeOnly? OraFine, bool SiRipete,
-    long? ImportoCentesimi, StatoPagamento? StatoPagamento, bool InRitardo, IReadOnlyList<string> PersoneIds, IReadOnlyList<string> AreeIds);
+    long? ImportoCentesimi, string? Valuta, StatoPagamento? StatoPagamento, bool InRitardo, IReadOnlyList<string> PersoneIds, IReadOnlyList<string> AreeIds);
 
 /// <summary>Filtri già convalidati.</summary>
 public sealed record FiltroCalendario(DateOnly Dal, DateOnly Al, TipoVoce? Tipo = null, string? MembroId = null, string? AreaId = null)
@@ -20,9 +20,11 @@ public sealed record FiltroCalendario(DateOnly Dal, DateOnly Al, TipoVoce? Tipo 
 /// <param name="Nomi">Di tutti i membri, anche di chi è stato rimosso (F-NUC-08).</param>
 /// <param name="Contenuti">Solo quelli che si possono aprire.</param>
 /// <param name="Abbinabili">Per ogni proposta che è una ricevuta, il pagamento a cui si può abbinare (F-PAG-05).</param>
+/// <param name="Abbinati">Tra i pagamenti a cui quelle proposte sono state abbinate, quelli non cancellati in modo definitivo.</param>
 /// <param name="Oggi">A Roma.</param>
 public sealed record RiferimentiAgenda(
-    IReadOnlyDictionary<string, string> Nomi, IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<string, string> Abbinabili, DateOnly Oggi);
+    IReadOnlyDictionary<string, string> Nomi, IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<string, string> Abbinabili,
+    IReadOnlySet<string> Abbinati, DateOnly Oggi);
 
 public sealed record VociCollegate(IReadOnlyList<Documento<Evento>> Eventi, IReadOnlyList<Documento<Pagamento>> Pagamenti);
 
@@ -40,10 +42,10 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
         [
             .. eventi.SelectMany(e => e.Occorrenze(dal, al).Select(giorno => new VoceCalendario(
                     TipoVoce.Evento, e.Id, e.Titolo, giorno, e.Ora, e.GiornoFine is null ? null : giorno.AddDays(e.Durata), e.OraFine,
-                    e.Ripetizione is not null, null, null, false, e.PersoneIds, e.AreeIds)))
+                    e.Ripetizione is not null, null, null, null, false, e.PersoneIds, e.AreeIds)))
                 .Concat(pagamenti.Select(p => new VoceCalendario(
                     TipoVoce.Pagamento, p.Id, p.Causale ?? p.Fornitore ?? "", p.Scadenza!.Value, null, null, null,
-                    false, p.ImportoCentesimi, p.Stato, p.InRitardo(oggi), p.PersoneIds, [p.AreaId])))
+                    false, p.ImportoCentesimi, p.Valuta, p.Stato, p.InRitardo(oggi), p.PersoneIds, [p.AreaId])))
                 .OrderBy(v => v.Giorno).ThenBy(v => v.Ora is not null).ThenBy(v => v.Ora).ThenBy(v => v.Id, StringComparer.Ordinal),
         ];
     }
@@ -70,7 +72,15 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
             (await membri).ToDictionary(m => m.Valore.Id, m => m.Valore.Nome),
             trovati.Where(c => c.Consultabile).ToDictionary(c => c.Id),
             await Abbinabili(chi.FamigliaId, voci.OfType<Pagamento>(), annulla),
+            await Abbinati(chi.FamigliaId, voci.OfType<Pagamento>(), annulla),
             Roma.Giorno(orologio.GetUtcNow()));
+    }
+
+    /// <summary>Una lettura per identificativo: in una pagina di scartati gli abbinati sono pochi.</summary>
+    private async Task<IReadOnlySet<string>> Abbinati(string famigliaId, IEnumerable<Pagamento> pagamenti, CancellationToken annulla)
+    {
+        var letti = await Task.WhenAll(pagamenti.Select(p => p.AbbinatoA).OfType<string>().Distinct().Select(id => deposito.Leggi<Pagamento>(famigliaId, id, annulla)));
+        return letti.OfType<Documento<Pagamento>>().Where(p => p.Valore.CancellatoIl is null).Select(p => p.Valore.Id).ToHashSet();
     }
 
     private async Task<IReadOnlyDictionary<string, string>> Abbinabili(string famigliaId, IEnumerable<Pagamento> pagamenti, CancellationToken annulla)

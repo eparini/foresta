@@ -86,6 +86,7 @@ internal sealed record VistaPagamento : VistaVoce
         AreaId = p.AreaId;
         Ricevuta = p.RicevutaContenutoId is { } ricevuta ? VistaFonte.Di(ricevuta, riferimenti.Contenuti.GetValueOrDefault(ricevuta)) : null;
         AbbinabileA = riferimenti.Abbinabili.GetValueOrDefault(p.Id);
+        AbbinatoA = p.AbbinatoA is { } abbinato && riferimenti.Abbinati.Contains(abbinato) ? abbinato : null;
         PagatoDa = p.PagatoDa is { } membro ? VistaAutore.Di(membro, riferimenti.Nomi) : null;
         PagatoIl = p.PagatoIl;
         PropostoPagato = p.DaDecidere ? p.PropostoPagato : null;
@@ -105,6 +106,7 @@ internal sealed record VistaPagamento : VistaVoce
     public string AreaId { get; }
     public VistaFonte? Ricevuta { get; }
     public string? AbbinabileA { get; }
+    public string? AbbinatoA { get; }
     public VistaAutore? PagatoDa { get; }
     public DateOnly? PagatoIl { get; }
 
