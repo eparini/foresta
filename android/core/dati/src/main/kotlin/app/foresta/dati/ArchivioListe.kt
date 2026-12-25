@@ -89,6 +89,8 @@ class ArchivioListe(private val cartella: File, private val cifra: Cifra = cifra
         code.sostituisci(cifrate)
     }
 
+    internal fun eliminaChiave() = cifra.eliminaChiave()
+
     internal fun elimina() {
         Files.deleteIfExists(code.toPath())
     }
