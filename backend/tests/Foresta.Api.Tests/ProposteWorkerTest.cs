@@ -291,6 +291,18 @@ public class ProposteWorkerTest
         Assert.Equal(["proposto 9100 -"], await Collegati(scena, id));
     }
 
+    [Fact] // SPEC 8.1: l'estrazione si salva comunque insieme allo stato finale
+    public async Task Se_non_si_riesce_ad_anticipare_le_proposte_arrivano_con_la_conclusione()
+    {
+        await using var scena = await Scena.Prepara(Database);
+        var id = await Nuovo(scena, "Bolletta inventata\nTotale 84,30 euro\nAssemblea il 20/01/2027 alle 18.30");
+        scena.Ambiente.Deposito.Guasto = (typeof(EstrazioneContenuto), 1);
+        Assert.Equal((TipoEsito.Concluso, null), await Elabora(scena, id) is var e ? (e.Tipo, e.SenzaProposte) : default);
+        Assert.Equal(0, scena.Ambiente.Deposito.Guasto!.Value.Volte);
+        Assert.Equal(["proposto evento 2027-01-20 18:30", "proposto 8430 -"], await Collegati(scena, id));
+        Assert.Null((await Estrazione(scena, id))!.DaAllineareDal);
+    }
+
     [Fact] // SPEC 8.1: un guasto non fa ripagare il modello
     public async Task Le_proposte_non_riuscite_le_completa_il_job()
     {
