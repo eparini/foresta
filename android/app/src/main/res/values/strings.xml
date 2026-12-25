@@ -794,6 +794,8 @@
     <string name="lista_non_salvata">Il telefono non riesce a salvarlo, quindi non ho cambiato niente. Libera un po’ di spazio o riavvialo, poi riprova</string>
     <string name="liste_perse">Alcune modifiche alle liste non ancora inviate sono andate perse. Controlla le liste e rifalle</string>
     <string name="liste_illeggibili">Alcune modifiche alle liste non ancora inviate adesso non si aprono. Sono ancora sul telefono e ci riprovo da solo: finché non si aprono non puoi cambiare le liste</string>
+    <string name="liste_bloccate">Sto ancora aprendo alcune modifiche rimaste sul telefono: per ora puoi solo guardare le liste</string>
+    <string name="liste_bloccate_modifica">Non ho cambiato niente: prima devo aprire le modifiche rimaste sul telefono. Riprova tra poco</string>
     <string name="liste_illeggibili_elimina">Eliminare queste modifiche?</string>
     <string name="liste_illeggibili_elimina_testo">Elimino dal telefono tutte le modifiche alle liste che non si aprono, anche di altre persone che lo usano. Non sono ancora in Foresta: andranno rifatte.</string>
     <string name="lista_piena">La lista è piena: togli qualcosa prima di aggiungere</string>
@@ -844,6 +846,7 @@
     <string name="scarto_troppe">Non ho potuto aggiungere «%1$s»: le liste sono al massimo %2$d.</string>
     <string name="scarto_non_accettata">Una modifica a «%1$s» non è stata accettata.</string>
     <string name="scarto_voci">Non ho aggiunto: %1$s</string>
+    <string name="esci_forse_liste">Potrebbero esserci modifiche alle liste non ancora partite, che adesso non si aprono: se esci vanno perse.</string>
     <plurals name="esci_liste">
         <item quantity="one">%1$d modifica alle liste non è ancora partita: se esci va persa.</item>
         <item quantity="many">%1$d modifiche alle liste non sono ancora partite: se esci vanno perse.</item>
