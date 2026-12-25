@@ -28,9 +28,11 @@ import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
 import app.foresta.design.TemaForesta
 import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.comuni.giornoIntero
 import app.foresta.famiglia.comuni.oggiARoma
 import java.io.File
 import java.time.Clock
+import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -126,6 +128,40 @@ class PercorsoTempoEDenaroTest {
         tocca("Annulla")
         cerca(riga("Saggio di danza"))
         assertNull(voci.evento(creato.id).eliminatoIl)
+    }
+
+    /** Un giorno del mese in corso che non è [tranne]. */
+    private fun altroGiorno(tranne: LocalDate) = tranne.withDayOfMonth(if (tranne.dayOfMonth == 15) 16 else 15)
+    private fun inGrande(giorno: LocalDate) = hasContentDescription(giornoIntero(giorno, oggi), substring = true) and hasContentDescription("alle", substring = true)
+
+    @Test
+    fun unEventoSpostatoMostraIlGiornoNuovo() { // F-CAL-02
+        backend.conFamiglia(giulia)
+        val evento = voci.aggiungiEvento("Dentista", oggi, "15:00")
+        apri()
+        tocca("Calendario")
+        tocca("Dentista")
+        aspetta(inGrande(oggi))
+        // Dal modulo.
+        tocca("Modifica")
+        tocca("Giorno")
+        val nuovo = altroGiorno(oggi)
+        aspetta(hasText("Scegli"))
+        compose.onNode(hasText(giornoIntero(nuovo, oggi), substring = true, ignoreCase = true) and hasClickAction()).performClick()
+        tocca("Scegli")
+        tocca("Salva")
+        aspetta(inGrande(nuovo))
+        assertEquals(nuovo, voci.evento(evento.id).giorno)
+        assertEquals(0, quanti(inGrande(oggi)))
+        tocca("Indietro")
+
+        // Un altro membro lo rimette a oggi: l'elenco non lo sa ancora.
+        tocca(giornoIntero(nuovo, oggi))
+        cerca(riga("Dentista"))
+        voci.cambiaEvento(evento.id) { copy(giorno = oggi) }
+        tocca("Dentista")
+        aspetta(inGrande(oggi))
+        assertEquals(0, quanti(inGrande(nuovo)))
     }
 
     @Test

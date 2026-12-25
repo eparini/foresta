@@ -263,6 +263,13 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CAL-02 un evento spostato mostra il giorno nuovo, non quello da cui si è arrivati`() {
+        evento(voci.evento(dentista().id), oggi)
+        c("giovedì 14 gennaio 2027, alle 15.00, Tra 22 giorni")
+        nonC("23 dicembre")
+    }
+
+    @Test
     fun `F-ELI-01 un evento eliminato si ripristina`() {
         val e = dentista()
         voci.cambiaEvento(e.id) { copy(eliminatoIl = voci.decisione(Autore(sara.id, "Sara")).il) }

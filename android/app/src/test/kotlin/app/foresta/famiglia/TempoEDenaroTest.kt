@@ -23,6 +23,7 @@ import app.foresta.famiglia.calendario.erroriDi
 import app.foresta.famiglia.calendario.giorniOccupati
 import app.foresta.famiglia.calendario.modificaDi
 import app.foresta.famiglia.calendario.moduloDi
+import app.foresta.famiglia.calendario.ricorre
 import app.foresta.famiglia.comuni.Eliminato
 import app.foresta.famiglia.comuni.oggiARoma
 import app.foresta.famiglia.comuni.oraDa
@@ -162,6 +163,27 @@ class TempoEDenaroTest {
     }
 
     // Evento
+
+    @Test
+    fun `F-CAL-04 un giorno è una ricorrenza solo se l'evento ci torna`() {
+        val fine = LocalDate.of(2027, 1, 31)
+        fun evento(ogni: Ripetizione.Ogni?, finoAl: LocalDate? = null) =
+            voci.aggiungiEvento("Rata", fine) { copy(ripetizione = ogni?.let { Ripetizione(it, finoAl) }) }
+        fun giorno(testo: String) = LocalDate.parse(testo)
+        assertEquals(listOf(true, false), listOf("2027-01-31", "2027-02-07").map { evento(null).ricorre(giorno(it)) })
+        val settimana = evento(Ripetizione.Ogni.settimana, giorno("2027-02-14"))
+        assertEquals(
+            listOf(false, true, true, false, true, false),
+            listOf("2027-01-24", "2027-01-31", "2027-02-07", "2027-02-08", "2027-02-14", "2027-02-21").map { settimana.ricorre(giorno(it)) },
+        )
+        val mese = evento(Ripetizione.Ogni.mese)
+        assertEquals(
+            listOf(true, true, false, true),
+            listOf("2027-02-28", "2027-03-31", "2027-03-28", "2027-04-30").map { mese.ricorre(giorno(it)) },
+        )
+        val anno = evento(Ripetizione.Ogni.anno)
+        assertEquals(listOf(true, false, false), listOf("2030-01-31", "2030-02-28", "2026-01-31").map { anno.ricorre(giorno(it)) })
+    }
 
     private fun modulo(id: String?, salvato: SavedStateHandle = SavedStateHandle()) =
         ModificaEventoModello(banco.foresta, banco.operazioni, salvato, id, oggi).also { m -> banco.finche("modulo") { m.stato.value.modulo != null } }
