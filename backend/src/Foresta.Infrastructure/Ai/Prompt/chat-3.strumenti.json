@@ -1,7 +1,7 @@
 [
   {
     "nome": "cerca_contenuti",
-    "descrizione": "Cerca nei documenti, nelle immagini e nelle note della famiglia. Restituisce i contenuti più pertinenti con i loro brani.",
+    "descrizione": "Cerca nei documenti, nelle immagini, negli audio e nelle note della famiglia. Restituisce i contenuti più pertinenti con i loro brani.",
     "parametri": {
       "type": "object",
       "additionalProperties": false,

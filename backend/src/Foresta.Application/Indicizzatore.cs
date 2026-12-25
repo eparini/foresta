@@ -326,6 +326,8 @@ public sealed class Indicizzatore(
                 ContenutoId = contenuto.Id,
                 Ordine = p.Ordine,
                 Pagina = p.Pagina,
+                InizioSecondi = p.Secondi is [var primo, ..] ? primo : null,
+                Secondi = p.Secondi,
                 Testo = p.Testo,
                 Titolo = titolo,
                 Scheda = scheda,

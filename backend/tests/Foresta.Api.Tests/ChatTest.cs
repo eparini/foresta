@@ -529,7 +529,7 @@ public class ChatTest
         Assert.Equal(("foresta", "completo", "84,30 €", (string)eventi[0].Dati["rispostaId"]!), ((string)messaggio["autore"]!, (string)messaggio["stato"]!, (string)messaggio["evidenza"]!, (string)messaggio["id"]!));
         Assert.False(messaggio.AsObject().ContainsKey("codiceErrore"));
         var fonte = Assert.Single(eventi, e => e.Nome == "fonte").Dati["fonte"]!;
-        Assert.Equal($$"""{"contenutoId":"{{id}}","titolo":"Bolletta luce novembre","categoria":"documento","estensione":"pdf","pagina":1,"disponibile":true}""", fonte.ToJsonString());
+        Assert.Equal($$"""{"contenutoId":"{{id}}","titolo":"Bolletta luce novembre","categoria":"documento","estensione":"pdf","pagina":1,"secondo":null,"disponibile":true}""", fonte.ToJsonString());
         Assert.True(JsonNode.DeepEquals(fonte, Assert.Single(messaggio["fonti"]!.AsArray())));
 
         // Riletta è la stessa, con la domanda dopo perché più vecchia.
@@ -899,7 +899,7 @@ public class ChatTest
 
         // La citazione di prima resta, ma non dice più nulla del contenuto.
         var vecchia = (await Messaggi(scena.Anna, conversazione))[4]!["fonti"]![0]!;
-        Assert.Equal($$"""{"contenutoId":"{{bolletta}}","titolo":null,"estensione":null,"pagina":1,"disponibile":false}""", vecchia.ToJsonString());
+        Assert.Equal($$"""{"contenutoId":"{{bolletta}}","titolo":null,"estensione":null,"pagina":1,"secondo":null,"disponibile":false}""", vecchia.ToJsonString());
 
         static JsonNode Fonte(JsonArray messaggi) => Assert.Single(messaggi[0]!["fonti"]!.AsArray())!;
     }

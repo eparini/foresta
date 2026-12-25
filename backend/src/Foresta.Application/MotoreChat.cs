@@ -194,7 +194,8 @@ public sealed class MotoreChat(
 
         var precedenti = Precedenti(contesto, accolta);
         var turni = precedenti.SelectMany(p => Turni(p.Domanda, p.Risposta)).Append(new TurnoChat.Persona(accolta.Domanda.Testo)).ToList();
-        var visti = precedenti.SelectMany(p => p.Risposta.Visti).GroupBy(v => v.ContenutoId).ToDictionary(g => g.Key, g => g.SelectMany(v => v.Pagine).ToHashSet());
+        var visti = precedenti.SelectMany(p => p.Risposta.Visti).GroupBy(v => v.ContenutoId).ToDictionary(
+            g => g.Key, g => (Pagine: g.SelectMany(v => v.Pagine).ToHashSet(), Secondi: g.SelectMany(v => v.Secondi ?? []).ToHashSet()));
         var voci = precedenti.SelectMany(p => p.Risposta.VociViste).ToHashSet();
         lavoro.TestoDiContenuti = precedenti.Any(p => p.Risposta.TestoDiContenuti);
         var conclusiva = false;
@@ -254,15 +255,17 @@ public sealed class MotoreChat(
             foreach (var letto in esiti.SelectMany(e => e.Letti))
             {
                 lavoro.Letti.Add(letto);
-                if (!visti.TryGetValue(letto.Contenuto.Id, out var pagine))
+                if (!visti.TryGetValue(letto.Contenuto.Id, out var punti))
                 {
-                    visti[letto.Contenuto.Id] = pagine = [];
+                    visti[letto.Contenuto.Id] = punti = ([], []);
                 }
 
                 if (letto.Pagina is { } pagina)
                 {
-                    pagine.Add(pagina);
+                    punti.Pagine.Add(pagina);
                 }
+
+                punti.Secondi.UnionWith(letto.Secondi ?? []);
             }
 
             lavoro.VociLette.AddRange(esiti.SelectMany(e => e.Voci));
@@ -346,7 +349,7 @@ public sealed class MotoreChat(
     private static IEnumerable<TurnoChat> Turni(MessaggioChat domanda, MessaggioChat risposta) =>
     [
         new TurnoChat.Persona(domanda.Testo),
-        new TurnoChat.Foresta(new RispostaScritta(risposta.Testo, risposta.Evidenza, [.. risposta.Fonti.Select(f => new FonteScritta(f.ContenutoId, f.Pagina))], [.. risposta.Voci.Select(v => v.Id)]).InJson()),
+        new TurnoChat.Foresta(new RispostaScritta(risposta.Testo, risposta.Evidenza, [.. risposta.Fonti.Select(f => new FonteScritta(f.ContenutoId, f.Pagina, f.Secondo))], [.. risposta.Voci.Select(v => v.Id)]).InJson()),
     ];
 
     /// <summary>Tutto ciò che si può controllare si controlla qui: del modello resta solo il testo.</summary>
@@ -355,14 +358,17 @@ public sealed class MotoreChat(
         Chiamante chi,
         DomandaAccolta accolta,
         RispostaScritta scritta,
-        Dictionary<string, HashSet<int>> visti,
+        Dictionary<string, (HashSet<int> Pagine, HashSet<int> Secondi)> visti,
         HashSet<VoceCitata> vociViste,
         Lavoro lavoro,
         DateOnly oggi,
         CancellationToken annulla)
     {
         var citate = scritta.Fonti.Where(f => visti.ContainsKey(f.Id)).GroupBy(f => f.Id)
-            .Select(g => new FonteMessaggio(g.Key, g.Select(f => f.Pagina).FirstOrDefault(p => p is { } n && visti[g.Key].Contains(n)))).ToList();
+            .Select(g => new FonteMessaggio(
+                g.Key,
+                g.Select(f => f.Pagina).FirstOrDefault(p => p is { } n && visti[g.Key].Pagine.Contains(n)),
+                g.Select(f => f.Secondo).FirstOrDefault(s => s is { } n && visti[g.Key].Secondi.Contains(n)))).ToList();
         var vociScritte = (scritta.Voci ?? []).Distinct().ToList();
         var vociCitate = vociScritte.SelectMany(id => vociViste.Where(v => v.Id == id)).ToList();
         var risposta = accolta.Risposta with
@@ -421,7 +427,9 @@ public sealed class MotoreChat(
     }
 
     private static List<ContenutoVisto> Visti(Lavoro lavoro) =>
-        [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()]))];
+        [.. lavoro.Letti.GroupBy(l => l.Contenuto.Id).Select(g => new ContenutoVisto(
+            g.Key, [.. g.Select(l => l.Pagina).OfType<int>().Distinct().Order()],
+            g.All(l => l.Secondi is null) ? null : [.. g.SelectMany(l => l.Secondi ?? []).Distinct().Order()]))];
 
     private static List<VoceCitata> VociViste(Lavoro lavoro) => [.. lavoro.VociLette.Select(v => v.Voce).Distinct()];
 

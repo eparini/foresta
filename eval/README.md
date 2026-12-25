@@ -7,7 +7,7 @@ Dati tutti inventati. Mai documenti veri, nemmeno modificati.
 - **In automatico** (`tests/Foresta.Worker.Tests/CasiTest.cs`) i casi girano con il modello simulato. Quelli con `"simulato": true` devono dare il risultato atteso; per gli altri si controlla solo che nei dati non entri nulla di non verificato. È una prova del meccanismo, non della qualità.
 - **Con un modello vero** si lanciano a mano, con l'autorizzazione del committente. L'obiettivo di SPEC 12: importi e scadenze giusti almeno nel 95% dei casi, gli altri segnalati come dubbi.
 
-I casi sono 51, con ogni tipo di documento.
+I casi sono 56, tre dei quali trascrizioni di un audio, con ogni tipo di documento.
 
 ## Ricerca
 

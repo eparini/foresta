@@ -20,11 +20,13 @@ public sealed record ContenutoCreato(Documento<Contenuto> Contenuto, Caricamento
 /// <param name="NonAttivi">Membri rimossi e aree archiviate, da non proporre in una domanda (F-CAT-03).</param>
 public sealed record Riferimenti(IReadOnlyDictionary<string, string> Nomi, IReadOnlySet<string> NonAttivi);
 
+public sealed record TestoAudio(int DurataSecondi, IReadOnlyList<Battuta> Battute);
+
 public sealed record PaginaContenuti(IReadOnlyList<Documento<Contenuto>> Voci, string? CursoreSuccessivo);
 
 /// <summary>Acquisizione, consultazione e correzione dei contenuti (SPEC 4.2, 4.3, 4.9, 8.1).</summary>
 public sealed class ServizioContenuti(
-    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ICodaElaborazione coda, Etichette etichette, ServizioProposte proposte, TimeProvider orologio)
+    IDeposito deposito, IRicercaContenuti ricerca, IArchivioFrammenti frammenti, IArchivioFile file, ArchivioTesti testi, ICodaElaborazione coda, Etichette etichette, ServizioProposte proposte, TimeProvider orologio)
 {
     public static readonly TimeSpan DurataScrittura = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan DurataLettura = TimeSpan.FromMinutes(5);
@@ -272,7 +274,7 @@ public sealed class ServizioContenuti(
     }
 
     /// <summary>
-    /// F-CAT-06. Per un contenuto ancora in coda rimanda solo il messaggio: è il modo di rimediare a
+    /// F-CAT-06. Anche per un audio mai trascritto. Per un contenuto ancora in coda rimanda solo il messaggio: è il modo di rimediare a
     /// un accodamento fallito.
     /// </summary>
     public async Task<Documento<Contenuto>> Riprova(Chiamante chi, string contenutoId, CancellationToken annulla)
@@ -283,13 +285,22 @@ public sealed class ServizioContenuti(
             return letto.Valore switch
             {
                 { EliminatoIl: null, Stato: StatoContenuto.InElaborazione, Elaborazione.Passo: PassoElaborazione.InCoda } => letto,
-                { EliminatoIl: null, Stato: StatoContenuto.Errore } =>
+                { EliminatoIl: null } c when c.Stato == StatoContenuto.Errore || c.Trascrivibile =>
                     await Salva(letto, letto.Valore.AvviaElaborazione(orologio.GetUtcNow()), annulla),
                 _ => throw RegolaViolata.StatoNonCompatibile(),
             };
         });
         await AccodaSeInCoda(riprovato.Valore);
         return riprovato;
+    }
+
+    /// <summary>F-ACQ-06, F-SEZ-04.</summary>
+    public async Task<TestoAudio> Trascrizione(Chiamante chi, string contenutoId, CancellationToken annulla)
+    {
+        var contenuto = (await deposito.Trova(chi, contenutoId, annulla)).Valore;
+        return contenuto is { Categoria: Categoria.Audio, File: { Versione: not null } dati } && await testi.Leggi(contenuto, annulla) is { Secondi: not null } testo
+            ? new TestoAudio(dati.DurataSecondi ?? 0, Battute.Tutte(testo))
+            : throw new RegolaViolata("non_trovato");
     }
 
     private static Contenuto Prepara(Chiamante chi, NuovoContenuto nuovo, DateTimeOffset adesso, bool dallaChat = false)

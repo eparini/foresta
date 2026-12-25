@@ -875,6 +875,27 @@ internal sealed class OcrFragile(IRiconoscimentoTesto vero) : IRiconoscimentoTes
     }
 }
 
+internal sealed class TrascrizioneFragile(ITrascrizione vera) : ITrascrizione
+{
+    public int Chiamate { get; private set; }
+
+    public string? Mime { get; private set; }
+
+    public Exception? Guasto { get; set; }
+
+    public Func<Task>? Durante { get; set; }
+
+    public long Stima(TimeSpan durata) => vera.Stima(durata);
+
+    public async Task<Trascrizione> Trascrivi(string mime, ReadOnlyMemory<byte> audio, CancellationToken annulla)
+    {
+        Chiamate++;
+        Mime = mime;
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        return Guasto is null ? await vera.Trascrivi(mime, audio, annulla) : throw Guasto;
+    }
+}
+
 internal sealed class DescrizioneFragile(IDescrizioneImmagini vera) : IDescrizioneImmagini
 {
     public int Chiamate { get; private set; }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Foresta.Domain;
 
 namespace Foresta.Application;
@@ -68,7 +69,7 @@ public sealed class RichiestaRifiutata(long costo) : Exception("richiesta_rifiut
 /// <summary>Il modello non ha rispettato lo schema: la risposta si butta intera.</summary>
 public sealed class RispostaNonValida(string motivo) : Exception(motivo);
 
-public enum OrigineTesto { File, Ocr, Descrizione }
+public enum OrigineTesto { File, Ocr, Descrizione, Trascrizione }
 
 /// <param name="Nome">Nome del foglio, per gli XLSX.</param>
 public sealed record PaginaTesto(int Numero, string Testo, OrigineTesto Origine = OrigineTesto.File, string? Nome = null);
@@ -87,6 +88,10 @@ public sealed record TestoEstratto
     /// <summary>Un limite di lettura o di OCR ha lasciato fuori una parte del documento.</summary>
     public bool Incompleto { get; init; }
     public required IReadOnlyList<PaginaTesto> Pagine { get; init; }
+
+    /// <summary>Solo per un audio: il secondo in cui comincia ogni riga della sua unica pagina. Vedi <see cref="Battute"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Secondi { get; init; }
 }
 
 /// <param name="DaRiconoscere">Pagine che sono solo immagini: servono all'OCR.</param>
@@ -141,19 +146,30 @@ public interface IDescrizioneImmagini
     Task<Descrizione> Descrivi(string mime, Stream file, CancellationToken annulla);
 }
 
+/// <param name="Mime">Può essere un altro formato, che il servizio di trascrizione legge.</param>
+/// <param name="Durata">Misurata sul file, prima di spendere.</param>
+public sealed record AudioLetto(string Mime, ReadOnlyMemory<byte> Dati, TimeSpan Durata);
+
+/// <summary>Misura un audio, senza servizi esterni.</summary>
+public interface ILetturaAudio
+{
+    /// <exception cref="FileNonLeggibile">Anche se non si riesce a sapere quanto dura.</exception>
+    Task<AudioLetto> Leggi(string mime, Stream file, CancellationToken annulla);
+}
+
 /// <param name="Inizio">Dall'inizio della registrazione.</param>
 public sealed record BranoAudio(TimeSpan Inizio, string Testo);
 
 public sealed record Trascrizione(IReadOnlyList<BranoAudio> Brani, TimeSpan Durata, long Costo);
 
-/// <summary>Audio in italiano (SPEC 8.2). L'elaborazione la userà dalla fase 4: prima gli audio si archiviano senza testo.</summary>
+/// <summary>Audio in italiano (SPEC 8.2).</summary>
 public interface ITrascrizione
 {
     long Stima(TimeSpan durata);
 
     /// <exception cref="FileNonLeggibile" />
     /// <exception cref="ServizioNonDisponibile" />
-    Task<Trascrizione> Trascrivi(string mime, Stream file, CancellationToken annulla);
+    Task<Trascrizione> Trascrivi(string mime, ReadOnlyMemory<byte> audio, CancellationToken annulla);
 }
 
 public sealed record MembroNoto(string Id, string Nome, IReadOnlyList<string> Soprannomi);

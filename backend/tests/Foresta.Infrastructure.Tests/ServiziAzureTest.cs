@@ -166,7 +166,7 @@ public sealed class ServiziAzureTest
              "phrases":[{"offsetMilliseconds":0,"durationMilliseconds":900,"text":"Compra il latte.","words":[]},{"offsetMilliseconds":61500,"text":"Poi il pane."}]}
             """));
         var speech = new TrascrizioneSpeech(servizio.Client, 328_200);
-        var letta = await speech.Trascrivi("audio/ogg", new MemoryStream(File), Annulla);
+        var letta = await speech.Trascrivi("audio/ogg", File, Annulla);
         Assert.Equal([new BranoAudio(TimeSpan.Zero, "Compra il latte."), new BranoAudio(TimeSpan.FromMilliseconds(61_500), "Poi il pane.")], letta.Brani);
         Assert.Equal((TimeSpan.FromMinutes(30), 164_100, 328_200), (letta.Durata, letta.Costo, speech.Stima(TimeSpan.FromHours(1))));
 
@@ -187,7 +187,7 @@ public sealed class ServiziAzureTest
         await Assert.ThrowsAsync<FileNonLeggibile>(Trascrivi);
         Assert.True((await Assert.ThrowsAsync<ServizioNonDisponibile>(Trascrivi)).ForsePagato);
 
-        Task<Trascrizione> Trascrivi() => speech.Trascrivi("audio/mp4", new MemoryStream(File), Annulla);
+        Task<Trascrizione> Trascrivi() => speech.Trascrivi("audio/mp4", File, Annulla);
     }
 
     [Fact]

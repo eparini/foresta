@@ -110,9 +110,9 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         var json = JsonSerializer.Serialize(new
         {
             avvertenza = Avvertenza,
-            trovati = esito.Trovati.Select(t => new { contenuto = Scheda(t.Contenuto, anagrafe), brani = t.Brani.Select(b => new { b.Pagina, b.Testo }) }),
+            trovati = esito.Trovati.Select(t => new { contenuto = Scheda(t.Contenuto, anagrafe), brani = t.Brani.SelectMany(b => Righe(b.Pagina, b.Testo, b.Secondi)).Select(r => new { r.Pagina, r.Secondo, r.Testo }) }),
         }, RispostaScritta.Formato);
-        return new EsitoStrumento(json, [.. esito.Trovati.SelectMany(t => t.Brani.Select(b => new PezzoLetto(t.Contenuto, b.Pagina, b.Testo)))])
+        return new EsitoStrumento(json, [.. esito.Trovati.SelectMany(t => t.Brani.Select(b => new PezzoLetto(t.Contenuto, b.Pagina, b.Testo, b.Secondi)))])
         {
             Costo = esito.Costo,
             CostoPossibile = esito.CostoPossibile,
@@ -136,11 +136,11 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
         }
 
         var estratto = await testi.Leggi(contenuto, annulla);
-        var lette = new List<(PaginaTesto Pagina, int? Numero, string Testo)>();
+        var lette = new List<(PaginaTesto Pagina, int? Numero, string Testo, IReadOnlyList<int>? Secondi)>();
         var liberi = impostazioni.CaratteriLettura;
         (int? Pagina, int? Parte) prossima = default;
-        foreach (var (pagina, parte, testo) in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a)
-            .SelectMany(p => Parti(p.Testo, impostazioni.CaratteriLettura).Select((t, i) => (Pagina: p, Parte: i + 1, Testo: t)))
+        foreach (var (pagina, parte, inizio, testo) in (estratto?.Pagine ?? []).Where(p => p.Numero >= da && p.Numero <= a)
+            .SelectMany(PartiDi)
             .Where(p => (p.Pagina.Numero > da || p.Parte >= daParte) && Riscontri.CaratteriUtili(p.Testo) > 0))
         {
             if (lette.Count > 0 && testo.Length > liberi)
@@ -152,7 +152,8 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             liberi -= testo.Length;
 
             // Come nei frammenti: solo i PDF hanno pagine da aprire.
-            lette.Add((pagina, estratto!.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null, testo));
+            lette.Add((pagina, estratto!.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null, testo,
+                estratto.Secondi is { } secondi ? Battute.Secondi(pagina.Testo, secondi, inizio, inizio + testo.Length) : null));
         }
 
         var json = JsonSerializer.Serialize(new
@@ -161,15 +162,29 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
             contenuto = Scheda(contenuto, anagrafe),
             contenuto.Riassunto,
             estratto?.PagineTotali,
-            pagine = lette.Select(l => new { pagina = l.Numero, foglio = l.Pagina.Nome, l.Testo }),
+            pagine = lette.SelectMany(l => Righe(l.Numero, l.Testo, l.Secondi).Select(r => new { r.Pagina, r.Secondo, foglio = l.Pagina.Nome, r.Testo })),
             prossimaPagina = prossima.Pagina,
             prossimaParte = prossima.Parte,
             nota = lette.Count == 0 ? "Nessun testo da leggere in queste pagine" : null,
         }, RispostaScritta.Formato);
         return new EsitoStrumento(json, lette.Count == 0
             ? [new PezzoLetto(contenuto, null, contenuto.Riassunto ?? "")]
-            : [.. lette.Select(l => new PezzoLetto(contenuto, l.Numero, l.Testo))]);
+            : [.. lette.Select(l => new PezzoLetto(contenuto, l.Numero, l.Testo, l.Secondi))]);
+
+        IEnumerable<(PaginaTesto Pagina, int Parte, int Inizio, string Testo)> PartiDi(PaginaTesto pagina)
+        {
+            var (numero, inizio) = (0, 0);
+            foreach (var parte in Parti(pagina.Testo, impostazioni.CaratteriLettura))
+            {
+                yield return (pagina, ++numero, inizio, parte);
+                inizio += parte.Length;
+            }
+        }
     }
+
+    /// <summary>Di un audio il modello vede ogni battuta con il suo secondo, così può citare quella giusta.</summary>
+    private static IEnumerable<(int? Pagina, int? Secondo, string Testo)> Righe(int? pagina, string testo, IReadOnlyList<int>? secondi) =>
+        secondi is null ? [(pagina, null, testo)] : Battute.Dividi(testo, secondi).Select(b => (pagina, (int?)b.Secondo, b.Testo));
 
     /// <summary>
     /// Una pagina troppo lunga per una lettura. I tagli sono sempre gli stessi e, finché si può, mai dentro un numero:

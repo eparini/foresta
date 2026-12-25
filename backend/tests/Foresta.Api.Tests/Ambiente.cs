@@ -167,6 +167,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             .AddSingleton(RegistrazioneAi.ModelloDeiVettori(configurazione, "Development"));
         servizi.AddSingleton<IChatClient>(new ModelloFragile(Simulato<IChatClient>()));
         servizi.AddSingleton<IRiconoscimentoTesto>(new OcrFragile(Simulato<IRiconoscimentoTesto>()));
+        servizi.AddSingleton<ITrascrizione>(new TrascrizioneFragile(Simulato<ITrascrizione>()));
         servizi.AddSingleton<IDescrizioneImmagini>(new DescrizioneFragile(Simulato<IDescrizioneImmagini>()));
         servizi.AddSingleton<IVettori>(new VettoriFragili(Simulato<IVettori>()));
         servizi.AddSingleton<IModelloChat>(new ChatFragile(Simulato<IModelloChat>()));
@@ -183,6 +184,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
 
     internal OcrFragile Ocr => (OcrFragile)Services.GetRequiredService<IRiconoscimentoTesto>();
+
+    internal TrascrizioneFragile Trascrizione => (TrascrizioneFragile)Services.GetRequiredService<ITrascrizione>();
 
     internal DescrizioneFragile Descrizione => (DescrizioneFragile)Services.GetRequiredService<IDescrizioneImmagini>();
 

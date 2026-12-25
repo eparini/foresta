@@ -57,7 +57,7 @@ public sealed class ModelloAzureTest
         using var servizio = new ServizioFinto(Completa("""{"titolo":"Bolletta"}"""));
         var catalogatore = new CatalogatoreChat(Ruolo(servizio));
         var risposta = await catalogatore.Cataloga(Bolletta, Annulla);
-        Assert.Equal(new RispostaModello("""{"titolo":"Bolletta"}""", "estrazione", "estrazione-2", 3_000), risposta);
+        Assert.Equal(new RispostaModello("""{"titolo":"Bolletta"}""", "estrazione", "estrazione-3", 3_000), risposta);
         Assert.InRange(catalogatore.Stima(Bolletta), 50_000, 60_000);
 
         var ricevuta = Assert.Single(servizio.Ricevute);

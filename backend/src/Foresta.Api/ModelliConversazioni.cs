@@ -32,13 +32,13 @@ internal sealed record VistaMessaggio(
 
 internal sealed record VistaFonte(
     string ContenutoId, string? Titolo, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Categoria? Categoria,
-    string? Estensione, int? Pagina, bool Disponibile)
+    string? Estensione, int? Pagina, int? Secondo, bool Disponibile)
 {
-    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) => Di(citata.ContenutoId, contenuto, citata.Pagina);
+    public static VistaFonte Di(FonteMessaggio citata, Contenuto? contenuto) => Di(citata.ContenutoId, contenuto, citata.Pagina, citata.Secondo);
 
     /// <param name="contenuto">Nullo se non si può aprire.</param>
-    public static VistaFonte Di(string contenutoId, Contenuto? contenuto, int? pagina = null) =>
-        new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, contenuto is not null);
+    public static VistaFonte Di(string contenutoId, Contenuto? contenuto, int? pagina = null, int? secondo = null) =>
+        new(contenutoId, contenuto?.Titolo, contenuto?.Categoria, contenuto?.File?.Estensione, pagina, secondo, contenuto is not null);
 }
 
 /// <param name="Giorno">Dell'evento, della scadenza o, se manca, del pagamento.</param>

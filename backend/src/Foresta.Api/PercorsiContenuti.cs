@@ -65,6 +65,9 @@ internal static class PercorsiContenuti
         contenuti.MapPost("/{contenutoId}/riprova", async (string contenutoId, HttpContext http, ServizioContenuti servizio, ServizioAgenda agenda, CancellationToken annulla) =>
             Accettato(await Vista(servizio, agenda, http, await servizio.Riprova(http.Chiamante(), contenutoId, annulla), annulla))).WithName("riprovaElaborazione");
 
+        contenuti.MapGet("/{contenutoId}/trascrizione", async (string contenutoId, HttpContext http, ServizioContenuti servizio, CancellationToken annulla) =>
+            VistaTrascrizione.Di(await servizio.Trascrizione(http.Chiamante(), contenutoId, annulla))).WithName("leggiTrascrizione");
+
         contenuti.MapPost("/{contenutoId}/ripristina", async (string contenutoId, HttpContext http, ServizioCestino cestino, ServizioContenuti servizio, ServizioAgenda agenda, CancellationToken annulla) =>
             await Vista(servizio, agenda, http, await cestino.Ripristina(http.Chiamante(), contenutoId, annulla), annulla)).WithName("ripristinaContenuto");
     }

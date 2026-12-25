@@ -18,7 +18,7 @@ public enum PassoElaborazione { InCoda, LetturaTesto, Catalogazione }
 
 public enum ErroreElaborazione
 {
-    FileIlleggibile, FileProtetto, FileNonCorrispondente, ServizioNonDisponibile, Sconosciuto,
+    FileIlleggibile, FileProtetto, FileNonCorrispondente, AudioTroppoLungo, ServizioNonDisponibile, Sconosciuto,
 }
 
 public sealed record Contenuto : IDocumento
@@ -76,7 +76,7 @@ public sealed record Contenuto : IDocumento
     public DateTimeOffset? EliminatoIl { get; init; }
 
     public Contenuto AvviaElaborazione(DateTimeOffset adesso) =>
-        EliminatoIl is null && Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore
+        EliminatoIl is null && (Stato is StatoContenuto.InCaricamento or StatoContenuto.Errore || Trascrivibile)
             ? InCoda(adesso)
             : throw RegolaViolata.StatoNonCompatibile();
 
@@ -109,6 +109,13 @@ public sealed record Contenuto : IDocumento
                 AggiornatoIl = adesso,
             }
             : throw RegolaViolata.StatoNonCompatibile();
+
+    /// <summary>
+    /// Un audio archiviato prima che ci fosse la trascrizione. Trascriverlo costa, quindi lo chiede una persona e mai il
+    /// server da solo (SPEC 8.4).
+    /// </summary>
+    public bool Trascrivibile =>
+        Stato == StatoContenuto.Pronto && Categoria == Categoria.Audio && File is { Trascritto: false } file && FormatoFile.TestoRicercabile(file.Mime);
 
     /// <summary>Si può mostrare a tutto il nucleo: non è nel cestino né ancora in arrivo.</summary>
     public bool Consultabile => EliminatoIl is null && Stato != StatoContenuto.InCaricamento;
@@ -468,6 +475,12 @@ public sealed record FileContenuto
     /// <summary>Estensione con cui è stata salvata la copia accettata: non segue le correzioni di nome o tipo.</summary>
     public string? Estensione { get; init; }
     public int? Pagine { get; init; }
+
+    /// <summary>Solo per un audio, da quando il server lo ha misurato.</summary>
+    public int? DurataSecondi { get; init; }
+
+    /// <summary>Solo per un audio: la trascrizione c'è, anche se senza parole.</summary>
+    public bool Trascritto { get; init; }
 }
 
 public sealed record Elaborazione
@@ -563,6 +576,10 @@ public sealed record Frammento : IDocumento
     public required int Ordine { get; init; }
     public int? Pagina { get; init; }
     public double? InizioSecondi { get; init; }
+
+    /// <summary>Solo per un audio: il secondo in cui comincia ogni riga di `Testo`.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Secondi { get; init; }
     public required string Testo { get; init; }
 
     /// <summary>Del contenuto. Si cerca anche qui: il brano da solo spesso non dice di che cosa parla.</summary>

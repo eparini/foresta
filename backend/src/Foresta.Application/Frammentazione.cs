@@ -18,7 +18,7 @@ public static class Frammentazione
     public const int Caratteri = 1800;
     public const int Sovrapposizione = 290;
 
-    public sealed record Pezzo(int Ordine, int? Pagina, string Testo, string? Foglio);
+    public sealed record Pezzo(int Ordine, int? Pagina, string Testo, string? Foglio, IReadOnlyList<int>? Secondi = null);
 
     /// <summary>Mai a cavallo di due pagine, mai a metà di una parola.</summary>
     public static IReadOnlyList<Pezzo> Dividi(TestoEstratto testo)
@@ -28,9 +28,14 @@ public static class Frammentazione
         {
             // Solo i PDF hanno pagine: per gli altri il numero è un foglio o la descrizione di un'immagine.
             int? numero = testo.PagineTotali is not null && pagina.Origine != OrigineTesto.Descrizione ? pagina.Numero : null;
-            foreach (var parte in Dividi(pagina.Testo).Select(Cercabile).Where(t => Riscontri.CaratteriUtili(t) > 0))
+            foreach (var (inizio, fine) in Dividi(pagina.Testo))
             {
-                pezzi.Add(new Pezzo(pezzi.Count, numero, parte, pagina.Nome));
+                var parte = pagina.Testo[inizio..fine];
+                if (Riscontri.CaratteriUtili(parte) > 0)
+                {
+                    pezzi.Add(new Pezzo(
+                        pezzi.Count, numero, Cercabile(parte), pagina.Nome, testo.Secondi is { } secondi ? Battute.Secondi(pagina.Testo, secondi, inizio, fine) : null));
+                }
             }
         }
 
@@ -38,7 +43,7 @@ public static class Frammentazione
     }
 
     /// <summary>
-    /// Ciò che si sa di un contenuto senza testo, per esempio un audio o una fotografia: è il suo solo frammento, così
+    /// Ciò che si sa di un contenuto senza testo, per esempio un audio non trascritto o una fotografia: è il suo solo frammento, così
     /// la chat lo trova.
     /// </summary>
     public static Pezzo Scheda(Contenuto contenuto) => new(0, null, Cercabile(string.Join('\n', new[]
@@ -55,13 +60,25 @@ public static class Frammentazione
     /// </summary>
     public static string Cercabile(string testo) => Riscontri.Composto(testo).Replace('\u2019', '\'').Replace('\u2018', '\'');
 
-    private static IEnumerable<string> Dividi(string testo)
+    /// <returns>Dove comincia e finisce ogni parte, senza gli spazi ai bordi.</returns>
+    private static IEnumerable<(int Inizio, int Fine)> Dividi(string testo)
     {
         var inizio = 0;
         while (inizio < testo.Length)
         {
             var fine = inizio + Caratteri >= testo.Length ? testo.Length : Taglio(testo, inizio);
-            yield return testo[inizio..fine].Trim();
+            var (da, a) = (inizio, fine);
+            while (da < a && char.IsWhiteSpace(testo[da]))
+            {
+                da++;
+            }
+
+            while (a > da && char.IsWhiteSpace(testo[a - 1]))
+            {
+                a--;
+            }
+
+            yield return (da, a);
             if (fine == testo.Length)
             {
                 yield break;

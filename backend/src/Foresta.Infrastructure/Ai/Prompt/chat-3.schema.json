@@ -10,10 +10,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "pagina"],
+        "required": ["id", "pagina", "secondo"],
         "properties": {
           "id": { "type": "string" },
-          "pagina": { "type": ["integer", "null"] }
+          "pagina": { "type": ["integer", "null"] },
+          "secondo": { "type": ["integer", "null"] }
         }
       }
     },

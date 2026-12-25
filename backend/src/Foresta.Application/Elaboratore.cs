@@ -48,6 +48,8 @@ public sealed class Elaboratore(
     IAnteprime anteprime,
     IRiconoscimentoTesto ocr,
     IDescrizioneImmagini descrizione,
+    ILetturaAudio letturaAudio,
+    ITrascrizione trascrizione,
     ICatalogatore catalogatore,
     BudgetAi budget,
     Etichette etichette,
@@ -58,6 +60,9 @@ public sealed class Elaboratore(
 {
     /// <summary>Anche un utente che corregge aggiorna il contenuto: perdere una catalogazione pagata per un conflitto sarebbe uno spreco.</summary>
     private const int RipetizioniSalvataggio = 10;
+
+    /// <summary>[A] Una registrazione fermata al limite può superarlo di poco.</summary>
+    private static readonly TimeSpan MargineAudio = TimeSpan.FromSeconds(5);
 
     /// <summary>[A] Un servizio che chiede di aspettare di più si riprova comunque.</summary>
     private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
@@ -199,7 +204,7 @@ public sealed class Elaboratore(
         var testo = await Testo(contenuto, spesa, annulla);
         contenuto = await AncoraMio(lavoro, presa, c => c.PassaACatalogazione(Adesso) with
         {
-            File = c.File is null ? null : c.File with { Pagine = testo?.PagineTotali ?? c.File.Pagine },
+            File = c.File is null ? null : c.File with { Pagine = testo?.PagineTotali ?? c.File.Pagine, Trascritto = testo?.Secondi is not null },
         });
 
         // Formati solo archiviati (F-ACQ-02) e pagine bianche: non c'è nulla da catalogare, il file resta consultabile.
@@ -270,8 +275,13 @@ public sealed class Elaboratore(
             return null;
         }
 
-        var immagine = FormatoFile.CategoriaDi(dati.Mime) == Categoria.Immagine;
         var estratto = await testi.Leggi(contenuto, annulla);
+        if (FormatoFile.CategoriaDi(dati.Mime) == Categoria.Audio)
+        {
+            return estratto ?? await Audio(contenuto, dati.Mime, versione, spesa, annulla);
+        }
+
+        var immagine = FormatoFile.CategoriaDi(dati.Mime) == Categoria.Immagine;
         if (estratto is null)
         {
             var letto = immagine ? await Immagine(contenuto, dati.Mime, spesa, annulla) : await Documento(contenuto, dati.Mime, spesa, annulla);
@@ -346,6 +356,31 @@ public sealed class Elaboratore(
             return await ocr.Riconosci(mime, originale, null, annulla);
         }, r => r.Costo, annulla);
         return new TestoLocale(null, riconosciuto.Pagine, []);
+    }
+
+    /// <summary>Si salva prima di catalogare: un guasto dopo non la fa ripagare.</summary>
+    private async Task<TestoEstratto> Audio(Contenuto contenuto, string mime, string versione, Spesa spesa, CancellationToken annulla)
+    {
+        AudioLetto audio;
+        await using (var originale = await Originale(contenuto, annulla))
+        {
+            audio = await letturaAudio.Leggi(mime, originale, annulla);
+        }
+
+        // Anche se è troppo lungo: l'app lo dice.
+        await AncoraMio(new LavoroContenuto(contenuto.FamigliaId, contenuto.Id), contenuto.Elaborazione.Presa!, c => c with
+        {
+            File = c.File! with { DurataSecondi = (int)Math.Round(audio.Durata.TotalSeconds) },
+        });
+        if (audio.Durata > impostazioni.DurataAudio + MargineAudio)
+        {
+            throw new FileNonLeggibile(ErroreElaborazione.AudioTroppoLungo);
+        }
+
+        var trascritto = await Spendi(
+            contenuto, spesa, trascrizione.Stima(audio.Durata), () => trascrizione.Trascrivi(audio.Mime, audio.Dati, annulla), t => t.Costo, annulla);
+        var (pagine, secondi) = Battute.Da(trascritto);
+        return await testi.Salva(contenuto, new TestoEstratto { VersioneFile = versione, Pagine = pagine, Secondi = secondi }, annulla);
     }
 
     private async Task<Stream> Originale(Contenuto contenuto, CancellationToken annulla) =>

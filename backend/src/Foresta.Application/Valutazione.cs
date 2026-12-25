@@ -72,6 +72,7 @@ public sealed class Valutazione
     private readonly RispostaCatalogo risposta;
     private readonly RichiestaCatalogo richiesta;
     private readonly TestoCercabile testo;
+    private readonly DettoAVoce? detto;
     private readonly HashSet<DateOnly> dateIntere;
     private readonly DateOnly? dataDocumento;
     private readonly List<DomandaVerifica> domande = [];
@@ -84,6 +85,7 @@ public sealed class Valutazione
         this.richiesta = richiesta;
         this.prefisso = prefisso;
         this.testo = testo;
+        detto = richiesta.Categoria == Categoria.Audio ? new DettoAVoce(string.Join('\n', richiesta.Pagine.Select(p => p.Testo))) : null;
         dateIntere = [.. testo.Date.Where(d => d.Certa).Select(d => d.Valore)];
 
         // Una data nel futuro lontano è un errore di lettura.
@@ -218,9 +220,14 @@ public sealed class Valutazione
     /// <summary>La scadenza incerta da proporre insieme al pagamento, da controllare: quella del modello solo se si ricava dal testo.</summary>
     private DateOnly? Dedotta(DateOnly? proposta, Riscontro? citato)
     {
-        var trovata = proposta is { } giorno && testo.Date.Any(d => d.Valore == giorno) ? giorno : citato?.Date.FirstOrDefault(d => !d.Intera)?.Valore;
+        var trovata = proposta is { } giorno && (testo.Date.Any(d => d.Valore == giorno) || Detta(giorno)) ? giorno : citato?.Date.FirstOrDefault(d => !d.Intera)?.Valore;
         return trovata < dataDocumento?.AddYears(-1) ? null : trovata;
     }
+
+    /// <summary>A voce, in lettere e senza anno: si propone, ma resta da controllare.</summary>
+    private bool Detta(DateOnly giorno) => Plausibile(giorno) && detto?.Giorno(giorno) == true;
+
+    private bool Plausibile(DateOnly giorno) => giorno >= testo.Riferimento.AddYears(-1) && giorno <= testo.Riferimento.AddYears(3);
 
     /// <summary>F-CAL-03. Un evento è sempre una proposta, ma senza una data che si ricavi dal testo non lo è nemmeno.</summary>
     private List<EventoEstratto> Eventi() =>
@@ -234,7 +241,8 @@ public sealed class Valutazione
 
         // Se nel punto citato c'è una data diversa, il modello ha contato male: vale quella scritta, da controllare.
         var trovate = citato is { Date.Count: > 0 } ? citato.Date : testo.Date;
-        var giorno = scelto is { } d && trovate.Any(t => t.Valore == d) ? d : citato?.Date.FirstOrDefault()?.Valore;
+        var giorno = scelto is { } d && trovate.Any(t => t.Valore == d) ? d
+            : citato?.Date.FirstOrDefault()?.Valore ?? (scelto is { } parlato && Detta(parlato) ? parlato : null);
         if (giorno is null || (Testo(evento.Titolo, 200) ?? Testo(evento.Citazione, 200)) is not { } titolo)
         {
             return null;
@@ -270,11 +278,11 @@ public sealed class Valutazione
 
     private void ChiediImporto(long? proposto, Riscontro? citato)
     {
-        // Si propone solo ciò che è scritto nel documento.
+        // Si propone solo ciò che è scritto nel documento, o detto in un audio.
         var nelTesto = testo.Importi.Select(i => i.Centesimi).ToHashSet();
         var candidati = Dubbi("importoCentesimi").SelectMany(d => d.Opzioni)
             .Select(o => long.TryParse(o, NumberStyles.None, CultureInfo.InvariantCulture, out var centesimi) ? centesimi : (long?)null)
-            .Prepend(proposto).OfType<long>().Where(nelTesto.Contains).Concat(citato?.Importi.Select(i => i.Centesimi) ?? [])
+            .Prepend(proposto).OfType<long>().Where(i => nelTesto.Contains(i) || detto?.Importo(i) == true).Concat(citato?.Importi.Select(i => i.Centesimi) ?? [])
             .Where(i => i <= MassimoCentesimi).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             "importoCentesimi",
@@ -291,9 +299,8 @@ public sealed class Valutazione
     private void ChiediData(string campo, string domanda, string nessuna, DateOnly? proposta, Riscontro? citato)
     {
         var nelTesto = testo.Date.Select(d => d.Valore).ToHashSet();
-        var (dal, al) = (testo.Riferimento.AddYears(-1), testo.Riferimento.AddYears(3));
         var proposte = Dubbi(campo).SelectMany(d => d.Opzioni).Select(Data)
-            .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || (d == proposta && d >= dal && d <= al))
+            .Prepend(proposta).OfType<DateOnly>().Where(d => nelTesto.Contains(d) || (d == proposta && Plausibile(d)))
             .Concat(citato?.Date.Select(d => d.Valore) ?? []).Distinct().Take(MassimoOpzioni - 1).ToList();
         Chiedi(
             campo,
