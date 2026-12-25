@@ -76,19 +76,36 @@ jobs:
       - name: Contenitori e indici del deploy uguali a quelli del codice
         run: dotnet run infra/schema/esporta.cs -- --verifica
 
-  # Si compilano e si provano, non si pubblicano.
+  # Si compilano e si provano, non si pubblicano. Solo se cambiano backend/, infra/ o questo file.
   immagini:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: |
+        with:
+          fetch-depth: 0 # Serve il confronto con main.
+      # Un ramo si confronta con il punto in cui lascia main, main con ciò che c'era prima. Se il confronto non riesce si compila.
+      - id: cambi
+        env:
+          PRIMA: ${{ github.event.before }}
+        run: |
+          base=$(git merge-base origin/main HEAD || true)
+          [ "$base" != "$(git rev-parse HEAD)" ] || base=$PRIMA
+          if git diff --quiet "$base" HEAD -- backend infra .github/workflows/ci.yml; then
+            echo "Niente di nuovo per le immagini"
+          else
+            echo "compila=si" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.cambi.outputs.compila == 'si'
+        run: |
           for programma in api worker job; do
             docker build --quiet --file infra/immagini/Dockerfile --target "$programma" --tag "foresta-prova/$programma" backend
           done
-      - run: |
+      - if: steps.cambi.outputs.compila == 'si'
+        run: |
           for programma in api worker job; do infra/controlla-immagine.sh "foresta-prova/$programma" < /dev/null; done
-      - run: infra/prove/immagini.sh foresta-prova/api foresta-prova/worker foresta-prova/job
+      - if: steps.cambi.outputs.compila == 'si'
+        run: infra/prove/immagini.sh foresta-prova/api foresta-prova/worker foresta-prova/job
 
   # Le prove dell'API su Cosmos DB e Azurite: in memoria alcuni errori non si vedono.
   emulatori:
