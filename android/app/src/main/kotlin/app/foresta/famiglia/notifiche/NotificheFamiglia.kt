@@ -68,16 +68,18 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
     fun mostra(messaggio: Messaggio, dettagli: Notifica?) {
         if (ContextCompat.checkSelfPermission(contesto, PERMESSO_NOTIFICHE) != PackageManager.PERMISSION_GRANTED) return
         val (titolo, testo, meta) = if (dettagli == null) generica(messaggio) else precisa(messaggio, dettagli) ?: return
-        val pubblica = base(messaggio).setContentTitle(contesto.getString(messaggio.tipo.nome)).build()
-        val notifica = base(messaggio)
+        val notifica = NotificationCompat.Builder(contesto, messaggio.tipo.canale)
+            .setSmallIcon(R.drawable.ic_notifica)
+            .setColor(contesto.getColor(R.color.bosco))
             .setContentTitle(titolo)
             .setContentText(testo)
             .setContentIntent(apri(messaggio, meta))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            // F-NOT-04: a telefono bloccato si vede solo quella pubblica, senza titoli, importi o nomi.
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(pubblica)
+            // F-NOT-04: a telefono bloccato non compare. Una versione pubblica non basta: Android la usa solo per chi
+            // ha scelto di nascondere i contenuti sensibili, e non è la scelta predefinita. Provato su Android 15:
+            // nemmeno un riepilogo pubblico si vede, se la notifica del suo gruppo è segreta.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .build()
         gestore.notify(messaggio.notificaId, ID, notifica)
     }
@@ -111,10 +113,6 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
             ).joinToString(" ")
         }
     }
-
-    private fun base(messaggio: Messaggio) = NotificationCompat.Builder(contesto, messaggio.tipo.canale)
-        .setSmallIcon(R.drawable.ic_notifica)
-        .setColor(contesto.getColor(R.color.bosco))
 
     private fun apri(messaggio: Messaggio, meta: Meta): PendingIntent = PendingIntent.getActivity(
         contesto,

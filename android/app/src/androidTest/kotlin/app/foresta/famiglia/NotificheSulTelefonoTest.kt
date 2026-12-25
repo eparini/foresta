@@ -66,7 +66,6 @@ class NotificheSulTelefonoTest {
         finche("la notifica") { gestore.activeNotifications.count { it.tag == gruppo } == 1 }
         val notifica = gestore.activeNotifications.single { it.tag == gruppo }.notification
         assertEquals("Sara ha aggiunto 2 contenuti", titolo(notifica))
-        assertEquals("Nuovi contenuti", titolo(notifica.publicVersion))
         // Chi esce non lascia le notifiche a chi entra.
         runBlocking { app.dipendenze.foresta.esci(app.dipendenze.foresta.turno) }
         finche("la notifica tolta") { gestore.activeNotifications.none { it.tag == gruppo } }

@@ -128,10 +128,9 @@ class NotificheTest {
         assertEquals("promemoria", notifica.channelId)
         assertEquals("Visita inventata", notifica.titolo)
         assertEquals("Scade domani", notifica.testo)
-        assertEquals(Notification.VISIBILITY_PRIVATE, notifica.visibility)
-        val pubblica = notifica.publicVersion
-        assertEquals("Promemoria", pubblica.titolo)
-        assertNull(pubblica.testo)
+        // Che cosa si vede davvero da bloccato lo prova NotificheBloccateTest, sull'emulatore.
+        assertEquals(Notification.VISIBILITY_SECRET, notifica.visibility)
+        assertNull(notifica.publicVersion)
         assertTrue("84" !in notifica.extras.toString())
         assertEquals(bolletta.id, (meta(notifica) as Meta.Voce).id)
     }
