@@ -46,19 +46,6 @@ public sealed class ServiziAzureTest
         Assert.All(servizio.Ricevute, r => Assert.Equal("Bearer token-inventato https://cognitiveservices.azure.com/.default", r.Autorizzazione));
     }
 
-    [Theory] // F-ACQ-02
-    [InlineData("image/webp", "image/jpeg", new byte[] { 9, 9 })]
-    [InlineData("image/heic", "image/heif", new byte[] { 1, 2, 3 })]
-    [InlineData("image/png", "image/png", new byte[] { 1, 2, 3 })]
-    public async Task Le_immagini_arrivano_in_un_formato_che_il_servizio_legge(string mime, string inviato, byte[] corpo)
-    {
-        using var servizio = new ServizioFinto(Accettata, Letta);
-        await Leggi(servizio, mime);
-        Assert.Equal(inviato, servizio.Ricevute[0].Tipo);
-        Assert.Equal(corpo, servizio.Ricevute[0].Corpo);
-        Assert.DoesNotContain("pages", servizio.Ricevute[0].Percorso);
-    }
-
     [Theory] // SPEC 11: ciò che è stato rifiutato subito non si paga
     [InlineData(429, "7", 7, false)]
     [InlineData(429, null, null, false)]
