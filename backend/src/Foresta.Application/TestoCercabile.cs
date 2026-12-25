@@ -82,9 +82,10 @@ public sealed partial class TestoCercabile
             importi = importi.ConvertAll(i => i with { Certo = false });
         }
 
+        // Prima gli intervalli: un loro estremo non può rendere certo lo stesso valore scritto altrove, né diventarlo.
+        var estremi = SegnaIntervalli();
         var certi = importi.Where(i => i.Certo).Select(i => i.Centesimi).ToHashSet();
-        senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = certi.Contains(importi[i].Centesimi) });
-        SegnaIntervalli();
+        senzaEuro.ForEach(i => importi[i] = importi[i] with { Certo = !estremi.Contains(i) && certi.Contains(importi[i].Centesimi) });
         date = [.. date.Concat(dedotte.SelectMany(Proposte)).OrderBy(d => d.Inizio)];
         Importi = descritto is null ? importi : [.. importi, .. descritto.Importi.Select(Incerto)];
         Date = descritto is null ? date : [.. date, .. descritto.Date.Select(Incerta)];
@@ -226,9 +227,10 @@ public sealed partial class TestoCercabile
     // Importi.
 
     /// <summary>Di "tra 20 e 30 euro" non si sa quale dei due valga. In mezzo non può esserci una riga vuota: sarebbe un altro punto della pagina.</summary>
-    private void SegnaIntervalli()
+    /// <returns>Gli indici degli importi che ne fanno parte.</returns>
+    private HashSet<int> SegnaIntervalli()
     {
-        var i = 0;
+        var (i, estremi) = (0, new HashSet<int>());
         foreach (Match intervallo in Intervalli().Matches(testo))
         {
             var fine = intervallo.Index + intervallo.Length;
@@ -239,9 +241,15 @@ public sealed partial class TestoCercabile
 
             for (; i < importi.Count && importi[i].Inizio < fine; i++)
             {
-                importi[i] = importi[i].Inizio < intervallo.Index ? importi[i] : Incerto(importi[i]);
+                if (importi[i].Inizio >= intervallo.Index)
+                {
+                    importi[i] = Incerto(importi[i]);
+                    estremi.Add(i);
+                }
             }
         }
+
+        return estremi;
     }
 
     private void Importo(int inizio, int fine, string scritto)
@@ -723,13 +731,21 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"\G(?:ed? )?(?:alle|ore|il|entro|iva|con|presso|compres[ao]|inclus[ao]|scad|scade|scadenza|da (?:pagare|versare)|per (?:il|lo|la|i|gli|le|l|un|una))\b", RegexOptions.CultureInvariant)]
     private static partial Regex Seguono();
 
-    /// <summary>"Tra 20 e 30 euro", "da € 20 a € 30". Un periodo dice "dal" e "al", e una data non è un numero solo.</summary>
-    [GeneratedRegex($@"\b(?:(?:tra|fra){Quanto} ed?|(?:da|dai|dagli|dalle){Quanto} (?:fino )?(?:a|ad|ai|agli|alle)){Quanto}", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// "Tra 20 e 30 euro", "da € 20 a € 30". Un periodo dice "dal" e "al", e una data non è un numero solo. In "da 20 euro
+    /// alle 12" c'è un'ora; "dalle 20 alle 24" può essere un intervallo.
+    /// </summary>
+    [GeneratedRegex(
+        $@"\b(?:(?:tra|fra){Quanto} ed?|(?:da|dai|dagli|dalle){Quanto} (?:fino )?(?:a|ad|ai|agli)|dalle{Quanto} (?:fino )?alle|(?:da|dai|dagli){Quanto} (?:fino )?alle(?!{Ora})){Quanto}",
+        RegexOptions.CultureInvariant)]
     private static partial Regex Intervalli();
 
     /// <summary>Un numero con ciò che può avere intorno in un intervallo.</summary>
     private const string Quanto =
-        @"(?: (?:i|gli|le))?(?: (?:un )?(?:minimo|massimo) di)? (?:(?:€|euro|eur) ?)?(?:[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{1,9}(?:,[0-9]{1,2})?|(?:un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|quindici|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|duecento|trecento|cinquecento|mille)\b)(?![.,/:-]?[0-9])(?: ?(?:€|(?:euro|eur)\b))?";
+        @"(?: circa)?(?: (?:i|gli|le))?(?: circa)?(?: (?:un )?(?:minimo|massimo) di)?(?: circa)? (?:(?:€|euro|eur) ?)?(?:[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{1,9}(?:,[0-9]{1,2})?|(?:un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|quindici|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|duecento|trecento|cinquecento|mille)\b)(?![.,/:-]?[0-9])(?: ?(?:€|(?:euro|eur)\b))?(?: circa\b)?";
+
+    /// <summary>Dopo "alle": un numero fino a 24 senza euro.</summary>
+    private const string Ora = @"(?: circa)? (?:[01]?[0-9]|2[0-4]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)(?![0-9]|[.,][0-9]| ?(?:€|(?:euro|eur)\b))";
 
     /// <summary>Moltiplicatori, segni in parole e numeri in lettere.</summary>
     [GeneratedRegex(@"^(?:k|meno|piu|virgola|oppure|ml|mln|mld|migliaia|milion[ei]|miliard[oi]|cent|centesim[oi]|mezzo|(?:(?:due|tre|quattro|cinque|sei|sette|otto|nove)?cento?)?(?:(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)[aeio]?)?(?:uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove)?(?:mila|mille)?)$", RegexOptions.CultureInvariant)]
