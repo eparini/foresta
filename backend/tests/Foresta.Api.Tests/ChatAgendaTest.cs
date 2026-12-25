@@ -179,6 +179,36 @@ public class ChatAgendaTest
         Assert.Empty(Precedenti(scena));
     }
 
+    [Theory] // F-ELI-03: la persona può averne letto una parte, anche se poi la risposta non si è conclusa o salvata
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Anche_una_risposta_non_riuscita_conta_per_le_voci_che_aveva_letto(bool interrotta)
+    {
+        await using var scena = await Prepara();
+        var id = await Paga(scena, "Girasolite", 1_000, "2025-05-05");
+        var conversazione = await Apri(scena.Anna);
+        scena.Ambiente.Chat.Copione = Copione(interrotta ? """{"testo":"Hai la girasolite""" : Risposta("Hai la girasolite", null, id), Elenca());
+        scena.Ambiente.Chat.Durante = (numero, _) =>
+        {
+            if (numero == 2 && !interrotta)
+            {
+                scena.Ambiente.Deposito.Guasto = (typeof(MessaggioChat), 3);
+            }
+
+            return Task.CompletedTask;
+        };
+        var eventi = await Chiedi(scena.Anna, conversazione, "Che cosa ho pagato?");
+        Assert.Equal(("errore", true), (eventi[^1].Nome, eventi.Any(e => e.Nome == "testo")));
+        scena.Ambiente.Chat.Durante = null;
+        scena.Ambiente.Orologio.Avanza(TimeSpan.FromMinutes(3.1));
+        await Dialogo(scena, conversazione, "La girasolite è grave?", "Non lo so.");
+        await Dialogo(scena, conversazione, "Grazie", "Prego.");
+        Assert.Equal(2, Precedenti(scena).Count);
+        await scena.Anna.Ok(HttpMethod.Delete, $"{Pagamenti}/{id}");
+        await Dialogo(scena, conversazione, "Allora?", "Niente.");
+        Assert.Empty(Precedenti(scena));
+    }
+
     [Fact] // SPEC 10: accesso tra nuclei diversi
     public async Task Gli_strumenti_vedono_solo_il_proprio_nucleo()
     {
