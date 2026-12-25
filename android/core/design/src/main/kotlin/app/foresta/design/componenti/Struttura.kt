@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -41,6 +42,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.foresta.design.Colori
@@ -73,10 +78,21 @@ fun FasciaSuperiore(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (indietro != null) PulsanteIcona(Icone.indietro, "Indietro", indietro)
-        Text(titolo, Modifier.weight(1f).semantics { heading() }, style = Stili.titoloSchermata)
+        Titolo(titolo, Modifier.weight(1f))
         azioni()
     }
 }
+
+/** Va a capo tra le parole. Se una non sta in una riga, con il testo ingrandito, si divide in sillabe e non dove capita. */
+@Composable
+private fun Titolo(testo: String, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
+    val misura = rememberTextMeasurer()
+    val laPiuLunga = remember(misura, testo) { misura.measure(testo, Stili.titoloSchermata).multiParagraph.minIntrinsicWidth }
+    val stile = if (laPiuLunga <= constraints.maxWidth) Stili.titoloSchermata else TitoloInSillabe
+    Text(testo, Modifier.semantics { heading() }, style = stile)
+}
+
+private val TitoloInSillabe = Stili.titoloSchermata.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph, localeList = LocaleList("it"))
 
 /** Fascia della home, l'unica con gli alberi. Cresce se il testo è ingrandito. */
 @Composable
@@ -202,18 +218,22 @@ fun MeseCalendario(
     scegli: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val minimo = with(LocalDensity.current) { Stili.navigazione.fontSize.value.dp.toSp() }
+    // I nomi crescono tutti insieme, finché ci sta il più largo.
+    val massimo = minOf(Stili.navigazione.fontSize.value, minimo.value * 1.5f).sp
     val primo = mese.atDay(1).with(DayOfWeek.MONDAY)
     val settimane = ((mese.atEndOfMonth().toEpochDay() - primo.toEpochDay()) / 7 + 1).toInt()
     Column(modifier.fillMaxWidth().clip(Forme.scheda).background(Colori.carta).padding(8.dp)) {
         Row(Modifier.clearAndSetSemantics {}) {
             DayOfWeek.entries.forEach {
                 Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    Text(
+                    BasicText(
                         it.getDisplayName(TextStyle.SHORT, Locale.ITALIAN),
-                        style = Stili.navigazione,
-                        color = Colori.muschio,
+                        Modifier.padding(horizontal = 2.dp),
+                        style = Stili.navigazione.copy(color = Colori.muschio),
                         maxLines = 1,
                         softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minimo, massimo, 0.25.sp),
                     )
                 }
             }
