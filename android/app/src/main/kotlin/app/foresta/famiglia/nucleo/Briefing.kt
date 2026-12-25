@@ -77,8 +77,8 @@ fun quando(voce: VoceCalendario, oggi: LocalDate): String {
     val fine = voce.giornoFine?.takeIf { it > voce.giorno }?.let { giornoVicino(it, oggi) }
     return when {
         voce.tipo == TipoVoce.pagamento -> scadenzaDetta(voce.giorno, voce.inRitardo, oggi)
-        fine != null && voce.giorno < oggi -> stringResource(R.string.fino_a, fine).replaceFirstChar(Char::uppercase)
-        fine != null -> giorno.replaceFirstChar(Char::uppercase) + ", " + stringResource(R.string.fino_a, fine)
+        fine != null && voce.giorno < oggi -> stringResource(R.string.voce_fino_a, fine).replaceFirstChar(Char::uppercase)
+        fine != null -> giorno.replaceFirstChar(Char::uppercase) + ", " + stringResource(R.string.voce_fino_a, fine)
         else -> giorno.replaceFirstChar(Char::uppercase)
     }
 }
@@ -91,7 +91,7 @@ fun RigaVoce(voce: VoceCalendario, famiglia: Famiglia, oggi: LocalDate, apri: ((
     val chi = when {
         persone.isNotEmpty() && persone.size < famiglia.membri.size -> persone.joinToString()
         pagamento -> null
-        else -> stringResource(R.string.tutta_la_famiglia)
+        else -> stringResource(R.string.tutta_la_famiglia).replaceFirstChar(Char::lowercase)
     }
     val dettaglio = listOfNotNull(quando(voce, oggi), chi).joinToString()
     val ora = voce.ora?.let(::oraDetta)

@@ -120,7 +120,7 @@ fun RigaErrore(titolo: String, causa: String, riprova: () -> Unit, modifier: Mod
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(titolo, style = Stili.voce)
-            Text(causa, style = Stili.dettaglio, color = Colori.bacca)
+            TestoStretto(causa, Stili.dettaglio, colore = Colori.bacca)
         }
         Pulsante("Riprova", riprova)
     }

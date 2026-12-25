@@ -41,10 +41,12 @@ import app.foresta.design.Icone
 import app.foresta.design.Stili
 import app.foresta.design.componenti.Azione
 import app.foresta.design.componenti.IconaSuFondo
+import app.foresta.design.componenti.SchedaElenco
 import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.AvatarGrande
 import app.foresta.famiglia.comuni.PaginaElenco
+import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.SCALA_A_CAPO
 import app.foresta.famiglia.comuni.TitoloConAzione
 import app.foresta.famiglia.comuni.TitoloSezione
@@ -67,6 +69,7 @@ class VersoArchivio(
     val note: () -> Unit,
     val contenuto: (String) -> Unit,
     val aggiungi: () -> Unit,
+    val pagamenti: () -> Unit,
 )
 
 @Composable
@@ -99,6 +102,11 @@ fun ArchivioContenuto(lettura: Lettura, elenco: StatoElenco, vai: VersoArchivio,
                 fun riquadro(area: Area) =
                     Riquadro(area.nome, area.icona.voce, conteggi?.let { it.perArea[area.id] ?: 0 }) { vai.area(area.id) }
                 Riquadri(scelte.map(::riquadro) + note + altro.map(::riquadro))
+            }
+        }
+        blocco("pagamenti") {
+            SchedaElenco {
+                RigaApribile(stringResource(R.string.pagamenti_e_spese), premi = vai.pagamenti) { IconaSuFondo(IconaVoce.REDDITI) }
             }
         }
         blocco("ultimi") { TitoloSezione(stringResource(R.string.ultimi_arrivi)) }

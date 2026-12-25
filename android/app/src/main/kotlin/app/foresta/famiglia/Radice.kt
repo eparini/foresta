@@ -44,6 +44,7 @@ import androidx.navigation.toRoute
 import app.foresta.contratto.models.InvitoRicevuto
 import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.FiltroContenuti
+import app.foresta.dati.FiltroVoci
 import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.StatoSessione
@@ -58,6 +59,7 @@ import app.foresta.famiglia.accesso.Invito
 import app.foresta.famiglia.accesso.InvitoModello
 import app.foresta.famiglia.accesso.esciDaForesta
 import app.foresta.famiglia.archivio.Archivio
+import app.foresta.famiglia.archivio.InArrivoModello
 import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.Ricerca
 import app.foresta.famiglia.archivio.RicercaModello
@@ -108,11 +110,10 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
-import app.foresta.famiglia.proposte.Proposta
 import app.foresta.famiglia.proposte.ProposteModello
-import app.foresta.famiglia.proposte.VersoProposte
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
+import java.time.LocalDate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -321,9 +322,10 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
     val indietro: () -> Unit = { if (navigazione.previousBackStackEntry != null) navigazione.popBackStack() }
     fun apri(rotta: Any) = navigazione.navigate(rotta) { launchSingleTop = true }
     fun apriContenuto(id: String, pagina: Int? = null) = apri(RottaContenuto(id, pagina))
-    // TODO fase-3/app-tempo-denaro
-    fun apriVoce(tipo: TipoVoce, id: String) = Unit
-    fun apriProposta(proposta: Proposta) = apriVoce(if (proposta is Proposta.DiEvento) TipoVoce.evento else TipoVoce.pagamento, proposta.id)
+    fun apriVoce(tipo: TipoVoce, id: String, giorno: LocalDate) = when (tipo) {
+        TipoVoce.evento -> versoCalendario(::apri).evento(id, giorno)
+        TipoVoce.pagamento -> versoCalendario(::apri).pagamento(id)
+    }
     // Uno per sessione: vedi la sua descrizione.
     val nota = viewModel { NotaModello(foresta, dipendenze.operazioni, dipendenze.bozze) }
     val chat = viewModel { ChatModello(foresta, dipendenze.bozze) }
@@ -340,7 +342,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                 Meta.Home -> navigazione.popBackStack<RottaHome>(inclusive = false)
                 is Meta.Contenuto -> apriContenuto(meta.id)
                 is Meta.Gruppo -> apri(RottaGruppo(meta.notificaId))
-                is Meta.Voce -> apriVoce(meta.tipo, meta.id)
+                is Meta.Voce -> apriVoce(meta.tipo, meta.id, meta.giorno)
             }
         }
     }
@@ -364,12 +366,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         contenuto = ::apriContenuto,
                         correggi = { apri(RottaCorreggi(it)) },
                         daVerificare = { apri(RottaSezione(daVerificare = true)) },
-                        voce = { apriVoce(it.tipo, it.id) },
-                        proposte = VersoProposte(
-                            modifica = ::apriProposta,
-                            apri = ::apriProposta,
-                            fonte = ::apriContenuto,
-                        ),
+                        voce = { apriVoce(it.tipo, it.id, it.giorno) },
+                        proposte = versoProposte(::apri, ::apriContenuto),
                         archivio = { apri(RottaArchivio) },
                         chiedi = { apri(RottaChat()) },
                         parla = { apri(RottaChat(parla = true)) }.takeIf { dipendenze.voce.disponibile() },
@@ -388,6 +386,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                         note = { apri(RottaSezione(note = true)) },
                         contenuto = ::apriContenuto,
                         aggiungi = { apri(RottaAggiungi) },
+                        pagamenti = { apri(RottaPagamenti()) },
                     ),
                 )
             }
@@ -401,6 +400,9 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     ::apriContenuto,
                     aggiungi = { apri(RottaAggiungi) },
                     modifica = { apri(rotta.membroId?.let(::RottaMembro) ?: RottaArea(rotta.areaId)) },
+                    arrivo = viewModel { InArrivoModello(foresta, FiltroVoci(rotta.membroId, rotta.areaId)) },
+                    versoArrivo = versoCalendario(::apri),
+                    pagamenti = { apri(RottaPagamenti(rotta.membroId, rotta.areaId)) },
                 )
             }
             composable<RottaGruppo> { voce ->
@@ -427,6 +429,8 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
                     condividiTesto = contesto::condividi,
                     subito = pagina != null,
                     mostra = { apri(RottaVisore(id, pagina)) },
+                    proposte = viewModel { ProposteModello(foresta, dipendenze.operazioni) },
+                    versoProposte = versoProposte(::apri, contenuto = null),
                 )
             }
             composable<RottaVisore> { voce ->
@@ -471,6 +475,7 @@ private fun Dentro(dipendenze: Dipendenze, aggiorna: () -> Unit) {
             composable<RottaCronologia> {
                 Cronologia(viewModel { CronologiaModello(foresta, dipendenze.operazioni) }, chat, indietro)
             }
+            tempoEDenaro(dipendenze, ::apri, indietro, ::apriContenuto)
             composable<RottaCestino> {
                 Cestino(
                     viewModel { CestinoModello(foresta, dipendenze.operazioni) },
@@ -549,6 +554,7 @@ private fun ConBarra(
     val annulla = viewModel(key = "annulla") { CestinoModello(dipendenze.foresta, operazioni).also { it.davanti(false) } }
     val scheda = when {
         attuale == null || attuale.hasRoute<RottaHome>() -> Scheda.HOME
+        attuale.hasRoute<RottaCalendario>() -> Scheda.CALENDARIO
         attuale.hasRoute<RottaArchivio>() || attuale.hasRoute<RottaSezione>() -> Scheda.ARCHIVIO
         else -> null
     }
@@ -574,10 +580,8 @@ private fun ConBarra(
                         vai = {
                             when (it) {
                                 Scheda.HOME -> navigazione.popBackStack<RottaHome>(inclusive = false)
-                                Scheda.ARCHIVIO -> navigazione.navigate(RottaArchivio) {
-                                    popUpTo<RottaHome>()
-                                    launchSingleTop = true
-                                }
+                                Scheda.CALENDARIO -> navigazione.scheda(RottaCalendario)
+                                Scheda.ARCHIVIO -> navigazione.scheda(RottaArchivio)
                             }
                         },
                         aggiungi = { navigazione.navigate(RottaAggiungi) { launchSingleTop = true } },
@@ -586,6 +590,11 @@ private fun ConBarra(
             }
         }
     }
+}
+
+private fun NavHostController.scheda(rotta: Any) = navigate(rotta) {
+    popUpTo<RottaHome>()
+    launchSingleTop = true
 }
 
 private fun Context.condividi(testo: String) {

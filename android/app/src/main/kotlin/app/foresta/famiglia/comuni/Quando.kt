@@ -83,6 +83,15 @@ fun distanza(giorno: LocalDate, oggi: LocalDate): String {
     }
 }
 
+/** Nullo se non si conosce né l'inizio né la fine. */
+@Composable
+fun periodo(da: LocalDate?, a: LocalDate?, oggi: LocalDate): String? = when {
+    da != null && a != null -> stringResource(R.string.periodo_da_a, data(da, oggi), data(a, oggi))
+    da != null -> stringResource(R.string.periodo_da, data(da, oggi))
+    a != null -> stringResource(R.string.periodo_a, data(a, oggi))
+    else -> null
+}
+
 /** Il contratto assicura almeno uno dei due. */
 val Pagamento.nome get() = causale ?: fornitore.orEmpty()
 

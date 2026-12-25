@@ -14,6 +14,7 @@ import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Evento
 import app.foresta.contratto.models.Ruolo
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoVoce
 import app.foresta.dati.Foresta
 import app.foresta.dati.StatoSessione
 import app.foresta.famiglia.BackendFinto.Companion.membro
@@ -138,6 +139,7 @@ class NotificheTest {
         val evento: Evento = backend.voci.aggiungiEvento("Dentista", oggiInventato().plusDays(1), "16:30")
         ricevi(TipoAvviso.PROMEMORIA, backend.giornata.ricorda(evento))
         assertEquals("Domani alle 16.30", mostrate().single().testo)
+        assertEquals(Meta.Voce(TipoVoce.evento, evento.id, oggiInventato().plusDays(1)), meta(mostrate().single()))
     }
 
     @Test
@@ -288,5 +290,6 @@ class NotificheTest {
         val vuoto = Intent(Verso.Notifica.AZIONE_NOTIFICA)
         assertNull(Verso.Notifica.da(vuoto))
         assertNull(Verso.Notifica.da(vuoto.putExtra("membroId", ulid('E')).putExtra("dove", "altrove").putExtra("id", ulid('A'))))
+        assertNull(Verso.Notifica.da(vuoto.putExtra("dove", "evento").putExtra("giorno", "ieri")))
     }
 }

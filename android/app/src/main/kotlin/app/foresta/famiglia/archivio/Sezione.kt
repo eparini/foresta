@@ -1,5 +1,6 @@
 package app.foresta.famiglia.archivio
 
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,8 +18,10 @@ import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
+import app.foresta.famiglia.calendario.VersoCalendario
 import app.foresta.famiglia.comuni.PaginaElenco
 import app.foresta.famiglia.comuni.blocco
+import app.foresta.famiglia.comuni.statoLetto
 import app.foresta.famiglia.contenuti.ElencoModello
 import app.foresta.famiglia.contenuti.ElencoNonAggiornato
 import app.foresta.famiglia.contenuti.RigaContenuto
@@ -54,19 +57,27 @@ fun Sezione(
     apri: (String) -> Unit,
     aggiungi: () -> Unit,
     modifica: () -> Unit,
+    arrivo: InArrivoModello,
+    versoArrivo: VersoCalendario,
+    pagamenti: () -> Unit,
 ) {
     val elenco by statoElenco(voci)
+    val famiglia = lettura.dati?.famiglia
+    val diQualcosa = raccolta is Raccolta.Persona || raccolta is Raccolta.DiArea
+    val prossime = if (diQualcosa) statoLetto(arrivo.prossime).value else null
     var scelta by rememberSaveable { mutableStateOf(TUTTO) }
     SezioneContenuto(
         raccolta, lettura, elenco, scelta, { id, filtro -> scelta = id; voci.filtra(filtro) },
         indietro, apri, aggiungi, modifica, voci::aggiorna, voci::altre,
-    )
+    ) {
+        if (prossime != null && famiglia != null) inArrivo(prossime, famiglia, arrivo.prossime::aggiorna, versoArrivo, pagamenti)
+    }
 }
 
 private const val TUTTO = ""
 private const val NOTE = "note"
 
-/** F-SEZ-01, F-SEZ-05, e F-SEZ-02 per i soli contenuti: scadenze e pagamenti arrivano con la loro fase. */
+/** F-SEZ-01, F-SEZ-02, F-SEZ-05. @param sopra ciò che viene prima dei contenuti: vedi [inArrivo]. */
 @Composable
 fun SezioneContenuto(
     raccolta: Raccolta,
@@ -80,6 +91,7 @@ fun SezioneContenuto(
     modifica: () -> Unit,
     riprova: () -> Unit,
     altre: () -> Unit,
+    sopra: LazyListScope.() -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -121,6 +133,7 @@ fun SezioneContenuto(
         },
         avviso = { ElencoNonAggiornato(lettura, elenco) },
     ) {
+        sopra()
         if (attivo != null) {
             blocco("filtri") {
                 Filtri(filtri.map { it.nome }, filtri.indexOf(attivo), { scegli(filtri[it].id, filtri[it].filtro) })

@@ -20,6 +20,7 @@ import app.foresta.famiglia.comuni.giornoVicino
 import app.foresta.famiglia.comuni.oggiARoma
 import app.foresta.famiglia.comuni.oraDetta
 import java.time.Clock
+import java.time.LocalDate
 
 /** F-NOT-05: un canale per tipo, che ognuno regola dalle impostazioni del telefono. I nomi sono quelli del contratto. */
 enum class TipoAvviso(@param:StringRes val nome: Int, @param:StringRes val descrizione: Int) {
@@ -35,7 +36,9 @@ sealed interface Meta {
     data object Home : Meta
     data class Contenuto(val id: String) : Meta
     data class Gruppo(val notificaId: String) : Meta
-    data class Voce(val tipo: TipoVoce, val id: String) : Meta
+
+    /** @property giorno quello della ricorrenza, se l'evento si ripete. */
+    data class Voce(val tipo: TipoVoce, val id: String, val giorno: LocalDate) : Meta
 }
 
 /** Le notifiche che arrivano dalla famiglia. Quelle dei caricamenti sono altrove. */
@@ -94,7 +97,7 @@ class NotificheFamiglia(private val contesto: Context, private val orologio: () 
                 dettagli.contenutoId?.let(Meta::Contenuto) ?: Meta.Gruppo(messaggio.notificaId),
             )
         }
-        TipoAvviso.PROMEMORIA -> dettagli.voce?.let { Triple(it.titolo, quando(it), Meta.Voce(it.tipo, it.id)) }
+        TipoAvviso.PROMEMORIA -> dettagli.voce?.let { Triple(it.titolo, quando(it), Meta.Voce(it.tipo, it.id, it.giorno)) }
     }
 
     /** L'importo non c'è nemmeno a telefono sbloccato (`design/anteprime/Notifiche.png`): si vede aprendo. */

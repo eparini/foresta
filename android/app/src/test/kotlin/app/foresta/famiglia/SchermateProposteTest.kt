@@ -93,7 +93,7 @@ class SchermateProposteTest(private val scala: Float) {
     @Test
     fun `F-PAG-05 la ricevuta di un pagamento aperto si collega con la prima scelta`() {
         voci.aggiungiPagamento("Bolletta", 8_430, oggi.plusDays(3), "Energia inventata")
-        mostra(listOf(Proposta.DiPagamento(voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", da = nota))))
+        mostra(listOf(Proposta.DiPagamento(voci.aggiungiPagamento("Luce", 8_430, null, "Energia inventata", da = nota, saldato = true))))
         c("Sembra la ricevuta di un pagamento")
         premi("Collega")
         assertEquals("ABBINA", scelte.single().substringBefore(' '))

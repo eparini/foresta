@@ -116,6 +116,13 @@ class PercorsoHomeTest {
         tocca("Annulla")
         aspetta("Conferma")
         assertEquals(StatoEvento.proposto, backend.voci.tuttiEventi.first().stato)
+        tocca("Cena dai nonni")
+        sparisce("Chiedi a Foresta")
+        aspetta("Cena dai nonni")
+        tocca("Indietro")
+        tocca("Bolletta della luce")
+        sparisce("Chiedi a Foresta")
+        aspetta("Bolletta della luce")
     }
 
     @Test

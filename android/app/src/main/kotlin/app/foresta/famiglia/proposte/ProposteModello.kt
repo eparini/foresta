@@ -119,7 +119,9 @@ class ProposteModello(private val foresta: Foresta, operazioni: Operazioni) : Mo
             is Proposta.DiPagamento -> when (scelta) {
                 Scelta.SCARTA -> Proposta.DiPagamento(voci.scartaPagamento(mio, id, etag))
                 Scelta.PAGATO -> Proposta.DiPagamento(voci.confermaPagamento(mio, id, etag, ConfermaPagamento.Esito.pagato))
-                Scelta.ABBINA -> proposta.also { voci.confermaPagamento(mio, id, etag, ConfermaPagamento.Esito.abbina) }
+                Scelta.ABBINA -> proposta.also {
+                    voci.confermaPagamento(mio, id, etag, ConfermaPagamento.Esito.abbina, proposta.pagamento.abbinabileA)
+                }
                 Scelta.DA_PAGARE, Scelta.CALENDARIO ->
                     Proposta.DiPagamento(voci.confermaPagamento(mio, id, etag, ConfermaPagamento.Esito.da_pagare))
             }

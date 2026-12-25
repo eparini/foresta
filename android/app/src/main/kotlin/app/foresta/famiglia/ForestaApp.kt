@@ -42,6 +42,7 @@ import app.foresta.famiglia.visore.ApriPagine
 import app.foresta.famiglia.visore.ApriSulTelefono
 import java.io.File
 import java.time.Clock
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -65,6 +66,7 @@ sealed interface Verso {
             }
             return Intent(contesto, MainActivity::class.java).setAction(AZIONE_NOTIFICA)
                 .putExtra("membroId", membroId).putExtra("dove", dove).putExtra("id", id)
+                .putExtra("giorno", (meta as? Meta.Voce)?.giorno?.toString())
         }
 
         companion object {
@@ -78,7 +80,11 @@ sealed interface Verso {
                     id == null -> Meta.Home
                     dove == "contenuto" -> Meta.Contenuto(id)
                     dove == "gruppo" -> Meta.Gruppo(id)
-                    else -> Meta.Voce(TipoVoce.entries.find { it.value == dove } ?: return null, id)
+                    else -> Meta.Voce(
+                        TipoVoce.entries.find { it.value == dove } ?: return null,
+                        id,
+                        runCatching { LocalDate.parse(intento.getStringExtra("giorno")) }.getOrNull() ?: return null,
+                    )
                 }
                 return Notifica(intento.getStringExtra("membroId") ?: return null, meta)
             }

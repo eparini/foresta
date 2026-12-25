@@ -642,7 +642,7 @@ class ContenutiModelliTest {
             fino()
             assertTrue(stato.value.concluso)
         }
-        assertEquals(id, operazioni.eliminato.value)
+        assertEquals(id, operazioni.eliminato.value?.id)
         CestinoModello(foresta, operazioni).run {
             ripristina(id)
             fino()

@@ -217,7 +217,7 @@ class TurnoTest {
             "modificaPagamento" to { voci.modificaPagamento(it, ALTRO, "\"1\"", ModificaPagamento(personeIds = insieme)) },
             "eliminaPagamento" to { voci.eliminaPagamento(it, ALTRO) },
             "ripristinaPagamento" to { voci.ripristinaPagamento(it, ALTRO) },
-            "confermaPagamento" to { voci.confermaPagamento(it, ALTRO, "\"1\"", ConfermaPagamento.Esito.abbina) },
+            "confermaPagamento" to { voci.confermaPagamento(it, ALTRO, "\"1\"", ConfermaPagamento.Esito.abbina, ALTRO) },
             "scartaPagamento" to { voci.scartaPagamento(it, ALTRO, "\"1\"") },
             "riproponiPagamento" to { voci.riproponiPagamento(it, ALTRO, "\"1\"") },
             "segnaPagato" to { voci.segnaPagato(it, ALTRO, "\"1\"") },

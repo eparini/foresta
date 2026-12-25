@@ -1,17 +1,10 @@
 package app.foresta.famiglia
 
-import java.io.File
-import app.foresta.famiglia.caricamento.MotivoFerma
-import app.foresta.famiglia.caricamento.ScansioneFerma
-import app.foresta.dati.Utente
-import app.foresta.dati.Foresta
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.performScrollTo
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,13 +12,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -37,22 +34,37 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import app.foresta.contratto.models.Autore
+import app.foresta.contratto.models.Briefing
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Conteggi
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.ContenutoSintesi
 import app.foresta.contratto.models.DatiEstratti
+import app.foresta.contratto.models.DecisioneDaPrendere
 import app.foresta.contratto.models.Elaborazione
 import app.foresta.contratto.models.ErroreElaborazione
+import app.foresta.contratto.models.Novita
 import app.foresta.contratto.models.StatoContenuto
+import app.foresta.contratto.models.StatoPagamento
 import app.foresta.contratto.models.TipoDocumento
+import app.foresta.contratto.models.TipoVoce
+import app.foresta.contratto.models.VoceCalendario
+import app.foresta.dati.BriefingLetto
+import app.foresta.dati.CausaCaricamento
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
+import app.foresta.dati.Fermo
+import app.foresta.dati.FileInCarico
 import app.foresta.dati.FiltroContenuti
+import app.foresta.dati.Foresta
 import app.foresta.dati.Lettura
 import app.foresta.dati.Mancanti
+import app.foresta.dati.StatoCaricamento
+import app.foresta.dati.Utente
 import app.foresta.famiglia.BackendFinto.Companion.membro
 import app.foresta.famiglia.BackendFinto.Companion.ulid
 import app.foresta.famiglia.archivio.Archivio
@@ -64,6 +76,17 @@ import app.foresta.famiglia.archivio.RicercaContenuto
 import app.foresta.famiglia.archivio.Sezione
 import app.foresta.famiglia.archivio.SezioneContenuto
 import app.foresta.famiglia.archivio.VersoArchivio
+import app.foresta.famiglia.caricamento.AzioniCarico
+import app.foresta.famiglia.caricamento.AzioniScanner
+import app.foresta.famiglia.caricamento.FinestraScanner
+import app.foresta.famiglia.caricamento.Impedimento
+import app.foresta.famiglia.caricamento.MotivoFerma
+import app.foresta.famiglia.caricamento.PannelloCondividi
+import app.foresta.famiglia.caricamento.Rifiutato
+import app.foresta.famiglia.caricamento.ScansioneFerma
+import app.foresta.famiglia.caricamento.StatoCondividi
+import app.foresta.famiglia.caricamento.StatoScanner
+import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Pillola
 import app.foresta.famiglia.comuni.PilloleMultiple
@@ -76,6 +99,7 @@ import app.foresta.famiglia.contenuti.CorreggiModello
 import app.foresta.famiglia.contenuti.Dettaglio
 import app.foresta.famiglia.contenuti.DettaglioContenuto
 import app.foresta.famiglia.contenuti.ErroriCorreggi
+import app.foresta.famiglia.contenuti.PannelloVerifica
 import app.foresta.famiglia.contenuti.ScriviNotaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.StatoNota
@@ -84,36 +108,12 @@ import app.foresta.famiglia.contenuti.moduloDi
 import app.foresta.famiglia.contenuti.risposta
 import app.foresta.famiglia.contenuti.sintesi
 import app.foresta.famiglia.nucleo.Aggiungi
-import app.foresta.famiglia.caricamento.AzioniCarico
-import app.foresta.famiglia.caricamento.AzioniScanner
-import app.foresta.famiglia.caricamento.FinestraScanner
-import app.foresta.famiglia.caricamento.StatoScanner
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import app.foresta.dati.CausaCaricamento
-import app.foresta.dati.Fermo
-import app.foresta.dati.FileInCarico
-import app.foresta.dati.StatoCaricamento
-import app.foresta.famiglia.caricamento.Impedimento
-import app.foresta.famiglia.caricamento.PannelloCondividi
-import app.foresta.famiglia.caricamento.Rifiutato
-import app.foresta.famiglia.caricamento.StatoCondividi
 import app.foresta.famiglia.nucleo.AggiungiContenuto
-import app.foresta.famiglia.nucleo.StatoAggiungi
 import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
-import app.foresta.famiglia.nucleo.VersoHome
-import app.foresta.contratto.models.Autore
-import app.foresta.contratto.models.Briefing
-import app.foresta.contratto.models.DecisioneDaPrendere
-import app.foresta.contratto.models.Novita
-import app.foresta.contratto.models.StatoPagamento
-import app.foresta.contratto.models.TipoVoce
-import app.foresta.contratto.models.VoceCalendario
 import app.foresta.famiglia.nucleo.InvitoNotifiche
-import app.foresta.famiglia.comuni.Letto
-import app.foresta.dati.BriefingLetto
+import app.foresta.famiglia.nucleo.StatoAggiungi
+import app.foresta.famiglia.nucleo.VersoHome
 import app.foresta.famiglia.proposte.EsitoProposta
 import app.foresta.famiglia.proposte.Proposta
 import app.foresta.famiglia.proposte.ProposteContenuto
@@ -121,8 +121,7 @@ import app.foresta.famiglia.proposte.Scelta
 import app.foresta.famiglia.proposte.StatoProposte
 import app.foresta.famiglia.proposte.VersoProposte
 import app.foresta.famiglia.proposte.proposta
-import androidx.compose.material3.Text
-import androidx.compose.ui.test.hasContentDescription
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -132,8 +131,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import app.foresta.famiglia.contenuti.PannelloVerifica
-import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -320,7 +317,7 @@ class SchermateContenutiTest(private val scala: Float) {
     }
 
     private fun archivio(elenco: StatoElenco): @Composable () -> Unit =
-        { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}), {}, {}) }
+        { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}, {}), {}, {}) }
 
     @Test
     fun `F-SEZ-01 Archivio`() {
