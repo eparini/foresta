@@ -113,10 +113,13 @@ public class LettoreAudioTest
         Illeggibile("audio/ogg", [.. sano[..terza], .. new byte[65 * 1024], .. sano[terza..]]);
         Illeggibile("audio/ogg", [0, .. sano]);
 
-        // Un altro flusso.
-        var altro = Ogg([[1, 2, 3]]);
-        altro[14] = 1;
-        Assert.Equal(5400, Secondi("audio/ogg", [.. sano, .. altro]));
+        // Un altro flusso: una pagina rovinata è un dato estraneo, una valida non si sa quanto durerebbe.
+        var rovinata = Ogg([[1, 2, 3]]);
+        rovinata[14] = 1;
+        Assert.Equal(5400, Secondi("audio/ogg", [.. sano, .. rovinata]));
+        using var altro = new MemoryStream();
+        Audio.Pagina(altro, 0, [[1, 2, 3]], flusso: 1);
+        Illeggibile("audio/ogg", [.. sano, .. altro.ToArray()]);
 
         // Pacchetti vuoti o sbagliati: nel dubbio il massimo.
         Assert.Equal(0.36, Secondi("audio/ogg", Ogg([[.. "OpusHead"u8, 1, 1]], [[], [3], [(3 << 3) | 3, 40]])));

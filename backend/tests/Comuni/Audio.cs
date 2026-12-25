@@ -24,12 +24,13 @@ internal static class Audio
         return file.ToArray();
     }
 
-    public static void Pagina(MemoryStream file, long posizione, byte[][] pacchetti, bool continua = false)
+    public static void Pagina(MemoryStream file, long posizione, byte[][] pacchetti, bool continua = false, int flusso = 0)
     {
         var intestazione = new byte[27];
         "OggS"u8.CopyTo(intestazione);
         intestazione[5] = (byte)(continua ? 1 : 0);
         BinaryPrimitives.WriteInt64LittleEndian(intestazione.AsSpan(6), posizione);
+        BinaryPrimitives.WriteInt32LittleEndian(intestazione.AsSpan(14), flusso);
         intestazione[26] = (byte)pacchetti.Length;
         byte[] pagina = [.. intestazione, .. pacchetti.Select(p => (byte)p.Length), .. pacchetti.SelectMany(p => p)];
         BinaryPrimitives.WriteUInt32LittleEndian(pagina.AsSpan(22), Controllo(pagina));
