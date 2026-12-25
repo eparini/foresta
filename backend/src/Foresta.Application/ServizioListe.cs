@@ -49,16 +49,18 @@ public sealed class ServizioListe(IDeposito deposito, TimeProvider orologio)
 
     /// <summary>In ordine di creazione, senza le eliminate.</summary>
     /// <param name="giaVista">Dice se chi chiede ha già la versione con quell'ETag: allora basta una lettura per identificativo.</param>
-    public async Task<ElencoListe> Elenca(Chiamante chi, Func<string, bool> giaVista, CancellationToken annulla)
+    public Task<ElencoListe> Elenca(Chiamante chi, Func<string, bool> giaVista, CancellationToken annulla) => Elenca(chi.FamigliaId, giaVista, annulla);
+
+    private async Task<ElencoListe> Elenca(string famigliaId, Func<string, bool> giaVista, CancellationToken annulla)
     {
         // L'ETag si legge prima delle liste: se una cambia in mezzo, al giro dopo si rilegge.
-        var etag = (await Registro(chi.FamigliaId, annulla)).Etag;
+        var etag = (await Registro(famigliaId, annulla)).Etag;
         return new ElencoListe(etag, giaVista(etag) ? null :
-            [.. (await deposito.Elenca<Lista>(chi.FamigliaId, annulla)).Where(l => l.Valore.EliminatoIl is null)
+            [.. (await deposito.Elenca<Lista>(famigliaId, annulla)).Where(l => l.Valore.EliminatoIl is null)
                 .OrderBy(l => l.Valore.CreatoIl).ThenBy(l => l.Valore.Id, StringComparer.Ordinal)]);
     }
 
-    /// <inheritdoc cref="Elenca"/>
+    /// <inheritdoc cref="Elenca(Chiamante, Func{string, bool}, CancellationToken)"/>
     public async Task<ListaLetta> Leggi(Chiamante chi, string listaId, Func<string, bool> giaVista, CancellationToken annulla)
     {
         var letta = await deposito.Leggi<Lista>(chi.FamigliaId, listaId, annulla);
@@ -99,6 +101,31 @@ public sealed class ServizioListe(IDeposito deposito, TimeProvider orologio)
         return Cambia(
             chi.FamigliaId, listaId,
             attuale => attuale is { EliminatoIl: null } ? attuale.Applica(pulite, chi.Membro!.Id, orologio.GetUtcNow()) : throw NonTrovata(), annulla);
+    }
+
+    /// <summary>Tutte quelle non eliminate, per la chat.</summary>
+    internal async Task<IReadOnlyList<Lista>> Tutte(string famigliaId, CancellationToken annulla) =>
+        [.. (await Elenca(famigliaId, _ => false, annulla)).Liste!.Select(l => l.Valore)];
+
+    /// <summary>F-CHA-04, F-CHA-05: come una modifica a mano, ma si può annullare.</summary>
+    internal Task Esegui(Chiamante chi, CambioLista cambio, string azioneId, bool daContenuto, CancellationToken annulla) =>
+        Cambia(chi.FamigliaId, cambio.ListaId, attuale =>
+        {
+            var adesso = orologio.GetUtcNow();
+            var lista = attuale ?? (cambio.Nuova
+                ? Nuova(chi.FamigliaId, cambio.ListaId, cambio.Nome, adesso) with { AzioneId = azioneId, DaContenuto = daContenuto }
+                : throw RegolaViolata.AzioneSuperata());
+            return lista.Esegui(cambio, azioneId, daContenuto, chi.Membro!.Id, adesso);
+        }, annulla);
+
+    /// <inheritdoc cref="Lista.Annulla"/>
+    internal async Task Annulla(Chiamante chi, CambioLista cambio, string azioneId, CancellationToken annulla)
+    {
+        // Se non c'è, non era mai nata, o è stata cancellata in modo definitivo.
+        if (await deposito.Leggi<Lista>(chi.FamigliaId, cambio.ListaId, annulla) is not null)
+        {
+            await Cambia(chi.FamigliaId, cambio.ListaId, attuale => attuale?.Annulla(cambio, azioneId, orologio.GetUtcNow()) ?? throw RegolaViolata.AzioneSuperata(), annulla);
+        }
     }
 
     /// <summary>I nomi di tutti i membri, anche di chi è stato rimosso (F-NUC-08).</summary>

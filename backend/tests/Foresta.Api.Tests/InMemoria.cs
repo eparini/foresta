@@ -241,12 +241,19 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, _ => true)).Select(d => d.Valore.Id)];
 
+    public async Task<IReadOnlyList<AzioneChat>> Azioni(string membroId, IReadOnlyCollection<string> messaggiIds, CancellationToken annulla) =>
+        [.. (await Cerca<AzioneChat>(k => k.Partizione == membroId, a => messaggiIds.Contains(a.MessaggioId))).Select(d => d.Valore).OrderBy(a => a.Numero)];
+
+    public async Task<IReadOnlyList<string>> IdAzioni(string membroId, string? conversazioneId, CancellationToken annulla) =>
+        [.. (await Cerca<AzioneChat>(k => k.Partizione == membroId, a => conversazioneId is null || a.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];
+
     public async Task<IReadOnlyList<(string MembroId, string Id)>> InEliminazione(CancellationToken annulla) =>
         [.. (await Cerca<Conversazione>(_ => true, c => c.Eliminata)).Select(d => (d.Valore.MembroId, d.Valore.Id))];
 
     public async Task<IReadOnlyList<(string FamigliaId, string MembroId)>> Proprietari(CancellationToken annulla) =>
         [.. (await Cerca<Conversazione>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId))
-            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
+            .Union((await Cerca<MessaggioChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))
+            .Union((await Cerca<AzioneChat>(_ => true, _ => true)).Select(d => (d.Valore.FamigliaId, d.Valore.MembroId)))];
 
     public Task<IReadOnlyList<string>> ConEtichetta(string famigliaId, string membroId, CancellationToken annulla) =>
         Id(k => k.Partizione == famigliaId, c => c.PersoneIds.Contains(membroId));

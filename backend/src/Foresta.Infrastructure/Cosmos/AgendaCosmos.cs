@@ -125,7 +125,8 @@ public sealed class AgendaCosmos(Database database) : IRicercaAgenda
 
     public Task<IReadOnlyList<RiferimentoVoce>> EliminatiEntro<T>(DateTimeOffset istante, CancellationToken annulla) where T : VoceAgenda
     {
-        var condizioni = new Condizioni("c.cancellatoIl = null AND (c.eliminatoCon = null OR c.eliminatoCon = @ritirata)").Con("@ritirata", VoceAgenda.Ritirata)
+        var condizioni = new Condizioni("c.cancellatoIl = null AND (c.eliminatoCon = null OR c.eliminatoCon = @ritirata OR c.eliminatoCon = @annullata)")
+            .Con("@ritirata", VoceAgenda.Ritirata).Con("@annullata", VoceAgenda.Annullata)
             .E("c.eliminatoIl != null AND c.eliminatoIl <= @istante").Con("@istante", Salvato(istante));
         return Cerca<RiferimentoVoce, T>(
             $"SELECT c.famigliaId, c.id FROM c WHERE {condizioni.Testo}", condizioni, null,

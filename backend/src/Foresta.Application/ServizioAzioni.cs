@@ -1,0 +1,242 @@
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+/// <summary>Una scheda con ciò che serve per mostrarla adesso.</summary>
+/// <param name="RisultatoId">Nullo se non c'è o non c'è più.</param>
+/// <param name="TitoloContenuto">Solo per una correzione. Nullo se il contenuto non è disponibile.</param>
+/// <param name="Nomi">Di membri e aree, solo per una correzione.</param>
+public sealed record AzioneMostrata(AzioneChat Azione, string? RisultatoId, string? TitoloContenuto, IReadOnlyDictionary<string, string> Nomi);
+
+/// <summary>
+/// Le azioni nate dalla chat (F-CHA-04…06). Il risultato e lo stato dell'azione stanno in contenitori diversi, quindi
+/// non cambiano insieme: ogni effetto si può ripetere, e lo stato si scrive per ultimo.
+/// </summary>
+public sealed class ServizioAzioni(
+    IDeposito deposito, IRicercaContenuti ricercaContenuti, IRicercaAgenda agenda,
+    ServizioContenuti contenuti, ServizioCestino cestino, ServizioListe liste, Etichette etichette, TimeProvider orologio)
+{
+    private const int Tentativi = 10;
+
+    /// <summary>
+    /// La salva da confermare, insieme alla risposta da cui nasce: se la conversazione è stata eliminata, o la risposta
+    /// data per persa, non nasce nulla.
+    /// </summary>
+    /// <returns>Falso se la risposta non è più attesa.</returns>
+    internal Task<bool> Registra(AzioneChat azione, CancellationToken annulla) => Ripetizioni.SuConflitto(async () =>
+    {
+        if (await deposito.Leggi<AzioneChat>(azione.MembroId, azione.Id, annulla) is not null)
+        {
+            return true;
+        }
+
+        if (await deposito.Leggi<MessaggioChat>(azione.MembroId, azione.MessaggioId, annulla) is not { } risposta
+            || risposta.Valore.Attuale(orologio.GetUtcNow()).Stato != StatoMessaggio.InCorso)
+        {
+            return false;
+        }
+
+        await deposito.Scrivi(azione.MembroId, [new Scrittura.Crea(azione), new Scrittura.Sostituisci(risposta.Valore, risposta.Etag)], annulla);
+        return true;
+    });
+
+    /// <summary>Un'azione che non si è potuta eseguire subito non lascia una scheda.</summary>
+    internal Task Dimentica(AzioneChat azione) => deposito.Elimina<AzioneChat>(azione.MembroId, azione.Id, CancellationToken.None);
+
+    /// <summary>F-CHA-06: esegue ciò che la scheda mostra, o ripete un'azione annullata.</summary>
+    /// <exception cref="RegolaViolata">`azione_superata`, `limite_raggiunto`.</exception>
+    public Task<AzioneChat> Conferma(Chiamante chi, string azioneId, CancellationToken annulla) => Porta(chi, azioneId, StatoAzione.Eseguita, annulla);
+
+    /// <summary>F-CHA-05: riporta a prima dell'azione, o rinuncia a eseguirla.</summary>
+    /// <exception cref="RegolaViolata">`azione_superata`.</exception>
+    public Task<AzioneChat> Annulla(Chiamante chi, string azioneId, CancellationToken annulla) => Porta(chi, azioneId, StatoAzione.Annullata, annulla);
+
+    public async Task<IReadOnlyList<AzioneMostrata>> Mostra(Chiamante chi, IReadOnlyCollection<AzioneChat> azioni, CancellationToken annulla)
+    {
+        if (azioni.Count == 0)
+        {
+            return [];
+        }
+
+        var correzioni = azioni.Any(a => a.Correzione is not null);
+        var membri = correzioni ? deposito.Elenca<Membro>(chi.FamigliaId, annulla) : Task.FromResult<IReadOnlyList<Documento<Membro>>>([]);
+        var aree = correzioni ? deposito.Elenca<Area>(chi.FamigliaId, annulla) : Task.FromResult<IReadOnlyList<Documento<Area>>>([]);
+        var titoli = Titoli();
+        var eventi = Presenti<Evento>(a => a.Evento is not null);
+        var pagamenti = Presenti<Pagamento>(a => a.Pagamento is not null);
+        var trovate = Task.WhenAll(Ids(a => a.Lista is not null).Select(id => deposito.Leggi<Lista>(chi.FamigliaId, id, annulla)));
+        await Task.WhenAll(membri, aree, titoli, eventi, pagamenti, trovate);
+        var perTitolo = await titoli;
+        var nomi = (await membri).Select(m => (m.Valore.Id, m.Valore.Nome)).Concat((await aree).Select(a => (a.Valore.Id, a.Valore.Nome))).ToDictionary();
+        var presenti = perTitolo.Keys.Concat(await eventi).Concat(await pagamenti)
+            .Concat((await trovate).OfType<Documento<Lista>>().Where(l => l.Valore.EliminatoIl is null).Select(l => l.Valore.Id)).ToHashSet();
+        return
+        [
+            .. azioni.Select(a => new AzioneMostrata(
+                a, presenti.Contains(a.RisultatoId) ? a.RisultatoId : null, a.Correzione is null ? null : perTitolo.GetValueOrDefault(a.RisultatoId), nomi)),
+        ];
+
+        List<string> Ids(Func<AzioneChat, bool> quali) => [.. azioni.Where(quali).Select(a => a.RisultatoId).Distinct()];
+
+        async Task<Dictionary<string, string>> Titoli()
+        {
+            var ids = Ids(a => a.Nota is not null || a.Correzione is not null);
+            return ids.Count == 0 ? [] : (await ricercaContenuti.Alcuni(chi.FamigliaId, ids, annulla)).Where(c => c.Consultabile).ToDictionary(c => c.Id, c => c.Titolo);
+        }
+
+        async Task<IReadOnlyList<string>> Presenti<T>(Func<AzioneChat, bool> quali) where T : VoceAgenda =>
+            Ids(quali) is { Count: > 0 } ids ? await agenda.NonEliminate<T>(chi.FamigliaId, ids, annulla) : [];
+    }
+
+    /// <summary>
+    /// Conferma e annulla possono arrivare insieme: decide chi scrive lo stato per primo, e l'altro, il cui effetto può
+    /// essere arrivato dopo, rimette il risultato d'accordo con quello.
+    /// </summary>
+    private async Task<AzioneChat> Porta(Chiamante chi, string azioneId, StatoAzione verso, CancellationToken annulla)
+    {
+        var letta = await Trova(chi, azioneId, annulla);
+        for (var tentativo = 1; letta.Valore.Stato != verso || tentativo > 1; tentativo++)
+        {
+            var azione = letta.Valore;
+
+            // Da qui non ci si ferma a metà se l'app si scollega.
+            await Applica(chi, azione, verso, CancellationToken.None);
+            if (azione.Stato == verso)
+            {
+                var adesso = await Trova(chi, azioneId, CancellationToken.None);
+                if (adesso.Etag == letta.Etag)
+                {
+                    return azione;
+                }
+
+                letta = adesso;
+            }
+            else
+            {
+                try
+                {
+                    var nuova = azione with { Stato = verso, AggiornataIl = orologio.GetUtcNow() };
+                    await deposito.Scrivi(azione.MembroId, [new Scrittura.Sostituisci(nuova, letta.Etag)], CancellationToken.None);
+                    return nuova;
+                }
+                catch (ConflittoScrittura) when (tentativo < Tentativi)
+                {
+                    letta = await Trova(chi, azioneId, CancellationToken.None);
+                }
+            }
+
+            verso = letta.Valore.Stato;
+        }
+
+        return letta.Valore;
+    }
+
+    private async Task<Documento<AzioneChat>> Trova(Chiamante chi, string azioneId, CancellationToken annulla)
+    {
+        // La partizione è il membro della sessione: l'azione di un altro non si trova, nemmeno nello stesso nucleo.
+        return chi.Membro is { } membro && Identificativo.Valido(azioneId)
+            && await deposito.Leggi<AzioneChat>(membro.Id, azioneId, annulla) is { } azione
+            && await deposito.Leggi<Conversazione>(membro.Id, azione.Valore.ConversazioneId, annulla) is { Valore.Eliminata: false }
+                ? azione
+                : throw new RegolaViolata("non_trovato");
+    }
+
+    private async Task Applica(Chiamante chi, AzioneChat azione, StatoAzione verso, CancellationToken annulla)
+    {
+        var esegui = verso == StatoAzione.Eseguita;
+        try
+        {
+            switch (azione)
+            {
+                case { Evento: { } evento }:
+                    await (esegui ? Crea(chi, evento with { DaContenuto = azione.DaContenuto }, evento.AreeIds, annulla) : Togli<Evento>(chi, evento.Id, annulla));
+                    break;
+                case { Pagamento: { } pagamento }:
+                    await (esegui ? Crea(chi, pagamento with { DaContenuto = azione.DaContenuto }, [pagamento.AreaId], annulla) : Togli<Pagamento>(chi, pagamento.Id, annulla));
+                    break;
+                case { Nota: { } nota }:
+                    await (esegui ? CreaNota(chi, nota, annulla) : TogliNota(chi, nota, annulla));
+                    break;
+                case { Lista: { } cambio }:
+                    await (esegui ? liste.Esegui(chi, cambio, azione.Id, azione.DaContenuto, annulla) : liste.Annulla(chi, cambio, azione.Id, annulla));
+                    break;
+                default:
+                    var correzione = azione.Correzione!;
+                    await contenuti.Correggi(
+                        chi, correzione.ContenutoId, esegui ? correzione.Dopo : null,
+                        c => esegui ? c.Correggi(correzione, azione.Id, orologio.GetUtcNow()) : c.AnnullaCorrezione(correzione, azione.Id, orologio.GetUtcNow()), annulla);
+                    break;
+            }
+        }
+        catch (DatiNonValidi)
+        {
+            // Erano validi quando l'azione è nata: intanto una persona è stata rimossa, o un'area archiviata.
+            throw RegolaViolata.AzioneSuperata();
+        }
+        catch (RegolaViolata e) when (e.Codice is "non_trovato" or "stato_non_compatibile")
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+    }
+
+    private async Task Crea<T>(Chiamante chi, T voce, IReadOnlyList<string> areeIds, CancellationToken annulla) where T : VoceAgenda
+    {
+        var creata = await Ripetizioni.SuConflitto(async () =>
+        {
+            if (await deposito.Leggi<T>(chi.FamigliaId, voce.Id, annulla) is { } esistente)
+            {
+                var ripetuta = esistente.Valore.RipetiAzione();
+                return ReferenceEquals(ripetuta, esistente.Valore) ? esistente : await deposito.Sostituisci(esistente, ripetuta, annulla);
+            }
+
+            var convalida = new Convalida();
+            await etichette.Persone(convalida, chi.FamigliaId, "personeIds", voce.PersoneIds, null, annulla);
+            await etichette.Aree(convalida, chi.FamigliaId, "areeIds", areeIds, null, annulla);
+            convalida.Concludi();
+            var nuova = voce with { FamigliaId = chi.FamigliaId, CreatoDa = chi.Membro!.Id, CreatoIl = orologio.GetUtcNow() };
+            return new Documento<T>(nuova, (await deposito.Scrivi(chi.FamigliaId, [new Scrittura.Crea(nuova)], annulla))[0]);
+        });
+        await etichette.Ricontrolla(creata, annulla);
+    }
+
+    private Task Togli<T>(Chiamante chi, string id, CancellationToken annulla) where T : VoceAgenda => Ripetizioni.SuConflitto(async () =>
+    {
+        // Se non c'è, l'azione non era mai stata eseguita, oppure è stata cancellata in modo definitivo.
+        if (await deposito.Leggi<T>(chi.FamigliaId, id, annulla) is { } letta && letta.Valore.AnnullaAzione(orologio.GetUtcNow()) is var nuova && !ReferenceEquals(nuova, letta.Valore))
+        {
+            await deposito.Sostituisci(letta, nuova, annulla);
+        }
+
+        return true;
+    });
+
+    private async Task CreaNota(Chiamante chi, NotaDaCreare nota, CancellationToken annulla)
+    {
+        if (await contenuti.CreaNota(chi, nota, annulla) is { Valore: { EliminatoIl: not null } nelCestino })
+        {
+            if (nelCestino.EliminatoDa != chi.Membro!.Id)
+            {
+                throw RegolaViolata.AzioneSuperata();
+            }
+
+            await cestino.Ripristina(chi, nota.ContenutoId, annulla);
+        }
+    }
+
+    /// <summary>Finisce nel cestino, come se l'avesse eliminata chi annulla (F-ELI-01).</summary>
+    private async Task TogliNota(Chiamante chi, NotaDaCreare nota, CancellationToken annulla)
+    {
+        if (await deposito.Leggi<Contenuto>(chi.FamigliaId, nota.ContenutoId, annulla) is not { Valore: { EliminatoIl: null } contenuto })
+        {
+            return;
+        }
+
+        // Titolo e riassunto li scrive la catalogazione: ciò che ha cambiato una persona è tra i campi corretti.
+        if (contenuto.CampiCorretti.Except(ServizioContenuti.CorrettiInizio(nota.PersoneIds, nota.AreeIds)).Any() || contenuto.Testo != nota.Testo)
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+
+        await cestino.Elimina(chi, nota.ContenutoId, false, annulla);
+    }
+}

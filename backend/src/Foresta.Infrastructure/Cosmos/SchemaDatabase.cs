@@ -50,7 +50,7 @@ public static class SchemaDatabase
         nameof(Evento) => "eventi",
         nameof(Pagamento) => "pagamenti",
         nameof(Lista) or nameof(RegistroListe) => "liste",
-        nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
+        nameof(Conversazione) or nameof(MessaggioChat) or nameof(AzioneChat) => "conversazioni",
         nameof(BriefingPreparato) => "briefing",
         nameof(Notifica) or nameof(GruppoAperto) or nameof(ContenutoNotificato) or nameof(PromemoriaDelGiorno) => "notifiche",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
@@ -83,6 +83,7 @@ public static class SchemaDatabase
         nameof(RegistroListe) => "registro",
         nameof(Conversazione) => "conversazione",
         nameof(MessaggioChat) => "messaggio",
+        nameof(AzioneChat) => "azione",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),
         _ => null,
     };

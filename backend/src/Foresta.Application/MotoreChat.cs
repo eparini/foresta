@@ -16,6 +16,8 @@ public abstract record EventoChat
     /// <param name="Contenuto">Nullo se non è più disponibile.</param>
     public sealed record Fonte(FonteMessaggio Citata, Contenuto? Contenuto) : EventoChat;
 
+    public sealed record Azione(AzioneMostrata Mostrata) : EventoChat;
+
     public sealed record Fine(MessaggioChat Messaggio, Citati Citati) : EventoChat;
 
     public sealed record Errore(string Codice) : EventoChat;
@@ -26,7 +28,7 @@ public abstract record EventoChat
 /// <param name="Motivo">Codice del fornitore o tipo dell'errore.</param>
 public sealed record EsitoChat(
     string? Codice, string? Motivo, int Giri, int Strumenti, int StrumentiRifiutati, long Token, long Costo, long CostoPossibile,
-    int Letti, int VociLette, int Fonti, int FontiScartate, int Voci, int VociScartate, bool EvidenzaScartata);
+    int Letti, int VociLette, int Fonti, int FontiScartate, int Voci, int VociScartate, bool EvidenzaScartata, int Azioni, int DaConfermare);
 
 /// <summary>
 /// Prepara una risposta (F-CHA-01, F-CHA-02, SPEC 8.5). Il modello sceglie che cosa cercare e come scriverlo; nucleo,
@@ -35,6 +37,8 @@ public sealed record EsitoChat(
 public sealed class MotoreChat(
     IModelloChat modello,
     StrumentiChat strumenti,
+    StrumentiAzioni scrittura,
+    ServizioAzioni azioni,
     ServizioConversazioni conversazioni,
     IDeposito deposito,
     BudgetAi budget,
@@ -52,6 +56,13 @@ public sealed class MotoreChat(
         public List<PezzoLetto> Letti { get; } = [];
         public List<VoceLetta> VociLette { get; } = [];
         public List<SommaLetta> Somme { get; } = [];
+        public List<AzioneChat> Azioni { get; } = [];
+
+        /// <summary>Gli esiti di ciò che si è già scritto: un modello che ripete la stessa chiamata non scrive due volte.</summary>
+        public Dictionary<(string Nome, string Argomenti), EsitoStrumento> Scritte { get; } = [];
+
+        /// <summary>Il testo di un contenuto, o ciò che ne deriva, è nel contesto del modello (SPEC 8.6).</summary>
+        public bool TestoDiContenuti { get; set; }
         public int Giri { get; set; }
         public int Strumenti { get; set; }
         public int Rifiutati { get; set; }
@@ -66,7 +77,8 @@ public sealed class MotoreChat(
 
         public EsitoChat Esito(string? codice, string? motivo) => new(
             codice, motivo, Giri, Strumenti, Rifiutati, Token, Conto.Totale + CostoRicerche, Conto.Possibile + PossibileRicerche,
-            Letti.Select(l => l.Contenuto.Id).Distinct().Count(), VociViste(this).Count, Fonti, FontiScartate, Voci, VociScartate, EvidenzaScartata);
+            Letti.Select(l => l.Contenuto.Id).Distinct().Count(), VociViste(this).Count, Fonti, FontiScartate, Voci, VociScartate, EvidenzaScartata,
+            Azioni.Count, Azioni.Count(a => a.Stato == StatoAzione.DaConfermare));
     }
 
     /// <summary>Prima di salvare una domanda: che si possa almeno iniziare a rispondere.</summary>
@@ -146,6 +158,14 @@ public sealed class MotoreChat(
                 emetti(new EventoChat.Fonte(citata, citati.Contenuti.GetValueOrDefault(citata.ContenutoId)));
             }
 
+            if (accolta.Ripetuta)
+            {
+                foreach (var azione in citati.Azioni.GetValueOrDefault(conclusa.Id) ?? [])
+                {
+                    emetti(new EventoChat.Azione(azione));
+                }
+            }
+
             emetti(new EventoChat.Fine(conclusa, citati));
             return lavoro.Esito(null, motivo);
         }
@@ -176,6 +196,7 @@ public sealed class MotoreChat(
         var turni = precedenti.SelectMany(p => Turni(p.Domanda, p.Risposta)).Append(new TurnoChat.Persona(accolta.Domanda.Testo)).ToList();
         var visti = precedenti.SelectMany(p => p.Risposta.Visti).GroupBy(v => v.ContenutoId).ToDictionary(g => g.Key, g => g.SelectMany(v => v.Pagine).ToHashSet());
         var voci = precedenti.SelectMany(p => p.Risposta.VociViste).ToHashSet();
+        lavoro.TestoDiContenuti = precedenti.Any(p => p.Risposta.TestoDiContenuti);
         var conclusiva = false;
         while (true)
         {
@@ -193,7 +214,7 @@ public sealed class MotoreChat(
             lavoro.Token += esito.Token;
             if (esito.Chiamate.Count == 0)
             {
-                var (conclusa, aggiunta) = await Concludi(chi, accolta, precedenti, RispostaScritta.Leggi(esito.Json), visti, voci, lavoro, oggi, annulla);
+                var (conclusa, aggiunta) = await Concludi(chi, accolta, RispostaScritta.Leggi(esito.Json), visti, voci, lavoro, oggi, annulla);
                 if (aggiunta.Length > 0)
                 {
                     emetti(new EventoChat.Testo(aggiunta));
@@ -210,7 +231,11 @@ public sealed class MotoreChat(
             var esiti = new List<EsitoStrumento>();
             foreach (var chiamata in esito.Chiamate)
             {
-                esiti.Add(await Esegui(chi, anagrafe, oggi, visti.Keys, chiamata, lavoro, emetti, annulla));
+                var fatto = await Esegui(chi, accolta.Risposta, anagrafe, oggi, visti.Keys, chiamata, lavoro, emetti, annulla);
+                esiti.Add(fatto);
+
+                // Vale già per la chiamata seguente dello stesso giro: nel dubbio si chiede.
+                lavoro.TestoDiContenuti |= fatto.TestoDiContenuti || fatto.Letti.Count > 0 || fatto.Voci.Any(v => v.DaContenuto);
             }
 
             turni.Add(new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(e => e.Json)]));
@@ -221,7 +246,7 @@ public sealed class MotoreChat(
             conclusiva = lavoro.Strumenti >= impostazioni.Strumenti || lavoro.Token + (2 * prossima) > impostazioni.TokenMassimi;
             if (lavoro.Token + prossima > impostazioni.TokenMassimi)
             {
-                turni[^1] = new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(_ => Limite().Json)]);
+                turni[^1] = new TurnoChat.Strumenti(esito.Json, esito.Chiamate, [.. esiti.Select(e => e.Azione is null ? Limite().Json : e.Json)]);
                 continue;
             }
 
@@ -254,7 +279,7 @@ public sealed class MotoreChat(
     }
 
     private async Task<EsitoStrumento> Esegui(
-        Chiamante chi, AnagrafeChat anagrafe, DateOnly oggi, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
+        Chiamante chi, MessaggioChat risposta, AnagrafeChat anagrafe, DateOnly oggi, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti, CancellationToken annulla)
     {
         if (lavoro.Strumenti >= impostazioni.Strumenti)
         {
@@ -267,10 +292,39 @@ public sealed class MotoreChat(
             emetti(new EventoChat.Strumento(chiamata.Nome));
         }
 
-        var esito = await strumenti.Esegui(chi, anagrafe, oggi, visti, chiamata, annulla);
+        var esito = StrumentiAzioni.Scrive(chiamata.Nome)
+            ? await Scrivi(chi, risposta, anagrafe, visti, chiamata, lavoro, emetti, annulla)
+            : await strumenti.Esegui(chi, anagrafe, oggi, visti, chiamata, annulla);
         lavoro.Rifiutati += esito.Rifiutata ? 1 : 0;
         lavoro.CostoRicerche += esito.Costo;
         lavoro.PossibileRicerche += esito.CostoPossibile;
+        return esito;
+    }
+
+    /// <summary>F-CHA-04…06. Se serve la conferma lo decide il codice, da ciò che il modello ha nel contesto.</summary>
+    private async Task<EsitoStrumento> Scrivi(
+        Chiamante chi, MessaggioChat risposta, AnagrafeChat anagrafe, IReadOnlyCollection<string> visti, ChiamataStrumento chiamata, Lavoro lavoro, Action<EventoChat> emetti,
+        CancellationToken annulla)
+    {
+        if (lavoro.Scritte.TryGetValue((chiamata.Nome, chiamata.Argomenti), out var gia))
+        {
+            return gia;
+        }
+
+        // Il modello può averci messo parecchio: chi intanto è stato rimosso non scrive più nulla.
+        if (!await conversazioni.AncoraAttesa(chi, risposta, annulla)
+            || await scrittura.Esegui(chi, risposta, anagrafe, visti, lavoro.Azioni.Count, lavoro.TestoDiContenuti, chiamata, annulla) is not { } esito)
+        {
+            throw new RegolaViolata("non_trovato");
+        }
+
+        if (esito.Azione is { } azione)
+        {
+            lavoro.Azioni.Add(azione);
+            lavoro.Scritte[(chiamata.Nome, chiamata.Argomenti)] = esito;
+            emetti(new EventoChat.Azione((await azioni.Mostra(chi, [azione], CancellationToken.None))[0]));
+        }
+
         return esito;
     }
 
@@ -300,7 +354,6 @@ public sealed class MotoreChat(
     private async Task<(MessaggioChat Risposta, string Aggiunta)> Concludi(
         Chiamante chi,
         DomandaAccolta accolta,
-        List<(MessaggioChat Domanda, MessaggioChat Risposta)> precedenti,
         RispostaScritta scritta,
         Dictionary<string, HashSet<int>> visti,
         HashSet<VoceCitata> vociViste,
@@ -320,13 +373,13 @@ public sealed class MotoreChat(
             Voci = vociCitate,
             Visti = Visti(lavoro),
             VociViste = VociViste(lavoro),
-            TestoDiContenuti = lavoro.Letti.Count > 0 || lavoro.VociLette.Any(v => v.DaContenuto) || precedenti.Any(p => p.Risposta.TestoDiContenuti),
+            TestoDiContenuti = lavoro.TestoDiContenuti,
             Modello = modello.Modello,
             VersionePrompt = modello.VersionePrompt,
         };
 
         // Rilette: tra la ricerca e la risposta un contenuto può essere finito nel cestino, o un evento essere stato eliminato.
-        var disponibili = await conversazioni.Citati(chi, [risposta], annulla);
+        var disponibili = await conversazioni.Citati(chi, [risposta], annulla, conAzioni: false);
         var voci = vociCitate.Where(disponibili.Voci.ContainsKey).Take(FontiMassime).ToList();
         var fonti = citate.Where(f => disponibili.Contenuti.ContainsKey(f.ContenutoId)).Take(FontiMassime).ToList();
         var ids = fonti.Select(f => f.ContenutoId).ToHashSet();

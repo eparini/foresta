@@ -99,6 +99,7 @@ v1.MapEventi();
 v1.MapPagamenti();
 v1.MapListe();
 v1.MapConversazioni();
+v1.MapAzioni();
 v1.MapNotifiche();
 app.Run();
 

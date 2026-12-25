@@ -21,11 +21,13 @@ internal sealed record VistaMessaggi(VistaConversazione Conversazione, IEnumerab
 internal sealed record VistaMessaggio(
     string Id, AutoreMessaggio Autore, StatoMessaggio Stato, string Testo, string? Evidenza, IEnumerable<VistaFonte> Fonti,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IEnumerable<VistaVoceCitata>? Voci,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IEnumerable<VistaAzione>? Azioni,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CodiceErrore, DateTimeOffset CreatoIl)
 {
     public static VistaMessaggio Di(MessaggioChat m, Citati citati) => new(
         m.Id, m.Autore, m.Stato, m.Testo, m.Evidenza, m.Fonti.Select(f => VistaFonte.Di(f, citati.Contenuti.GetValueOrDefault(f.ContenutoId))),
-        m.Autore == AutoreMessaggio.Persona ? null : m.Voci.Select(v => VistaVoceCitata.Di(v, citati.Voci)), m.CodiceErrore, m.CreatoIl);
+        m.Autore == AutoreMessaggio.Persona ? null : m.Voci.Select(v => VistaVoceCitata.Di(v, citati.Voci)),
+        m.Autore == AutoreMessaggio.Persona ? null : (citati.Azioni.GetValueOrDefault(m.Id) ?? []).Select(VistaAzione.Di), m.CodiceErrore, m.CreatoIl);
 }
 
 internal sealed record VistaFonte(
@@ -70,6 +72,9 @@ internal sealed record VistaEvento([property: JsonIgnore] string Nome)
     public VistaFonte? Fonte { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VistaAzione? Azione { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VistaMessaggio? Messaggio { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -81,6 +86,7 @@ internal sealed record VistaEvento([property: JsonIgnore] string Nome)
         EventoChat.Strumento(var nome) => new("strumento") { Strumento = nome },
         EventoChat.Testo(var pezzo) => new("testo") { Testo = pezzo },
         EventoChat.Fonte(var citata, var contenuto) => new("fonte") { Fonte = VistaFonte.Di(citata, contenuto) },
+        EventoChat.Azione(var mostrata) => new("azione") { Azione = VistaAzione.Di(mostrata) },
         EventoChat.Fine(var messaggio, var citati) => new("fine") { Messaggio = VistaMessaggio.Di(messaggio, citati) },
         EventoChat.Errore(var codice) => new("errore") { Codice = codice },
         _ => throw new ArgumentOutOfRangeException(nameof(evento)),

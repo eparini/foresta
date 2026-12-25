@@ -42,6 +42,12 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         public bool Vuota => Totale is null ? (Voci ?? Pagamenti) is not { Count: > 0 } : Numero == 0;
     }
 
+    private sealed record Liste([property: System.Text.Json.Serialization.JsonPropertyName("liste")] IReadOnlyList<ListaNota>? Elenco);
+
+    private sealed record ListaNota(string Id, string Nome);
+
+    private sealed record Esito(string? Azione);
+
     private sealed record Lettura(Scheda? Contenuto, IReadOnlyList<Brano>? Pagine);
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -52,6 +58,16 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         var domanda = Riscontri.Normalizza(messaggi[ultima].Text);
         var esiti = messaggi.Skip(ultima + 1).SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString() ?? "{}").ToList();
         var contesto = JsonSerializer.Deserialize<ContestoChat>(messaggi[1].Text, JsonSerializerOptions.Web)!;
+
+        if (Aggiungi().Match(domanda) is { Success: true } richiesta)
+        {
+            await foreach (var pezzo in PerLista(richiesta, esiti, options?.ToolMode is NoneChatToolMode, cancellationToken))
+            {
+                yield return pezzo;
+            }
+
+            yield break;
+        }
 
         // Prima il calendario e i pagamenti, se la domanda ne parla; se lì non c'è nulla, i documenti.
         var agenda = messaggi.Skip(ultima + 1).SelectMany(m => m.Contents).OfType<FunctionCallContent>().TakeWhile(c => c.Name is not (StrumentiChat.Cerca or StrumentiChat.Leggi)).Count();
@@ -68,12 +84,20 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
         }
 
         var risposta = (agenda > 0 && Leggi<Agenda>(esiti[agenda - 1]) is { Vuota: false } trovata ? Rispondi(trovata) : Rispondi(domanda, deiDocumenti)).InJson();
+        await foreach (var pezzo in Scrivi(risposta, ingresso, cancellationToken))
+        {
+            yield return pezzo;
+        }
+    }
+
+    private async IAsyncEnumerable<ChatResponseUpdate> Scrivi(string risposta, long ingresso, [EnumeratorCancellation] CancellationToken annulla)
+    {
         for (var i = 0; i < risposta.Length; i += CaratteriPerPezzo)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            annulla.ThrowIfCancellationRequested();
             if (pausa > TimeSpan.Zero)
             {
-                await Task.Delay(pausa, cancellationToken);
+                await Task.Delay(pausa, annulla);
             }
 
             yield return new ChatResponseUpdate(ChatRole.Assistant, risposta.Substring(i, Math.Min(CaratteriPerPezzo, risposta.Length - i)));
@@ -81,6 +105,44 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
 
         yield return new ChatResponseUpdate { FinishReason = ChatFinishReason.Stop };
         yield return Consumo(ingresso, (risposta.Length / 4) + 1);
+    }
+
+    /// <summary>"Aggiungi latte e pane alla spesa" (F-CHA-04): cerca la lista per nome, poi aggiunge.</summary>
+    private async IAsyncEnumerable<ChatResponseUpdate> PerLista(Match richiesta, List<string> esiti, bool conclusiva, [EnumeratorCancellation] CancellationToken annulla)
+    {
+        var liste = esiti.Count == 0 ? null : Leggi<Liste>(esiti[0])?.Elenco;
+        var scelta = liste?.FirstOrDefault(l => Riscontri.Normalizza(l.Nome) == richiesta.Groups["lista"].Value);
+        var chiamata = conclusiva ? null : esiti.Count switch
+        {
+            0 => new FunctionCallContent("liste-1", StrumentiAzioni.Liste, new Dictionary<string, object?> { ["listaId"] = null }),
+            1 when scelta is not null => new FunctionCallContent("liste-2", StrumentiAzioni.Lista, new Dictionary<string, object?>
+            {
+                ["listaId"] = scelta.Id,
+                ["nuovaLista"] = null,
+                ["aggiungi"] = Separatore().Split(richiesta.Groups["voci"].Value).Where(v => v.Length > 0).Select(v => new { testo = v, quantita = (string?)null }).ToArray(),
+                ["spunta"] = Array.Empty<string>(),
+            }),
+            _ => null,
+        };
+        if (chiamata is not null)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [chiamata]) { FinishReason = ChatFinishReason.ToolCalls };
+            yield return Consumo(500, 40);
+            yield break;
+        }
+
+        var testo = scelta is null ? $"Quale lista? Ci sono: {string.Join(", ", (liste ?? []).Select(l => l.Nome))}."
+            : Leggi<Esito>(esiti[^1])?.Azione switch
+            {
+                "eseguita" => "Ecco la scheda di ciò che ho aggiunto.",
+                "da_confermare" => "Manca la tua conferma sulla scheda.",
+                "nessuna" => "C'è già tutto nella lista.",
+                _ => "Non ci sono riuscita.",
+            };
+        await foreach (var pezzo in Scrivi(new RispostaScritta(testo, null, []).InJson(), 500, annulla))
+        {
+            yield return pezzo;
+        }
     }
 
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
@@ -259,6 +321,12 @@ internal sealed partial class ChatSimulata(TimeSpan pausa) : IChatClient
 
     private static ChatResponseUpdate Consumo(long ingresso, long uscita) =>
         new() { Contents = [new UsageContent(new UsageDetails { InputTokenCount = ingresso + 1, OutputTokenCount = uscita })] };
+
+    [GeneratedRegex(@"^(?:aggiungi|metti) (?<voci>.+) (?:alla|nella|a|in) (?:lista (?:della |del |dei |di )?)?(?<lista>[\w ]+?)[.!]?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Aggiungi();
+
+    [GeneratedRegex(@"\s*,\s*|\s+e\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Separatore();
 
     [GeneratedRegex(@"\b20\d\d\b", RegexOptions.CultureInvariant)]
     private static partial Regex Anno();

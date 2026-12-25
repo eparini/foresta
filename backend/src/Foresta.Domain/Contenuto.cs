@@ -48,9 +48,18 @@ public sealed record Contenuto : IDocumento
     public DatiEstratti DatiEstratti { get; init; } = new();
     public IReadOnlyList<string> CampiCorretti { get; init; } = [];
 
+    /// <summary>
+    /// Tra i campi corretti, quelli che ha corretto un'azione della chat, con il suo identificativo: finché resta
+    /// scritto qui l'azione si può annullare senza perdere la correzione di una persona (F-CHA-05).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> CorrettiDaAzioni { get; init; } = new Dictionary<string, string>();
+
     /// <summary>La prima domanda aperta; le altre restano in <see cref="AltreDomande"/>.</summary>
     public DomandaVerifica? DomandaVerifica { get; init; }
     public IReadOnlyList<DomandaVerifica> AltreDomande { get; init; } = [];
+
+    /// <summary>Tutte quelle aperte.</summary>
+    public IEnumerable<DomandaVerifica> Domande => DomandaVerifica is null ? [] : AltreDomande.Prepend(DomandaVerifica);
 
     /// <summary>Solo per le note. Per i file il testo sta in `testo.json`.</summary>
     public string? Testo { get; init; }
@@ -171,6 +180,7 @@ public sealed record Contenuto : IDocumento
         var corretto = this with
         {
             CampiCorretti = [.. CampiCorretti.Union(campi)],
+            CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).ToDictionary(),
             AggiornatoIl = adesso,
         };
         if (Stato != StatoContenuto.DaVerificare || DomandaVerifica is null)
@@ -180,6 +190,86 @@ public sealed record Contenuto : IDocumento
 
         return corretto.ConDomande(
             [.. AltreDomande.Prepend(DomandaVerifica).Where(d => !campi.Contains(d.Campo))]);
+    }
+
+    public ValoriContenuto Valori() => new(Titolo, TipoDocumento, Riassunto, PersoneIds, AreeIds, DataDocumento, DatiEstratti);
+
+    /// <summary>F-CHA-04: come una correzione fatta a mano. Ripetuta non cambia nulla.</summary>
+    /// <exception cref="RegolaViolata">`azione_superata` se il contenuto non è più quello mostrato nella scheda.</exception>
+    public Contenuto Correggi(Correzione correzione, string azioneId, DateTimeOffset adesso)
+    {
+        var campi = correzione.Campi;
+        if (!Consultabile)
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+
+        if (CorrettiDa(azioneId, campi))
+        {
+            return this;
+        }
+
+        return Valori().Uguali(correzione.Prima, campi) && campi.Where(CampiCorretti.Contains).SequenceEqual(correzione.GiaCorretti)
+            ? RegistraCorrezione(campi, adesso).Con(correzione.Dopo, campi) with
+            {
+                CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).Concat(campi.Select(c => KeyValuePair.Create(c, azioneId))).ToDictionary(),
+            }
+            : throw RegolaViolata.AzioneSuperata();
+    }
+
+    /// <summary>F-CHA-05: tornano i valori, le domande e i campi liberi di prima. Ripetuta non cambia nulla.</summary>
+    /// <exception cref="RegolaViolata">`azione_superata` se intanto qualcuno ha corretto uno di quei campi.</exception>
+    public Contenuto AnnullaCorrezione(Correzione correzione, string azioneId, DateTimeOffset adesso)
+    {
+        var campi = correzione.Campi;
+        if (!Consultabile)
+        {
+            throw RegolaViolata.AzioneSuperata();
+        }
+
+        if (!CorrettiDa(azioneId, campi) || !Valori().Uguali(correzione.Dopo, campi))
+        {
+            return Valori().Uguali(correzione.Prima, campi) && campi.Where(CampiCorretti.Contains).SequenceEqual(correzione.GiaCorretti)
+                ? this
+                : throw RegolaViolata.AzioneSuperata();
+        }
+
+        var tornato = Con(correzione.Prima, campi) with
+        {
+            CampiCorretti = [.. CampiCorretti.Where(c => !campi.Contains(c) || correzione.GiaCorretti.Contains(c))],
+            CorrettiDaAzioni = CorrettiDaAzioni.Where(c => !campi.Contains(c.Key)).ToDictionary(),
+            AggiornatoIl = adesso,
+        };
+
+        // Se intanto si sta rielaborando, le domande le farà l'elaborazione.
+        return Stato is StatoContenuto.Pronto or StatoContenuto.DaVerificare && correzione.Domande.Count > 0
+            ? tornato.ConDomande([.. correzione.Domande, .. Domande.Where(d => correzione.Domande.All(c => c.Id != d.Id))])
+            : tornato;
+    }
+
+    private bool CorrettiDa(string azioneId, IEnumerable<string> campi) => campi.All(c => CorrettiDaAzioni.GetValueOrDefault(c) == azioneId);
+
+    private Contenuto Con(ValoriContenuto valori, IReadOnlyList<string> campi)
+    {
+        var dati = valori.DatiEstratti;
+        return this with
+        {
+            Titolo = campi.Contains("titolo") ? valori.Titolo : Titolo,
+            TipoDocumento = campi.Contains("tipoDocumento") ? valori.TipoDocumento : TipoDocumento,
+            Riassunto = campi.Contains("riassunto") ? valori.Riassunto : Riassunto,
+            PersoneIds = campi.Contains("personeIds") ? valori.PersoneIds : PersoneIds,
+            AreeIds = campi.Contains("areeIds") ? valori.AreeIds : AreeIds,
+            DataDocumento = campi.Contains("dataDocumento") ? valori.DataDocumento : DataDocumento,
+            DatiEstratti = DatiEstratti with
+            {
+                Fornitore = campi.Contains("fornitore") ? dati.Fornitore : DatiEstratti.Fornitore,
+                ImportoCentesimi = campi.Contains("importoCentesimi") ? dati.ImportoCentesimi : DatiEstratti.ImportoCentesimi,
+                Valuta = campi.Contains("importoCentesimi") ? dati.Valuta : DatiEstratti.Valuta,
+                Scadenza = campi.Contains("scadenza") ? dati.Scadenza : DatiEstratti.Scadenza,
+                PeriodoDa = campi.Contains("periodoDa") ? dati.PeriodoDa : DatiEstratti.PeriodoDa,
+                PeriodoA = campi.Contains("periodoA") ? dati.PeriodoA : DatiEstratti.PeriodoA,
+            },
+        };
     }
 
     public Contenuto Elimina(string membroId, DateTimeOffset adesso) =>

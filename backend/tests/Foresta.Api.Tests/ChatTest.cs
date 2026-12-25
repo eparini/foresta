@@ -998,7 +998,7 @@ public class ChatTest
         // finché una risposta deriva da un testo, vale come se fosse ancora lì.
         var salvati = await scena.Ambiente.Services.GetRequiredService<IRicercaConversazioni>().Messaggi(scena.Chi.Membro!.Id, conversazione, null, 100, Annulla);
         Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.True(m.TestoDiContenuti));
-        Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.Equal(("chat-2", "chat-simulata"), (m.VersionePrompt, m.Modello)));
+        Assert.All(salvati.Where(m => m.Autore == AutoreMessaggio.Foresta), m => Assert.Equal(("chat-3", "chat-simulata"), (m.VersionePrompt, m.Modello)));
 
         scena.Ambiente.Chat.Copione = Copione(Risposta("Ciao!"));
         var altra = await Apri(scena.Anna);
@@ -1257,7 +1257,7 @@ public class ChatTest
     }
 
     /// <summary>`eval/chat.json` sui documenti di `eval/ricerca.json`. Il simulatore prova il meccanismo, non la qualità.</summary>
-    [Fact] // SPEC 14, 4.5 domande 1, 2, 3, 5 e 6; F-CHA-01, F-CHA-08
+    [Fact] // SPEC 14, 4.5; F-CHA-01, F-CHA-04, F-CHA-08
     public async Task Le_domande_di_prova_citano_il_documento_giusto()
     {
         await using var scena = await Prepara();
@@ -1284,6 +1284,8 @@ public class ChatTest
             Assert.All(Elenco(d["contiene"]), atteso => Assert.Contains(atteso, testo));
             Assert.All(Elenco(d["nonContiene"]), vietato => Assert.DoesNotContain(vietato, testo));
             Assert.Equal((string?)d["evidenza"], evidenza);
+            Assert.Equal((d["azioni"]?.AsArray() ?? []).Select(a => $"{a!["tipo"]} {a["stato"]}"), messaggio["azioni"]!.AsArray().Select(a => $"{a!["tipo"]} {a["stato"]}"));
+            Assert.All((d["azioni"]?.AsArray() ?? []).Zip(messaggio["azioni"]!.AsArray()), a => Assert.All(Elenco(a.First!["contiene"]), atteso => Assert.Contains(atteso, a.Second!.ToJsonString())));
         }
 
         static List<string> Elenco(JsonNode? nodo) => [.. (nodo?.AsArray() ?? []).Select(v => (string)v!)];

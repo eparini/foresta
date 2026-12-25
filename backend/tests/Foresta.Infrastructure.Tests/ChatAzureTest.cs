@@ -40,7 +40,7 @@ public sealed class ChatAzureTest
         var esito = await modello.Rispondi(Domanda, pezzi.Add, Annulla);
         Assert.Equal(["""{"testo":"Ci""", """ao","evidenza":null,"fonti":[]}"""], pezzi);
         Assert.Equal((string.Concat(pezzi), 0, 1200, 3_000), (esito.Json, esito.Chiamate.Count, esito.Token, esito.Costo));
-        Assert.Equal(("chat", "chat-2", true), (modello.Modello, modello.VersionePrompt, modello.Disponibile));
+        Assert.Equal(("chat", "chat-3", true), (modello.Modello, modello.VersionePrompt, modello.Disponibile));
 
         var ricevuta = Assert.Single(servizio.Ricevute);
         Assert.Equal(("POST", "/openai/v1/chat/completions", "Bearer token-inventato https://ai.azure.com/.default"), (ricevuta.Metodo, ricevuta.Percorso, ricevuta.Autorizzazione));
@@ -94,7 +94,7 @@ public sealed class ChatAzureTest
         var corpo = JsonNode.Parse(servizio.Ricevute[1].Testo)!.AsObject();
         var messaggi = corpo["messages"]!.AsArray();
         Assert.Equal(["system", "user", "user", "assistant", "user", "assistant", "tool", "tool"], messaggi.Select(m => (string)m!["role"]!));
-        Assert.Equal(("none", 5), ((string)corpo["tool_choice"]!, corpo["tools"]!.AsArray().Count));
+        Assert.Equal(("none", 11), ((string)corpo["tool_choice"]!, corpo["tools"]!.AsArray().Count));
         Assert.Equal(["call_1", "call_2"], messaggi[5]!["tool_calls"]!.AsArray().Select(c => (string)c!["id"]!));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(chiamata.Argomenti), JsonNode.Parse((string)messaggi[5]!["tool_calls"]![0]!["function"]!["arguments"]!)));
         Assert.Equal(("call_1", Ostile), ((string)messaggi[6]!["tool_call_id"]!, Contenuto(corpo, 6)));

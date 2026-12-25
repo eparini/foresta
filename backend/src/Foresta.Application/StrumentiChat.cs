@@ -16,6 +16,12 @@ public sealed record EsitoStrumento(string Json, IReadOnlyList<PezzoLetto> Letti
     /// <summary>Come `Letti`, per eventi e pagamenti.</summary>
     public IReadOnlyList<VoceLetta> Voci { get; init; } = [];
     public SommaLetta? Somma { get; init; }
+
+    /// <summary>Oltre a `Letti` e `Voci`: per esempio una voce di lista aggiunta da un documento (SPEC 8.6).</summary>
+    public bool TestoDiContenuti { get; init; }
+
+    /// <summary>Ciò che lo strumento ha scritto, o che aspetta una conferma.</summary>
+    public AzioneChat? Azione { get; init; }
 }
 
 /// <summary>Membri e aree del nucleo, letti una volta per risposta. Comprende rimossi e archiviate, per i nomi.</summary>
@@ -25,11 +31,11 @@ public sealed record AnagrafeChat(IReadOnlyList<Membro> Membri, IReadOnlyList<Ar
 }
 
 /// <summary>
-/// Gli strumenti di SPEC 8.5, per ora solo di lettura; quelli su eventi e pagamenti sono in
-/// <see cref="StrumentiAgenda"/>. Li chiede il modello, quindi ogni argomento si controlla come se arrivasse da fuori;
+/// Gli strumenti di lettura di SPEC 8.5; quelli su eventi e pagamenti sono in <see cref="StrumentiAgenda"/>, le liste e
+/// quelli che scrivono in <see cref="StrumentiAzioni"/>. Li chiede il modello, quindi ogni argomento si controlla come se arrivasse da fuori;
 /// nucleo e membro vengono dalla sessione e nessun argomento può indicarli.
 /// </summary>
-public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioTesti testi, StrumentiAgenda agenda, ImpostazioniChat impostazioni)
+public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioTesti testi, StrumentiAgenda agenda, StrumentiAzioni azioni, ImpostazioniChat impostazioni)
 {
     public const string Cerca = "cerca_contenuti";
     public const string Leggi = "leggi_contenuto";
@@ -43,7 +49,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
 
     private sealed record ArgomentiLeggi(string Id, int? DaPagina, int? DaParte, int? APagina);
 
-    public static bool Esiste(string nome) => nome is Cerca or Leggi or StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma;
+    public static bool Esiste(string nome) => nome is Cerca or Leggi or StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma || StrumentiAzioni.Esiste(nome);
 
     /// <param name="visti">Contenuti già usciti dagli strumenti in questa conversazione.</param>
     public async Task<EsitoStrumento> Esegui(
@@ -56,6 +62,7 @@ public sealed class StrumentiChat(Ricerca ricerca, IDeposito deposito, ArchivioT
                 Cerca => await CercaContenuti(chi, anagrafe, Argomenti<ArgomentiCerca>(chiamata), annulla),
                 Leggi => await LeggiContenuto(chi, anagrafe, visti, Argomenti<ArgomentiLeggi>(chiamata), annulla),
                 StrumentiAgenda.Eventi or StrumentiAgenda.Pagamenti or StrumentiAgenda.Somma => await agenda.Esegui(chi, anagrafe, oggi, chiamata, annulla),
+                StrumentiAzioni.Liste => await azioni.LeggiListe(chi, chiamata, annulla),
                 _ => Errore("Strumento sconosciuto"),
             };
         }
