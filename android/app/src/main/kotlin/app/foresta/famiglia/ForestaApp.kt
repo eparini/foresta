@@ -127,7 +127,8 @@ class Dipendenze(
     val audio: ApriAudio = AudioSulTelefono(contesto),
     microfono: Microfono = MicrofonoDelTelefono(contesto),
     servizioRegistrazione: () -> Unit = { ServizioRegistrazione.avvia(contesto) },
-    registrazioneNascosta: () -> Boolean = Segno(contesto)::nascosto,
+    /** Il segno nasce con l'app, prima di queste dipendenze. */
+    registrazioneNascosta: () -> Boolean = { (contesto.applicationContext as ForestaApp).segno.nascosto() },
 ) {
     val operazioni = Operazioni(foresta)
     val bozze = Bozze(deposito, operazioni.ambito)
@@ -179,11 +180,16 @@ interface ConDipendenze {
     val dipendenze: Dipendenze
 }
 
-class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
+open class ForestaApp : Application(), Configuration.Provider, ConDipendenze {
+    lateinit var segno: Segno
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // Sono i processi che leggono PDF e foto: qui non deve partire nient'altro.
         if (getProcessName() != packageName) return
+        // Non con le dipendenze: aprendo l'app dall'icona nascono quando la schermata è già cominciata.
+        segno = Segno(this)
         // Se Android ha chiuso l'app con lo scanner davanti, al rientro ricrea per prima l'activity di
         // ML Kit, che senza questo lancia. Prima di Continua lo scanner non può essere davanti.
         if (AvvisoScanner(this).lettoDaQualcuno()) avviaMlKit(this)

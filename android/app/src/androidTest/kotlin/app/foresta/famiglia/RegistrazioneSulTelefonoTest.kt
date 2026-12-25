@@ -1,6 +1,7 @@
 package app.foresta.famiglia
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Intent
@@ -20,8 +21,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import app.foresta.famiglia.caricamento.CondividiActivity
 import app.foresta.famiglia.caricamento.PERMESSO_NOTIFICHE
 import app.foresta.famiglia.caricamento.notificheDaChiedereRegistrando
+import app.foresta.famiglia.notifiche.Meta
 import app.foresta.famiglia.registrazione.Fase
 import app.foresta.famiglia.registrazione.Interruzione
 import app.foresta.famiglia.registrazione.ServizioRegistrazione
@@ -53,6 +56,7 @@ class RegistrazioneSulTelefonoTest {
     private val note get() = app.dipendenze.noteVocali
     private val scansioni get() = File(app.noBackupFilesDir, "scansioni")
 
+    private val aggiungi = hasText("Aggiungi") or hasContentDescription("Aggiungi")
     private var cominciata = false
 
     @Before
@@ -66,6 +70,7 @@ class RegistrazioneSulTelefonoTest {
         schermo.comando("input keyevent KEYCODE_WAKEUP")
         schermo.comando("wm dismiss-keyguard")
         cominciata = true
+        if (prova.methodName.endsWith("ComunqueSiApra")) return // Apre da sé, senza toccare prima le dipendenze.
         app.daCapo()
         app.rete = false // La nota deve restare in coda, per guardarla.
         runBlocking {
@@ -87,10 +92,18 @@ class RegistrazioneSulTelefonoTest {
         if (!cominciata) return
         schermo.comando("cmd sensor_privacy disable 0 microphone")
         schermo.comando("input keyevent KEYCODE_WAKEUP")
+        lasciaTutto()
+    }
+
+    private fun aperte(): List<Activity> {
+        val registro = ActivityLifecycleMonitorRegistry.getInstance()
+        return Stage.entries.filter { it != Stage.DESTROYED }.flatMap(registro::getActivitiesInStage)
+    }
+
+    private fun lasciaTutto() {
         strumenti.runOnMainSync {
             note.butta()
-            val registro = ActivityLifecycleMonitorRegistry.getInstance()
-            Stage.entries.filter { it != Stage.DESTROYED }.flatMap(registro::getActivitiesInStage).filterIsInstance<MainActivity>().forEach { it.finishAndRemoveTask() }
+            aperte().forEach { it.finishAndRemoveTask() }
         }
         app.dipendenze.operazioni.ambito.coroutineContext.job.cancel()
         app.finto.close()
@@ -190,6 +203,55 @@ class RegistrazioneSulTelefonoTest {
     private fun riaccendi() {
         schermo.comando("input keyevent KEYCODE_WAKEUP")
         schermo.comando("wm dismiss-keyguard")
+    }
+
+    /** Con l'app davanti chi nega le notifiche registra lo stesso, qualunque sia la prima schermata. */
+    @Test
+    fun senzaNotificaDavantiRegistraComunqueSiApra() {
+        val icona = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val avviso = Verso.Notifica("inventato", Meta.Home).intento(app)
+        val condividi = Intent(app, CondividiActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Prova")
+        fun apri(intento: Intent) = app.startActivity(intento.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val modi = mapOf(
+            "icona" to { apri(icona) },
+            "notifica" to { apri(avviso) },
+            "aggiungi" to { apri(Intent(app, MainActivity::class.java).setAction(Verso.AZIONE_AGGIUNGI)) },
+            "condividi" to {
+                apri(condividi)
+                aspetta(hasText("Aggiungi a Foresta"))
+                strumenti.runOnMainSync { aperte().forEach(Activity::finish) }
+                apri(icona)
+            },
+            "ricreata" to {
+                apri(icona)
+                aspetta(aggiungi and hasClickAction())
+                strumenti.runOnMainSync { aperte().single().recreate() }
+            },
+        )
+        modi.entries.forEachIndexed { indice, (modo, comincia) ->
+            if (indice > 0) lasciaTutto()
+            app.daCapo()
+            app.rete = false
+            comincia()
+            if (modo != "aggiungi") tocca(aggiungi)
+            val spiega = app.notificheDaChiedereRegistrando()
+            tocca(hasText("Registra"))
+            if (spiega) tocca(hasText("Non ora"))
+            finche("$modo: registra davanti") {
+                compose.waitForIdle()
+                check(note.nota.value?.fase != Fase.PAUSA) { "$modo: in pausa, ${note.nota.value?.interruzione}" }
+                durata() > 4_500
+            }
+            if (modo == "icona") { // Il pannello di Condividi, sopra un'altra app, non dice che si registra.
+                schermo.comando("input keyevent KEYCODE_HOME")
+                // In un compito suo, come quando lo apre un'altra app: non sopra la schermata di Foresta.
+                app.startActivity(Intent(condividi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+                finche("in pausa sotto Condividi") { note.nota.value?.interruzione == Interruzione.NASCOSTA }
+                var pannello = false
+                strumenti.runOnMainSync { pannello = aperte().any { it is CondividiActivity } }
+                assertTrue(pannello)
+            }
+        }
     }
 
     /** Il permesso si può solo dare: toglierlo chiude l'app. Quindi va provata per prima, su un'installazione nuova. */

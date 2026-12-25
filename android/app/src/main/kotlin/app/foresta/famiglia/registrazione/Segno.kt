@@ -8,10 +8,13 @@ import android.content.Context
 import android.os.Bundle
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
+import app.foresta.famiglia.MainActivity
 
 /**
- * F-ACQ-06: se chi registra può vedere che il microfono è acceso, nell'app o nella notifica. Va creato
- * prima che si apra una schermata.
+ * F-ACQ-06: se chi registra può vedere che il microfono è acceso, nell'app o nella notifica.
+ *
+ * Va creato in `Application.onCreate`: dopo l'inizio di una schermata il conto resterebbe indietro per
+ * sempre. Conta solo [MainActivity], che mostra la riga «Sto registrando»: il pannello di Condividi non l'ha.
  */
 class Segno(private val contesto: Context) {
     private var schermate = 0
@@ -20,10 +23,10 @@ class Segno(private val contesto: Context) {
         (contesto.applicationContext as Application).registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
-                    schermate++
+                    if (activity is MainActivity) schermate++
                 }
                 override fun onActivityStopped(activity: Activity) {
-                    schermate--
+                    if (activity is MainActivity) schermate--
                 }
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
                 override fun onActivityResumed(activity: Activity) = Unit
