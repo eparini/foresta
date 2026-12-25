@@ -260,7 +260,9 @@ public class ListeTest(Ambiente ambiente)
     [Fact] // F-LIS-02, F-LIS-05: l'app conserva le modifiche e le rimanda uguali
     public async Task Se_i_tentativi_finiscono_risponde_503_non_salva_nulla_e_ripetere_va_a_buon_fine()
     {
-        var (anna, famiglia) = await ambiente.EntraConFamiglia();
+        // Un ambiente suo: le altre prove scrivono insieme a questa.
+        await using var scena = await Scena.Prepara("foresta-prove-agenda");
+        var anna = scena.Anna;
         await Nomi(anna);
         var eventi = "/v1/eventi";
         var evento = new { titolo = "Dentista", giorno = "2027-01-14" };
@@ -275,9 +277,9 @@ public class ListeTest(Ambiente ambiente)
         foreach (var (tipo, metodo, percorso, corpo, sua) in richieste)
         {
             var prima = (await anna.Ok(HttpMethod.Get, "/v1/liste")).ToJsonString();
-            ambiente.Deposito.Conteso = tipo;
+            scena.Ambiente.Deposito.Conteso = tipo;
             var risposta = await anna.Invia(metodo, percorso, corpo, sua);
-            ambiente.Deposito.Conteso = null;
+            scena.Ambiente.Deposito.Conteso = null;
             Assert.Equal((HttpStatusCode.ServiceUnavailable, "1"), (risposta.StatusCode, risposta.Headers.RetryAfter?.ToString()));
             Assert.Equal("scritture_in_corso", (string)JsonNode.Parse(await risposta.Content.ReadAsStringAsync(Annulla))!["codice"]!);
             Assert.Equal(prima, (await anna.Ok(HttpMethod.Get, "/v1/liste")).ToJsonString());
@@ -289,9 +291,8 @@ public class ListeTest(Ambiente ambiente)
 
         Assert.Equal("Latte", Voci(await anna.Ok(HttpMethod.Get, Spesa)));
         Assert.Equal("Spesa, Farmacia, Vacanze", await Nomi(anna));
-        var famigliaId = (string)famiglia["id"]!;
-        Assert.Single(await ambiente.Deposito.Elenca<Domain.Evento>(famigliaId, Annulla));
-        Assert.Single(await ambiente.Deposito.Elenca<Contenuto>(famigliaId, Annulla), c => c.Valore.Categoria == Categoria.Nota);
+        Assert.Single(await scena.Ambiente.Deposito.Elenca<Domain.Evento>(scena.FamigliaId, Annulla));
+        Assert.Single(await scena.Ambiente.Deposito.Elenca<Contenuto>(scena.FamigliaId, Annulla), c => c.Valore.Categoria == Categoria.Nota);
     }
 
     [Fact] // F-LIS-02
