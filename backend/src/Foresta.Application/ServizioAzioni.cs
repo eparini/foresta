@@ -130,6 +130,11 @@ public sealed class ServizioAzioni(
                         await Applica(chi, azione, verso, CancellationToken.None);
                         (letta, applicato) = (segnata, verso);
                     }
+                    catch (ConflittoDopoEffetto)
+                    {
+                        // Una persona può aver già cambiato di nuovo il risultato: rifarlo disferebbe ciò che ha fatto.
+                        (letta, applicato) = (segnata, verso);
+                    }
                     catch (ConflittoScrittura) when (++contese < Riprese)
                     {
                         // L'effetto può essere a metà e `InCorso` è scritto: si rilegge e si rifà, come farebbe la richiesta seguente.

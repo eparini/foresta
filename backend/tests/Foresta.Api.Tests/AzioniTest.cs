@@ -667,6 +667,47 @@ public class AzioniTest
         }
     }
 
+    [Theory] // F-CHA-05, F-CHA-06, F-ELI-04: se la gara è persa solo sui collegati, ciò che intanto fa una persona resta
+    [InlineData("annulla")]
+    [InlineData("conferma")]
+    public async Task Persa_la_gara_sui_collegati_la_nota_non_si_rifa(string verso)
+    {
+        await using var scena = await Prepara();
+        var azione = await Nuova(scena, "crea_nota", $"Collegati {verso}");
+        await Conferma(scena, azione);
+        if (verso == "conferma")
+        {
+            await Annulla_(scena, azione);
+        }
+
+        var deposito = scena.Ambiente.Deposito;
+        var notaId = (await deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore.RisultatoId;
+        var passata = false;
+        deposito.DopoScrittura = (typeof(Contenuto), Contendi);
+        await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{verso}");
+        Assert.True(passata);
+
+        // La scheda dice ciò che ha fatto, la nota è come l'ha lasciata la persona.
+        Assert.Equal(verso == "annulla" ? (StatoAzione.Annullata, true) : (StatoAzione.Eseguita, false), await Verita(scena, azione));
+
+        Task Contendi()
+        {
+            (deposito.Conteso, deposito.Contese) = (typeof(CollegatiDaAllineare), 5);
+            deposito.Contesa = async restano =>
+            {
+                if (restano == 0)
+                {
+                    (deposito.Conteso, deposito.Contesa, passata) = (null, null, true);
+                    var persona = verso == "annulla"
+                        ? await scena.Anna.Invia(HttpMethod.Post, $"/v1/contenuti/{notaId}/ripristina")
+                        : await scena.Anna.Invia(HttpMethod.Delete, $"/v1/contenuti/{notaId}");
+                    Assert.True(persona.IsSuccessStatusCode);
+                }
+            };
+            return Task.CompletedTask;
+        }
+    }
+
     [Theory] // F-CHA-05, F-CHA-06: qualunque vinca, la scheda dice il vero
     [MemberData(nameof(Tipi))]
     public async Task Otto_richieste_insieme_lasciano_stato_e_risultato_d_accordo(string tipo)
