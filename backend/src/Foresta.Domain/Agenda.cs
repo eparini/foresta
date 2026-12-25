@@ -62,6 +62,9 @@ public abstract record VoceAgenda : IDocumento
 
     public abstract bool Scartata { get; }
 
+    /// <summary>Con cui mostrarla in un elenco.</summary>
+    public abstract string Nome { get; }
+
     /// <summary>Confermata, o scritta a mano.</summary>
     public bool Confermata => !DaDecidere && !Scartata;
 
@@ -135,6 +138,8 @@ public sealed record Evento : VoceAgenda
     public override bool DaDecidere => Stato == StatoEvento.Proposto;
 
     public override bool Scartata => Stato == StatoEvento.Scartato;
+
+    public override string Nome => Titolo;
 
     /// <summary>Quanti giorni dopo l'inizio finisce ogni ricorrenza.</summary>
     public int Durata => GiornoFine is { } fine ? Math.Max(0, fine.DayNumber - Giorno.DayNumber) : 0;
@@ -272,6 +277,8 @@ public sealed record Pagamento : VoceAgenda
 
     public override bool Scartata => Stato == StatoPagamento.Scartato;
 
+    public override string Nome => Causale ?? Fornitore ?? "";
+
     /// <summary>F-PAG-03: calcolato, mai salvato.</summary>
     public bool InRitardo(DateOnly oggi) => Stato == StatoPagamento.DaPagare && Scadenza < oggi;
 
@@ -402,14 +409,19 @@ public sealed record Periodo(DateOnly Dal, DateOnly Al)
     /// che là non esiste (29 febbraio, 31) diventa l'ultimo del mese. Finito, si confronta per intero, anche se la
     /// lunghezza è diversa.
     /// </summary>
-    public static Periodo Precedente(int anno, int? mese, DateOnly oggi)
+    public static Periodo Precedente(int anno, int? mese, DateOnly oggi) => Precedente(Di(anno, mese), mese is null, oggi);
+
+    /// <summary>Per un periodo qualsiasi, un anno o un mese prima.</summary>
+    /// <param name="oggi">Nullo se si guarda alle scadenze: quelle future ci sono già, e il periodo si confronta per intero.</param>
+    public static Periodo Precedente(Periodo attuale, bool anno, DateOnly? oggi)
     {
-        var prima = mese is { } m ? new DateOnly(anno, m, 1).AddMonths(-1) : new DateOnly(anno - 1, 1, 1);
-        var intero = Di(prima.Year, mese is null ? null : prima.Month);
-        var attuale = Di(anno, mese);
-        return oggi < attuale.Dal || oggi > attuale.Al
-            ? intero
-            : intero with { Al = mese is null ? oggi.AddYears(-1) : oggi.AddMonths(-1) };
+        DateOnly Prima(DateOnly giorno) => anno ? giorno.AddYears(-1) : giorno.AddMonths(-1);
+        var al = Prima(attuale.Al);
+        return new Periodo(
+            Prima(attuale.Dal),
+            oggi is { } giorno && giorno >= attuale.Dal && giorno <= attuale.Al ? Prima(giorno)
+            : attuale.Al == UltimoDelMese(attuale.Al.Year, attuale.Al.Month) ? UltimoDelMese(al.Year, al.Month)
+            : al);
     }
 
     private static DateOnly UltimoDelMese(int anno, int mese) => new(anno, mese, DateTime.DaysInMonth(anno, mese));

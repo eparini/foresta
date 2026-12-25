@@ -111,9 +111,20 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         return [.. ordinati.Where(d => da is null || string.CompareOrdinal(d.Ordine, da) * (cresce ? 1 : -1) > 0).Take(massimo).Select(d => d.Documento)];
     }
 
-    public async Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla)
+    public Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla) => Totale(famigliaId, p => Rientra(p, filtro));
+
+    public Task<Totale> Somma(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) =>
+        Totale(famigliaId, p => p.EliminatoIl is null && ids.Contains(p.Id));
+
+    public async Task<IReadOnlyList<string>> NonEliminate<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Alcune<T>(famigliaId, ids, annulla)).Select(v => v.Id)];
+
+    public async Task<IReadOnlyList<T>> Alcune<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda =>
+        [.. (await Cerca<T>(k => k.Partizione == famigliaId, v => v.EliminatoIl is null && ids.Contains(v.Id))).Select(d => d.Valore)];
+
+    private async Task<Totale> Totale(string famigliaId, Func<Pagamento, bool> quali)
     {
-        var tutti = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, p => Rientra(p, filtro))).Select(d => d.Valore).ToLookup(p => p.Valuta == Pagamento.Euro);
+        var tutti = (await Cerca<Pagamento>(k => k.Partizione == famigliaId, quali)).Select(d => d.Valore).ToLookup(p => p.Valuta == Pagamento.Euro);
         return new Totale(tutti[true].Sum(p => p.ImportoCentesimi), tutti[true].Count(), tutti[false].Count());
     }
 
@@ -215,7 +226,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<Provenienza>> Provenienze(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId && m.Autore == AutoreMessaggio.Foresta))
-            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.Escluse ?? []))];
+            .Select(d => d.Valore).OrderBy(m => m.Numero).Select(m => new Provenienza(m.Numero, [.. m.Visti.Select(v => v.ContenutoId)], m.VociViste ?? [], m.Escluse ?? []))];
 
     public async Task<IReadOnlyList<string>> IdMessaggi(string membroId, string conversazioneId, CancellationToken annulla) =>
         [.. (await Cerca<MessaggioChat>(k => k.Partizione == membroId, m => m.ConversazioneId == conversazioneId)).Select(d => d.Valore.Id)];

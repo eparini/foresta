@@ -86,6 +86,16 @@ public class AgendaTest
     public void Periodo_precedente(int anno, int? mese, string oggi, string dal, string al) =>
         Assert.Equal(new Periodo(G(dal), G(al)), Periodo.Precedente(anno, mese, G(oggi)));
 
+    [Theory] // F-CHA-01: un periodo qualsiasi, con le scadenze future già note se manca oggi
+    [InlineData("2027-01-01", "2027-01-31", true, null, "2026-01-01", "2026-01-31")]
+    [InlineData("2027-01-01", "2027-01-31", true, "2027-01-10", "2026-01-01", "2026-01-10")]
+    [InlineData("2028-02-01", "2028-02-29", true, null, "2027-02-01", "2027-02-28")]
+    [InlineData("2029-02-01", "2029-02-28", true, null, "2028-02-01", "2028-02-29")]
+    [InlineData("2027-03-01", "2027-03-31", false, "2027-12-25", "2027-02-01", "2027-02-28")]
+    [InlineData("2027-03-10", "2027-03-20", false, null, "2027-02-10", "2027-02-20")]
+    public void Periodo_precedente_di_uno_qualsiasi(string dal, string al, bool anno, string? oggi, string primaDal, string primaAl) =>
+        Assert.Equal(new Periodo(G(primaDal), G(primaAl)), Periodo.Precedente(new Periodo(G(dal), G(al)), anno, oggi is null ? null : G(oggi)));
+
     [Fact] // F-CAL-02, F-HOM-05
     public void Una_proposta_di_evento_si_decide_una_volta()
     {

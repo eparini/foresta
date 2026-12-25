@@ -22,6 +22,7 @@ internal static class RegistrazioneChat
             .AddSingleton<ServizioVettori>()
             .AddSingleton<Ricerca>()
             .AddSingleton<ServizioConversazioni>()
+            .AddSingleton<StrumentiAgenda>()
             .AddSingleton<StrumentiChat>()
             .AddSingleton<MotoreChat>()
             .AddSingleton<RisposteInCorso>()

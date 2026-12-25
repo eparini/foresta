@@ -4,11 +4,21 @@ using Foresta.Domain;
 namespace Foresta.Application;
 
 /// <summary>Un pezzo di contenuto che uno strumento ha restituito al modello.</summary>
-public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo);
+public sealed record PezzoLetto(Contenuto Contenuto, int? Pagina, string Testo)
+{
+    internal DatiLetti Dati => new(
+        Contenuto.Titolo, Testo, [.. new[] { Contenuto.DatiEstratti.ImportoCentesimi }.OfType<long>()],
+        [.. new[] { Contenuto.DataDocumento, Contenuto.DatiEstratti.Scadenza }.OfType<DateOnly>()]);
+}
+
+/// <summary>Ciò che uno strumento ha restituito, da un contenuto o dal database: solo qui si può ritrovare un'evidenza.</summary>
+/// <param name="Importi">In centesimi di euro, anche se non sono scritti nel testo.</param>
+/// <param name="Date">Anche se non sono scritte nel testo.</param>
+public sealed record DatiLetti(string Titolo, string Testo, IReadOnlyList<long> Importi, IReadOnlyList<DateOnly> Date);
 
 /// <summary>
-/// Il dato da mostrare in grande (F-CHA-02). Lo propone il modello, ma vale solo se è scritto nei contenuti che cita:
-/// una somma o un confronto fatti dal modello non ci sono, e quindi non passano.
+/// Il dato da mostrare in grande (F-CHA-02). Lo propone il modello, ma vale solo se è in ciò che cita o in una somma del
+/// database: una somma o un confronto fatti dal modello non ci sono, e quindi non passano.
 /// </summary>
 public static partial class Evidenza
 {
@@ -16,7 +26,10 @@ public static partial class Evidenza
 
     /// <param name="letti">Solo i pezzi dei contenuti citati, letti per questa risposta.</param>
     /// <returns>L'evidenza da mostrare, o nullo.</returns>
-    public static string? Verifica(string? proposta, IReadOnlyList<PezzoLetto> letti, DateOnly oggi)
+    public static string? Verifica(string? proposta, IReadOnlyList<PezzoLetto> letti, DateOnly oggi) => VerificaDati(proposta, [.. letti.Select(l => l.Dati)], oggi);
+
+    /// <inheritdoc cref="Verifica"/>
+    public static string? VerificaDati(string? proposta, IReadOnlyList<DatiLetti> letti, DateOnly oggi)
     {
         if (proposta is null)
         {
@@ -36,22 +49,22 @@ public static partial class Evidenza
     }
 
     /// <summary>Solo l'importo, senza altre parole: "speso nel 2026: 84,30 €" direbbe più di ciò che è scritto.</summary>
-    private static bool Importo(string evidenza, string normale, IReadOnlyList<PezzoLetto> letti, DateOnly oggi) =>
+    private static bool Importo(string evidenza, string normale, IReadOnlyList<DatiLetti> letti, DateOnly oggi) =>
         Valuta().Replace(normale, "").All(c => !char.IsLetter(c))
         && new TestoCercabile(evidenza, oggi).Importi is [{ Certo: true, Centesimi: var centesimi }]
-        && letti.Any(l => l.Contenuto.DatiEstratti.ImportoCentesimi == centesimi
+        && letti.Any(l => l.Importi.Contains(centesimi)
             || new TestoCercabile(l.Testo, oggi).Importi.Any(i => i.Certo && i.Centesimi == centesimi));
 
     /// <summary>Una data si può scrivere in un altro modo, purché sia tutta l'evidenza.</summary>
-    private static bool Data(string evidenza, IReadOnlyList<PezzoLetto> letti, DateOnly oggi) =>
+    private static bool Data(string evidenza, IReadOnlyList<DatiLetti> letti, DateOnly oggi) =>
         new TestoCercabile(evidenza, oggi).Date is [{ Certa: true, Intera: true } data]
         && data.Inizio == 0 && data.Fine >= Riscontri.Normalizza(evidenza).Length
-        && letti.Any(l => l.Contenuto.DataDocumento == data.Valore || l.Contenuto.DatiEstratti.Scadenza == data.Valore
+        && letti.Any(l => l.Date.Contains(data.Valore)
             || new TestoCercabile(l.Testo, oggi).Date.Any(d => d.Certa && d.Intera && d.Valore == data.Valore));
 
     /// <summary>Su una riga sola e a parole intere: "18 kWh" non è scritto dove si legge "218 kWh".</summary>
-    private static bool AllaLettera(string normale, IReadOnlyList<PezzoLetto> letti) =>
-        letti.SelectMany(l => l.Testo.Split('\n').Append(l.Contenuto.Titolo)).Select(Riscontri.Normalizza).Any(riga =>
+    private static bool AllaLettera(string normale, IReadOnlyList<DatiLetti> letti) =>
+        letti.SelectMany(l => l.Testo.Split('\n').Append(l.Titolo)).Select(Riscontri.Normalizza).Any(riga =>
         {
             for (var inizio = riga.IndexOf(normale, StringComparison.Ordinal); inizio >= 0; inizio = riga.IndexOf(normale, inizio + 1, StringComparison.Ordinal))
             {

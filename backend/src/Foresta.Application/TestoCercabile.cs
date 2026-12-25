@@ -35,7 +35,7 @@ public sealed partial class TestoCercabile
     private const string DopoImporto = ".,;:!?\"|*(";
     private const string AccantoAData = ".,;:!?\"|*()[]-";
 
-    private static readonly string[] Mesi =
+    internal static readonly string[] Mesi =
         ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
     private static readonly string[] Giorni = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];

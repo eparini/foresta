@@ -1,0 +1,88 @@
+[
+  {
+    "nome": "cerca_contenuti",
+    "descrizione": "Cerca nei documenti, nelle immagini e nelle note della famiglia. Restituisce i contenuti più pertinenti con i loro brani.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personaId", "areaId", "tipo", "dal", "al"],
+      "properties": {
+        "testo": { "type": "string", "description": "Che cosa cercare, con le parole che potrebbero stare nel documento" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Trova anche i contenuti che non indicano una persona" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "tipo": {
+          "type": ["string", "null"],
+          "enum": ["bolletta", "fattura", "ricevuta", "ricetta", "referto", "circolare", "contratto", "assicurazione", "fiscale", "garanzia", "identita", "nota", "altro", null]
+        },
+        "dal": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Data del documento, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "leggi_contenuto",
+    "descrizione": "Restituisce il testo di un contenuto già trovato con cerca_contenuti. Se è lungo, `prossimaPagina` e `prossimaParte` dicono da dove continuare: passale come `daPagina` e `daParte`.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "daPagina", "daParte", "aPagina"],
+      "properties": {
+        "id": { "type": "string" },
+        "daPagina": { "type": ["integer", "null"], "description": "Prima pagina, da 1. Null per iniziare dalla prima" },
+        "daParte": { "type": ["integer", "null"], "description": "Solo per una pagina molto lunga: parte di `daPagina` da cui iniziare, da 1. Null per iniziare dalla prima" },
+        "aPagina": { "type": ["integer", "null"], "description": "Ultima pagina, compresa. Null per leggere fino alla fine" }
+      }
+    }
+  },
+  {
+    "nome": "cerca_eventi",
+    "descrizione": "Cerca nel calendario: appuntamenti, visite, feste, scadenze e pagamenti con una scadenza, comprese le proposte da confermare. Senza periodo, da oggi per un anno.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "personaId", "areaId", "dal", "al"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole del titolo, per esempio \"festa scuola\". Null per tutto il periodo" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Trova anche le voci che riguardano tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Primo giorno, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Ultimo giorno, al massimo 400 dopo il primo, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "cerca_pagamenti",
+    "descrizione": "Elenca i pagamenti con importo, stato e scadenza, comprese le proposte da confermare. Non li somma.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "stato", "personaId", "areaId", "dal", "al"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole del fornitore o della causale, per esempio \"luce\". Null per tutti" },
+        "stato": { "type": ["string", "null"], "enum": ["pagato", "da_pagare", "proposto", null] },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Solo i pagamenti che la indicano, non quelli di tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Data di pagamento se `stato` è pagato, altrimenti scadenza, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Come `dal`, AAAA-MM-GG, compresa" }
+      }
+    }
+  },
+  {
+    "nome": "somma_pagamenti",
+    "descrizione": "Somma i pagamenti e, se serve, confronta il totale con lo stesso periodo di un anno o di un mese prima. Le proposte da confermare non sono comprese, ma dice quante sono.",
+    "parametri": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testo", "stato", "personaId", "areaId", "dal", "al", "confronta"],
+      "properties": {
+        "testo": { "type": ["string", "null"], "description": "Parole del fornitore o della causale: contano solo i pagamenti che le hanno tutte. Null per tutti" },
+        "stato": { "type": "string", "enum": ["pagato", "da_pagare", "tutti"], "description": "tutti: pagati e da pagare insieme, per scadenza" },
+        "personaId": { "type": ["string", "null"], "description": "Id di un membro. Solo i pagamenti che la indicano, non quelli di tutta la famiglia" },
+        "areaId": { "type": ["string", "null"], "description": "Id di un'area" },
+        "dal": { "type": ["string", "null"], "description": "Data di pagamento se `stato` è pagato, altrimenti scadenza, AAAA-MM-GG, compresa" },
+        "al": { "type": ["string", "null"], "description": "Come `dal`, AAAA-MM-GG, compresa" },
+        "confronta": { "type": ["string", "null"], "enum": ["anno_prima", "mese_prima", null], "description": "Richiede `dal` e `al`" }
+      }
+    }
+  }
+]

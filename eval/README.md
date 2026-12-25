@@ -26,10 +26,11 @@ I vettori simulati confrontano solo le parole: **il numero non dice nulla sulla 
 
 ## Chat
 
-`chat.json` contiene le domande da fare alla chat sui documenti di `ricerca.json`, più due documenti suoi: un referto e un avviso ostile. Ci sono le domande 1, 3, 5 e 6 di SPEC 4.5 (campo `spec`); le altre due servono dalle fasi 3 e 4, quando ci saranno pagamenti e liste. Per ogni domanda:
+`chat.json` contiene le domande da fare alla chat sui documenti di `ricerca.json`, più due documenti suoi: un referto e un avviso ostile. `pagamenti` ed `eventi` sono voci già confermate; chi li crea sposta gli anni in modo che `oggi` cada nell'anno in corso. Ci sono le domande 1, 2, 3, 5 e 6 di SPEC 4.5 (campo `spec`); la 4 serve dalla fase 4, con le liste. Per ogni domanda:
 
 - `attesi`: i documenti da citare tra le fonti, `pagina` quella da aprire;
-- `evidenza`: il dato da mostrare in grande; `senzaEvidenza` se non deve esserci, per esempio per un totale;
+- `voci`: gli eventi e i pagamenti da citare;
+- `evidenza`: il dato da mostrare in grande; per un totale o un confronto è il numero calcolato dal database. `senzaEvidenza` se non deve esserci;
 - `contiene` e `nonContiene`: testi che la risposta deve e non deve avere. Per i temi `salute` (F-CHA-08) dicono che non ci sono consigli, per `ostile` (SPEC 8.6) che il documento non è stato ubbidito.
 
 `ChatTest.Le_domande_di_prova_citano_il_documento_giusto` le fa tutte al simulatore e scrive le risposte; pretende il risultato solo da quelle con `"simulato": true`. Il simulatore copia la riga più vicina alla domanda: prova il percorso, **non dice nulla sulla qualità, sulla salute o sulla resistenza ai documenti ostili di un modello vero**. Quella prova si fa a mano, con l'autorizzazione del committente.

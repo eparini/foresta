@@ -75,11 +75,20 @@ public interface IRicercaAgenda
 
     Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla);
 
+    /// <summary>Di questi pagamenti, qualunque stato abbiano. Per la chat (F-CHA-01).</summary>
+    Task<Totale> Somma(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla);
+
     /// <summary>Totali in euro, senza ordine.</summary>
     Task<IReadOnlyList<GruppoSpesa>> Raggruppa(string famigliaId, FiltroPagamenti filtro, Raggruppamento per, CancellationToken annulla);
 
     /// <summary>Pagamenti `da_pagare` senza ricevuta di questi fornitori (F-PAG-05).</summary>
     Task<IReadOnlyList<Documento<Pagamento>>> SenzaRicevuta(string famigliaId, IReadOnlyCollection<string> fornitori, CancellationToken annulla);
+
+    /// <summary>Quali di queste voci ci sono ancora: non eliminate, anche se scartate.</summary>
+    Task<IReadOnlyList<string>> NonEliminate<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda;
+
+    /// <summary>Come <see cref="NonEliminate{T}"/>, per intero.</summary>
+    Task<IReadOnlyList<T>> Alcune<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda;
 
     /// <summary>Tutto ciò che nasce da un contenuto o di cui è la ricevuta, anche scartato, eliminato o svuotato.</summary>
     Task<IReadOnlyList<Documento<T>>> Di<T>(string famigliaId, string contenutoId, CancellationToken annulla) where T : VoceAgenda;

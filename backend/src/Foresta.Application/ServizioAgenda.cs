@@ -55,7 +55,7 @@ public sealed class ServizioAgenda(IDeposito deposito, IRicercaAgenda ricerca, I
 
     /// <param name="p">Con una scadenza.</param>
     internal static VoceCalendario VoceDi(Pagamento p, DateOnly oggi) => new(
-        TipoVoce.Pagamento, p.Id, p.Causale ?? p.Fornitore ?? "", p.Scadenza!.Value, null, null, null,
+        TipoVoce.Pagamento, p.Id, p.Nome, p.Scadenza!.Value, null, null, null,
         false, p.ImportoCentesimi, p.Valuta, p.Stato, p.InRitardo(oggi), p.PersoneIds, [p.AreaId]);
 
     /// <summary>F-SEZ-04, F-ELI-04: senza scartati ed eliminati.</summary>

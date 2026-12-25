@@ -55,9 +55,23 @@ public sealed class AgendaCosmos(Database database) : IRicercaAgenda
         }
     }
 
-    public async Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla)
+    public Task<Totale> Totale(string famigliaId, FiltroPagamenti filtro, CancellationToken annulla) => Totale(famigliaId, Filtro(filtro), annulla);
+
+    public Task<Totale> Somma(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) => Totale(famigliaId, Presenti(ids), annulla);
+
+    public Task<IReadOnlyList<string>> NonEliminate<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda
     {
-        var condizioni = Filtro(filtro);
+        var condizioni = Presenti(ids);
+        return Cerca<string, T>($"SELECT c.id FROM c WHERE {condizioni.Testo}", condizioni, famigliaId, r => r.GetProperty("id").GetString()!, annulla);
+    }
+
+    public Task<IReadOnlyList<T>> Alcune<T>(string famigliaId, IReadOnlyCollection<string> ids, CancellationToken annulla) where T : VoceAgenda =>
+        Voci<T>(famigliaId, Presenti(ids), annulla);
+
+    private static Condizioni Presenti(IReadOnlyCollection<string> ids) => new Condizioni("c.eliminatoIl = null").E("ARRAY_CONTAINS(@ids, c.id)").Con("@ids", ids);
+
+    private async Task<Totale> Totale(string famigliaId, Condizioni condizioni, CancellationToken annulla)
+    {
         var righe = await Cerca<(string Valuta, long Centesimi, int Numero), Pagamento>(
             $"SELECT c.valuta, SUM(c.importoCentesimi) AS centesimi, COUNT(1) AS numero FROM c WHERE {condizioni.Testo} GROUP BY c.valuta",
             condizioni, famigliaId, r => (r.GetProperty("valuta").GetString()!, Intero(r, "centesimi"), (int)Intero(r, "numero")), annulla);
