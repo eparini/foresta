@@ -23,6 +23,10 @@ class BozzeCifrateTest {
         assertEquals("testo inventato", BozzeCifrate(contesto).leggi("prova"))
         file.writeBytes(byteArrayOf(1, 2, 3))
         assertNull(bozze.leggi("prova"))
+        // L'elenco conta anche ciò che non si legge, e ciò che resta di una scrittura interrotta.
+        File(file.parentFile, "prova.new").writeBytes(ByteArray(7))
+        val scritto = bozze.elenco().single { it.nome == "prova" }
+        assertEquals(10L, scritto.byte)
         bozze.cancella("prova")
         assertFalse(file.exists())
     }
