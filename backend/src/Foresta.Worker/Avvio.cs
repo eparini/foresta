@@ -4,6 +4,7 @@ using Foresta.Application;
 using Foresta.Infrastructure;
 using Foresta.Infrastructure.Ai;
 using Foresta.Infrastructure.Cosmos;
+using Foresta.Infrastructure.Notifiche;
 using Microsoft.Azure.Cosmos;
 
 namespace Foresta.Worker;
@@ -17,6 +18,7 @@ internal static class Avvio
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AggiungiDati(configurazione);
         builder.Services.AggiungiAi(configurazione, builder.Environment.EnvironmentName);
+        builder.Services.AggiungiNotifiche(configurazione, builder.Environment.EnvironmentName);
         builder.Services.AggiungiElaborazione(configurazione);
         builder.Services.AddHostedService(s => s.GetRequiredService<CicloCoda>());
         using var host = builder.Build();

@@ -98,6 +98,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
+                servizi.AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
             }
             else
             {
@@ -108,12 +109,15 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
                 servizi.AddSingleton<IRicercaAgenda>(deposito);
                 servizi.AddSingleton<IRicercaConversazioni>(deposito);
+                servizi.AddSingleton<IRicercaNotifiche>(deposito);
                 var coda = new CodaInMemoria(Orologio);
                 servizi.AddSingleton<ICodaElaborazione>(new CodaFragile(coda));
                 servizi.AddSingleton<ICodaLavori>(coda);
                 servizi.AddSingleton<IArchivioFile>(new ArchivioFragile(new ArchivioInMemoria()));
             }
 
+            servizi.AddSingleton<ICodaNotifiche>(s => (CodaFragile)s.GetRequiredService<ICodaElaborazione>());
+            servizi.AddSingleton<IInvioNotifiche>(new InvioFinto());
             AggiungiWorker(servizi, Valori);
         });
     }
@@ -171,6 +175,8 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal DepositoFragile Deposito => (DepositoFragile)Services.GetRequiredService<IDeposito>();
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
+
+    internal InvioFinto Invio => (InvioFinto)Services.GetRequiredService<IInvioNotifiche>();
 
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
 

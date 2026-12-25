@@ -19,10 +19,12 @@ internal static class PercorsiContenuti
 
         var contenuti = percorsi.MapGroup("/contenuti").RichiediChiamante();
 
-        contenuti.MapGet("", async ([AsParameters] FiltriElenco filtri, HttpContext http, ServizioContenuti servizio, CancellationToken annulla) =>
+        contenuti.MapGet("", async ([AsParameters] FiltriElenco filtri, HttpContext http, ServizioContenuti servizio, ServizioNotifiche notifiche, CancellationToken annulla) =>
         {
             var chi = http.Chiamante();
-            var pagina = await servizio.Elenca(chi, filtri.Convalida(chi), filtri.Cursore, annulla);
+            var filtro = filtri.Convalida(chi);
+            filtro = filtri.NotificaId is { } notificaId ? filtro with { Ids = await notifiche.Contenuti(chi, notificaId, annulla) } : filtro;
+            var pagina = await servizio.Elenca(chi, filtro, filtri.Cursore, annulla);
             var riferimenti = await servizio.Riferimenti(chi, pagina.Voci, annulla);
             return new VistaPagina(pagina.Voci.Select(v => VistaSintesi.Di(v, riferimenti)), pagina.CursoreSuccessivo);
         }).WithName("elencaContenuti");
@@ -92,6 +94,7 @@ internal sealed record FiltriElenco(
     string? LottoId,
     string? AutoreId,
     string? AggiuntiDal,
+    string? NotificaId,
     bool? Cestino,
     string? Cursore,
     int? Limite)
@@ -108,6 +111,7 @@ internal sealed record FiltriElenco(
         convalida.Etichette(MembroId, AreaId);
         convalida.Richiedi("lottoId", LottoId is null || Identificativo.Valido(LottoId), "ULID non valido");
         convalida.Richiedi("autoreId", AutoreId is null || Identificativo.Valido(AutoreId), "ULID non valido");
+        convalida.Richiedi("notificaId", NotificaId is null || Identificativo.Valido(NotificaId), "ULID non valido");
         convalida.Richiedi("limite", Limite is null or (>= 1 and <= 100), "Da 1 a 100");
         var filtro = new FiltroContenuti
         {

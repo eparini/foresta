@@ -1,0 +1,243 @@
+using Foresta.Domain;
+
+namespace Foresta.Application;
+
+public enum TipoConsegna
+{
+    /// <summary>Inviata a chi ha un telefono registrato, o non più da inviare.</summary>
+    Conclusa,
+
+    /// <summary>Niente da fare: non esiste, è già conclusa o se ne occupa un altro.</summary>
+    Superata,
+
+    /// <summary>Si raccolgono ancora contenuti, o la sta inviando un altro.</summary>
+    InAttesa,
+    DaRiprovare,
+
+    /// <summary>Almeno un telefono non è stato avvisato, e non si riprova più.</summary>
+    Fallita,
+}
+
+/// <param name="Fra">Dopo quanto riprovare, se serve.</param>
+/// <param name="Causa">Codice per i log.</param>
+public sealed record EsitoConsegna(TipoConsegna Tipo, TimeSpan? Fra = null, string? Causa = null, int Inviati = 0);
+
+/// <summary>
+/// Invia una notifica (SPEC 10). Dopo ogni telefono si salva che è stato avvisato: chi riprende non ripete. Solo se il
+/// processo muore tra l'invio e il salvataggio quel telefono riceve lo stesso messaggio due volte, con lo stesso
+/// `notificaId`: l'app ne mostra una.
+/// </summary>
+public sealed class Consegna(
+    IDeposito deposito, IRicercaContenuti contenuti, IInvioNotifiche invio, ServizioDispositivi dispositivi, TimeProvider orologio)
+{
+    /// <summary>[A] Dopo tanto un messaggio che nessuno ha trattato si considera perso.</summary>
+    internal static readonly TimeSpan MessaggioPerso = TimeSpan.FromMinutes(15);
+
+    /// <summary>[A]</summary>
+    private const int Tentativi = 5;
+
+    /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica.</summary>
+    private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
+
+    /// <summary>Meno di <see cref="DurataPresa"/>, che è meno di quanto il messaggio resta nascosto.</summary>
+    private static readonly TimeSpan TempoMassimo = TimeSpan.FromMinutes(8);
+    private static readonly TimeSpan DurataPresa = TimeSpan.FromMinutes(10);
+
+    /// <summary>Molti più di quanti se ne aggiungano insieme: serve solo a non leggere senza fine.</summary>
+    private const int MassimoLetti = 1000;
+
+    private DateTimeOffset Adesso => orologio.GetUtcNow();
+
+    public async Task<EsitoConsegna> Invia(LavoroNotifica lavoro, CancellationToken annulla)
+    {
+        var (presa, fermo) = await Prendi(lavoro, Identificativo.Nuovo(Adesso), annulla);
+        if (presa is null)
+        {
+            return fermo!;
+        }
+
+        var corrente = presa;
+        var (inviati, causa, rifiuto, attesa) = (0, (string?)null, (string?)null, TimeSpan.Zero);
+        using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
+        tempo.CancelAfter(TempoMassimo);
+        try
+        {
+            if (!invio.Attivo || !await DaInviare(corrente.Valore, tempo.Token))
+            {
+                await Salva(n => n with { ConclusaIl = Adesso });
+                return new EsitoConsegna(TipoConsegna.Conclusa, Causa: invio.Attivo ? "NonServePiu" : "SenzaFornitore");
+            }
+
+            foreach (var membroId in corrente.Valore.Destinatari!)
+            {
+                foreach (var (utenteId, dispositivo) in await Telefoni(lavoro.FamigliaId, membroId, tempo.Token))
+                {
+                    var chiave = $"{membroId}:{dispositivo.Id}";
+                    if (corrente.Valore.Avvisati.Contains(chiave))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        switch (await invio.Invia(dispositivo.Fid, Messaggio(corrente.Valore, membroId), tempo.Token))
+                        {
+                            case EsitoInvio.Inviato:
+                                inviati++;
+                                break;
+                            case EsitoInvio.NonRegistrato:
+                                // Solo se è ancora quello: intanto l'app può averne registrato uno nuovo.
+                                await dispositivi.Togli(utenteId, d => d == dispositivo, CancellationToken.None);
+                                break;
+                            default:
+                                rifiuto = "Rifiutato";
+                                break;
+                        }
+                    }
+                    catch (ServizioNonDisponibile e)
+                    {
+                        causa = e.Motivo ?? e.GetType().Name;
+                        attesa = e.Attesa is { } chiesta && chiesta > attesa ? chiesta : attesa;
+                        continue;
+                    }
+
+                    await Salva(n => n with { Avvisati = [.. n.Avvisati, chiave] });
+                }
+            }
+        }
+        catch (ConflittoScrittura)
+        {
+            // La presa è scaduta e l'ha ripresa un altro.
+            return new EsitoConsegna(TipoConsegna.Superata, Inviati: inviati);
+        }
+        catch (OperationCanceledException) when (annulla.IsCancellationRequested)
+        {
+            // Il worker si sta spegnendo: un altro può riprendere subito.
+            await Salva(n => n with { Presa = null, PresaFinoAl = null });
+            return new EsitoConsegna(TipoConsegna.DaRiprovare, TimeSpan.Zero, "Spegnimento", inviati);
+        }
+        catch (OperationCanceledException)
+        {
+            causa = "tempo_scaduto";
+        }
+
+        if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi)
+        {
+            await Salva(n => n with { ConclusaIl = Adesso, Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1 });
+            return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
+        }
+
+        var minima = PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi);
+        attesa = TimeSpan.FromTicks(Math.Min(Math.Max(attesa.Ticks, minima.Ticks), MassimaAttesa.Ticks));
+        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, RiaccodaDal = Adesso + attesa + MessaggioPerso });
+        return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
+
+        async Task Salva(Func<Notifica, Notifica> cambia)
+        {
+            var nuova = cambia(corrente.Valore);
+            corrente = new Documento<Notifica>(nuova, (await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(nuova, corrente.Etag)], CancellationToken.None))[0]);
+        }
+    }
+
+    private Task<(Documento<Notifica>?, EsitoConsegna?)> Prendi(LavoroNotifica lavoro, string presa, CancellationToken annulla) =>
+        Ripetizioni.SuConflitto<(Documento<Notifica>?, EsitoConsegna?)>(async () =>
+        {
+            var letta = await deposito.Leggi<Notifica>(lavoro.FamigliaId, lavoro.NotificaId, annulla);
+            var adesso = Adesso;
+            if (letta is not { Valore: { ConclusaIl: null } notifica })
+            {
+                return (null, new EsitoConsegna(TipoConsegna.Superata));
+            }
+
+            if (notifica.PresaFinoAl > adesso && notifica.Presa != presa)
+            {
+                return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.PresaFinoAl - adesso));
+            }
+
+            if (notifica.InRaccolta)
+            {
+                if (notifica.ApertaFinoAl > adesso)
+                {
+                    return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.ApertaFinoAl - adesso));
+                }
+
+                if (await NeArrivanoAltri(notifica, adesso, annulla))
+                {
+                    var prorogata = notifica with { ApertaFinoAl = adesso + Notifica.Proroga, RiaccodaDal = adesso + Notifica.Proroga + MessaggioPerso };
+                    await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(prorogata, letta.Etag)], annulla);
+                    return (null, new EsitoConsegna(TipoConsegna.InAttesa, Notifica.Proroga));
+                }
+
+                // F-NOT-01: tutti quelli con un account, tranne l'autore.
+                notifica = notifica with
+                {
+                    Destinatari = [.. (await deposito.Elenca<Membro>(lavoro.FamigliaId, annulla)).Select(m => m.Valore)
+                        .Where(m => m is { RimossoIl: null, UtenteId: not null } && m.Id != notifica.AutoreId).Select(m => m.Id).Order(StringComparer.Ordinal)],
+                };
+            }
+
+            var presaInCarico = notifica with { Presa = presa, PresaFinoAl = adesso + DurataPresa, RiaccodaDal = adesso + DurataPresa + MessaggioPerso };
+            var etag = await deposito.Scrivi(lavoro.FamigliaId, [new Scrittura.Sostituisci(presaInCarico, letta.Etag)], annulla);
+            return (new Documento<Notifica>(presaInCarico, etag[0]), null);
+        });
+
+    /// <summary>L'autore ha aggiunto altro insieme, e il worker ci sta ancora lavorando.</summary>
+    private async Task<bool> NeArrivanoAltri(Notifica notifica, DateTimeOffset adesso, CancellationToken annulla)
+    {
+        if (adesso >= notifica.CreataIl + Notifica.RaccoltaMassima)
+        {
+            return false;
+        }
+
+        var (primo, autore) = (notifica.PrimoIl!.Value, notifica.AutoreId!);
+        return (await contenuti.Cerca(notifica.FamigliaId, new FiltroContenuti
+        {
+            Lettore = autore,
+            AutoreId = autore,
+            Stati = [StatoContenuto.InCaricamento, StatoContenuto.InElaborazione],
+            AggiuntiDal = Roma.Giorno(primo - Notifica.Raccolta),
+            Massimo = MassimoLetti,
+        }, annulla)).Any(c => (c.Valore.CreatoIl - primo).Duration() <= Notifica.Raccolta && !(c.Valore.Elaborazione.RinviataAl > adesso));
+    }
+
+    /// <summary>
+    /// Un promemoria vale solo nel suo giorno e finché la voce è com'era; di contenuti ne deve restare almeno uno.
+    /// </summary>
+    private async Task<bool> DaInviare(Notifica notifica, CancellationToken annulla)
+    {
+        if (notifica.Voce is not { } voce)
+        {
+            return (await contenuti.Consultabili(notifica.FamigliaId, notifica.ContenutiIds, annulla)).Count > 0;
+        }
+
+        var oggi = Roma.Giorno(Adesso);
+        return oggi == voce.Giorno.AddDays(-voce.Anticipo) && await ServizioNotifiche.Attuale(deposito, notifica.FamigliaId, voce, oggi, annulla) is not null;
+    }
+
+    /// <summary>Un promemoria non serve più quando il suo giorno è finito.</summary>
+    private MessaggioNotifica Messaggio(Notifica notifica, string membroId) => new(
+        notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : Roma.InizioDi(Roma.Giorno(Adesso).AddDays(1)) - Adesso);
+
+    /// <summary>Vuoto se nel frattempo il membro è stato rimosso. Un telefono la cui sessione è finita non conta più (F-NUC-08).</summary>
+    private async Task<IReadOnlyList<(string UtenteId, Dispositivo Dispositivo)>> Telefoni(string famigliaId, string membroId, CancellationToken annulla)
+    {
+        if (await deposito.Leggi<Membro>(famigliaId, membroId, annulla) is not { Valore: { RimossoIl: null, UtenteId: { } utenteId } }
+            || await deposito.Leggi<Utente>(utenteId, utenteId, annulla) is not { Valore: var utente }
+            || (await deposito.MembroAttivo(utente, annulla))?.Id != membroId)
+        {
+            return [];
+        }
+
+        var telefoni = new List<(string, Dispositivo)>();
+        foreach (var dispositivo in utente.Dispositivi)
+        {
+            if (await deposito.Leggi<Sessione>(utenteId, dispositivo.SessioneId, annulla) is { Valore: var sessione } && sessione.Valida(Adesso))
+            {
+                telefoni.Add((utenteId, dispositivo));
+            }
+        }
+
+        return telefoni;
+    }
+}

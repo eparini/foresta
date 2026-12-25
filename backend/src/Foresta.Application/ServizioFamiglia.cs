@@ -10,7 +10,7 @@ public sealed record Nucleo(
 
 /// <summary>Creazione e lettura del nucleo, gestione dei membri.</summary>
 public sealed class ServizioFamiglia(
-    IDeposito deposito, IArchivioFile file, IRicercaConversazioni conversazioni, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
+    IDeposito deposito, IArchivioFile file, IRicercaConversazioni conversazioni, ServizioDispositivi dispositivi, Etichette etichette, Impostazioni impostazioni, TimeProvider orologio)
 {
     public const int MassimoByteFoto = 1024 * 1024;
 
@@ -167,6 +167,8 @@ public sealed class ServizioFamiglia(
                 {
                     await deposito.Elimina<Sessione>(utenteId, sessione.Valore.Id, annulla);
                 }
+
+                await dispositivi.Togli(utenteId, _ => true, annulla);
             }
 
             try

@@ -24,6 +24,9 @@ public sealed record FiltroContenuti
     public DateOnly? Al { get; init; }
     public string? LottoId { get; init; }
 
+    /// <summary>Solo tra questi. Nullo per non filtrare, vuoto per non trovare nulla.</summary>
+    public IReadOnlyCollection<string>? Ids { get; init; }
+
     /// <summary>Chi l'ha aggiunto.</summary>
     public string? AutoreId { get; init; }
 

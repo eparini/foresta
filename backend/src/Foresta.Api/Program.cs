@@ -47,6 +47,8 @@ builder.Services.AddSingleton(s => new Impostazioni
 });
 builder.Services.AggiungiInfrastruttura(configurazione);
 builder.Services.AddSingleton<ServizioAccesso>();
+builder.Services.AddSingleton<ServizioDispositivi>();
+builder.Services.AddSingleton<ServizioNotifiche>();
 builder.Services.AddSingleton<ServizioFamiglia>();
 builder.Services.AddSingleton<ServizioInviti>();
 builder.Services.AddSingleton<ServizioAree>();
@@ -95,6 +97,7 @@ v1.MapHome();
 v1.MapEventi();
 v1.MapPagamenti();
 v1.MapConversazioni();
+v1.MapNotifiche();
 app.Run();
 
 public partial class Program;

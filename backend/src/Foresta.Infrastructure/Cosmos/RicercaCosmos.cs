@@ -44,6 +44,7 @@ public sealed class RicercaCosmos(Database database) : IRicercaContenuti
         Aggiungi("ARRAY_CONTAINS(c.areeIds, @areaId)", "@areaId", filtro.AreaId);
         Aggiungi("ARRAY_CONTAINS(@stati, c.stato)", "@stati", filtro.Stati.Count == 0 ? null : filtro.Stati.Select(s => Nome<StatoContenuto>(s)).ToArray());
         Aggiungi("c.lottoId = @lottoId", "@lottoId", filtro.LottoId);
+        Aggiungi("ARRAY_CONTAINS(@ids, c.id)", "@ids", filtro.Ids);
         Aggiungi("c.creatoDa = @autoreId", "@autoreId", filtro.AutoreId);
         Aggiungi("c.creatoIl >= @aggiuntiDal", "@aggiuntiDal", filtro.AggiuntiDal is { } aggiuntiDal ? Testo(Roma.InizioDi(aggiuntiDal)) : null);
         if (filtro.Dal is { } dal)

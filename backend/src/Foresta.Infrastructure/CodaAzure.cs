@@ -3,12 +3,13 @@ using Azure;
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
 using Foresta.Application;
+using Foresta.Domain;
 using Foresta.Infrastructure.Cosmos;
 
 namespace Foresta.Infrastructure;
 
 /// <summary>Azure Storage Queue. Messaggi in chiaro, senza Base64.</summary>
-public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaLavori
+public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
 {
     public const string Nome = "elaborazione";
 
@@ -21,12 +22,18 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
     public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) =>
         coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
 
+    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) =>
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), visibilityTimeout: fra, cancellationToken: annulla);
+
     public async Task<MessaggioLavoro?> Ricevi(TimeSpan nascosto, CancellationToken annulla)
     {
         QueueMessage? messaggio = await coda.ReceiveMessageAsync(nascosto, annulla);
         return messaggio is null
             ? null
-            : new MessaggioLavoro(messaggio.MessageId, messaggio.PopReceipt, messaggio.DequeueCount, messaggio.Body.ToString(), Leggi(messaggio.Body));
+            : new MessaggioLavoro(
+                messaggio.MessageId, messaggio.PopReceipt, messaggio.DequeueCount, messaggio.Body.ToString(),
+                Leggi<LavoroContenuto>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.ContenutoId)),
+                Leggi<LavoroNotifica>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.NotificaId)));
     }
 
     public Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla) =>
@@ -42,14 +49,11 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
         await Elimina(messaggio, annulla);
     }
 
-    private static LavoroContenuto? Leggi(BinaryData corpo)
+    private static T? Leggi<T>(BinaryData corpo, Func<T, bool> valido) where T : class
     {
         try
         {
-            return JsonSerializer.Deserialize<LavoroContenuto>(corpo, FormatoJson.Opzioni) is { } lavoro
-                && Domain.Identificativo.Valido(lavoro.FamigliaId) && Domain.Identificativo.Valido(lavoro.ContenutoId)
-                ? lavoro
-                : null;
+            return JsonSerializer.Deserialize<T>(corpo, FormatoJson.Opzioni) is { } lavoro && valido(lavoro) ? lavoro : null;
         }
         catch (JsonException)
         {

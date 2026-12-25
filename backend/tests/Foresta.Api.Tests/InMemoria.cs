@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 namespace Foresta.Api.Tests;
 
 /// <summary>Stesse regole di Cosmos DB: transazioni per partizione, ETag, documenti salvati come JSON.</summary>
-internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda
+internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicercaConversazioni, IRicercaAgenda, IRicercaNotifiche
 {
     private readonly Dictionary<(string Contenitore, string Partizione, string Id), (Type Tipo, byte[] Json, string Etag)> dati = [];
     private int versione;
@@ -35,6 +35,15 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
 
     public async Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) =>
         [.. (await Cerca<Membro>(_ => true, m => m is { RimossoIl: null, UtenteId: not null })).Select(d => d.Valore)];
+
+    public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) =>
+        Cerca<Utente>(_ => true, u => u.Dispositivi.Any(d => d.Fid == fid));
+
+    public async Task<IReadOnlyList<LavoroNotifica>> DaRiaccodare(DateTimeOffset adesso, CancellationToken annulla) =>
+        [.. (await Cerca<Notifica>(_ => true, n => n.ConclusaIl is null && n.RiaccodaDal <= adesso)).Select(n => new LavoroNotifica(n.Valore.FamigliaId, n.Valore.Id))];
+
+    public async Task<IReadOnlyList<RiferimentoContenuto>> DaAnnunciare(DateTimeOffset istante, CancellationToken annulla) =>
+        [.. (await Cerca<AvvisoContenuto>(_ => true, a => a.CreatoIl <= istante)).Select(a => new RiferimentoContenuto(a.Valore.FamigliaId, a.Valore.ContenutoId))];
 
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
@@ -164,6 +173,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
             && (f.AreaId is null || c.AreeIds.Contains(f.AreaId))
             && (f.Stati.Count == 0 || f.Stati.Contains(c.Stato))
             && (f.LottoId is null || c.LottoId == f.LottoId)
+            && (f.Ids is null || f.Ids.Contains(c.Id))
             && (f.AutoreId is null || c.CreatoDa == f.AutoreId)
             && (f.AggiuntiDal is null || Roma.Giorno(c.CreatoIl) >= f.AggiuntiDal)
             && (f.Dal is null || Giorno(c) >= f.Dal)
@@ -613,6 +623,8 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 
     public Task<IReadOnlyList<Membro>> MembriConAccount(CancellationToken annulla) => vero.MembriConAccount(annulla);
 
+    public Task<IReadOnlyList<Documento<Utente>>> UtentiConFid(string fid, CancellationToken annulla) => vero.UtentiConFid(fid, annulla);
+
     public async Task<IReadOnlyList<string>> Scrivi(string partizione, IReadOnlyList<Scrittura> scritture, CancellationToken annulla)
     {
         if (Interrotta)
@@ -649,11 +661,13 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 }
 
 /// <summary>Ricorda che cosa è stato accodato e può smettere di funzionare.</summary>
-internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
+internal sealed class CodaFragile(ICodaElaborazione vera) : ICodaElaborazione, ICodaNotifiche
 {
     private readonly ConcurrentQueue<LavoroContenuto> accodati = [];
 
     public bool Guasta { get; set; }
+
+    public ConcurrentQueue<(LavoroNotifica Lavoro, TimeSpan Fra)> Notifiche { get; } = [];
 
     public int Volte(string contenutoId) => accodati.Count(l => l.ContenutoId == contenutoId);
 
@@ -664,27 +678,38 @@ internal sealed class CodaFragile(ICodaElaborazione? vera) : ICodaElaborazione
             throw new IOException("Coda non disponibile");
         }
 
-        if (vera is not null)
+        await vera.Accoda(lavoro, annulla);
+        accodati.Enqueue(lavoro);
+    }
+
+    public async Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla)
+    {
+        if (Guasta)
         {
-            await vera.Accoda(lavoro, annulla);
+            throw new IOException("Coda non disponibile");
         }
 
-        accodati.Enqueue(lavoro);
+        await ((ICodaNotifiche)vera).Accoda(lavoro, fra, annulla);
+        Notifiche.Enqueue((lavoro, fra));
     }
 }
 
 /// <summary>Come Azure Storage Queue: chi riceve ha il messaggio per un po', poi torna visibile.</summary>
-internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaLavori
+internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
 {
     private readonly List<(MessaggioLavoro Messaggio, DateTimeOffset Visibile)> messaggi = [];
 
     public ConcurrentQueue<MessaggioLavoro> Errori { get; } = [];
 
-    public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla)
+    public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), lavoro, null, TimeSpan.Zero);
+
+    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, fra);
+
+    private Task Aggiungi(string testo, LavoroContenuto? contenuto, LavoroNotifica? notifica, TimeSpan fra)
     {
         lock (messaggi)
         {
-            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, JsonSerializer.Serialize(lavoro), lavoro), orologio.GetUtcNow()));
+            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, testo, contenuto, notifica), orologio.GetUtcNow() + fra));
         }
 
         return Task.CompletedTask;
@@ -810,5 +835,33 @@ internal sealed class DescrizioneFragile(IDescrizioneImmagini vera) : IDescrizio
         Chiamate++;
         var vista = Guasto is null ? await vera.Descrivi(mime, file, annulla) : throw Guasto;
         return Testo is null ? vista : vista with { Testo = Testo };
+    }
+}
+
+/// <summary>Al posto di Firebase: ricorda che cosa è partito e può rispondere altro.</summary>
+internal sealed class InvioFinto : IInvioNotifiche
+{
+    public ConcurrentQueue<(string Fid, MessaggioNotifica Messaggio)> Partiti { get; } = [];
+
+    public bool Attivo { get; set; } = true;
+
+    /// <summary>Al posto di un invio riuscito, per quel telefono. Riceve quante volte si è già provato, da uno.</summary>
+    public Func<string, int, EsitoInvio>? Cambia { get; set; }
+
+    /// <summary>Mentre il servizio lavora.</summary>
+    public Func<Task>? Durante { get; set; }
+
+    private readonly ConcurrentDictionary<string, int> prove = [];
+
+    public async Task<EsitoInvio> Invia(string fid, MessaggioNotifica messaggio, CancellationToken annulla)
+    {
+        await (Durante?.Invoke() ?? Task.CompletedTask);
+        var esito = Cambia?.Invoke(fid, prove.AddOrUpdate(fid, 1, (_, n) => n + 1)) ?? EsitoInvio.Inviato;
+        if (esito == EsitoInvio.Inviato)
+        {
+            Partiti.Enqueue((fid, messaggio));
+        }
+
+        return esito;
     }
 }

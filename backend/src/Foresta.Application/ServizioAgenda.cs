@@ -2,8 +2,6 @@ using Foresta.Domain;
 
 namespace Foresta.Application;
 
-public enum TipoVoce { Evento, Pagamento }
-
 /// <param name="Titolo">Per un pagamento: causale o, se manca, fornitore.</param>
 /// <param name="Giorno">Di inizio della ricorrenza: può venire prima del periodo chiesto, se dura più giorni.</param>
 public sealed record VoceCalendario(

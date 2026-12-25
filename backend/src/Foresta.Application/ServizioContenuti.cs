@@ -54,7 +54,11 @@ public sealed class ServizioContenuti(
             }
 
             var contenuto = bozza with { Id = id };
-            var scritture = new List<Scrittura> { new Scrittura.Crea(contenuto) };
+            var scritture = new List<Scrittura>
+            {
+                new Scrittura.Crea(contenuto),
+                new Scrittura.Crea(new AvvisoContenuto { Id = AvvisoContenuto.IdDi(id), FamigliaId = famigliaId, ContenutoId = id, CreatoIl = adesso }),
+            };
             if (contenuto.File is { Sha256: var sha256 })
             {
                 // L'impronta si legge prima della ricerca: un file uguale aggiunto dopo la ricerca l'ha cambiata.

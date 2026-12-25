@@ -46,11 +46,12 @@ public static class SchemaDatabase
         nameof(Invito) => "inviti",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) => "famiglie",
         nameof(Contenuto) or nameof(CancellazioneContenuto) or nameof(ImprontaFile) or nameof(RiordinoFile) or nameof(SpesaAi) or nameof(IndiceContenuto)
-            or nameof(CollegatiDaAllineare) or nameof(EstrazioneContenuto) => "contenuti",
+            or nameof(CollegatiDaAllineare) or nameof(EstrazioneContenuto) or nameof(AvvisoContenuto) => "contenuti",
         nameof(Evento) => "eventi",
         nameof(Pagamento) => "pagamenti",
         nameof(Conversazione) or nameof(MessaggioChat) => "conversazioni",
         nameof(BriefingPreparato) => "briefing",
+        nameof(Notifica) or nameof(GruppoAperto) or nameof(ContenutoNotificato) or nameof(PromemoriaDelGiorno) => "notifiche",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo.Name, null),
     };
 
@@ -72,6 +73,11 @@ public static class SchemaDatabase
         nameof(IndiceContenuto) => "indice",
         nameof(CollegatiDaAllineare) => "collegati",
         nameof(EstrazioneContenuto) => "estrazione",
+        nameof(AvvisoContenuto) => "avviso",
+        nameof(Notifica) => "notifica",
+        nameof(GruppoAperto) => "gruppo",
+        nameof(ContenutoNotificato) => "contenuto",
+        nameof(PromemoriaDelGiorno) => "giorno",
         nameof(Conversazione) => "conversazione",
         nameof(MessaggioChat) => "messaggio",
         nameof(Famiglia) or nameof(Membro) or nameof(Area) or nameof(Contenuto) => tipo.Name.ToLowerInvariant(),

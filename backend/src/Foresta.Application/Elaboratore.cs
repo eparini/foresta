@@ -32,7 +32,8 @@ public enum TipoEsito
 /// <param name="CostoPossibile">Stima di ciò che può essere stato speso in più, senza che un servizio lo abbia confermato.</param>
 /// <param name="SenzaAnteprima">Come `Causa`, se l'anteprima non è riuscita. Non è un fallimento.</param>
 /// <param name="SenzaProposte">Come `Causa`, se le proposte non corrispondono ancora al contenuto. Ci pensa il job.</param>
-public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null, long CostoPossibile = 0, string? SenzaProposte = null);
+/// <param name="SenzaAnnuncio">Come `Causa`, se gli altri non saranno avvisati finché non ci pensa il job.</param>
+public sealed record EsitoLavoro(TipoEsito Tipo, TimeSpan? Fra = null, string? Causa = null, long Costo = 0, StatoContenuto? Stato = null, string? SenzaAnteprima = null, long CostoPossibile = 0, string? SenzaProposte = null, string? SenzaAnnuncio = null);
 
 /// <summary>
 /// Passi da 5 a 8 di SPEC 8.1: testo, catalogazione, proposte, stato finale. Si può interrompere e ripetere in
@@ -51,6 +52,7 @@ public sealed class Elaboratore(
     BudgetAi budget,
     Etichette etichette,
     ServizioProposte proposte,
+    Annunci annunci,
     ImpostazioniElaborazione impostazioni,
     TimeProvider orologio)
 {
@@ -77,6 +79,8 @@ public sealed class Elaboratore(
         public string? SenzaAnteprima { get; set; }
 
         public string? SenzaProposte { get; set; }
+
+        public string? SenzaAnnuncio { get; set; }
     }
 
     /// <summary>Fallisce solo se non riesce a salvare l'esito: allora il messaggio ricompare e si riparte da qui.</summary>
@@ -101,7 +105,7 @@ public sealed class Elaboratore(
         try
         {
             var concluso = await Esegui(preso, presa, spesa, tempo.Token);
-            return new EsitoLavoro(TipoEsito.Concluso, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima, SenzaProposte: spesa.SenzaProposte);
+            return new EsitoLavoro(TipoEsito.Concluso, Stato: concluso.Stato, SenzaAnteprima: spesa.SenzaAnteprima, SenzaProposte: spesa.SenzaProposte, SenzaAnnuncio: spesa.SenzaAnnuncio);
         }
         catch (PresaPersa)
         {
@@ -427,6 +431,15 @@ public sealed class Elaboratore(
         catch (Exception e)
         {
             spesa.SenzaProposte = e.GetType().Name;
+        }
+
+        try
+        {
+            await annunci.Annuncia(lavoro.FamigliaId, lavoro.ContenutoId, CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            spesa.SenzaAnnuncio = e.GetType().Name;
         }
 
         return concluso;

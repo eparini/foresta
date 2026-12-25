@@ -5,8 +5,9 @@ namespace Foresta.Application;
 // Ciò che serve al worker (SPEC 8). I costi sono in milionesimi di euro.
 
 /// <param name="Testo">Com'era in coda, per copiarlo tra gli errori.</param>
-/// <param name="Lavoro">Nullo se il messaggio non è quello che ci si aspetta.</param>
-public sealed record MessaggioLavoro(string Id, string Ricevuta, long Consegne, string Testo, LavoroContenuto? Lavoro);
+/// <param name="Lavoro">Un contenuto da elaborare.</param>
+/// <param name="Notifica">Una notifica da inviare. Se mancano tutti e due, il messaggio non è quello che ci si aspetta.</param>
+public sealed record MessaggioLavoro(string Id, string Ricevuta, long Consegne, string Testo, LavoroContenuto? Lavoro, LavoroNotifica? Notifica = null);
 
 /// <summary>Lato worker della coda. Un messaggio non eliminato torna visibile da solo.</summary>
 public interface ICodaLavori

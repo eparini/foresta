@@ -17,6 +17,8 @@ builder.Services.AddSingleton<ServizioCestino>();
 builder.Services.AddSingleton<Pulizia>();
 builder.Services.AddSingleton<ServizioAgenda>();
 builder.Services.AddSingleton<ServizioBriefing>();
+builder.Services.AddSingleton<Annunci>();
+builder.Services.AddSingleton<Promemoria>();
 using var host = builder.Build();
 
 var log = host.Services.GetRequiredService<ILogger<Pulizia>>();
@@ -26,7 +28,10 @@ log.LogInformation(
     esito.Scaduti, esito.Incompleti, esito.Riaccodati, esito.CartelleCancellate, esito.Riordinati, esito.DaIndicizzare, esito.Conversazioni, esito.Collegati, esito.Voci, esito.Allineate, esito.Recuperati);
 var briefing = await host.Services.GetRequiredService<ServizioBriefing>().PreparaTutti(CancellationToken.None);
 log.LogInformation("Briefing: {Preparati} preparati", briefing.Preparati);
-IReadOnlyList<(string Id, string Errore)> falliti = [.. esito.Falliti, .. briefing.Falliti];
+var promemoria = await host.Services.GetRequiredService<Promemoria>().Prepara(CancellationToken.None);
+var notifiche = await host.Services.GetRequiredService<Annunci>().Recupera(CancellationToken.None);
+log.LogInformation("Notifiche: {Creati} promemoria, {Riprese} riaccodate", promemoria.Creati, notifiche.Riprese);
+IReadOnlyList<(string Id, string Errore)> falliti = [.. esito.Falliti, .. briefing.Falliti, .. promemoria.Falliti, .. notifiche.Falliti];
 foreach (var (id, errore) in falliti)
 {
     log.LogError("Lavoro non riuscito per {Id}: {Errore}", id, errore);
