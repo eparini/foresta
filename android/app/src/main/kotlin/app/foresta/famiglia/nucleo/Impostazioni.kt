@@ -42,10 +42,26 @@ import app.foresta.famiglia.comuni.TitoloSezione
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.contenuti.nome
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+
+/** Ciò che resta indietro se si esce adesso. @property file anche quelli falliti o da decidere. */
+data class InSospeso(val file: Int = 0, val liste: Int = 0)
+
+fun inSospeso(caricamenti: Caricamenti, foresta: Foresta): Flow<InSospeso> = combine(caricamenti.file, foresta.liste.stato) { file, liste ->
+    InSospeso(file.count { it.stato != StatoCaricamento.CARICATO }, liste.inAttesa)
+}
+
+/** Vale per chi esce e per chi toglie sé stesso dalla famiglia. */
+@Composable
+fun testoUscita(inizio: String, inSospeso: InSospeso): String = listOfNotNull(
+    inizio,
+    inSospeso.file.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.esci_in_sospeso, it, it) },
+    inSospeso.liste.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.esci_liste, it, it) },
+).joinToString("\n\n")
 
 class ImpostazioniModello(
     private val foresta: Foresta,
@@ -53,12 +69,7 @@ class ImpostazioniModello(
     private val google: AccessoGoogle,
     caricamenti: Caricamenti,
 ) : ModelloAzioni(operazioni) {
-    /** I file che restano indietro se si esce adesso: anche quelli falliti o da decidere. */
-    val inSospeso: StateFlow<Int> = caricamenti.file.map { tutti -> tutti.count { it.stato != StatoCaricamento.CARICATO } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    /** Le modifiche alle liste non ancora partite: uscendo si perdono. */
-    val listeInAttesa: StateFlow<Int> = foresta.liste.stato.map { it.inAttesa }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val inSospeso: StateFlow<InSospeso> = inSospeso(caricamenti, foresta).stateIn(viewModelScope, SharingStarted.Eagerly, InSospeso())
 
     fun esci() = esegui(chiudeSessione = true) { mio -> esciDaForesta(mio, foresta, google) }
 }
@@ -75,7 +86,6 @@ fun Impostazioni(
     apriCestino: () -> Unit,
 ) {
     val inSospeso by modello.inSospeso.collectAsStateWithLifecycle()
-    val listeInAttesa by modello.listeInAttesa.collectAsStateWithLifecycle()
     val contesto = LocalContext.current
     var accese by remember { mutableStateOf(true) }
     LifecycleResumeEffect(contesto) {
@@ -83,7 +93,7 @@ fun Impostazioni(
         onPauseOrDispose {}
     }
     ImpostazioniContenuto(
-        lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche, listeInAttesa,
+        lettura, indietro, apriMembro, apriInvito, aggiungi, apriAree, apriCestino, modello::esci, inSospeso, accese, contesto::apriNotifiche,
     )
 }
 
@@ -102,10 +112,9 @@ fun ImpostazioniContenuto(
     apriAree: () -> Unit,
     apriCestino: () -> Unit,
     esci: () -> Unit,
-    inSospeso: Int = 0,
+    inSospeso: InSospeso = InSospeso(),
     notificheAccese: Boolean = true,
     apriNotifiche: () -> Unit = {},
-    listeInAttesa: Int = 0,
 ) {
     val dati = lettura.dati ?: return
     val famiglia = dati.famiglia ?: return
@@ -163,11 +172,7 @@ fun ImpostazioniContenuto(
     if (esce) {
         DialogoConferma(
             stringResource(R.string.esci_titolo),
-            listOfNotNull(
-                stringResource(R.string.esci_testo),
-                if (inSospeso > 0) pluralStringResource(R.plurals.esci_in_sospeso, inSospeso, inSospeso) else null,
-                if (listeInAttesa > 0) pluralStringResource(R.plurals.esci_liste, listeInAttesa, listeInAttesa) else null,
-            ).joinToString("\n\n"),
+            testoUscita(stringResource(R.string.esci_testo), inSospeso),
             stringResource(R.string.esci),
             true, // Uscire è l'unica azione di questa schermata.
             esci,

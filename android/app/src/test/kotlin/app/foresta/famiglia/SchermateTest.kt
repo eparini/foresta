@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
@@ -26,6 +27,7 @@ import app.foresta.contratto.models.InvitoRicevutoMembriInner
 import app.foresta.contratto.models.Membro
 import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.Ruolo
+import app.foresta.dati.BriefingLetto
 import app.foresta.dati.Dati
 import app.foresta.dati.ErroreForesta
 import app.foresta.dati.Lettura
@@ -43,6 +45,7 @@ import app.foresta.famiglia.aree.AreaContenuto
 import app.foresta.famiglia.aree.Aree
 import app.foresta.famiglia.aree.AreeContenuto
 import app.foresta.famiglia.comuni.DatiMancanti
+import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.giornoBreve
 import app.foresta.famiglia.comuni.persona
@@ -61,10 +64,9 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.HomeContenuto
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniContenuto
-import app.foresta.dati.BriefingLetto
-import app.foresta.famiglia.comuni.Letto
-import app.foresta.famiglia.proposte.VersoProposte
+import app.foresta.famiglia.nucleo.InSospeso
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.proposte.VersoProposte
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -164,9 +166,25 @@ class SchermateTest(private val scala: Float) {
 
     @Test
     fun `F-IMP-08 chi esce con dei file in coda lo sa prima`() {
-        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = 2) }
+        verifica { ImpostazioniContenuto(Lettura(dati), {}, {}, {}, {}, {}, {}, {}, inSospeso = InSospeso(file = 2, liste = 3)) }
         compose.onNodeWithText("Esci").performClick()
-        compose.onNode(hasText("2 file", substring = true)).assertExists()
+        compose.onNode(hasText("2 file", substring = true) and hasText("3 modifiche alle liste", substring = true)).assertExists()
+    }
+
+    @Test
+    fun `F-NUC-08 anche chi toglie sé stesso sa che cosa resta indietro`() {
+        val io = dati.copy(famiglia = dati.famiglia!!.let { f -> f.copy(membri = f.membri.map { if (it.haAccount) it.copy(ruolo = Ruolo.amministratore) else it }) })
+        val me = io.mioMembro!!
+        mostra {
+            MembroContenuto(
+                me, io, TextFieldState(me.nome), TextFieldState(), ModuloScheda(me.colore.persona, me.ruolo), fermo,
+                {}, {}, {}, {}, {}, {}, {}, InSospeso(file = 2, liste = 3),
+            )
+        }
+        compose.onNodeWithText("Rimuovi dalla famiglia").performScrollTo().performClick()
+        compose.onNode(
+            hasText("Uscirai subito", substring = true) and hasText("2 file", substring = true) and hasText("3 modifiche alle liste", substring = true),
+        ).assertExists()
     }
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +118,7 @@ import app.foresta.famiglia.nucleo.Home
 import app.foresta.famiglia.nucleo.Impostazioni
 import app.foresta.famiglia.nucleo.ImpostazioniModello
 import app.foresta.famiglia.nucleo.VersoHome
+import app.foresta.famiglia.nucleo.inSospeso
 import app.foresta.famiglia.proposte.ProposteModello
 import app.foresta.famiglia.visore.Visore
 import app.foresta.famiglia.visore.VisoreModello
@@ -574,6 +576,7 @@ private fun Dentro(dipendenze: Dipendenze, radice: RadiceModello) {
                     indietro,
                     collega = { apri(RottaNuovoMembro(id)) },
                     apriInvito = { apri(RottaInvito(it)) },
+                    inSospeso = remember { inSospeso(dipendenze.caricamenti, foresta) },
                 )
             }
             composable<RottaInvito> { voce ->

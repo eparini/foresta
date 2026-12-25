@@ -49,13 +49,12 @@ import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DialogoConferma
 import app.foresta.famiglia.comuni.Etichetta
 import app.foresta.famiglia.comuni.ModelloAzioni
-import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Nota
+import app.foresta.famiglia.comuni.Operazioni
 import app.foresta.famiglia.comuni.Pagina
 import app.foresta.famiglia.comuni.PulsanteLargo
 import app.foresta.famiglia.comuni.RigaApribile
 import app.foresta.famiglia.comuni.StatoAzione
-import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.TestiRiga
 import app.foresta.famiglia.comuni.campo
 import app.foresta.famiglia.comuni.contratto
@@ -64,7 +63,11 @@ import app.foresta.famiglia.comuni.erroreSoprannomi
 import app.foresta.famiglia.comuni.persona
 import app.foresta.famiglia.comuni.scadenza
 import app.foresta.famiglia.comuni.soprannomiDa
+import app.foresta.famiglia.comuni.statoDi
 import app.foresta.famiglia.comuni.ultimoValore
+import app.foresta.famiglia.nucleo.InSospeso
+import app.foresta.famiglia.nucleo.testoUscita
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -182,11 +185,13 @@ fun Membro(
     indietro: () -> Unit,
     collega: () -> Unit,
     apriInvito: (String) -> Unit,
+    inSospeso: Flow<InSospeso>,
 ) {
     val azione by statoDi(modello)
     val modulo by modello.modulo.collectAsStateWithLifecycle()
     val concluso by modello.concluso.collectAsStateWithLifecycle()
     LaunchedEffect(concluso) { if (concluso) indietro() }
+    val suoi by inSospeso.collectAsStateWithLifecycle(InSospeso())
     val dati = lettura.dati
     val membro = dati?.famiglia?.membri?.find { it.id == id }
     val ultimo = ultimoValore(membro)
@@ -206,6 +211,7 @@ fun Membro(
             apriInvito,
             modello::rimuovi,
             modello::salva,
+            suoi,
         )
     } else {
         NonCePiu(indietro)
@@ -227,6 +233,7 @@ fun MembroContenuto(
     apriInvito: (String) -> Unit,
     rimuovi: () -> Unit,
     salva: () -> Unit,
+    inSospeso: InSospeso = InSospeso(),
 ) {
     var chiede by rememberSaveable { mutableStateOf(false) }
     val contenuti = dati.conteggi?.let { it.perMembro[membro.id] ?: 0 }
@@ -283,7 +290,7 @@ fun MembroContenuto(
         DialogoConferma(
             stringResource(R.string.rimuovi_titolo, membro.nome),
             when {
-                membro.id == dati.io.membroId -> stringResource(R.string.rimuovi_te)
+                membro.id == dati.io.membroId -> testoUscita(stringResource(R.string.rimuovi_te), inSospeso)
                 membro.haAccount -> stringResource(R.string.rimuovi_con_account)
                 contenuti == null -> stringResource(R.string.rimuovi_senza_account)
                 else -> pluralStringResource(R.plurals.rimuovi_senza_account_numero, contenuti, contenuti)
