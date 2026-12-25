@@ -670,19 +670,22 @@ public sealed partial class TestoCercabile
         return i;
     }
 
-    /// <summary>Senza minuti serve una parola che dica che è un'ora.</summary>
+    /// <summary>
+    /// Senza minuti serve una parola che dica che è un'ora. Con il punto può essere un importo ("16.30 euro") o una data
+    /// ("15.01.2027", "il 15.01"): quelli non lo sono mai.
+    /// </summary>
     [GeneratedRegex(
-        @"(?<![\d.,:/])(?<ora>\d{1,2}) ?[:.h] ?(?<minuti>[0-5]\d)(?![\d/])|\b(?:ore|alle|dalle|h) ?(?<ora>\d{1,2})(?![\d/])(?! ?[:.h] ?[0-5]\d)(?: e (?:(?<mezza>mezz[ao])\b|(?<minuti>[0-5]\d)(?!\d)))?|\b(?<nome>mezzogiorno|mezzanotte)\b",
+        @"(?<![\d.,:/])(?<ora>\d{1,2}) ?[:h] ?(?<minuti>[0-5]\d)(?![\d/])|(?<![\d.,:/])(?<!(?:€|\beuro?|\b(?:il|del|dal|al)) ?)(?<ora>\d{1,2}) ?\. ?(?<minuti>[0-5]\d)(?![\d/]|[.,]\d| ?(?:€|euro?\b))|\b(?:ore|alle|dalle|h) ?(?<ora>\d{1,2})(?![\d/])(?! ?[:.h] ?[0-5]\d)(?: e (?:(?<mezza>mezz[ao])\b|(?<minuti>[0-5]\d)(?!\d)))?|\b(?<nome>mezzogiorno|mezzanotte)\b",
         RegexOptions.CultureInvariant, 2000)]
     private static partial Regex Ore();
 
-    /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
     /// <summary>"tra 10 giorni", "fra due settimane", "tra un mese". Non i giorni lavorativi, né "tra un mese e mezzo".</summary>
     [GeneratedRegex(
         @"\G[tf]ra (?<quanti>[1-9][0-9]{0,2}|una?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici) (?<unita>giorn[oi]|settiman[ae]|mes[ei])\b(?! (?:lavorativ|ferial|e mezz|o ))",
         RegexOptions.CultureInvariant)]
     private static partial Regex FraQuanto();
 
+    /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
     [GeneratedRegex(@"^(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2})(?:,[0-9]{2})?$", RegexOptions.CultureInvariant)]
     private static partial Regex ImportoCanonico();
 
@@ -704,7 +707,10 @@ public sealed partial class TestoCercabile
     [GeneratedRegex(@"^[^.;!?]*\bcent(?:esim[oi])?\b", RegexOptions.CultureInvariant)]
     private static partial Regex CentesimiDopo();
 
-    /// <summary>"Importi in migliaia di euro", "a Suo credito", "rimborso": vale per tutto il documento. "Carta di credito" non conta.</summary>
-    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di credito\b|rimbors)", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// "Importi in migliaia di euro", "a Suo credito", "rimborso", "storno", "Le verranno restituiti": vale per tutto il
+    /// documento. "Carta di credito" non conta, né "da restituire firmato".
+    /// </summary>
+    [GeneratedRegex(@"(?:\bin |\()(?:migliaia|mila|milioni|mln)\b|\b(?:a (?:(?:suo|tuo|vostro) )?credito\b|nota di (?:ac)?credito\b|rimbors|storn(?:o|i|at[oaie])\b|(?:verra|verranno|sara|saranno|viene|vengono) (?:\w+ )?restituit[oaie]\b|(?:le|vi|ti) restitui(?:amo|remo)\b)", RegexOptions.CultureInvariant)]
     private static partial Regex ImportiDaChiedere();
 }
