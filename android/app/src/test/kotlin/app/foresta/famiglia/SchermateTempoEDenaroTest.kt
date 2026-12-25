@@ -41,7 +41,9 @@ import app.foresta.famiglia.archivio.Raccolta
 import app.foresta.famiglia.archivio.SezioneContenuto
 import app.foresta.famiglia.archivio.inArrivo
 import app.foresta.famiglia.calendario.AzioniCalendario
+import app.foresta.famiglia.calendario.Calendario
 import app.foresta.famiglia.calendario.CalendarioContenuto
+import app.foresta.famiglia.calendario.CalendarioModello
 import app.foresta.famiglia.calendario.EventoContenuto
 import app.foresta.famiglia.calendario.ModificaEvento
 import app.foresta.famiglia.calendario.ModificaEventoModello
@@ -190,6 +192,25 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         c("Gennaio 2027")
         c("Mostra altri 3 mesi")
         compose.fotografa("agenda-$scala")
+    }
+
+    @Test
+    fun `F-CAL-01 con l'app aperta oltre mezzanotte si comincia dal giorno nuovo`() {
+        var adesso = oggi
+        val foresta = finto.foresta(DepositoFinto("refresh"))
+        val modello = CalendarioModello(foresta, SavedStateHandle()) { adesso }
+        compose.setContent {
+            CompositionLocalProvider(LocalOggi provides { adesso }) {
+                Calendario(modello, lettura, VersoCalendario({ _, _ -> }, {}, { fatto += "$it" }))
+            }
+        }
+        c("Da oggi")
+        adesso = oggi.plusDays(1)
+        compose.mainClock.advanceTimeBy(61_000)
+        compose.waitForIdle()
+        c("Da oggi")
+        premi("Nuovo evento")
+        assertEquals(listOf("2026-12-24"), fatto)
     }
 
     @Test
