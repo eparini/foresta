@@ -40,12 +40,13 @@ import kotlinx.coroutines.delay
 
 enum class Scheda(@param:StringRes val nome: Int, val icona: ImageVector) {
     HOME(R.string.home, Icone.home),
+    CALENDARIO(R.string.calendario, Icone.calendario),
     ARCHIVIO(R.string.archivio, Icone.archivio),
 }
 
 /**
- * Come `BarraNavigazione` del design system, che mostra sempre anche Calendario e Liste: quelle
- * entrano quando esisteranno. Allora questa si toglie.
+ * Come `BarraNavigazione` del design system, che mostra sempre anche Liste: quella
+ * entra quando esisterà. Allora questa si toglie.
  */
 @Composable
 fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
@@ -53,6 +54,7 @@ fun Barra(attuale: Scheda?, vai: (Scheda) -> Unit, aggiungi: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Voce(Scheda.HOME, attuale, vai)
+    Voce(Scheda.CALENDARIO, attuale, vai)
     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
         val descrizione = stringResource(R.string.aggiungi)
         Box(
@@ -87,7 +89,7 @@ private fun RowScope.Voce(voce: Scheda, attuale: Scheda?, vai: (Scheda) -> Unit)
 
 /** SPEC 5: ogni eliminazione offre "Annulla". Resta il tempo che serve a chi usa TalkBack o altri aiuti. */
 @Composable
-fun AnnullaEliminazione(eliminato: String?, annulla: (String) -> Unit, scaduto: () -> Unit) {
+fun AnnullaEliminazione(eliminato: Eliminato?, annulla: (Eliminato) -> Unit, scaduto: () -> Unit) {
     if (eliminato == null) return
     val contesto = LocalContext.current
     LaunchedEffect(eliminato) {
@@ -97,7 +99,13 @@ fun AnnullaEliminazione(eliminato: String?, annulla: (String) -> Unit, scaduto: 
         scaduto()
     }
     RigaEsito(
-        stringResource(R.string.spostato_nel_cestino),
+        stringResource(
+            when (eliminato.tipo) {
+                Eliminato.Tipo.CONTENUTO -> R.string.spostato_nel_cestino
+                Eliminato.Tipo.EVENTO -> R.string.evento_eliminato
+                Eliminato.Tipo.PAGAMENTO -> R.string.pagamento_eliminato
+            },
+        ),
         { annulla(eliminato) },
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )

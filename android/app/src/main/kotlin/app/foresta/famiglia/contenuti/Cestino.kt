@@ -38,6 +38,7 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.DialogoConferma
+import app.foresta.famiglia.comuni.Eliminato
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.Nota
 import app.foresta.famiglia.comuni.Operazioni
@@ -52,9 +53,15 @@ import java.time.temporal.ChronoUnit
 
 /** F-ELI-02, F-ELI-05. */
 class CestinoModello(private val foresta: Foresta, private val operazioni: Operazioni) : ModelloAzioni(operazioni) {
-    fun ripristina(id: String) = esegui { mio ->
-        foresta.contenuti.ripristina(mio, id)
-        if (operazioni.eliminato.value == id) operazioni.eliminato(null)
+    fun ripristina(id: String) = ripristina(Eliminato(Eliminato.Tipo.CONTENUTO, id))
+
+    fun ripristina(eliminato: Eliminato) = esegui { mio ->
+        when (eliminato.tipo) {
+            Eliminato.Tipo.CONTENUTO -> foresta.contenuti.ripristina(mio, eliminato.id)
+            Eliminato.Tipo.EVENTO -> foresta.voci.ripristinaEvento(mio, eliminato.id)
+            Eliminato.Tipo.PAGAMENTO -> foresta.voci.ripristinaPagamento(mio, eliminato.id)
+        }
+        if (operazioni.eliminato.value == eliminato) operazioni.eliminato(null)
     }
 
     fun svuota() = esegui { mio ->
