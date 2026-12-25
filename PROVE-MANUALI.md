@@ -76,6 +76,11 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Un'altra app prende il microfono mentre si registra (F-ACQ-06)
 - [ ] App chiusa a forza mentre si registra: riaprendola la nota è in Aggiungi, da salvare o buttare (F-ACQ-06)
 - [ ] Registrazione oltre 55 minuti: avviso, arresto da solo, nota salvabile (F-ACQ-06)
+- [ ] Prima nota senza il permesso delle notifiche: con Home va in pausa, e al rientro lo dice (F-ACQ-06)
+- [ ] Mentre si registra, schermo spento e poi sbloccato su un'altra app: la notifica si vede, oppure la nota è in pausa (F-ACQ-06)
+- [ ] Notifica scartata mentre si è in un'altra app: la nota va in pausa (F-ACQ-06)
+- [ ] Foresta tolta dalle app recenti mentre registra: il microfono si spegne e la nota è in "Da salvare" (F-ACQ-06)
+- [ ] Uscita dall'account con una nota non salvata: l'app lo dice, e rientrando la nota c'è (F-ACQ-06)
 - [ ] Audio lungo in pausa per più di 5 minuti: riprende e si può saltare in avanti (F-SEZ-04)
 - [ ] Un'altra app suona o si tolgono le cuffie durante l'ascolto: si ferma (F-SEZ-04)
 - [ ] Trascrizione vera: toccata una battuta, la voce corrisponde (F-ACQ-06; richiede le risorse Azure)
@@ -88,10 +93,12 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Dettare "latte, pane e uova": tre voci da rivedere, poi aggiungerle (F-LIS-03)
 - [ ] Più voci di seguito senza che la tastiera si chiuda (F-LIS-03)
 - [ ] TalkBack: spuntare più voci di seguito, dice voce, quantità e stato e il fuoco non salta
-- [ ] Testo del telefono al massimo: liste leggibili e comandi raggiungibili
+- [ ] Testo del telefono al massimo: liste leggibili e comandi raggiungibili, comprese le finestre di modifica e di conferma
 - [ ] "Annulla" dopo una voce eliminata, le spuntate tolte e una lista eliminata (F-ELI-01)
 - [ ] Lista eliminata dall'altro telefono mentre la si guarda: avviso chiaro (F-LIS-05)
 - [ ] Uscita dall'account con modifiche in attesa: la conferma avvisa che si perdono (F-LIS-05)
+- [ ] Voci aggiunte in aereo, sessione scaduta, rientro con lo stesso account: le voci arrivano all'altro telefono (F-LIS-05)
+- [ ] Lo stesso, ma prima entra un'altra persona: non vede né voci né avvisi; quando rientra la prima, le voci partono (F-LIS-05)
 
 ## Fase 5
 
