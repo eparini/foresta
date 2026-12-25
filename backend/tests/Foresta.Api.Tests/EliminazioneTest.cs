@@ -170,7 +170,7 @@ public class EliminazioneTest
     }
 
     [Theory] // Come per ogni rinnovo: la risposta può essersi persa
-    [InlineData(59, "famiglia_eliminata")]
+    [InlineData(20, "famiglia_eliminata")] // Con margine: l'orologio delle prove va avanti anche da solo.
     [InlineData(61, "sessione_non_valida")]
     public async Task Il_token_di_prima_vale_se_il_rinnovo_era_ancora_ripetibile(int secondi, string codice)
     {
