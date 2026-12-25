@@ -48,6 +48,12 @@ public sealed class ServizioFamiglia(
             var membro = (await deposito.Leggi<Membro>(famigliaId, membroId, annulla))?.Valore;
             if (membro is null)
             {
+                if (await deposito.Leggi<EliminazioneNucleo>(famigliaId, famigliaId, annulla) is not null)
+                {
+                    // Creato con questa stessa chiave e già eliminato (F-ESP-02).
+                    throw new RegolaViolata("non_trovato");
+                }
+
                 await deposito.Scrivi(famigliaId, [.. new IDocumento[]
                 {
                     new Famiglia { Id = famigliaId, FamigliaId = famigliaId, Nome = nome, CreatoIl = adesso },
@@ -163,7 +169,8 @@ public sealed class ServizioFamiglia(
             RegoleMembri.Rimuovi([.. (await deposito.Elenca<Membro>(famigliaId, annulla)).Select(m => m.Valore)], membroId, orologio.GetUtcNow());
             if (membro.UtenteId is { } utenteId)
             {
-                foreach (var sessione in await deposito.Elenca<Sessione>(utenteId, annulla))
+                // Quelle chiuse con un nucleo di prima restano: a quel telefono va ancora detto perché (F-ESP-02).
+                foreach (var sessione in (await deposito.Elenca<Sessione>(utenteId, annulla)).Where(s => !s.Valore.FamigliaEliminata))
                 {
                     await deposito.Elimina<Sessione>(utenteId, sessione.Valore.Id, annulla);
                 }

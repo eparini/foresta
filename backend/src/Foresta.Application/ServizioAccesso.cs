@@ -59,10 +59,18 @@ public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, 
             var letta = await deposito.Leggi<Sessione>(utenteId, sessioneId, annulla);
             if (letta is null || !letta.Valore.Valida(adesso))
             {
-                throw NonValida();
+                throw letta?.Valore.ChiusaPer(hash) == true && adesso < letta.Valore.ScadeIl ? Eliminata() : NonValida();
             }
 
             var sessione = letta.Valore;
+            if ((sessione.HashToken == hash || sessione.RinnovoRipetuto(hash, adesso))
+                && await deposito.Leggi<Utente>(utenteId, utenteId, annulla) is { Valore: var utente }
+                && await deposito.MembroAttivo(utente, annulla) is null
+                && await ChiusaDaEliminazione(utente, sessioneId, annulla))
+            {
+                throw Eliminata();
+            }
+
             if (sessione.HashToken == hash)
             {
                 sessione = sessione.Ruota(Hash(successivo), adesso);
@@ -81,6 +89,11 @@ public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, 
     /// <summary>Senza sessione il telefono non riceve più nulla; toglierlo è pulizia, e si può ripetere.</summary>
     public async Task Esci(string utenteId, string sessioneId, CancellationToken annulla)
     {
+        if (await deposito.Leggi<Sessione>(utenteId, sessioneId, annulla) is { Valore.FamigliaEliminata: true })
+        {
+            throw Eliminata();
+        }
+
         await deposito.Elimina<Sessione>(utenteId, sessioneId, annulla);
         await dispositivi.Togli(utenteId, d => d.SessioneId == sessioneId, annulla);
     }
@@ -90,13 +103,21 @@ public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, 
         var sessione = deposito.Leggi<Sessione>(utenteId, sessioneId, annulla);
         var utente = deposito.Leggi<Utente>(utenteId, utenteId, annulla);
         await Task.WhenAll(sessione, utente);
-        if ((await sessione)?.Valore.Valida(orologio.GetUtcNow()) != true || await utente is not { Valore: var trovato })
+        var (letta, adesso) = ((await sessione)?.Valore, orologio.GetUtcNow());
+        if (letta?.Valida(adesso) != true || await utente is not { Valore: var trovato })
         {
-            throw NonValida();
+            throw letta is { FamigliaEliminata: true } && adesso < letta.ScadeIl ? Eliminata() : NonValida();
         }
 
-        return new Chiamante(trovato, await deposito.MembroAttivo(trovato, annulla));
+        var membro = await deposito.MembroAttivo(trovato, annulla);
+        return membro is null && await ChiusaDaEliminazione(trovato, sessioneId, annulla) ? throw Eliminata() : new Chiamante(trovato, membro);
     }
+
+    /// <summary>F-ESP-02: il nucleo non c'è già più, ma le sessioni non sono ancora state segnate.</summary>
+    private async Task<bool> ChiusaDaEliminazione(Utente utente, string sessioneId, CancellationToken annulla) =>
+        utente.FamigliaId is { } famigliaId
+        && await deposito.Leggi<EliminazioneNucleo>(famigliaId, famigliaId, annulla) is { Valore: var eliminazione }
+        && eliminazione.Chiude(utente.Id, sessioneId);
 
     private Task<Utente> RegistraUtente(IdentitaGoogle identita, CancellationToken annulla)
     {
@@ -138,4 +159,6 @@ public sealed class ServizioAccesso(IDeposito deposito, IVerificaGoogle google, 
     private static string Hash(byte[] segreto) => Convert.ToHexStringLower(SHA256.HashData(segreto));
 
     private static RegolaViolata NonValida() => new("sessione_non_valida");
+
+    private static RegolaViolata Eliminata() => new("famiglia_eliminata");
 }

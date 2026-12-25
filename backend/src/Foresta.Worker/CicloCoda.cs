@@ -8,10 +8,14 @@ namespace Foresta.Worker;
 /// secondo l'esito. Nei log solo identificativi, durate, costi e tipi di errore (SPEC 11).
 /// </summary>
 public sealed class CicloCoda(
-    ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, Consegna consegna, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
+    ICodaLavori coda, Elaboratore elaboratore, Indicizzatore indicizzatore, Consegna consegna,
+    Esportatore esportatore, ServizioEliminazione eliminazione, ImpostazioniElaborazione impostazioni, ILogger<CicloCoda> log, int inParallelo) : BackgroundService
 {
-    /// <summary>Uno per indici e notifiche e uno che resta sempre alla catalogazione. Con meno il worker non parte.</summary>
+    /// <summary>Uno per indici, notifiche, esportazioni ed eliminazioni e uno che resta sempre alla catalogazione. Con meno il worker non parte.</summary>
     public const int MinimoInParallelo = 2;
+
+    /// <summary>[A] Dopo un'eliminazione interrotta da un guasto.</summary>
+    private static readonly TimeSpan DopoGuasto = TimeSpan.FromMinutes(1);
 
     /// <summary>[A] Quando ripassa chi trova occupati i posti di indici e notifiche.</summary>
     private static readonly TimeSpan PostiOccupati = TimeSpan.FromSeconds(15);
@@ -26,10 +30,10 @@ public sealed class CicloCoda(
     private const int MassimoConsegne = 10;
 
     private readonly int posti = inParallelo >= MinimoInParallelo ? inParallelo
-        : throw new InvalidOperationException($"Worker:InParallelo: almeno {MinimoInParallelo}, o indici e notifiche fermerebbero la catalogazione");
+        : throw new InvalidOperationException($"Worker:InParallelo: almeno {MinimoInParallelo}, o indici, notifiche ed esportazioni fermerebbero la catalogazione");
 
     /// <summary>
-    /// Frammenti, vettori e notifiche usano la stessa coda, ma insieme mai tutti i posti: anche con un servizio bloccato,
+    /// Frammenti, vettori, notifiche, esportazioni ed eliminazioni usano la stessa coda, ma insieme mai tutti i posti: anche con un servizio bloccato,
     /// molti contenuti da riallineare o molte notifiche da inviare, un documento nuovo trova subito chi lo elabora.
     /// </summary>
     private readonly SemaphoreSlim secondari = new(Math.Max(MinimoInParallelo, inParallelo) - 1);
@@ -70,7 +74,7 @@ public sealed class CicloCoda(
             return false;
         }
 
-        if (messaggio.Notifica is { } notifica)
+        if (messaggio is not { Notifica: null, Esportazione: null, Eliminazione: null })
         {
             if (!secondari.Wait(0, CancellationToken.None))
             {
@@ -80,7 +84,7 @@ public sealed class CicloCoda(
 
             try
             {
-                await Consegna(messaggio, notifica, annulla);
+                await Secondario(messaggio, annulla);
             }
             finally
             {
@@ -94,6 +98,11 @@ public sealed class CicloCoda(
         {
             log.LogError("Messaggio {MessaggioId} non valido", messaggio.Id);
             await coda.MettiTraGliErrori(messaggio, CancellationToken.None);
+            return true;
+        }
+
+        if (await NucleoEliminato(messaggio, lavoro.FamigliaId, annulla))
+        {
             return true;
         }
 
@@ -159,6 +168,93 @@ public sealed class CicloCoda(
             : indice?.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));
         return true;
+    }
+
+    /// <summary>F-ESP-02: per un nucleo eliminato non si spende e non si scrive più nulla.</summary>
+    private async Task<bool> NucleoEliminato(MessaggioLavoro messaggio, string famigliaId, CancellationToken annulla)
+    {
+        if (!await eliminazione.Eliminato(famigliaId, annulla))
+        {
+            return false;
+        }
+
+        await coda.Elimina(messaggio, CancellationToken.None);
+        return true;
+    }
+
+    private async Task Secondario(MessaggioLavoro messaggio, CancellationToken annulla)
+    {
+        if (messaggio.Eliminazione is { } daEliminare)
+        {
+            await Elimina(messaggio, daEliminare, annulla);
+        }
+        else if (await NucleoEliminato(messaggio, (messaggio.Notifica?.FamigliaId ?? messaggio.Esportazione?.FamigliaId)!, annulla))
+        {
+            // Non c'è altro da fare.
+        }
+        else if (messaggio.Notifica is { } notifica)
+        {
+            await Consegna(messaggio, notifica, annulla);
+        }
+        else
+        {
+            await Esporta(messaggio, messaggio.Esportazione!, annulla);
+        }
+    }
+
+    /// <summary>Se si interrompe riprende da ciò che resta. Se il messaggio si perde ci pensa il job, che ripassa comunque.</summary>
+    private async Task Elimina(MessaggioLavoro messaggio, LavoroEliminazione lavoro, CancellationToken annulla)
+    {
+        var inizio = Stopwatch.GetTimestamp();
+        try
+        {
+            var esito = await eliminazione.Completa(lavoro.NucleoEliminatoId, annulla);
+            log.LogInformation(
+                "Nucleo {FamigliaId} eliminato: {Documenti} documenti in {Millisecondi} ms", lavoro.NucleoEliminatoId, esito?.Documenti ?? 0, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds);
+            await coda.Elimina(messaggio, CancellationToken.None);
+        }
+        catch (Exception e) when (!annulla.IsCancellationRequested)
+        {
+            log.LogError("Eliminazione del nucleo {FamigliaId} da riprendere: {Errore}", lavoro.NucleoEliminatoId, e.GetType().Name);
+            await (messaggio.Consegne >= MassimoConsegne
+                ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
+                : coda.Rimanda(messaggio, DopoGuasto, CancellationToken.None));
+        }
+    }
+
+    /// <summary>Se l'esito non si salva il messaggio ricompare da solo, e se si perde ci pensa il job.</summary>
+    private async Task Esporta(MessaggioLavoro messaggio, LavoroEsportazione lavoro, CancellationToken annulla)
+    {
+        var inizio = Stopwatch.GetTimestamp();
+        EsitoEsportazione esito;
+        try
+        {
+            esito = await esportatore.Prepara(lavoro, annulla);
+        }
+        catch (Exception e) when (!annulla.IsCancellationRequested)
+        {
+            log.LogError("Esportazione {EsportazioneId}: esito non salvato, {Errore}", lavoro.EsportazioneId, e.GetType().Name);
+            if (messaggio.Consegne >= MassimoConsegne)
+            {
+                await coda.MettiTraGliErrori(messaggio, CancellationToken.None);
+            }
+
+            return;
+        }
+
+        log.Log(
+            esito.Tipo switch
+            {
+                TipoEsitoEsportazione.Fallita => LogLevel.Error,
+                TipoEsitoEsportazione.DaRiprovare => LogLevel.Warning,
+                TipoEsitoEsportazione.Pronta => LogLevel.Information,
+                _ => LogLevel.Debug,
+            },
+            "Esportazione {EsportazioneId}: {Esito} {Causa}, {File} file, {Mancanti} mancanti, {Byte} byte in {Millisecondi} ms",
+            lavoro.EsportazioneId, esito.Tipo, esito.Causa, esito.File, esito.Mancanti, esito.Byte, (long)Stopwatch.GetElapsedTime(inizio).TotalMilliseconds);
+        await (esito.Fra is { } fra ? coda.Rimanda(messaggio, fra, CancellationToken.None)
+            : esito.Tipo == TipoEsitoEsportazione.Fallita ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
+            : coda.Elimina(messaggio, CancellationToken.None));
     }
 
     /// <summary>Se l'esito non si salva il messaggio ricompare da solo, e se si perde ci pensa il job.</summary>

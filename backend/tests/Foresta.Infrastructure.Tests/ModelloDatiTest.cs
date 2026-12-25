@@ -47,6 +47,7 @@ public partial class ModelloDatiTest
     [InlineData(typeof(StatoEvento))]
     [InlineData(typeof(StatoPagamento))]
     [InlineData(typeof(TipoVoce))]
+    [InlineData(typeof(StatoEsportazione))]
     public void Gli_enum_coincidono_con_il_contratto(Type tipo)
     {
         var contratto = File.ReadAllText(Path.Combine(Radice, "contracts", "openapi.yaml"));

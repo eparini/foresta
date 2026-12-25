@@ -97,7 +97,7 @@ internal sealed class Errori(ILogger<Errori> log, TimeProvider orologio) : IExce
     private static int StatoDi(string codice) => codice switch
     {
         "dati_non_validi" => 400,
-        "token_google_non_valido" or "email_non_verificata" or "sessione_non_valida" => 401,
+        "token_google_non_valido" or "email_non_verificata" or "sessione_non_valida" or "famiglia_eliminata" => 401,
         "solo_amministratore" or "creazione_non_abilitata" => 403,
         "non_trovato" => 404,
         "invito_non_valido" => 410,

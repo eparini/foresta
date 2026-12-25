@@ -38,7 +38,7 @@ public sealed class ServizioInviti(IDeposito deposito, ServizioFamiglia famiglie
                 return esistente.Valore;
             }
 
-            var famiglia = (await deposito.Leggi<Famiglia>(famigliaId, famigliaId, annulla))!;
+            var famiglia = await deposito.Leggi<Famiglia>(famigliaId, famigliaId, annulla) ?? throw new RegolaViolata("non_trovato");
             var membri = (await deposito.Elenca<Membro>(famigliaId, annulla)).Select(m => m.Valore).ToList();
             if (membroId is not null)
             {
@@ -146,6 +146,7 @@ public sealed class ServizioInviti(IDeposito deposito, ServizioFamiglia famiglie
             var attuale = await deposito.MembroAttivo(utente.Valore, annulla);
             if (attuale is null)
             {
+                var famiglia = await deposito.Leggi<Famiglia>(invito.FamigliaId, invito.FamigliaId, annulla) ?? throw new RegolaViolata("invito_non_valido");
                 var destinazione = await deposito.Leggi<Membro>(invito.FamigliaId, invito.MembroDestinazione, annulla);
                 if (destinazione?.Valore.UtenteId == collegato.Id)
                 {
@@ -170,9 +171,14 @@ public sealed class ServizioInviti(IDeposito deposito, ServizioFamiglia famiglie
                     Nome = invito.Nome,
                     Colore = invito.Colore,
                 }).CollegaAccount(collegato.Id);
+
+                // Riscrivere la famiglia fa entrare in conflitto chi la sta eliminando: nessuno resta in un nucleo che non c'è più.
                 await deposito.Scrivi(
                     invito.FamigliaId,
-                    [destinazione is null ? new Scrittura.Crea(membro) : new Scrittura.Sostituisci(membro, destinazione.Etag)],
+                    [
+                        destinazione is null ? new Scrittura.Crea(membro) : new Scrittura.Sostituisci(membro, destinazione.Etag),
+                        new Scrittura.Sostituisci(famiglia.Valore, famiglia.Etag),
+                    ],
                     annulla);
             }
             else if ((attuale.FamigliaId, attuale.Id) != (collegato.FamigliaId, collegato.MembroId))

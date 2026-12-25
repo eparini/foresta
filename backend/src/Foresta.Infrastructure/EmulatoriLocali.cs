@@ -17,7 +17,7 @@ public static class EmulatoriLocali
 
     /// <summary>Altrove li crea il deploy.</summary>
     public static async Task Prepara(CosmosClient cosmos, BlobServiceClient blob, QueueServiceClient code, CancellationToken annulla,
-        string database = SchemaDatabase.Nome, string file = ArchivioBlob.Contenitore, string coda = CodaAzure.Nome)
+        string database = SchemaDatabase.Nome, string file = ArchivioBlob.Contenitore, string coda = CodaAzure.Nome, string esportazioni = ArchivioEsportazioni.Contenitore)
     {
         if (!cosmos.Endpoint.IsLoopback || !blob.Uri.IsLoopback || !code.Uri.IsLoopback)
         {
@@ -31,6 +31,7 @@ public static class EmulatoriLocali
         }
 
         await blob.GetBlobContainerClient(file).CreateIfNotExistsAsync(cancellationToken: annulla);
+        await blob.GetBlobContainerClient(esportazioni).CreateIfNotExistsAsync(cancellationToken: annulla);
         await code.GetQueueClient(coda).CreateIfNotExistsAsync(cancellationToken: annulla);
         await code.GetQueueClient(CodaAzure.Errori(coda)).CreateIfNotExistsAsync(cancellationToken: annulla);
     }

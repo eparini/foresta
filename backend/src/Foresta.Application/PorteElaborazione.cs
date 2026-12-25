@@ -7,8 +7,9 @@ namespace Foresta.Application;
 
 /// <param name="Testo">Com'era in coda, per copiarlo tra gli errori.</param>
 /// <param name="Lavoro">Un contenuto da elaborare.</param>
-/// <param name="Notifica">Una notifica da inviare. Se mancano tutti e due, il messaggio non è quello che ci si aspetta.</param>
-public sealed record MessaggioLavoro(string Id, string Ricevuta, long Consegne, string Testo, LavoroContenuto? Lavoro, LavoroNotifica? Notifica = null);
+/// <param name="Notifica">Una notifica da inviare. Se mancano questi e i due che seguono, il messaggio non è quello che ci si aspetta.</param>
+public sealed record MessaggioLavoro(string Id, string Ricevuta, long Consegne, string Testo, LavoroContenuto? Lavoro, LavoroNotifica? Notifica = null,
+    LavoroEsportazione? Esportazione = null, LavoroEliminazione? Eliminazione = null);
 
 /// <summary>Lato worker della coda. Un messaggio non eliminato torna visibile da solo.</summary>
 public interface ICodaLavori
