@@ -489,6 +489,8 @@ Un pagamento ha una sola area, scelta dal modello tra quelle del contenuto e cor
 - I totali sono in euro. I pagamenti in altra valuta si contano a parte e l'app lo dice.
 - Il confronto è con lo stesso periodo di un anno prima, o con il mese prima per un mese. Se il periodo è in corso si confrontano gli stessi giorni [A].
 - Una ricevuta con lo stesso fornitore e importo di un pagamento da pagare diventa una proposta di abbinamento: confermandola, quel pagamento è pagato e la proposta scompare.
+- Oltre ai campi qui sopra, eventi e pagamenti conservano chi li ha creati e quando, l'esito della decisione, l'abbinamento e se il documento risultava già saldato.
+- Rielaborare un contenuto aggiorna solo le proposte mai toccate. Ciò che una persona ha modificato, confermato o scartato resta com'è e non ritorna.
 
 ---
 
@@ -703,7 +705,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
 - **Dispositivi** che Firebase dichiara non più registrati vengono eliminati. Uscire dalla sessione elimina il dispositivo.
 - **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
-- **Briefing:** le voci sono scelte dal codice. Il modello può scrivere solo la frase introduttiva; se fallisce, si usa un testo fisso.
+- **Briefing:** le voci sono scelte dal codice. La frase introduttiva è un testo fisso dell'app: il modello potrà scriverla solo se il committente vorrà pagarla [A].
 - Il briefing si ricalcola anche su richiesta quando i dati sono cambiati.
 
 ---
