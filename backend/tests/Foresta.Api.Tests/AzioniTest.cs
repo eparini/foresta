@@ -323,8 +323,23 @@ public class AzioniTest
         await Conferma(scena, azione);
         Assert.Null((await scena.Leggi(nota.Id)).EliminatoIl);
 
+        // Buttata da un'altra persona: ripetere l'azione non la riporta.
+        var (bruno, _) = await scena.Ambiente.Aggiungi(scena.Anna);
+        Assert.Equal(HttpStatusCode.NoContent, (await bruno.Invia(HttpMethod.Delete, percorso)).StatusCode);
+        Assert.Equal("annullata", (string)(await Annulla_(scena, azione))["stato"]!);
+        await Superata(scena, azione, "conferma");
+        Assert.NotNull((await scena.Leggi(nota.Id)).EliminatoIl);
+        await bruno.Ok(HttpMethod.Post, $"{percorso}/ripristina");
+        await Conferma(scena, azione);
+
         await scena.Correggi(nota.Id, new { titolo = "Chiave" });
         await Superata(scena, azione, "annulla");
+
+        // Il testo riscritto non è tra i campi corretti, ma è comunque opera di una persona.
+        var riscritta = await Azione(scena, Nota("Il codice è in cucina"));
+        await scena.Correggi((string)riscritta["risultatoId"]!, new { testo = "Il codice è in cantina" });
+        await Superata(scena, riscritta, "annulla");
+        Assert.Null((await scena.Leggi((string)riscritta["risultatoId"]!)).EliminatoIl);
         await scena.Anna.Invia(HttpMethod.Delete, percorso);
         await Annulla_(scena, azione);
         await scena.Anna.Invia(HttpMethod.Delete, "/v1/cestino");
@@ -423,6 +438,15 @@ public class AzioniTest
         Assert.Equal("Latte", await Voci(scena));
     }
 
+    [Fact] // F-CHA-04
+    public async Task Una_risposta_ha_al_massimo_dieci_azioni()
+    {
+        await using var scena = await Prepara(("Chat:Strumenti", "14"));
+        var eventi = await Fai(scena, await Apri(scena.Anna), [.. Enumerable.Range(1, 12).Select(i => Lista(aggiungi: $"Voce {i}"))]);
+        Assert.Equal(10, eventi[^1].Dati["messaggio"]!["azioni"]!.AsArray().Count);
+        Assert.Equal(10, (await scena.Voci(Spesa)).Count);
+    }
+
     [Theory] // SPEC 7.8: interrotta tra l'effetto e lo stato, riprende senza doppioni
     [InlineData("conferma")]
     [InlineData("annulla")]
@@ -474,6 +498,17 @@ public class AzioniTest
             Assert.Equal(viva ? "eseguita" : "annullata", (string)fatta["stato"]!);
             Assert.Equal(viva, chiamata.Nome == "crea_evento" ? fatta["risultatoId"] is not null : await Voci(scena) == "Latte");
         }
+
+        // Crea l'evento dopo che un altro ha annullato e, mentre lo toglie per rimettersi d'accordo, arriva una nuova conferma.
+        var ripensata = await DaConfermare(scena, Evento("Ripensata"));
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Domain.Evento), async () =>
+        {
+            await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(ripensata)}/annulla");
+            scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(Domain.Evento), () => scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(ripensata)}/conferma"));
+        }
+        );
+        var finale = await scena.Anna.Ok(HttpMethod.Post, $"/v1/azioni/{Id(ripensata)}/conferma");
+        Assert.Equal(("eseguita", true), ((string)finale["stato"]!, finale["risultatoId"] is not null));
 
         // Tutte insieme, senza un ordine: qualunque vinca.
         var contesa = await DaConfermare(scena, Evento("Contesa"));
@@ -528,6 +563,13 @@ public class AzioniTest
         Assert.Equal(Id(altra), Assert.Single(await scena.Ambiente.Deposito.Elenca<AzioneChat>(scena.Chi.Membro!.Id, Annulla)).Valore.Id);
         Assert.Null((await scena.Leggi<Domain.Evento>((string)azione["risultatoId"]!))!.EliminatoIl);
 
+        // Interrotta appena dopo averla segnata eliminata: le schede ci sono ancora, ma nessuno le raggiunge più.
+        var membro = scena.Chi.Membro!.Id;
+        var salvata = (await scena.Ambiente.Deposito.Leggi<Conversazione>(membro, (await scena.Ambiente.Deposito.Leggi<AzioneChat>(membro, Id(altra), Annulla))!.Valore.ConversazioneId, Annulla))!;
+        await scena.Ambiente.Deposito.Scrivi(membro, [new Scrittura.Sostituisci(salvata.Valore with { Eliminata = true }, salvata.Etag)], Annulla);
+        await scena.Anna.Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Post, $"/v1/azioni/{Id(altra)}/annulla");
+        Assert.Null((await scena.Leggi<Domain.Evento>((string)altra["risultatoId"]!))!.EliminatoIl);
+
         // Eliminata mentre la risposta sta per scrivere: non nasce nulla.
         var ultima = await Apri(scena.Anna);
         scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(AzioneChat), async () => await scena.Anna.Invia(HttpMethod.Delete, $"/v1/conversazioni/{ultima}"));
@@ -535,6 +577,23 @@ public class AzioniTest
         Assert.Equal("errore", (await Chiedi(scena.Anna, ultima, "Fallo"))[^1].Nome);
         Assert.Single(await scena.Ambiente.Deposito.Elenca<AzioneChat>(scena.Chi.Membro!.Id, Annulla));
         Assert.Equal(2, (await scena.Ambiente.Deposito.Elenca<Domain.Evento>(scena.FamigliaId, Annulla)).Count);
+    }
+
+    [Fact] // SPEC 7.8: chi ha dato la risposta per persa può aver già rifatto la domanda
+    public async Task Una_risposta_data_per_persa_non_crea_piu_nulla()
+    {
+        await using var scena = await Prepara();
+        var membro = scena.Chi.Membro!.Id;
+        scena.Ambiente.Deposito.PrimaDiScrivere = (typeof(AzioneChat), async () =>
+        {
+            var risposta = Assert.Single(await scena.Ambiente.Deposito.Elenca<MessaggioChat>(membro, Annulla), m => m.Valore.Stato == StatoMessaggio.InCorso);
+            await scena.Ambiente.Deposito.Scrivi(membro, [new Scrittura.Sostituisci(risposta.Valore with { Stato = StatoMessaggio.Errore }, risposta.Etag)], Annulla);
+        }
+        );
+        scena.Ambiente.Chat.Copione = Copione(Fatto(), Evento());
+        await Chiedi(scena.Anna, await Apri(scena.Anna), "Fallo");
+        Assert.Empty(await scena.Ambiente.Deposito.Elenca<AzioneChat>(membro, Annulla));
+        Assert.Empty(await scena.Ambiente.Deposito.Elenca<Domain.Evento>(scena.FamigliaId, Annulla));
     }
 
     [Fact] // F-CHA-05: ciò che è scritto si vede anche se la risposta non riesce
