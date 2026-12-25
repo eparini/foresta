@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fasi 0, 1, 2 e 3 concluse nel codice; in corso la fase 4 (voce e liste), dal contratto 1.3.0, poi la fase 5. La fase 1 è provata su un telefono vero con il server locale e l'AI simulata; le fasi 2 (chat, ricerca, lettore di PDF) e 3 (calendario, pagamenti, briefing, notifiche) solo sull'emulatore, con il server vero e l'AI simulata. Gli adattatori Azure e Firebase sono scritti e provati solo con un server finto. Mancano le risorse Azure e la configurazione di Firebase per l'invio, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi, fino alla 5. Aggiorna questa sezione a ogni cambio di fase.
+Fasi 0, 1, 2, 3 e 4 concluse nel codice; prossima la fase 5 (rilascio). La fase 1 è provata su un telefono vero con il server locale e l'AI simulata; le fasi 2 (chat, ricerca, lettore di PDF), 3 (calendario, pagamenti, briefing, notifiche) e 4 (note vocali, liste, azioni dalla chat) solo sull'emulatore, con il server vero e l'AI simulata. Gli adattatori Azure e Firebase sono scritti e provati solo con un server finto. Mancano le risorse Azure e la configurazione di Firebase per l'invio, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi, fino alla 5. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -95,7 +95,9 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Ricerca su Cosmos DB:** i vettori non funzionano con throughput condiviso tra contenitori. Il full-text in italiano va attivato sull'account e non c'è in tutte le regioni. In locale i contenuti già presenti si indicizzano lanciando `Foresta.Jobs`. Il comportamento di `RRF` con frammenti senza vettore non è documentato: per questo la fusione sta nel codice.
 - **Strumenti con `strict` su Azure OpenAI:** richiedono `parallel_tool_calls: false`, che non è ammesso con ragionamento `minimal`.
 - **Document Intelligence Read:** HEIF è supportato, WebP non è elencato: va convertito prima. Il piano gratuito legge solo 2 pagine e 4 MB.
-- **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono.
+- **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono. Verificato il 25 dicembre 2026: versione `2025-10-15`, al massimo 500 MB e 5 ore, italiano disponibile a Italia settentrionale; con Entra ID servono un sottodominio personalizzato e il ruolo Cognitive Services Speech User.
+- **Emulatore Cosmos DB sotto carico:** annulla le transazioni oltre 5 secondi e risponde 500 con sottostato 0. Nelle prove gruppi da 20 documenti; un tentativo in più basta.
+- **Emulatore Android:** con 2 GB e computer carico l'app può non avviarsi in tempo. Usare 4 GB.
 - **Job di Container Apps:** cron solo in UTC. L'ora di Roma la decide il codice.
 - **`gpt-5-mini`:** ritiro previsto il 13 luglio 2027. Il nome del modello sta solo in configurazione.
 - **`oneOf` nel contratto:** il generatore Kotlin produce classi inutilizzabili. Usare un oggetto con campi alternativi, come `NuovoContenuto`.
