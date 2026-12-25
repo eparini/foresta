@@ -745,6 +745,50 @@ public class AzioniTest
         Assert.Contains("Di Anna", (await scena.Anna.Ok(HttpMethod.Get, $"/v1/{radice}/{id}")).ToJsonString());
     }
 
+    [Theory] // F-CHA-05, F-CHA-06: chi si ferma non rimette nella scheda il segno di un altro che si è fermato a sua volta
+    [InlineData("crea_evento", "annulla", "annulla")]
+    [InlineData("crea_pagamento", "annulla", "annulla")]
+    [InlineData("crea_nota", "annulla", "annulla")]
+    [InlineData("correggi_contenuto", "annulla", "annulla")]
+    [InlineData("correggi_contenuto", "conferma", "conferma")]
+    [InlineData("crea_evento", "annulla", "conferma")]
+    [InlineData("crea_pagamento", "annulla", "conferma")]
+    [InlineData("crea_nota", "annulla", "conferma")]
+    [InlineData("correggi_contenuto", "annulla", "conferma")]
+    public async Task Superata_per_due_richieste_insieme_la_scheda_non_resta_in_corso(string tipo, string prima, string seconda)
+    {
+        await using var scena = await Prepara();
+        var azione = await Nuova(scena, tipo, "Insieme");
+        if (prima == "annulla")
+        {
+            await Conferma(scena, azione);
+        }
+
+        var deposito = scena.Ambiente.Deposito;
+        var scheda = (await deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore;
+        var radice = tipo switch { "crea_evento" => "eventi", "crea_pagamento" => "pagamenti", _ => "contenuti" };
+        var percorso = $"/v1/{radice}/{scheda.RisultatoId}";
+        var etag = (string)(await scena.Anna.Ok(HttpMethod.Get, percorso))["etag"]!;
+        object corpo = tipo == "crea_pagamento" ? new { causale = "Di Anna" } : new { titolo = "Di Anna" };
+        Assert.True((await scena.Anna.Invia(HttpMethod.Patch, percorso, corpo, etag: etag)).IsSuccessStatusCode);
+
+        // La seconda arriva e finisce quando la prima ha appena segnato la scheda.
+        var passata = false;
+        deposito.DopoScrittura = (typeof(AzioneChat), Seconda);
+        await Superata(scena, azione, prima);
+        Assert.True(passata);
+        var dopo = (await deposito.Leggi<AzioneChat>(scena.Chi.Membro!.Id, Id(azione), Annulla))!.Valore;
+        Assert.Equal((scheda.Stato, null), (dopo.Stato, dopo.InCorso));
+        Assert.Contains("Di Anna", (await scena.Anna.Ok(HttpMethod.Get, percorso)).ToJsonString());
+
+        async Task Seconda()
+        {
+            var risposta = await scena.Anna.Invia(HttpMethod.Post, $"/v1/azioni/{Id(azione)}/{seconda}");
+            Assert.True(risposta.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict);
+            passata = true;
+        }
+    }
+
     [Fact] // F-CHA-06: l'app aspetta 30 secondi, e `ServizioListe` fa più tentativi degli altri
     public async Task Una_gara_lenta_su_una_lista_si_arrende_per_tempo()
     {

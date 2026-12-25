@@ -153,8 +153,7 @@ public sealed class ServizioAzioni(
                     }
                     catch (RegolaViolata)
                     {
-                        // Il risultato non è cambiato: resta ciò che si sapeva prima. Se intanto l'ha riscritta un altro, ci pensa lui.
-                        await Segna(segnata, azione);
+                        await Rinuncia(chi, segnata, azione, verso);
                         throw;
                     }
                 }
@@ -177,14 +176,41 @@ public sealed class ServizioAzioni(
     }
 
     /// <summary>
+    /// Il risultato non è cambiato: la scheda torna a dire il vero. `InCorso` nello stesso verso può averlo scritto un'altra
+    /// richiesta, che si fermerà per lo stesso motivo: rimetterlo lo lascerebbe lì. Se nel verso opposto, chi lo ha scritto
+    /// può ancora riuscire. Se intanto la scheda l'ha riscritta un altro, ci pensa lui.
+    /// </summary>
+    /// <param name="azione">La scheda prima di segnare `verso`.</param>
+    private async Task Rinuncia(Chiamante chi, Documento<AzioneChat> segnata, AzioneChat azione, StatoAzione verso)
+    {
+        var vera = await InVigore(chi, azione, CancellationToken.None)
+            ? azione with { Stato = StatoAzione.Eseguita, InCorso = null }
+            : azione with { InCorso = azione.InCorso == verso ? null : azione.InCorso };
+        var scritta = await Segna(segnata, vera);
+
+        // Una correzione superata non lascia traccia nel contenuto: chi ha letto `InCorso` la crede già annullata. Che non
+        // lo fosse lo sa solo chi ha letto la scheda prima.
+        var superata = azione is { Correzione: not null, Stato: StatoAzione.Eseguita, InCorso: null } && verso == StatoAzione.Annullata;
+        for (var tentativo = 1; superata && scritta is null && tentativo < Tentativi; tentativo++)
+        {
+            await Task.Delay(Random.Shared.Next(1, 10 * Math.Min(tentativo, 10)), CancellationToken.None);
+            scritta = await Segna(await Trova(chi, azione.Id, CancellationToken.None), vera);
+        }
+    }
+
+    /// <summary>
     /// Il risultato c'è, ma chi lo ha scritto non è arrivato a dirlo. Va detto prima di ogni altra cosa: se intanto una
     /// persona l'ha cambiato non si può più annullare, e la scheda deve mostrare ciò che è successo.
     /// </summary>
-    private async Task<bool> GiaEseguita(Chiamante chi, AzioneChat azione, CancellationToken annulla) => azione switch
+    private async Task<bool> GiaEseguita(Chiamante chi, AzioneChat azione, CancellationToken annulla) =>
+        azione is not { Stato: StatoAzione.Eseguita, InCorso: null }
+        && (azione.Correzione is not null || azione.InCorso == StatoAzione.Eseguita)
+        && await InVigore(chi, azione, annulla);
+
+    /// <summary>Il risultato c'è adesso, anche se una persona l'ha cambiato. Falso per le liste, dove non basta guardare se c'è.</summary>
+    private async Task<bool> InVigore(Chiamante chi, AzioneChat azione, CancellationToken annulla) => azione switch
     {
-        { Stato: StatoAzione.Eseguita, InCorso: null } => false,
         { Correzione: { } correzione } => await deposito.Leggi<Contenuto>(chi.FamigliaId, correzione.ContenutoId, annulla) is { } corretto && corretto.Valore.CorrettoDa(azione.Id),
-        { InCorso: not StatoAzione.Eseguita } => false,
         { Evento: { } evento } => await deposito.Leggi<Evento>(chi.FamigliaId, evento.Id, annulla) is { Valore.EliminatoIl: null },
         { Pagamento: { } pagamento } => await deposito.Leggi<Pagamento>(chi.FamigliaId, pagamento.Id, annulla) is { Valore.EliminatoIl: null },
         { Nota: { } nota } => await deposito.Leggi<Contenuto>(chi.FamigliaId, nota.ContenutoId, annulla) is { Valore.EliminatoIl: null },
