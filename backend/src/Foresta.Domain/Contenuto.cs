@@ -287,6 +287,37 @@ public sealed record CollegatiDaAllineare : IDocumento
 }
 
 /// <summary>
+/// Ciò che il modello ha trovato in un contenuto e che diventa una proposta (F-CAL-03, F-PAG-02), già controllato. Si
+/// conserva perché le proposte seguono le correzioni di una persona senza richiamare il modello. Persone, aree, importo
+/// e date certe stanno solo nel contenuto.
+/// </summary>
+public sealed record EstrazioneContenuto : IDocumento
+{
+    public required string Id { get; init; }
+    public required string FamigliaId { get; init; }
+    public required string ContenutoId { get; init; }
+    public string Tipo { get; init; } = "estrazione";
+    public int SchemaVersione { get; init; } = 1;
+
+    /// <summary>Nullo se il contenuto è stato catalogato prima che gli eventi si conservassero: per averli va rielaborato.</summary>
+    public IReadOnlyList<EventoEstratto>? Eventi { get; init; }
+    public PagamentoEstratto? Pagamento { get; init; }
+
+    /// <summary>Da quando le proposte possono non corrispondere più al contenuto. Nullo se corrispondono.</summary>
+    public DateTimeOffset? DaAllineareDal { get; init; }
+
+    public static string IdDi(string contenutoId) => $"estrazione-{contenutoId}";
+}
+
+/// <param name="Citazione">Nulla se non si ritrova nel testo.</param>
+/// <param name="DataCerta">SPEC 8.3: giorno, mese e anno scritti nel punto citato.</param>
+public sealed record EventoEstratto(string Titolo, DateOnly Giorno, TimeOnly? Ora, string? Citazione, bool DataCerta);
+
+/// <param name="AreaId">Nulla se quella scelta dal modello non c'è nel nucleo.</param>
+/// <param name="ScadenzaDedotta">Quando la scadenza non è certa, e quindi nel contenuto manca.</param>
+public sealed record PagamentoEstratto(string? Causale, string? AreaId, bool GiaPagato, string? Citazione, DateOnly? ScadenzaDedotta);
+
+/// <summary>
 /// Si riscrive insieme a ogni nuovo file con quello SHA-256: due aggiunte contemporanee dello
 /// stesso file entrano in conflitto e la seconda trova la prima (F-ACQ-10).
 /// </summary>

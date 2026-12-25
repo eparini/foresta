@@ -20,6 +20,9 @@ public sealed record Catalogazione(
     /// <summary>Qualche elenco del modello era troppo lungo ed è stato tagliato.</summary>
     public bool Incompleta { get; init; }
 
+    /// <summary>Eventi e pagamento da proporre.</summary>
+    public Estratto Estratto { get; init; } = Estratto.Vuoto;
+
     /// <summary>F-CAT-05: i campi corretti da una persona restano come sono adesso.</summary>
     public Contenuto Applica(Contenuto attuale)
     {
@@ -73,6 +76,7 @@ public sealed class Valutazione
     private readonly DateOnly? dataDocumento;
     private readonly List<DomandaVerifica> domande = [];
     private readonly string prefisso;
+    private PagamentoEstratto? pagamentoEstratto;
 
     private Valutazione(RispostaCatalogo risposta, RichiestaCatalogo richiesta, TestoCercabile testo, string prefisso)
     {
@@ -105,7 +109,7 @@ public sealed class Valutazione
 
         return new Catalogazione(
             Testo(risposta.Titolo, 200), RispostaCatalogo.Tipi[risposta.TipoDocumento], Testo(risposta.Riassunto, 1000), persone, aree, data, dati, domande)
-        { Incompleta = risposta.Incompleta };
+        { Incompleta = risposta.Incompleta, Estratto = new Estratto(Eventi(), pagamentoEstratto) };
     }
 
     private IReadOnlyList<string> Persone()
@@ -184,6 +188,12 @@ public sealed class Valutazione
         var scadenzaCerta = !Dubbi("scadenza").Any() && (pagamento.Scadenza is null || (scadenza is { } giorno
             && citato?.Date.Any(d => d.Valore == giorno && d.Certa) == true
             && !(dataDocumento is { } data && giorno < data.AddYears(-1))));
+        pagamentoEstratto = new PagamentoEstratto(
+            Testo(pagamento.Causale, 200),
+            richiesta.Aree.Any(area => area.Id == pagamento.AreaId) ? pagamento.AreaId : null,
+            pagamento.GiaPagato,
+            citato is null ? null : Testo(pagamento.Citazione, 500),
+            scadenzaCerta || pagamento.Scadenza is null ? null : Dedotta(scadenza, citato));
         if (!scadenzaCerta)
         {
             ChiediScadenza(scadenza, citato);
@@ -202,6 +212,43 @@ public sealed class Valutazione
             PeriodoDa = periodo ? da : null,
             PeriodoA = periodo ? a : null,
         };
+    }
+
+    /// <summary>La scadenza incerta da proporre insieme al pagamento, da controllare: quella del modello solo se si ricava dal testo.</summary>
+    private DateOnly? Dedotta(DateOnly? proposta, Riscontro? citato)
+    {
+        var trovata = proposta is { } giorno && testo.Date.Any(d => d.Valore == giorno) ? giorno : citato?.Date.FirstOrDefault(d => !d.Intera)?.Valore;
+        return trovata < dataDocumento?.AddYears(-1) ? null : trovata;
+    }
+
+    /// <summary>F-CAL-03. Un evento è sempre una proposta, ma senza una data che si ricavi dal testo non lo è nemmeno.</summary>
+    private List<EventoEstratto> Eventi() =>
+        [.. risposta.Eventi.Select(Evento).OfType<EventoEstratto>().DistinctBy(e => (Riscontri.Normalizza(e.Titolo), e.Giorno, e.Ora))];
+
+    private EventoEstratto? Evento(RispostaEvento evento)
+    {
+        var parti = evento.Inizio.Split('T');
+        var citato = testo.Cerca(evento.Citazione);
+        var scelto = Data(parti[0]);
+
+        // Se nel punto citato c'è una data diversa, il modello ha contato male: vale quella scritta, da controllare.
+        var trovate = citato is { Date.Count: > 0 } ? citato.Date : testo.Date;
+        var giorno = scelto is { } d && trovate.Any(t => t.Valore == d) ? d : citato?.Date.FirstOrDefault()?.Valore;
+        if (giorno is null || (Testo(evento.Titolo, 200) ?? Testo(evento.Citazione, 200)) is not { } titolo)
+        {
+            return null;
+        }
+
+        TimeOnly? ora = !evento.InteraGiornata && parti.Length == 2 && TimeOnly.TryParseExact(parti[1], ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var letta)
+            ? letta
+            : null;
+        var oraCitata = ora is null || (citato is not null && testo.ContieneOra(ora.Value, evento.Citazione));
+        return new EventoEstratto(
+            titolo,
+            giorno.Value,
+            oraCitata || testo.ContieneOra(ora!.Value, null) ? ora : null,
+            citato is null ? null : Testo(evento.Citazione, 500),
+            DataCerta: oraCitata && giorno == scelto && citato?.Date.Any(t => t.Valore == giorno && t.Certa) == true);
     }
 
     /// <summary>Il modello può dirsi in dubbio su importo o scadenza anche senza proporre un pagamento.</summary>

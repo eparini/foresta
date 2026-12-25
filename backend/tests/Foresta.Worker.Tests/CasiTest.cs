@@ -71,7 +71,21 @@ public class CasiTest
             // Le domande su una nota si scartano quando si salva (F-CAT-03).
             ["domande"] = new JsonArray([.. esito.Domande.Where(_ => richiesta.Categoria != Categoria.Nota).Select(d => (JsonNode)d.Campo)]),
         };
-        Assert.Equal(caso["atteso"]!.ToJsonString(), ottenuto.ToJsonString());
+        var atteso = caso["atteso"]!.DeepClone().AsObject();
+        atteso.Remove("proposte", out var proposte);
+        Assert.Equal(atteso.ToJsonString(), ottenuto.ToJsonString());
+        if (proposte is not null)
+        {
+            Assert.Equal(proposte.AsArray().Select(p => (string)p!), Proposte(esito, richiesta.Categoria));
+        }
+    }
+
+    /// <summary>F-CAL-03, F-PAG-02, F-PAG-06.</summary>
+    private static IEnumerable<string> Proposte(Catalogazione esito, Categoria categoria)
+    {
+        var (eventi, pagamenti) = esito.Estratto.Proposte(esito.Applica(ValutazioneTest.Contenuto(categoria)));
+        return eventi.Select(e => $"{e.Dati.Tipo.ToString().ToLowerInvariant()} {e.Dati.Giorno:yyyy-MM-dd}{e.Dati.Ora: HH:mm}{(e.DataCerta ? "" : ", da controllare")}")
+            .Concat(pagamenti.Select(p => $"pagamento {p.Dati.ImportoCentesimi} {p.Dati.Scadenza?.ToString("yyyy-MM-dd") ?? "-"}{(p.DataCerta ? "" : ", da controllare")}{(p.GiaPagato ? ", già pagato" : "")}"));
     }
 
     [Fact] // SPEC 14

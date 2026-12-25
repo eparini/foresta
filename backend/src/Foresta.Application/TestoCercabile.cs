@@ -101,6 +101,30 @@ public sealed partial class TestoCercabile
             ? new Riscontro([.. riscontro.Importi.Select(Incerto)], [.. riscontro.Date.Select(Incerta)])
             : null);
 
+    /// <summary>
+    /// Se quell'ora è scritta nella citazione, o nel testo se è nulla: "16:30", "ore 16", "alle 4 e mezza". Le ore prima
+    /// di mezzogiorno valgono anche per il pomeriggio.
+    /// </summary>
+    public bool ContieneOra(TimeOnly ora, string? citazione) =>
+        OrePossibili(citazione is null ? testo : Riscontri.Normalizza(citazione)).Any(o => o == ora || (o.Hour is > 0 and < 12 && o.AddHours(12) == ora))
+        || (citazione is null && descritto?.ContieneOra(ora, null) == true);
+
+    private static IEnumerable<TimeOnly> OrePossibili(string normale)
+    {
+        foreach (Match trovata in Ore().Matches(normale))
+        {
+            if (trovata.Groups["nome"] is { Success: true, Value: var nome })
+            {
+                yield return new TimeOnly(nome == "mezzogiorno" ? 12 : 0, 0);
+            }
+            else if (int.Parse(trovata.Groups["ora"].ValueSpan, CultureInfo.InvariantCulture) is < 24 and var ora)
+            {
+                var minuti = trovata.Groups["mezza"].Success ? 30 : trovata.Groups["minuti"] is { Success: true } m ? int.Parse(m.ValueSpan, CultureInfo.InvariantCulture) : 0;
+                yield return new TimeOnly(ora, minuti);
+            }
+        }
+    }
+
     private static ImportoTrovato Incerto(ImportoTrovato importo) => importo with { Certo = false };
 
     private static DataTrovata Incerta(DataTrovata data) => data with { Certa = false };
@@ -629,6 +653,12 @@ public sealed partial class TestoCercabile
 
         return i;
     }
+
+    /// <summary>Senza minuti serve una parola che dica che è un'ora.</summary>
+    [GeneratedRegex(
+        @"(?<![\d.,:/])(?<ora>\d{1,2}) ?[:.h] ?(?<minuti>[0-5]\d)(?![\d/])|\b(?:ore|alle|dalle|h) ?(?<ora>\d{1,2})(?![\d/])(?! ?[:.h] ?[0-5]\d)(?: e (?:(?<mezza>mezz[ao])\b|(?<minuti>[0-5]\d)(?!\d)))?|\b(?<nome>mezzogiorno|mezzanotte)\b",
+        RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex Ore();
 
     /// <summary>"84", "84,30", "1284,30", "1.284,30": fino a nove cifre.</summary>
     [GeneratedRegex(@"^(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2})(?:,[0-9]{2})?$", RegexOptions.CultureInvariant)]

@@ -112,7 +112,7 @@ public sealed record RispostaPagamento(
     bool GiaPagato,
     string Citazione);
 
-/// <summary>Si usa dalla fase 3, con le proposte.</summary>
+/// <param name="Inizio">`AAAA-MM-GG` oppure `AAAA-MM-GGTHH:MM`, in ora locale.</param>
 public sealed record RispostaEvento(string Titolo, string Inizio, bool InteraGiornata, string Citazione);
 
 /// <param name="Domanda">
