@@ -47,7 +47,7 @@ data class Prossima(val evento: VoceCalendario? = null, val pagamento: Pagamento
 /** F-SEZ-02: ciò che aspetta una persona o un'area. Anche i pagamenti in ritardo o senza scadenza, che in calendario non si vedono. */
 class InArrivoModello(private val foresta: Foresta, private val filtro: FiltroVoci, private val oggi: () -> LocalDate = ::oggiARoma) : ViewModel() {
     private val mio = foresta.turno
-    val prossime = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+    val prossime = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
         val da = oggi()
         val eventi = foresta.voci.calendario(mio, da, da.plusMonths(MESI), TipoVoce.evento, filtro).map { Prossima(evento = it) }
         val pagamenti = foresta.voci.pagamenti(mio, StatoPagamento.da_pagare, filtro, limite = QUANTE).voci.map { Prossima(pagamento = it) }

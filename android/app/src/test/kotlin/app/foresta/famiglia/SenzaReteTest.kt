@@ -1,0 +1,285 @@
+package app.foresta.famiglia
+
+import androidx.lifecycle.SavedStateHandle
+import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
+import app.foresta.contratto.models.Categoria
+import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.StatoPagamento
+import app.foresta.dati.ErroreForesta
+import app.foresta.dati.FiltroContenuti
+import app.foresta.dati.FiltroVoci
+import app.foresta.famiglia.BackendFinto.Companion.membro
+import app.foresta.famiglia.BackendFinto.Companion.ulid
+import app.foresta.famiglia.calendario.CalendarioModello
+import app.foresta.famiglia.calendario.EventoModello
+import app.foresta.famiglia.calendario.Vista
+import app.foresta.famiglia.comuni.Lettore
+import app.foresta.famiglia.contenuti.DettaglioModello
+import app.foresta.famiglia.contenuti.ElencoModello
+import app.foresta.famiglia.contenuti.FileAperti
+import app.foresta.famiglia.pagamenti.DatiPagamenti
+import app.foresta.famiglia.pagamenti.PagamentiModello
+import app.foresta.famiglia.pagamenti.VistaPagamenti
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+/** SPEC 5, "Offline": ciò che si è già letto resta visibile, anche a processo chiuso. */
+@RunWith(RobolectricTestRunner::class)
+class SenzaReteTest {
+    @get:Rule
+    val banco = Banco()
+    private val backend get() = banco.backend
+    private val voci get() = backend.voci
+    private val sara = membro('S', "Sara", Colore.sole)
+    private var oggi = LocalDate.of(2026, 12, 25)
+
+    @Before
+    fun entra() {
+        voci.oggi = oggi
+        banco.entra(sara)
+    }
+
+    private fun inAereo() {
+        backend.offline = true
+        banco.riapri()
+    }
+
+    private fun <T : Any> letto(lettore: Lettore<T>): T? {
+        lettore.davanti(true)
+        banco.fino(lettore)
+        return lettore.stato.value.dati
+    }
+
+    private fun calendario(vista: Vista = Vista.MESE) = CalendarioModello(banco.foresta, SavedStateHandle()) { oggi }.also { it.vista(vista) }
+    private fun titoli(modello: CalendarioModello) = letto(modello.voci)?.map { it.titolo }
+
+    private fun elenco(filtro: FiltroContenuti = FiltroContenuti()) = ElencoModello(banco.foresta, filtro).also {
+        it.davanti(true)
+        banco.finche("l'elenco") { it.stato.value.run { !inCorso && (voci != null || errore != null) } }
+    }
+
+    private fun titoli(modello: ElencoModello) = modello.stato.value.voci?.map { it.titolo }
+
+    private fun dettaglio(id: String) = DettaglioModello(banco.foresta, banco.operazioni, FileAperti(RuntimeEnvironment.getApplication()), id).also {
+        it.visibile(true)
+        banco.finche("il dettaglio") { it.stato.value.run { !inCorso && (contenuto != null || errore != null) } }
+    }
+
+    private fun risposte() = banco.copia.scritte.keys.filter { it.startsWith("v-") || it.startsWith("c-") }
+
+    private fun <T> prova(blocco: suspend () -> T): Result<T> = runBlocking { runCatching { blocco() } }
+
+    @Test
+    fun `il calendario già letto resta, con la data della lettura, e si riallinea al ritorno della rete`() {
+        val cena = voci.aggiungiEvento("Cena", oggi.plusDays(2))
+        val prima = Instant.now()
+        assertEquals(listOf("Cena"), titoli(calendario()))
+        letto(EventoModello(banco.foresta, banco.operazioni, cena.id).evento)
+        val dopo = Instant.now()
+        inAereo()
+        val modello = calendario()
+        assertEquals(listOf("Cena"), titoli(modello))
+        val stato = modello.voci.stato.value
+        assertTrue(stato.errore is ErroreForesta.ReteAssente)
+        assertTrue("${stato.alle}", stato.alle!! in prima.minusMillis(1)..dopo)
+        assertEquals("Cena", letto(EventoModello(banco.foresta, banco.operazioni, cena.id).evento)?.titolo)
+        // Un mese mai aperto non si inventa.
+        val altro = calendario()
+        altro.mese(java.time.YearMonth.of(2027, 5))
+        assertNull(letto(altro.voci))
+        // Intanto un altro telefono ha cambiato le cose.
+        voci.cambiaEvento(cena.id) { copy(titolo = "Cena spostata") }
+        backend.offline = false
+        modello.voci.aggiorna()
+        assertEquals(listOf("Cena spostata"), titoli(modello))
+        assertNull(modello.voci.stato.value.errore)
+    }
+
+    @Test
+    fun `l'agenda di ieri vale anche oggi, senza ciò che è passato`() {
+        voci.aggiungiEvento("Ieri", oggi)
+        voci.aggiungiEvento("Domenica", oggi.plusDays(2))
+        assertEquals(listOf("Ieri", "Domenica"), titoli(calendario(Vista.AGENDA)))
+        oggi = oggi.plusDays(1)
+        inAereo()
+        assertEquals(listOf("Domenica"), titoli(calendario(Vista.AGENDA)))
+    }
+
+    @Test
+    fun `pagamenti, pagati e spese già letti restano, ognuno con il suo filtro`() {
+        voci.aggiungiPagamento("Luce", 8_430, oggi.plusDays(3))
+        voci.aggiungiPagamento("Acqua", 3_000, oggi) { copy(stato = StatoPagamento.pagato, pagatoIl = oggi) }
+        fun modello(filtro: FiltroVoci = FiltroVoci()) = PagamentiModello(banco.foresta, SavedStateHandle(), filtro) { oggi }
+        fun leggiTutto() = modello().let { m ->
+            VistaPagamenti.entries.map { vista ->
+                m.vista(vista)
+                letto(m.dati)
+            }
+        }
+        val conRete = leggiTutto()
+        inAereo()
+        val senza = leggiTutto()
+        assertEquals(conRete.map { it!!::class }, senza.map { it!!::class })
+        assertEquals(listOf("Luce"), (senza[0] as DatiPagamenti.DaPagare).pagina.voci.map { it.causale })
+        assertEquals(conRete[2], senza[2])
+        assertNull("mai letto", letto(modello(FiltroVoci(membroId = sara.id)).dati))
+    }
+
+    @Test
+    fun `archivio e note già letti restano, i file e le ricerche no`() {
+        val nota = backend.contenuti.aggiungi("Codice del cancello", Categoria.nota) { copy(testo = "Codice inventato") }
+        backend.contenuti.aggiungi("Mai aperto")
+        elenco()
+        elenco(FiltroContenuti(categoria = Categoria.nota))
+        elenco(FiltroContenuti(testo = "cancello"))
+        elenco(FiltroContenuti(cestino = true))
+        dettaglio(nota.id)
+        inAereo()
+        assertEquals(setOf("Codice del cancello", "Mai aperto"), titoli(elenco())?.toSet())
+        val note = elenco(FiltroContenuti(categoria = Categoria.nota))
+        assertEquals(listOf("Codice del cancello"), titoli(note))
+        assertTrue(note.stato.value.errore is ErroreForesta.ReteAssente)
+        assertNotNull(note.stato.value.lettiAlle)
+        assertEquals("Codice inventato", dettaglio(nota.id).stato.value.contenuto?.testo)
+        assertNull(titoli(elenco(FiltroContenuti(testo = "cancello"))))
+        assertNull(titoli(elenco(FiltroContenuti(cestino = true))))
+        val mai = backend.contenuti.tutti.last().id
+        assertNull(dettaglio(mai).stato.value.contenuto)
+        assertTrue(prova { banco.foresta.contenuti.scarica(banco.foresta.turno, nota.id, VarianteLeggiUrlFile.originale) { 1 } }.exceptionOrNull() is ErroreForesta.ReteAssente)
+    }
+
+    @Test
+    fun `F-ELI-02 di ciò che si elimina da qui non resta nulla, nemmeno negli elenchi`() {
+        val gita = backend.contenuti.aggiungi("Circolare gita")
+        val altro = backend.contenuti.aggiungi("Altro")
+        elenco()
+        dettaglio(gita.id)
+        dettaglio(altro.id)
+        titoli(calendario())
+        assertEquals(4, risposte().size)
+        runBlocking { banco.foresta.contenuti.elimina(banco.foresta.turno, gita.id) }
+        banco.finche("la pulizia") { banco.copia.scritte.filterKeys { it in risposte() }.values.none { gita.id in it } }
+        inAereo()
+        assertNull(dettaglio(gita.id).stato.value.contenuto)
+        assertEquals("Altro", dettaglio(altro.id).stato.value.contenuto?.titolo)
+    }
+
+    @Test
+    fun `F-PAG-04 un pagamento segnato pagato non torna da pagare senza rete`() {
+        val luce = voci.aggiungiPagamento("Luce", 8_430, oggi.plusDays(3))
+        val acqua = voci.aggiungiPagamento("Acqua", 100, oggi)
+        fun leggi() = prova { banco.foresta.voci.run { pagamenti(banco.foresta.turno, StatoPagamento.da_pagare) to pagamento(banco.foresta.turno, acqua.id) } }
+        leggi()
+        assertEquals(2, risposte().size)
+        runBlocking { banco.foresta.voci.segnaPagato(banco.foresta.turno, luce.id, luce.etag) }
+        banco.finche("la pulizia") { risposte().size == 1 }
+        // Ciò che si rilegge dopo resta.
+        leggi()
+        Thread.sleep(200)
+        assertEquals(2, risposte().size)
+    }
+
+    @Test
+    fun `una modifica mai partita non toglie la copia`() {
+        val luce = voci.aggiungiPagamento("Luce", 8_430, oggi.plusDays(3))
+        prova { banco.foresta.voci.pagamento(banco.foresta.turno, luce.id) }
+        backend.aereo = true
+        assertTrue(prova { banco.foresta.voci.segnaPagato(banco.foresta.turno, luce.id, luce.etag) }.isFailure)
+        Thread.sleep(200)
+        assertEquals(1, risposte().size)
+    }
+
+    @Test
+    fun `eliminato da un altro telefono - la copia si butta appena il server lo dice`() {
+        val nota = backend.contenuti.aggiungi("Nota", Categoria.nota)
+        dettaglio(nota.id)
+        backend.contenuti.dimentica(nota.id)
+        banco.riapri()
+        assertTrue(dettaglio(nota.id).stato.value.sparito)
+        inAereo()
+        assertNull(dettaglio(nota.id).stato.value.contenuto)
+    }
+
+    @Test
+    fun `chi esce non lascia copie, e un altro account non le legge`() {
+        backend.contenuti.aggiungi("Segreto di Ema")
+        elenco()
+        val rimaste = banco.copia.scritte.toMap()
+        assertTrue(rimaste.keys.any { it.startsWith("c-") })
+        runBlocking { banco.foresta.esci(banco.foresta.turno) }
+        assertTrue("${banco.copia.scritte.keys}", banco.copia.scritte.isEmpty())
+        backend.io = backend.io.copy(utenteId = ulid('W'))
+        runBlocking {
+            banco.foresta.accedi("token-inventato")
+            banco.foresta.aggiorna()
+        }
+        rimaste.filterKeys { it.startsWith("c-") }.forEach { (nome, testo) -> banco.copia.scrivi(nome, testo) }
+        backend.offline = true
+        assertNull(titoli(elenco()))
+    }
+
+    @Test
+    fun `una copia illeggibile si butta e l'app va avanti`() {
+        backend.contenuti.aggiungi("Uno")
+        elenco()
+        risposte().forEach { banco.copia.scrivi(it, "{rotta") }
+        inAereo()
+        assertNull(titoli(elenco()))
+        assertEquals(emptyList<String>(), risposte())
+        backend.offline = false
+        assertEquals(listOf("Uno"), titoli(elenco()))
+    }
+
+    @Test
+    fun `dopo trenta giorni una copia non si mostra più`() {
+        backend.contenuti.aggiungi("Uno")
+        elenco()
+        backend.offline = true
+        banco.riapri(Clock.fixed(Instant.now() + Duration.ofDays(31), ZoneOffset.UTC))
+        assertNull(titoli(elenco()))
+        assertEquals(emptyList<String>(), risposte())
+    }
+
+    @Test
+    fun `le copie hanno un limite, e restano le più nuove`() {
+        fun leggi(quale: Int) = prova { banco.foresta.contenuti.elenca(banco.foresta.turno, FiltroContenuti(areaId = "area-$quale")) }
+        leggi(0)
+        val prima = risposte().single()
+        Thread.sleep(5)
+        for (n in 1..300) leggi(n)
+        assertEquals(300, risposte().size)
+        assertFalse(prima in risposte())
+        // Il limite di spazio: una copia enorme fa posto togliendo le altre.
+        val lungo = backend.contenuti.aggiungi("Lunga", Categoria.nota) { copy(testo = "a".repeat(9_990_000)) }
+        Thread.sleep(5)
+        prova { banco.foresta.contenuti.leggi(banco.foresta.turno, lungo.id) }
+        assertTrue("${risposte().size}", banco.copia.scritte.filterKeys { it in risposte() }.values.sumOf { it.length } <= 10 * 1024 * 1024)
+        assertTrue("la casa non si tocca", banco.copia.scritte.containsKey("casa"))
+    }
+
+    @Test
+    fun `se il server si guasta si vede la copia, senza dire che manca la rete`() {
+        backend.contenuti.aggiungi("Uno")
+        elenco()
+        backend.davanti = 503
+        banco.riapri()
+        val dopo = elenco()
+        assertEquals(listOf("Uno"), titoli(dopo))
+        assertTrue(dopo.stato.value.errore is ErroreForesta.Rifiutato)
+    }
+}

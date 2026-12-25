@@ -8,6 +8,7 @@ import app.foresta.famiglia.comuni.Lettore
 import app.foresta.famiglia.comuni.ModelloAzioni
 import app.foresta.famiglia.comuni.oggiARoma
 import java.nio.file.Files
+import java.time.Clock
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
@@ -26,14 +27,25 @@ class Banco : ExternalResource() {
 
     fun entra(vararg membri: Membro, modificheListe: ArchivioListe = ArchivioListe(Files.createTempDirectory("liste").toFile(), CifraFinta())) {
         backend.conFamiglia(*membri)
-        foresta = backend.foresta(DepositoFinto("refresh"), modificheListe = modificheListe)
+        this.modificheListe = modificheListe
+        riapri()
+        backend.richieste.clear()
+    }
+
+    /** Le letture rimaste sul telefono. */
+    val copia = BozzeFinte()
+    private val deposito = DepositoFinto("refresh")
+    private lateinit var modificheListe: ArchivioListe
+
+    /** Un processo nuovo sullo stesso telefono. */
+    fun riapri(orologio: Clock = Clock.systemUTC()) {
+        foresta = backend.foresta(deposito, copia, orologio, modificheListe)
         runBlocking {
             foresta.avvia()
             foresta.aggiorna()
         }
         dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto))
         gira()
-        backend.richieste.clear()
     }
 
     fun cambiaPersona() = runBlocking {

@@ -2932,7 +2932,7 @@ components:
         tipo: { $ref: '#/components/schemas/TipoVoce' }
         id: { $ref: '#/components/schemas/Ulid' }
         titolo: { type: string, nullable: true, description: Attuale. Nullo se non è più disponibile }
-        giorno: { type: string, format: date, nullable: true, description: 'Dell''evento, della scadenza o, se manca, del pagamento' }
+        giorno: { type: string, format: date, nullable: true, description: 'Dell''evento, della scadenza o, se manca, del pagamento. Se l''evento si ripete, la prossima ricorrenza; a serie finita, l''ultima' }
         importoCentesimi: { type: integer, format: int64, nullable: true }
         valuta: { type: string, nullable: true }
         daConfermare: { type: boolean, description: 'È ancora una proposta: non entra nei totali' }

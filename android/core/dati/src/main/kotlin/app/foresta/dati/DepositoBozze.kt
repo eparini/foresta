@@ -12,7 +12,13 @@ interface DepositoBozze {
 
     /** Solo se non c'è più nulla da leggere: la prossima scrittura ne crea un'altra. */
     fun eliminaChiave() {}
+
+    /** Tutto ciò che c'è, anche se non si legge. */
+    fun elenco(): List<Scritto>
 }
+
+/** @property alle quando, in millisecondi. */
+class Scritto(val nome: String, val byte: Long, val alle: Long)
 
 /** Cifrate, e in una cartella che Android non copia nei backup né su un altro telefono (SPEC 11). */
 class BozzeCifrate(contesto: Context, nome: String = "bozze") : DepositoBozze {
@@ -53,4 +59,9 @@ class BozzeCifrate(contesto: Context, nome: String = "bozze") : DepositoBozze {
     override fun eliminaChiave() {
         if (cartella.list().isNullOrEmpty()) cifrario.eliminaChiave()
     }
+
+    // `AtomicFile` lascia un file .new se l'app muore mentre scrive.
+    override fun elenco(): List<Scritto> =
+        cartella.listFiles().orEmpty().groupBy { it.name.substringBefore('.') }
+            .map { (nome, file) -> Scritto(nome, file.sumOf { it.length() }, file.maxOf { it.lastModified() }) }
 }

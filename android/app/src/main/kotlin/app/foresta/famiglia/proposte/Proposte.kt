@@ -24,6 +24,7 @@ import app.foresta.design.componenti.PannelloDecisione
 import app.foresta.design.componenti.RigaEsito
 import app.foresta.design.componenti.SchedaAzione
 import app.foresta.famiglia.R
+import app.foresta.famiglia.calendario.prossima
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.LocalOggi
@@ -177,7 +178,8 @@ private fun origine(proposta: Proposta): String {
 
 @Composable
 private fun titoloEvento(evento: Evento): String {
-    val giorno = giornoVicino(evento.giorno, LocalOggi.current())
+    val oggi = LocalOggi.current()
+    val giorno = giornoVicino(evento.prossima(oggi), oggi)
     return evento.ora?.let { stringResource(R.string.evento_giorno_ora, evento.titolo, giorno, oraDetta(it)) }
         ?: stringResource(R.string.evento_giorno, evento.titolo, giorno)
 }

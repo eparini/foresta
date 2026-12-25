@@ -80,7 +80,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Il dettaglio di un evento, che si può eliminare e ripristinare. */
 class EventoModello(private val foresta: Foresta, private val operazioni: Operazioni, private val id: String) : ModelloAzioni(operazioni) {
     private val mio = foresta.turno
-    val evento = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) { foresta.voci.evento(mio, id) }
+    val evento = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) { foresta.voci.evento(mio, id) }
     private val _concluso = MutableStateFlow(false)
     val concluso: StateFlow<Boolean> = _concluso.asStateFlow()
 

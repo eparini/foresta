@@ -76,7 +76,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Il dettaglio di un pagamento, e la scelta della sua ricevuta. */
 class PagamentoModello(private val foresta: Foresta, private val operazioni: Operazioni, private val id: String) : ModelloAzioni(operazioni) {
     private val mio = foresta.turno
-    val pagamento = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) { foresta.voci.pagamento(mio, id) }
+    val pagamento = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) { foresta.voci.pagamento(mio, id) }
     private val _concluso = MutableStateFlow(false)
     val concluso: StateFlow<Boolean> = _concluso.asStateFlow()
 
@@ -213,6 +213,11 @@ fun PagamentoContenuto(
                         stringResource(R.string.pagato_da, pagamento.pagatoDa?.nome ?: stringResource(R.string.qualcuno)),
                         dettaglio = pagamento.pagatoIl?.let { giornoIntero(it, oggi) },
                         valore = valore,
+                        lettura = listOfNotNull(
+                            stringResource(R.string.pagato_da, pagamento.pagatoDa?.nome ?: stringResource(R.string.qualcuno)),
+                            pagamento.pagatoIl?.let { giornoIntero(it, oggi) },
+                            importoLetto(pagamento.importoCentesimi, pagamento.valuta),
+                        ).joinToString(),
                     )
                 }
                 PulsanteLargo(stringResource(R.string.torna_da_pagare), fai.segnaDaPagare, stile = StilePulsante.CHIARO, abilitato = !azione.inCorso)

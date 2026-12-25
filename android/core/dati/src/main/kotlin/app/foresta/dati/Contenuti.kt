@@ -58,7 +58,7 @@ class Cambiamento(val id: String?, val dopo: Contenuto? = null)
 val Contenuto.documento: FileContenuto? get() = file as FileContenuto?
 
 /**
- * I contenuti del nucleo. Non ne tiene copia: li conserva chi li mostra, finché dura la sessione.
+ * I contenuti del nucleo. Le ultime letture restano sul telefono, i file no: vedi [Foresta.dallaCopia].
  * Le modifiche passano dal turno di [Foresta], con le stesse regole su conflitti ed esiti incerti.
  */
 class Contenuti internal constructor(
@@ -74,7 +74,20 @@ class Contenuti internal constructor(
         filtro: FiltroContenuti,
         cursore: String? = null,
         limite: Int = 30,
-    ): PaginaContenuti = foresta.leggiInSessione(mio) {
+    ): PaginaContenuti {
+        val chiedi: suspend Api.() -> Response<PaginaContenuti> = { elenco(filtro, cursore, limite) }
+        // Una ricerca si rifà, e cestino e notifiche senza rete non servono. Le pagine dopo la prima si chiedono di nuovo.
+        val passeggero = filtro.testo != null || filtro.cestino || filtro.notificaId != null || cursore != null
+        if (!passeggero) {
+            return foresta.leggiEConserva(mio, Risposta(Risposta.Tipo.CONTENUTI, "elenco", filtro), PaginaContenuti.serializer(), chiamata = chiedi)
+        }
+        return foresta.leggiInSessione(mio, chiedi).also { pagina ->
+            // Eliminati, magari da un altro telefono: qui non ne resta nulla.
+            if (filtro.cestino && pagina.voci.isNotEmpty()) foresta.dimentica(mio, pagina.voci.mapTo(mutableSetOf()) { it.id })
+        }
+    }
+
+    private suspend fun Api.elenco(filtro: FiltroContenuti, cursore: String?, limite: Int) =
         contenuti.elencaContenuti(
             testo = filtro.testo,
             categoria = filtro.categoria,
@@ -91,12 +104,17 @@ class Contenuti internal constructor(
             cursore = cursore,
             limite = limite,
         )
-    }
 
-    suspend fun leggi(mio: Turno, id: String): Contenuto = foresta.leggiInSessione(mio) { contenuti.leggiContenuto(id) }
+    suspend fun leggi(mio: Turno, id: String): Contenuto =
+        foresta.leggiEConserva(mio, Risposta(Risposta.Tipo.CONTENUTI, "contenuto", id), Contenuto.serializer(), { it.eliminatoIl == null }) {
+            contenuti.leggiContenuto(id)
+        }
 
     /** F-ACQ-06. `non_trovato` se non è un audio, o se non è ancora stato trascritto. */
-    suspend fun trascrizione(mio: Turno, id: String): Trascrizione = foresta.leggiInSessione(mio) { contenuti.leggiTrascrizione(id) }
+    suspend fun trascrizione(mio: Turno, id: String): Trascrizione =
+        foresta.leggiEConserva(mio, Risposta(Risposta.Tipo.CONTENUTI, "trascrizione", id), Trascrizione.serializer()) {
+            contenuti.leggiTrascrizione(id)
+        }
 
     /** Da chiudere. */
     fun aPezzi(mio: Turno, id: String, file: FileContenuto) = FileRemoto(foresta, client, mio, id, file.byte)
@@ -110,22 +128,22 @@ class Contenuti internal constructor(
 
     /** F-CAT-05, F-CAT-03. */
     suspend fun modifica(mio: Turno, id: String, etag: String, corpo: ModificaContenuto): Contenuto =
-        cambia(mio, { Cambiamento(id, it) }) { contenuti.modificaContenuto(id, etag, corpo) }
+        cambia(mio, id, { Cambiamento(id, it) }) { contenuti.modificaContenuto(id, etag, corpo) }
 
     /** F-CAT-06. Anche per trascrivere un audio che non lo era ancora (F-ACQ-06). */
-    suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
+    suspend fun riprova(mio: Turno, id: String): Contenuto = cambia(mio, id, { Cambiamento(id, it) }) { contenuti.riprovaElaborazione(id) }
 
     /** F-ELI-02. Con [collegati] anche gli eventi e i pagamenti confermati nati da qui; il ripristino li riporta (F-ELI-04). */
     suspend fun elimina(mio: Turno, id: String, collegati: Boolean = false): Unit =
-        eliminando(id) { cambia(mio, { Cambiamento(id) }) { cestino.eliminaContenuto(id, collegati) } }
+        eliminando(id) { cambia(mio, id, { Cambiamento(id) }) { cestino.eliminaContenuto(id, collegati) } }
 
     /** [Caricamenti] non deve ricreare ciò che si sta togliendo. */
     internal var eliminando: suspend (id: String, elimina: suspend () -> Unit) -> Unit = { _, elimina -> elimina() }
 
-    suspend fun ripristina(mio: Turno, id: String): Contenuto = cambia(mio, { Cambiamento(id, it) }) { cestino.ripristinaContenuto(id) }
+    suspend fun ripristina(mio: Turno, id: String): Contenuto = cambia(mio, id, { Cambiamento(id, it) }) { cestino.ripristinaContenuto(id) }
 
     /** F-ELI-05. */
-    suspend fun svuotaCestino(mio: Turno): Unit = cambia(mio, { Cambiamento(null) }) { cestino.svuotaCestino() }
+    suspend fun svuotaCestino(mio: Turno): Unit = cambia(mio, null, { Cambiamento(null) }) { cestino.svuotaCestino() }
 
     /**
      * Legge un file dal suo indirizzo firmato, che vale pochi minuti: se ne chiede uno ogni volta e
@@ -154,11 +172,23 @@ class Contenuti internal constructor(
 
     private suspend fun <T> cambia(
         mio: Turno,
+        id: String?,
         cambiamento: (T) -> Cambiamento,
         chiamata: suspend Api.() -> Response<T>,
-    ): T = avvisando(mio) {
-        foresta.cambia(mio, conConteggi = true) {
-            foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
+    ): T {
+        var superate = id
+        try {
+            return avvisando(mio) {
+                foresta.cambia(mio, conConteggi = true) {
+                    foresta.chiamaERileggi(mio, chiamata).also { annuncia(mio, cambiamento(it)) }
+                }
+            }
+        } catch (e: ErroreForesta) {
+            if (e.senzaEffetto && e !is ErroreForesta.Rifiutato) superate = null // Mai partita: ciò che si era letto vale ancora.
+            throw e
+        } finally {
+            // Un contenuto porta con sé eventi e pagamenti, e un elenco del calendario non dice da dove vengono.
+            superate?.let { foresta.dimentica(mio, setOf(it), tutte = Risposta.Tipo.VOCI) }
         }
     }
 

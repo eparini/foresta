@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -18,6 +21,7 @@ import app.foresta.contratto.models.Autore
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
 import app.foresta.contratto.models.Pagamento
+import app.foresta.contratto.models.Ripetizione
 import app.foresta.contratto.models.StatoEvento
 import app.foresta.contratto.models.StatoPagamento
 import app.foresta.dati.ErroreForesta
@@ -91,6 +95,24 @@ class SchermateProposteTest(private val scala: Float) {
     }
 
     @Test
+    fun `F-CAL-04 di un evento ripetuto si dice la prossima volta, e l'ultima se la serie è finita`() {
+        fun proposta(id: String, giorno: LocalDate, ripetizione: Ripetizione?) =
+            Proposta.DiEvento(recita.evento.copy(id = id, titolo = id, giorno = giorno, ora = null, ripetizione = ripetizione))
+        val autunno = LocalDate.of(2026, 10, 5) // Un lunedì.
+        val casi = listOf(
+            proposta("Nuoto", autunno, Ripetizione(Ripetizione.Ogni.settimana)) to "Nuoto, lunedì 28",
+            proposta("Corso", autunno, Ripetizione(Ripetizione.Ogni.settimana, LocalDate.of(2026, 11, 20))) to "Corso, lunedì 16 novembre",
+            proposta("Gita", autunno, null) to "Gita, lunedì 5 ottobre",
+        )
+        var quale by mutableStateOf(casi.first().first)
+        compose.verifica(scala) { Prova { ProposteContenuto(listOf(quale), StatoProposte(), StatoAzione(), io, { _, _ -> }, {}, {}, VersoProposte({}, null, null), Letto()) } }
+        casi.forEach { (proposta, atteso) ->
+            quale = proposta
+            c(atteso)
+        }
+    }
+
+    @Test
     fun `una data certa non chiede controlli e durante l'invio non si preme`() {
         mostra(listOf(recita.copy(recita.evento.copy(provenienza = recita.provenienza!!.copy(dataCerta = true)))), azione = StatoAzione(inCorso = true))
         nonC("Controlla la data")
@@ -109,7 +131,7 @@ class SchermateProposteTest(private val scala: Float) {
     @Test
     fun `F-PAG-05 di un pagamento già segnato a mano si dice che chi e quando non cambiano`() {
         mostra(listOf(ricevuta()), altro = Letto(bolletta.copy(stato = StatoPagamento.pagato)))
-        c("Sembra la ricevuta di «Bolletta della luce», che risulta già pagato. Se la colleghi, chi ha pagato e quando non cambia.")
+        c("Sembra la ricevuta di «Bolletta della luce»: il pagamento è già segnato come fatto. Se la colleghi, chi ha pagato e quando non cambia.")
         nonC("lo segno come pagato")
         premi("Collega")
         assertEquals("ABBINA", scelte.single().substringBefore(' '))
