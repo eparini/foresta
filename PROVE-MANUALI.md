@@ -51,3 +51,13 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] Testo del telefono al massimo: calendario, pagamenti e barra in basso
 - [ ] Spese dell'anno in corso e di un anno finito a confronto (F-PAG-07)
 - [ ] Contenuto con elementi confermati spostato nel cestino, nei due modi, poi ripristinato (F-ELI-04)
+- [ ] In aereo la Home si apre con il briefing di prima e si aggiorna al ritorno della rete (F-HOM-04)
+- [ ] Spegnere un canale da Impostazioni: arriva solo l'altro (F-NOT-05)
+
+Con Firebase configurato per l'invio (richiede l'autorizzazione del committente):
+
+- [ ] Un altro membro aggiunge un contenuto: arriva la notifica, l'autore non la riceve, il tocco lo apre (F-NOT-01, F-NOT-03)
+- [ ] Più contenuti entro 2 minuti: una notifica sola, il tocco apre l'elenco (F-NOT-02)
+- [ ] Telefono bloccato con i contenuti sensibili nascosti: niente titoli né nomi (F-NOT-04)
+- [ ] Telefono fermo da un'ora e app chiusa: la notifica arriva (F-NOT-01)
+- [ ] Uscita e accesso con un altro account: nessuna notifica né briefing del primo (F-HOM-04, F-NOT-01)
