@@ -33,11 +33,6 @@ enum class TipoBozza(private val prefisso: String) {
 
     /** Com'era prima che i nomi dicessero la famiglia. */
     internal fun vecchia(utenteId: String) = "$prefisso-$utenteId"
-
-    companion object {
-        /** Gli identificativi non contengono trattini. */
-        internal fun vecchia(nome: String) = entries.any { nome.startsWith(it.vecchia("")) && '-' !in nome.removePrefix(it.vecchia("")) }
-    }
 }
 
 /** Le bozze di chi sta usando l'app. Letture e scritture passano una alla volta, nell'ordine in cui sono chieste. */
@@ -58,7 +53,8 @@ class Bozze(private val deposito: DepositoBozze, private val ambito: CoroutineSc
             if (testo != null && nome.substringAfterLast('-') in eliminate) return@withLock
             withContext(Dispatchers.IO) {
                 if (testo == null) deposito.cancella(nome) else deposito.scrivi(nome, testo)
-                deposito.cancella(vecchiaDi(nome))
+                // Se non c'è spazio la nuova non si scrive, e la vecchia è tutto ciò che resta.
+                if (testo == null || deposito.leggi(nome) == testo) deposito.cancella(vecchiaDi(nome))
             }
         }
     }
@@ -84,13 +80,13 @@ class Bozze(private val deposito: DepositoBozze, private val ambito: CoroutineSc
     }
 
     /**
-     * Di una vecchia non si sa la famiglia: può essere di un'altra persona, in una famiglia che c'è ancora. Non si
-     * elimina con le altre, ma se il suo autore non la riapre resta al massimo quanto i file in attesa (F-ACQ-15).
+     * Se il suo autore non la riprende, una bozza resta al massimo quanto i file in attesa (F-ACQ-15), da quando è stata
+     * scritta l'ultima volta. Anche una vecchia, che può essere di una famiglia che non c'è più.
      */
-    suspend fun eliminaVecchie(adesso: Instant) = turno.withLock {
+    suspend fun eliminaScadute(adesso: Instant) = turno.withLock {
         withContext(Dispatchers.IO) {
             val limite = (adesso - ATTESA_AUTORE).toEpochMilli()
-            deposito.elenco().filter { TipoBozza.vecchia(it.nome) && it.alle < limite }.forEach { deposito.cancella(it.nome) }
+            deposito.elenco().filter { it.alle < limite }.forEach { deposito.cancella(it.nome) }
         }
     }
 

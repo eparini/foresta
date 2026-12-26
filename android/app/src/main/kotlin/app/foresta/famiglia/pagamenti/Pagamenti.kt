@@ -17,11 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -302,7 +300,6 @@ fun RigaPagamento(pagamento: Pagamento, famiglia: Famiglia, apri: () -> Unit) {
     val dettaglio = situazione(pagamento)
     Riga(
         pagamento.nome,
-        Modifier.semantics { role = Role.Button },
         dettaglio = dettaglio,
         valore = importo(pagamento.importoCentesimi, pagamento.valuta),
         urgente = pagamento.stato == StatoPagamento.da_pagare && urgente(pagamento.scadenza, pagamento.inRitardo, oggi),
@@ -407,7 +404,6 @@ private fun <T> LazyListScope.gruppo(chiave: String, titolo: Int, voci: List<T>,
 @Composable
 private fun RigaSpesa(nome: String, centesimi: Long, dettaglio: String?, apri: (() -> Unit)? = null, inizio: @Composable (() -> Unit)? = null) = Riga(
     nome,
-    if (apri == null) Modifier else Modifier.semantics { role = Role.Button },
     dettaglio = dettaglio,
     valore = importo(centesimi, null),
     lettura = listOfNotNull(nome, importoLetto(centesimi, null), dettaglio).joinToString(),

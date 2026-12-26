@@ -113,7 +113,7 @@ class EliminazioneTest {
     }
 
     /** Finisce sul thread principale, che è questo: non si può solo aspettare. */
-    private fun scrivi(nome: String, testo: String) {
+    private fun scrivi(nome: String, testo: String?) {
         val scrittura = dipendenze.bozze.scrivi(nome, testo)
         finche("bozza scritta") { scrittura.isCompleted }
     }
@@ -348,10 +348,41 @@ class EliminazioneTest {
         assertEquals("da finire", runBlocking { dipendenze.bozze.leggi(nome) })
         scrivi(nome, "finita")
         assertEquals(setOf(nome, altrui, recente), bozze.scritte.keys.toSet())
-        listOf(nome, altrui).forEach { bozze.quando[it] = System.currentTimeMillis() - 31L * 24 * 3_600_000 }
+        bozze.quando[altrui] = System.currentTimeMillis() - 31L * 24 * 3_600_000
         riavvia()
         finche("scaduta") { altrui !in bozze.scritte.keys }
-        assertEquals("con la famiglia nel nome non scadono", setOf(nome, recente), bozze.scritte.keys.toSet())
+        assertEquals(setOf(nome, recente), bozze.scritte.keys.toSet())
+    }
+
+    @Test
+    fun `F-ESP-02 ogni bozza sparisce trenta giorni dopo l'ultima scrittura`() {
+        entra()
+        TipoBozza.entries.forEach { scrivi(it.di(foresta), "da finire") }
+        val altrui = TipoBozza.NOTA.di(BackendFinto.ulid('V'), BackendFinto.ulid('Z'))
+        bozze.scrivi(altrui, "da finire")
+        val ripresa = TipoBozza.NOTA.di(foresta)
+        bozze.scritte.keys.forEach { bozze.quando[it] = System.currentTimeMillis() - 31L * 24 * 3_600_000 }
+        scrivi(ripresa, "ripresa")
+        bozze.quando[altrui] = System.currentTimeMillis() - 29L * 24 * 3_600_000
+        riavvia()
+        finche("scadute") { bozze.scritte.size <= 2 }
+        assertEquals(setOf(ripresa, altrui), bozze.scritte.keys.toSet())
+    }
+
+    @Test
+    fun `F-ESP-02 se non c'è spazio per la bozza nuova resta la vecchia`() {
+        val vecchia = "nota-" + BackendFinto.ulid('U')
+        bozze.scrivi(vecchia, "da finire")
+        entra()
+        val nome = TipoBozza.NOTA.di(foresta)
+        bozze.piena = true
+        scrivi(nome, "finita")
+        assertEquals("da finire", runBlocking { dipendenze.bozze.leggi(nome) })
+        bozze.piena = false
+        scrivi(nome, "finita")
+        assertEquals(mapOf(nome to "finita"), bozze.scritte.toMap())
+        scrivi(nome, null)
+        assertEquals(emptyMap<String, String>(), bozze.scritte.toMap())
     }
 
     @Test

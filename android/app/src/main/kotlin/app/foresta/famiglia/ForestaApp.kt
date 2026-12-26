@@ -163,7 +163,7 @@ class Dipendenze(
     init {
         operazioni.ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) blocco.chiudi() } }
         operazioni.ambito.launch { foresta.uscite.collect { bozze.dimenticaTesto(it) } }
-        operazioni.ambito.launch { bozze.eliminaVecchie(orologioLocale().instant()) }
+        operazioni.ambito.launch { bozze.eliminaScadute(orologioLocale().instant()) }
         operazioni.ambito.launch { cancellaNucleiEliminati() }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.

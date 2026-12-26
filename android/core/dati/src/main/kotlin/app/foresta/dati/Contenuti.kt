@@ -51,8 +51,9 @@ data class FiltroContenuti(
  *
  * @property id nullo se può essere cambiato qualunque contenuto.
  * @property dopo il contenuto aggiornato. Nullo se è stato tolto, o se non si sa.
+ * @property inRisposta l'ha fatto la chat mentre rispondeva: la sua conversazione lo mostra già.
  */
-class Cambiamento(val id: String?, val dopo: Contenuto? = null)
+class Cambiamento(val id: String?, val dopo: Contenuto? = null, val inRisposta: Boolean = false)
 
 /** Il generatore non riconosce il tipo di questo campo: vedi [FormatoJson]. */
 val Contenuto.documento: FileContenuto? get() = file as FileContenuto?
@@ -205,8 +206,8 @@ class Contenuti internal constructor(
     }
 
     /** Un'azione della chat può averne creato o corretto uno qualsiasi (F-CHA-04). */
-    internal fun forseCambiati(mio: Turno) {
-        if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null))
+    internal fun forseCambiati(mio: Turno, inRisposta: Boolean = false) {
+        if (foresta.turno === mio) _cambiamenti.tryEmit(Cambiamento(null, inRisposta = inRisposta))
     }
 
     /** Se intanto è entrato qualcun altro, non deve sapere cosa ha fatto chi c'era prima. */

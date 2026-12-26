@@ -1047,6 +1047,22 @@ class ChatModelloTest {
     }
 
     @Test
+    fun `F-CHA-05 ciò che la chat fa da sola non fa rileggere la conversazione aperta`() {
+        val modello = entra()
+        repeat(3) {
+            val finta = backend.chat.creaEvento(cena)
+            backend.chat.risponde = { RispostaFinta(listOf("Fatto."), azioni = listOf(finta)) }
+            modello.chiedi("Segna la cena")
+            modello.fino()
+        }
+        modello.davanti(false)
+        modello.davanti(true)
+        modello.fino()
+        assertEquals(3, eventi.size)
+        assertEquals(0, backend.richieste.count { it.method == "GET" && "/conversazioni/" in it.url.encodedPath })
+    }
+
+    @Test
     fun `F-CHA-06 una scheda da confermare non fa nulla finché non si conferma, e un doppio tocco conta uno`() {
         val modello = conAzione { creaEvento(cena, daConfermare = true) }
         assertEquals(emptyList<String>(), eventi)

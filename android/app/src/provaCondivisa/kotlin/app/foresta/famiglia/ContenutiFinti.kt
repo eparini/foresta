@@ -365,6 +365,10 @@ class BozzeFinte : DepositoBozze {
     @Volatile
     var lente = CountDownLatch(0)
 
+    /** Non c'è spazio: le scritture non riescono, e nessuno lo dice. */
+    @Volatile
+    var piena = false
+
     /** Le scritture cominciate. */
     val iniziate = AtomicInteger()
 
@@ -378,6 +382,7 @@ class BozzeFinte : DepositoBozze {
     override fun scrivi(nome: String, testo: String) {
         iniziate.incrementAndGet()
         lente.await()
+        if (piena) return
         scritte[nome] = testo
         quando[nome] = System.currentTimeMillis()
     }
@@ -387,7 +392,7 @@ class BozzeFinte : DepositoBozze {
     }
 
     val quando = ConcurrentHashMap<String, Long>()
-    override fun elenco() = scritte.map { (nome, testo) -> Scritto(nome, testo.length.toLong(), quando[nome] ?: 0) }
+    override fun elenco() = scritte.map { (nome, testo) -> Scritto(nome, testo.length.toLong(), quando[nome] ?: System.currentTimeMillis()) }
 }
 
 /** Sull'emulatore i file dell'app. Con Robolectric quella cartella sparisce: se ne sceglie una con `FORESTA_SCHERMATE`. */

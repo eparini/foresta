@@ -421,6 +421,28 @@ class SchermateContenutiTest(private val scala: Float) {
     fun `F-SEZ-03 Ricerca con risultati`() =
         verifica { RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), lettura, pieno, {}, {}, {}, {}, {}) }
 
+    @Test
+    fun `F-SEZ-03 TalkBack dice quanti risultati ci sono, senza spostare nulla`() {
+        val due = pieno.copy(voci = pieno.voci!!.take(2), cursore = null)
+        var elenco by mutableStateOf(due.copy(voci = null, inCorso = true))
+        verifica { RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), lettura, elenco, {}, {}, {}, {}, {}) }
+        val annuncio = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        fun detto(testo: String, inizio: Boolean = false) = compose.onAllNodes(annuncio and hasContentDescription(testo, substring = inizio)).fetchSemanticsNodes().size
+        fun filtri() = compose.onNodeWithText("Filtri").fetchSemanticsNode().boundsInRoot
+        val dove = filtri()
+        assertEquals("mentre cerca", 0, detto("Trovat", true))
+        listOf(due to "Trovati 2 contenuti", due.copy(voci = due.voci!!.take(1)) to "Trovato 1 contenuto", due.copy(cursore = "poi") to "Trovati almeno 2 contenuti")
+            .forEach { (stato, testo) ->
+                elenco = stato
+                compose.waitForIdle()
+                assertEquals(testo, 1, detto(testo))
+            }
+        elenco = vuoto
+        compose.waitForIdle()
+        assertEquals("lo dice già la schermata", 0, detto("Trovat", true))
+        assertEquals(dove, filtri())
+    }
+
     private fun dettaglio(contenuto: Contenuto, anteprima: Boolean = false, azione: StatoAzione = fermo): @Composable () -> Unit = {
         val immagine = if (anteprima) Bitmap.createBitmap(10, 14, Bitmap.Config.ARGB_8888).asImageBitmap() else null
         DettaglioContenuto(contenuto, immagine, dati.famiglia!!, azione, {}, {}, {}, {}, {}, {}, {})

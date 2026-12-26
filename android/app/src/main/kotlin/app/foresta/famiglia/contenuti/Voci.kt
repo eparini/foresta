@@ -2,11 +2,7 @@ package app.foresta.famiglia.contenuti
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Contenuto
@@ -117,7 +113,6 @@ private fun contesto(voce: ContenutoSintesi, famiglia: Famiglia, persona: Boolea
 @Composable
 fun RigaContenuto(voce: ContenutoSintesi, famiglia: Famiglia, apri: () -> Unit, persona: Boolean = false) = Riga(
     voce.titolo,
-    Modifier.semantics { role = Role.Button },
     dettaglio = statoLettura(voce.stato, voce.elaborazione, voce.categoria) ?: contesto(voce, famiglia, persona),
     urgente = voce.stato == StatoContenuto.errore,
     premi = apri,

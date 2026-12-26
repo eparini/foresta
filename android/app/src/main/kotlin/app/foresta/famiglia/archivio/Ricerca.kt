@@ -2,6 +2,7 @@ package app.foresta.famiglia.archivio
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -34,6 +37,7 @@ import app.foresta.design.componenti.Pulsante
 import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.AnnuncioNascosto
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.CampoData
@@ -134,13 +138,16 @@ fun RicercaContenuto(
     var aperti by rememberSaveable { mutableStateOf(false) }
     PaginaElenco(stringResource(R.string.cerca), indietro, avviso = { ElencoNonAggiornato(lettura, elenco) }) {
         blocco("testo") {
-            CampoTesto(
-                stringResource(R.string.cerca_testo),
-                testo,
-                aiuto = stringResource(R.string.cerca_aiuto),
-                esempio = stringResource(R.string.cerca_esempio),
-                tastiera = KeyboardOptions(imeAction = ImeAction.Search),
-            )
+            Box {
+                CampoTesto(
+                    stringResource(R.string.cerca_testo),
+                    testo,
+                    aiuto = stringResource(R.string.cerca_aiuto),
+                    esempio = stringResource(R.string.cerca_esempio),
+                    tastiera = KeyboardOptions(imeAction = ImeAction.Search),
+                )
+                AnnuncioNascosto(quantiTrovati(elenco), Modifier.align(Alignment.BottomStart))
+            }
         }
         blocco("apriFiltri") {
             val nome = if (filtri.quanti == 0) {
@@ -168,6 +175,13 @@ fun RicercaContenuto(
             else -> blocco("inizio") { Nota(stringResource(R.string.cerca_inizio)) }
         }
     }
+}
+
+/** Nullo mentre si cerca, così due ricerche con lo stesso esito si sentono entrambe, e se non c'è nulla: lo dice già la schermata. */
+@Composable
+private fun quantiTrovati(elenco: StatoElenco): String? {
+    val quanti = elenco.voci?.size?.takeIf { it > 0 } ?: return null
+    return pluralStringResource(if (elenco.cursore == null) R.plurals.trovati else R.plurals.trovati_almeno, quanti, quanti)
 }
 
 @Composable

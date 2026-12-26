@@ -238,7 +238,15 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
             val nuove = evento.azioni.filter { it.stato == StatoAzione.eseguita && it.id !in viste }
             if (nuove.any { it.tipo == TipoAzione.modifica_lista }) foresta.liste.forseCambiate(mio)
             viste += nuove.map { it.id }
-            nuove.forEach { dimentica(mio, it) }
+            try {
+                nuove.forEach { dimentica(mio, it) }
+            } finally {
+                // Dopo la pulizia, come in `decidi`. La Home, tornando davanti, deve rifare il briefing appena tolto.
+                if (nuove.any { it.tipo != TipoAzione.modifica_lista }) {
+                    foresta.voci.forseCambiate(mio, inRisposta = true)
+                    foresta.contenuti.forseCambiati(mio, inRisposta = true)
+                }
+            }
         }
     }
 

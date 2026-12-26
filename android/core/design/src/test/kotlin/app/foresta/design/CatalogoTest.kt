@@ -33,6 +33,7 @@ import app.foresta.design.componenti.CampoChat
 import app.foresta.design.componenti.DomandaChat
 import app.foresta.design.componenti.Filtri
 import app.foresta.design.componenti.PannelloDecisione
+import app.foresta.design.componenti.Riga
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -177,6 +178,23 @@ class CatalogoTest(private val scala: Float) {
             .performScrollTo()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
         compose.onNodeWithText("84,30 €").assertDoesNotExist()
+    }
+
+    @Test
+    fun `TalkBack annuncia come pulsante solo una riga che si tocca`() {
+        val pulsante = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.setContent {
+            TemaForesta {
+                Column {
+                    Riga("Patente", premi = {})
+                    Riga("Luce", lettura = "Bolletta della luce", premi = {})
+                    Riga("Ferma")
+                }
+            }
+        }
+        compose.onNodeWithText("Patente").assert(pulsante)
+        compose.onNodeWithContentDescription("Bolletta della luce").assert(pulsante)
+        compose.onNodeWithText("Ferma").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
     }
 
     companion object {
