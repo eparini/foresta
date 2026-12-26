@@ -173,6 +173,21 @@ public sealed class ServiziAzureTest
         Assert.Equal((0, ""), (immagine.Costo, Assert.Single(immagine.Pagine).Testo));
     }
 
+    [Fact] // Se il server finto si fermasse, chi aspetta l'OCR riproverebbe senza fine e con lui tutte le prove
+    public async Task Il_server_finto_risponde_ancora_dopo_una_richiesta_abbandonata()
+    {
+        using var servizio = new ServizioFinto(new Risposta(200, new string('x', 100_000), TimeSpan.FromMilliseconds(300)), Letta);
+        using var fretta = new CancellationTokenSource(100);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => servizio.Http.GetAsync(ServizioFinto.Indirizzo, fretta.Token));
+
+        // Il tempo di accorgersi che non c'è più nessuno.
+        await Task.Delay(500, Annulla);
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(Annulla);
+        limite.CancelAfter(TimeSpan.FromSeconds(20));
+        using var risposta = await servizio.Http.GetAsync(ServizioFinto.Indirizzo, limite.Token);
+        Assert.Equal(200, (int)risposta.StatusCode);
+    }
+
     [Fact] // Il token dell'identità non deve uscire da Azure
     public async Task Il_token_va_solo_al_servizio_configurato()
     {
