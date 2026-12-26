@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -168,15 +169,19 @@ class ListeModelloTest {
         backend.liste.aggiungi(SPESA, lei, "Latte")
         backend.offline = false
         val prima = letture()
+        var ritorni = 0 // Le richieste arrivano al server più tardi: contarle subito non direbbe nulla.
+        modello.viewModelScope.launch { banco.foresta.ritorni.collect { ritorni++ } }
+        banco.gira()
         repeat(5) { // Va e viene.
             banco.rete.value = true
             passa(200)
             banco.rete.value = false
             passa(200)
         }
-        assertEquals("finché non è stabile", prima, letture())
+        assertEquals("finché non è stabile", 0, ritorni)
         banco.rete.value = true
         passa(1_000)
+        assertEquals(1, ritorni)
         banco.finche("la voce di Sara") { viste == listOf("Latte") && stato.errore == null }
         assertEquals(prima + 1, letture())
     }

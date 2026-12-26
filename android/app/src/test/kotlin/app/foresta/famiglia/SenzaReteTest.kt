@@ -395,13 +395,14 @@ class SenzaReteTest {
         listOf(davanti, dietro).forEach { assertEquals(emptyList<String>(), titoli(it)) }
         dietro.voci.davanti(false)
         voci.aggiungiEvento("Cena", oggi.plusDays(1))
-        val prima = banco.richieste("GET", "calendario")
+        val prima = dietro.voci.stato.value
         banco.rete.value = false
         passa(1_500)
         banco.rete.value = true
         passa(1_500)
         banco.finche("il calendario nuovo") { davanti.voci.stato.value.dati?.map { it.titolo } == listOf("Cena") }
-        assertEquals("solo ciò che si guarda", prima + 1, banco.richieste("GET", "calendario"))
+        // Una lettura si vede appena comincia, e quando finisce ha un'altra ora: non serve aspettare il server.
+        assertEquals("solo ciò che si guarda", prima, dietro.voci.stato.value)
     }
 
     private fun passa(millis: Long) = shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofMillis(millis))
