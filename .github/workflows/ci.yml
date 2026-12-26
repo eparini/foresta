@@ -36,7 +36,9 @@ jobs:
       - run: dotnet restore Foresta.slnx --locked-mode
       - run: dotnet format Foresta.slnx --verify-no-changes --no-restore
       - run: dotnet build Foresta.slnx --no-restore
+      # Durano 2-4 minuti. Un limite qui, e non solo al lavoro, lascia partire le annotazioni se una prova si ferma.
       - shell: bash
+        timeout-minutes: 9
         run: dotnet test --solution Foresta.slnx --no-build 2>&1 | tee "$RUNNER_TEMP/prove.txt"
       # Le annotazioni dicono cosa è fallito senza aprire i log.
       - if: failure()
