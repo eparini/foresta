@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 
-/** Se la rete c'è e porta davvero fuori, adesso e a ogni cambiamento. */
+/** Se la rete c'è e porta davvero fuori, adesso e a ogni cambiamento. Finisce se il telefono non permette di ascoltare. */
 fun Context.rete(): Flow<Boolean> = callbackFlow {
     val reti = getSystemService(ConnectivityManager::class.java)
     val ascolto = object : ConnectivityManager.NetworkCallback() {
@@ -24,7 +24,17 @@ fun Context.rete(): Flow<Boolean> = callbackFlow {
         }
     }
     trySend(connesso()) // Senza rete l'ascolto non dice nulla.
-    reti.registerDefaultNetworkCallback(ascolto)
+    // Alcuni telefoni rifiutano l'ascolto per un loro difetto. WorkManager intercetta le stesse due (`NetworkStateTracker`).
+    // Non vale chiudere l'app: chi mostra qualcosa riprova comunque a intervalli.
+    try {
+        reti.registerDefaultNetworkCallback(ascolto)
+    } catch (_: SecurityException) {
+        close()
+        return@callbackFlow
+    } catch (_: IllegalArgumentException) {
+        close()
+        return@callbackFlow
+    }
     awaitClose { reti.unregisterNetworkCallback(ascolto) }
 }
 
