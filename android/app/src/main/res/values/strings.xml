@@ -361,6 +361,16 @@
     <string name="cerca_esempio">Cerca documenti e note</string>
     <string name="cerca_aiuto">Cerco nei titoli, nei riassunti, nei fornitori, nelle note e dentro i file.</string>
     <string name="cerca_inizio">Scrivi almeno due lettere, oppure scegli un filtro.</string>
+    <plurals name="trovati">
+        <item quantity="one">Trovato %1$d contenuto</item>
+        <item quantity="many">Trovati %1$d contenuti</item>
+        <item quantity="other">Trovati %1$d contenuti</item>
+    </plurals>
+    <plurals name="trovati_almeno">
+        <item quantity="one">Trovato almeno %1$d contenuto</item>
+        <item quantity="many">Trovati almeno %1$d contenuti</item>
+        <item quantity="other">Trovati almeno %1$d contenuti</item>
+    </plurals>
     <string name="niente_trovato">Non trovo nulla</string>
     <string name="filtri">Filtri</string>
     <string name="filtri_numero">Filtri: %1$d</string>

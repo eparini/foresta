@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -207,6 +210,18 @@ fun DatiMancanti(errore: ErroreForesta?, inCorso: Boolean, riprova: () -> Unit, 
 @Composable
 fun Annunciato(modifier: Modifier = Modifier, contenuto: @Composable () -> Unit) =
     Box(modifier.semantics { liveRegion = LiveRegionMode.Polite }) { contenuto() }
+
+/**
+ * Ciò che chi guarda capisce da solo: TalkBack lo legge quando cambia. Non prende spazio: va in un `Box`, in fondo a un
+ * altro elemento.
+ */
+@Composable
+fun AnnuncioNascosto(testo: String?, modifier: Modifier = Modifier) = Spacer(
+    modifier.fillMaxWidth().height(1.dp).semantics {
+        liveRegion = LiveRegionMode.Polite
+        if (testo != null) contentDescription = testo
+    },
+)
 
 @Composable
 fun PulsanteLargo(
