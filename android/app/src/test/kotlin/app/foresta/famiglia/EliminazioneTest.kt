@@ -13,11 +13,14 @@ import app.foresta.famiglia.caricamento.MotivoFerma
 import app.foresta.famiglia.contenuti.TipoBozza
 import app.foresta.famiglia.registrazione.Fase
 import java.io.File
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -348,7 +351,9 @@ class EliminazioneTest {
         assertEquals("da finire", runBlocking { dipendenze.bozze.leggi(nome) })
         scrivi(nome, "finita")
         assertEquals(setOf(nome, altrui, recente), bozze.scritte.keys.toSet())
-        bozze.quando[altrui] = System.currentTimeMillis() - 31L * 24 * 3_600_000
+        bozze.quando[altrui] = System.currentTimeMillis() - 32L * 24 * 3_600_000
+        riavvia()
+        segnateIeri()
         riavvia()
         finche("scaduta") { altrui !in bozze.scritte.keys }
         assertEquals(setOf(nome, recente), bozze.scritte.keys.toSet())
@@ -361,12 +366,54 @@ class EliminazioneTest {
         val altrui = TipoBozza.NOTA.di(BackendFinto.ulid('V'), BackendFinto.ulid('Z'))
         bozze.scrivi(altrui, "da finire")
         val ripresa = TipoBozza.NOTA.di(foresta)
-        bozze.scritte.keys.forEach { bozze.quando[it] = System.currentTimeMillis() - 31L * 24 * 3_600_000 }
+        bozze.scritte.keys.forEach { bozze.quando[it] = System.currentTimeMillis() - 32L * 24 * 3_600_000 }
         scrivi(ripresa, "ripresa")
         bozze.quando[altrui] = System.currentTimeMillis() - 29L * 24 * 3_600_000
         riavvia()
+        segnateIeri()
+        riavvia()
         finche("scadute") { bozze.scritte.size <= 2 }
         assertEquals(setOf(ripresa, altrui), bozze.scritte.keys.toSet())
+    }
+
+    /** Un avvio ha già trovato bozze scadute, un giorno fa. */
+    private fun segnateIeri() {
+        finche("segnate") { "scadute" in bozze.scritte.keys }
+        bozze.scritte["scadute"] = (System.currentTimeMillis() - 25L * 3_600_000).toString()
+    }
+
+    @Test
+    fun `F-ESP-02 con l'orologio sbagliato una bozza appena scritta non sparisce`() {
+        entra()
+        val nome = TipoBozza.NOTA.di(foresta)
+        val giorno = Duration.ofDays(1)
+        val adesso = Instant.now()
+        fun avvio(quando: Instant) {
+            val pulizia = dipendenze.operazioni.ambito.launch { dipendenze.bozze.eliminaScadute(quando) }
+            finche("la pulizia") { pulizia.isCompleted }
+        }
+        // Scritta con l'orologio fermo al 2020, che poi si corregge.
+        bozze.scrivi(nome, "appena scritta")
+        bozze.quando[nome] = Instant.parse("2020-01-01T00:00:00Z").toEpochMilli()
+        repeat(2) { avvio(adesso) }
+        assertEquals("appena scritta", bozze.scritte[nome])
+        // Ripresa in tempo, resta.
+        bozze.scrivi(nome, "ripresa")
+        avvio(adesso + giorno.multipliedBy(2))
+        assertEquals(setOf(nome), bozze.scritte.keys.toSet())
+        // L'orologio va avanti di quaranta giorni, poi si corregge.
+        avvio(adesso + giorno.multipliedBy(40))
+        avvio(adesso)
+        assertEquals(mapOf(nome to "ripresa"), bozze.scritte.toMap())
+        // Quella che scade mentre se ne aspettano altre aspetta anche lei.
+        val altra = TipoBozza.CHAT.di(foresta)
+        bozze.scrivi(altra, "scritta dopo")
+        bozze.quando[altra] = (adesso + giorno.multipliedBy(5)).toEpochMilli()
+        avvio(adesso + giorno.multipliedBy(31))
+        avvio(adesso + giorno.multipliedBy(36))
+        assertEquals(setOf(altra, "scadute"), bozze.scritte.keys.toSet())
+        avvio(adesso + giorno.multipliedBy(38))
+        assertEquals(emptySet<String>(), bozze.scritte.keys.toSet())
     }
 
     @Test
