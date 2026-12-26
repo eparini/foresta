@@ -649,6 +649,50 @@ class CaricamentiTest {
         }
     }
 
+    /** Uccisa mentre rileggeva: se il suo rinnovo arrivasse dopo altri due riavvii, il server revocherebbe la sessione. */
+    @Test
+    fun `F-ACQ-08 di un'app uccisa non resta nulla che chiuda la sessione di quella nuova`() = prova {
+        val uccisa = foresta
+        finto.letture = CountDownLatch(1)
+        aggiungi(file("prima"))
+        assertFalse(coda.carica())
+        uccisa.lettura.first { it.inCorso }
+        repeat(2) {
+            avvia()
+            aggiungi(file("dopo il riavvio $it"))
+            assertFalse(coda.carica())
+        }
+        finto.letture.countDown()
+        uccisa.lettura.first { !it.inCorso }
+        assertTrue(finto.sessioneAperta)
+        assertEquals(StatoSessione.Aperta, foresta.statoSessione.value)
+        avvia()
+        aggiungi(file("ultimo"))
+        assertFalse(coda.carica())
+        assertEquals(4, finto.caricamenti.accettati.size)
+        assertEquals(emptyList<File>(), suDisco())
+    }
+
+    /** Il giro finisce senza nulla da riprovare, perché non c'è più nessuno dentro: il file però non è perso. */
+    @Test
+    fun `F-ACQ-08 se la sessione finisce il file resta, e parte quando la stessa persona rientra`() = prova {
+        aggiungi(file())
+        avvia() // Senza token di accesso: la prima richiesta è un rinnovo.
+        finto.revocaSessione()
+        assertFalse(coda.carica())
+        assertEquals(StatoSessione.Assente(scaduta = true), foresta.statoSessione.value)
+        assertEquals(0, finto.caricamenti.accettati.size)
+        assertTrue(suDisco().isNotEmpty())
+        avvia()
+        foresta.accedi("token-inventato")
+        foresta.aggiorna()
+        val prima = pianificati
+        coda.riprendi(persona = true)
+        assertEquals(prima + 1, pianificati)
+        assertFalse(coda.carica())
+        arrivato()
+    }
+
     @Test
     fun `F-ACQ-15 la coda appena aperta non si dice vuota prima di aver letto il disco`() = prova {
         aggiungi(file())
