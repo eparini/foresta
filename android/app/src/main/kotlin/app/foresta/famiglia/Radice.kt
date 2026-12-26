@@ -218,6 +218,7 @@ class RadiceModello(
         riprove?.cancel()
         if (!davanti) return
         riprove = viewModelScope.launch {
+            launch { foresta.ritorni.collect { aggiornaSeVecchi() } }
             while (true) {
                 foresta.lettura.first { it.errore is ErroreForesta.ReteAssente }
                 var attesa = Riletture.ATTESA_MINIMA

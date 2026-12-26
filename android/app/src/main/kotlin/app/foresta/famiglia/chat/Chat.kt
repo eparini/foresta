@@ -212,7 +212,11 @@ private fun Conversazione(stato: StatoChat, testo: TextFieldState, lettura: Lett
     azioni.indietro,
     azioni = { PulsanteIcona(Icone.cronologia, stringResource(R.string.chat_cronologia), azioni.cronologia) },
     avviso = {
-        if (stato.errore != null && stato.lettiAlle != null && !stato.eliminata) NonAggiornati(stato.errore, stato.lettiAlle) else DatiNonAggiornati(lettura)
+        when {
+            !stato.letta || stato.visibili.isEmpty() -> {} // Non c'è nulla di vecchio, e se non si riesce a leggere lo si dice più giù.
+            stato.errore != null && stato.lettiAlle != null && !stato.eliminata -> NonAggiornati(stato.errore, stato.lettiAlle)
+            else -> DatiNonAggiornati(lettura)
+        }
     },
     // Dal basso: chi è in fondo ci resta mentre la risposta cresce, chi è risalito a rileggere non viene spostato.
     dalBasso = true,

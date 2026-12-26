@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -151,6 +152,38 @@ class ListeModelloTest {
         backend.offline = false
         passa(31_000)
         banco.finche("riallineata") { stato.errore == null }
+    }
+
+    @Test
+    fun `F-LIS-04 F-LIS-05 quando la rete torna la lista aperta si rilegge subito, e una volta sola`() {
+        apri()
+        banco.rete.value = false
+        backend.offline = true
+        passa(4_000)
+        banco.finche("errore") { stato.errore != null }
+        repeat(3) { // L'attesa arriva a mezzo minuto.
+            passa(30_000)
+            Thread.sleep(150)
+            banco.gira()
+        }
+        backend.liste.aggiungi(SPESA, lei, "Latte")
+        backend.offline = false
+        val prima = letture()
+        var ritorni = 0 // Le richieste arrivano al server più tardi: contarle subito non direbbe nulla.
+        modello.viewModelScope.launch { banco.foresta.ritorni.collect { ritorni++ } }
+        banco.gira()
+        repeat(5) { // Va e viene.
+            banco.rete.value = true
+            passa(200)
+            banco.rete.value = false
+            passa(200)
+        }
+        assertEquals("finché non è stabile", 0, ritorni)
+        banco.rete.value = true
+        passa(1_000)
+        assertEquals(1, ritorni)
+        banco.finche("la voce di Sara") { viste == listOf("Latte") && stato.errore == null }
+        assertEquals(prima + 1, letture())
     }
 
     @Test

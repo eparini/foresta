@@ -108,6 +108,7 @@ class ListeModello(
         }
         seguito = if (!davanti) null else viewModelScope.launch {
             launch { foresta.liste.cambiamenti.collect { val _ = sveglia.trySend(Unit) } }
+            launch { foresta.ritorni.collect { val _ = sveglia.trySend(Unit) } }
             segui()
         }
         // Ciò che è appena stato cambiato parte lo stesso; se manca la rete ci pensa WorkManager.

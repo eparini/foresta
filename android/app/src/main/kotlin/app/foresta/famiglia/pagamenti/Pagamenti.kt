@@ -52,7 +52,6 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.AzioneSottolineata
 import app.foresta.famiglia.comuni.DatiMancanti
-import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.FiltroPersoneAree
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Lettore
@@ -209,7 +208,7 @@ fun PagamentiContenuto(
     PaginaElenco(
         stringResource(R.string.pagamenti),
         indietro,
-        avviso = { if (letto.errore != null) NonAggiornati(letto.errore, letto.alle) else DatiNonAggiornati(lettura) },
+        avviso = { NonAggiornati(lettura, letto) },
     ) {
         blocco("viste") {
             Filtri(

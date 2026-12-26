@@ -138,6 +138,16 @@ class Foresta(
 
     private val _uscite = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
+    private val _ritorni = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** La rete mancava ed è tornata: chi mostra qualcosa rilegge, anche se nessuna lettura era fallita. */
+    val ritorni: SharedFlow<Unit> = _ritorni.asSharedFlow()
+
+    /** Lo dice chi ascolta il telefono. */
+    fun reteTornata() {
+        val _ = _ritorni.tryEmit(Unit)
+    }
+
     /** L'`utenteId` di chi ha scelto di uscire, da qualunque schermata. Non quando la sessione scade da sola. */
     val uscite: SharedFlow<String> = _uscite.asSharedFlow()
 

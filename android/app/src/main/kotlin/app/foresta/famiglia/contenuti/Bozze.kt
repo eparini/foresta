@@ -74,7 +74,7 @@ class Bozze(private val deposito: DepositoBozze, private val ambito: CoroutineSc
         eliminate += famigliaId
         withContext(Dispatchers.IO) {
             val sue = TipoBozza.entries.map { it.vecchia(utenteId) }
-            cancella { it.endsWith("-$famigliaId") || it in sue }
+            cancella { it.endsWith("-$famigliaId") || it in sue || it == SEGNO }
             deposito.eliminaChiave()
         }
     }
@@ -82,11 +82,20 @@ class Bozze(private val deposito: DepositoBozze, private val ambito: CoroutineSc
     /**
      * Se il suo autore non la riprende, una bozza resta al massimo quanto i file in attesa (F-ACQ-15), da quando è stata
      * scritta l'ultima volta. Anche una vecchia, che può essere di una famiglia che non c'è più.
+     *
+     * L'orologio del telefono può essere sbagliato, quando si scrive o adesso: ciò che sembra scaduto si segna, e si
+     * elimina solo se lo sembra ancora a un avvio di almeno [RIPENSAMENTO] dopo.
      */
     suspend fun eliminaScadute(adesso: Instant) = turno.withLock {
         withContext(Dispatchers.IO) {
-            val limite = (adesso - ATTESA_AUTORE).toEpochMilli()
-            deposito.elenco().filter { it.alle < limite }.forEach { deposito.cancella(it.nome) }
+            fun scadute(quando: Instant) = deposito.elenco().filter { it.nome != SEGNO && it.alle < (quando - ATTESA_AUTORE).toEpochMilli() }
+            if (scadute(adesso).isEmpty()) return@withContext deposito.cancella(SEGNO)
+            val segnate = deposito.leggi(SEGNO)?.toLongOrNull()?.let(Instant::ofEpochMilli)
+            if (segnate != null && segnate <= adesso) {
+                if (segnate + RIPENSAMENTO > adesso) return@withContext
+                scadute(segnate).forEach { deposito.cancella(it.nome) }
+            }
+            if (scadute(adesso).isEmpty()) deposito.cancella(SEGNO) else deposito.scrivi(SEGNO, adesso.toEpochMilli().toString())
         }
     }
 
@@ -94,5 +103,9 @@ class Bozze(private val deposito: DepositoBozze, private val ambito: CoroutineSc
 
     private companion object {
         val ATTESA_AUTORE: Duration = Duration.ofDays(30)
+        val RIPENSAMENTO: Duration = Duration.ofDays(1)
+
+        /** Non è una bozza: dice da quando ce ne sono di scadute, e non di chi. */
+        const val SEGNO = "scadute"
     }
 }

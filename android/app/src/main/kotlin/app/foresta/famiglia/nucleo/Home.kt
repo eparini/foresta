@@ -64,7 +64,6 @@ import app.foresta.famiglia.caricamento.notificheDaChiedere
 import app.foresta.famiglia.comuni.Avviso
 import app.foresta.famiglia.comuni.AzioneTesto
 import app.foresta.famiglia.comuni.DatiMancanti
-import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.MargineElenco
 import app.foresta.famiglia.comuni.NonAggiornati
@@ -196,7 +195,7 @@ fun HomeContenuto(
             }
         }
         Column(Modifier.weight(1f).lontanoDaiBordi()) {
-            if (stato.errore != null && briefing != null) NonAggiornati(stato.errore, stato.dati.lettoAlle) else DatiNonAggiornati(lettura)
+            NonAggiornati(lettura, stato, stato.dati?.lettoAlle)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = MargineElenco) {
                 // Un elenco resta fermo sulla prima riga che si vede: senza questa, una domanda arrivata dopo
                 // il resto comparirebbe sopra, fuori dallo schermo.

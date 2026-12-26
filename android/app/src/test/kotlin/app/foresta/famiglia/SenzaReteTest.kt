@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.NuovaNota
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoAzione
 import app.foresta.dati.Cambiamento
 import app.foresta.dati.Domanda
 import app.foresta.dati.ErroreForesta
@@ -56,6 +58,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 /** SPEC 5, "Offline": ciò che si è già letto resta visibile, anche a processo chiuso. */
 @RunWith(RobolectricTestRunner::class)
@@ -371,6 +374,52 @@ class SenzaReteTest {
         home.lettore.davanti(false)
         inAereo()
         assertEquals(listOf("Cena"), letto(BriefingModello(banco.foresta).lettore)?.briefing?.agenda?.map { it.titolo })
+    }
+
+    @Test
+    fun `F-CHA-05 una nota scritta dalla chat si conta subito in Archivio`() {
+        fun note() = banco.foresta.lettura.value.dati?.conteggi?.note
+        assertEquals(0, note())
+        val nota = AzioneFinta(
+            backend.chat.scheda(TipoAzione.crea_nota, false).copy(nota = NuovaNota("Latte")),
+            esegui = { backend.contenuti.aggiungi("Latte", Categoria.nota).id }, annulla = {},
+        )
+        val _ = chiede(nota)
+        banco.finche("il conto") { note() == 1 }
+    }
+
+    @Test
+    fun `quando la rete torna si rilegge ciò che si guarda, anche se nessuna lettura era fallita`() {
+        val davanti = calendario()
+        val dietro = calendario()
+        listOf(davanti, dietro).forEach { assertEquals(emptyList<String>(), titoli(it)) }
+        dietro.voci.davanti(false)
+        voci.aggiungiEvento("Cena", oggi.plusDays(1))
+        val prima = dietro.voci.stato.value
+        banco.rete.value = false
+        passa(1_500)
+        banco.rete.value = true
+        passa(1_500)
+        banco.finche("il calendario nuovo") { davanti.voci.stato.value.dati?.map { it.titolo } == listOf("Cena") }
+        // Una lettura si vede appena comincia, e quando finisce ha un'altra ora: non serve aspettare il server.
+        assertEquals("solo ciò che si guarda", prima, dietro.voci.stato.value)
+    }
+
+    private fun passa(millis: Long) = shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofMillis(millis))
+
+    @Test
+    fun `F-CHA-05 senza rete un'azione che non si riesce ad annullare lascia Home e Calendario come erano`() {
+        val azione = chiede(backend.chat.creaEvento(NuovoEvento("Cena", oggi)))
+        val home = BriefingModello(banco.foresta)
+        val calendario = calendario()
+        fun agenda(modello: BriefingModello) = letto(modello.lettore)?.briefing?.agenda?.map { it.titolo }
+        assertEquals(listOf("Cena") to listOf("Cena"), agenda(home) to titoli(calendario))
+        backend.aereo = true
+        assertTrue(prova { banco.foresta.conversazioni.annulla(banco.foresta.turno, azione) }.isFailure)
+        banco.gira()
+        assertEquals(listOf("Cena") to listOf("Cena"), agenda(home) to titoli(calendario))
+        banco.riapri()
+        assertEquals("anche a processo chiuso", listOf("Cena") to listOf("Cena"), agenda(BriefingModello(banco.foresta)) to titoli(calendario()))
     }
 
     @Test
