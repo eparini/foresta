@@ -221,8 +221,9 @@ class BackendFinto : AutoCloseable {
                         archivio.await()
                     }
                 } else if ("auth/" !in request.url.encodedPath) {
+                    val blocco = modifiche // Prima di dirsi arrivata: chi la vede può già cambiarlo per la successiva.
                     inAttesa++
-                    modifiche.await()
+                    blocco.await()
                 }
                 return synchronized(this@BackendFinto) {
                     esito(request).also { if (request.method != "GET" && "auth/" !in request.url.encodedPath) eseguite++ }
