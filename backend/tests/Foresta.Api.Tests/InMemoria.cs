@@ -839,6 +839,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
     /// <summary>Quante volte `Conteso` vale ancora.</summary>
     public int Contese { get; set; } = int.MaxValue;
 
+    /// <summary>Eseguita a ogni scrittura contesa, prima del conflitto: riceve quante ne restano.</summary>
+    public Func<int, Task>? Contesa { get; set; }
+
     public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
         // Come un database vero.
@@ -890,6 +893,7 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
         if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso) && Contese > 0)
         {
             Contese--;
+            await (Contesa?.Invoke(Contese) ?? Task.CompletedTask);
             throw new ConflittoScrittura();
         }
 

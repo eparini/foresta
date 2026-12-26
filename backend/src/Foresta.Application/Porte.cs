@@ -13,7 +13,10 @@ public abstract record Scrittura
 }
 
 /// <summary>Il documento esiste già, non c'è più, o qualcun altro l'ha cambiato: rileggere e riprovare.</summary>
-public sealed class ConflittoScrittura : Exception;
+public class ConflittoScrittura : Exception;
+
+/// <summary>Ciò che è stato chiesto è salvato. In conflitto è solo un passo che viene dopo, e che il job completa: non va rifatto tutto.</summary>
+public sealed class ConflittoDopoEffetto : ConflittoScrittura;
 
 /// <summary>
 /// Accesso al database. La partizione è sempre esplicita: per i dati di un nucleo è `famigliaId`

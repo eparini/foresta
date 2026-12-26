@@ -38,7 +38,7 @@ public sealed class ServizioCestino(
         }
 
         // Anche quando si ripete: la volta prima può essersi interrotta qui.
-        await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
+        await DopoEffetto(() => collegati.Completa(chi.FamigliaId, contenutoId, annulla));
     }
 
     /// <summary>Recupera lo stato precedente. Un'elaborazione che si era fermata nel cestino riparte.</summary>
@@ -61,10 +61,13 @@ public sealed class ServizioCestino(
         }
 
         await coda.ChiediAllineamento(ripristinato.Valore);
-        await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
+        await DopoEffetto(async () =>
+        {
+            await collegati.Completa(chi.FamigliaId, contenutoId, annulla);
 
-        // Se l'elaborazione era finita quando era già nel cestino, le proposte nascono adesso.
-        await proposte.Allinea(chi.FamigliaId, contenutoId, annulla);
+            // Se l'elaborazione era finita quando era già nel cestino, le proposte nascono adesso.
+            await proposte.Allinea(chi.FamigliaId, contenutoId, annulla);
+        });
         return ripristinato;
     }
 
@@ -100,6 +103,18 @@ public sealed class ServizioCestino(
         }
 
         return cancellato;
+    }
+
+    private static async Task DopoEffetto(Func<Task> passo)
+    {
+        try
+        {
+            await passo();
+        }
+        catch (ConflittoScrittura)
+        {
+            throw new ConflittoDopoEffetto();
+        }
     }
 
     private static CancellazioneContenuto Cancellazione(Contenuto contenuto, DateTimeOffset adesso) =>
