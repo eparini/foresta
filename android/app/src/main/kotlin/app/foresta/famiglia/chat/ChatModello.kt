@@ -193,10 +193,10 @@ class ChatModello(
             }
         }
         viewModelScope.launch {
-            foresta.contenuti.cambiamenti.collect { daRileggere = true }
+            foresta.contenuti.cambiamenti.collect { if (!it.inRisposta) daRileggere = true }
         }
         viewModelScope.launch {
-            foresta.voci.cambiamenti.collect { daRileggere = true }
+            foresta.voci.cambiamenti.collect { if (!it.inRisposta) daRileggere = true }
         }
         viewModelScope.launch {
             val salvate = bozze.leggi(nome)?.let {

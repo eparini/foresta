@@ -35,10 +35,10 @@ data class FiltroVoci(val membroId: String? = null, val areaId: String? = null)
  * Una modifica di cui si perde la risposta si può ripetere: il server riconosce la stessa decisione.
  */
 class Voci internal constructor(private val foresta: Foresta) {
-    private val _cambiamenti = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
+    private val _cambiamenti = MutableSharedFlow<CambiamentoVoci>(extraBufferCapacity = 64)
 
     /** Qualcosa è cambiato da questo telefono, o si è scoperto che era cambiato altrove: chi mostra voci rilegge. */
-    val cambiamenti: SharedFlow<Unit> = _cambiamenti.asSharedFlow()
+    val cambiamenti: SharedFlow<CambiamentoVoci> = _cambiamenti.asSharedFlow()
 
     /** F-CAL-01. Estremi compresi, al massimo 400 giorni. */
     suspend fun calendario(
@@ -149,8 +149,8 @@ class Voci internal constructor(private val foresta: Foresta) {
         cambia(mio, id) { foresta.chiamaERileggi(mio, chiamata) }
 
     /** Un'azione della chat può averne creata o cambiata una qualsiasi (F-CHA-04). */
-    internal fun forseCambiate(mio: Turno) {
-        if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
+    internal fun forseCambiate(mio: Turno, inRisposta: Boolean = false) {
+        if (foresta.turno === mio) _cambiamenti.tryEmit(CambiamentoVoci(inRisposta))
     }
 
     /**
@@ -173,13 +173,16 @@ class Voci internal constructor(private val foresta: Foresta) {
             try {
                 if (superate.isNotEmpty()) foresta.dimentica(mio, superate, briefing = true)
             } finally {
-                if (foresta.turno === mio) _cambiamenti.tryEmit(Unit)
+                if (foresta.turno === mio) _cambiamenti.tryEmit(CambiamentoVoci())
             }
         }
     }
 }
 
 private const val PAGINA = 30
+
+/** @property inRisposta come in [Cambiamento]. */
+class CambiamentoVoci(val inRisposta: Boolean = false)
 
 /** Il primo e l'ultimo giorno, compresi. */
 val YearMonth.giorni: Pair<LocalDate, LocalDate> get() = atDay(1) to atEndOfMonth()

@@ -359,6 +359,21 @@ class SenzaReteTest {
     }
 
     @Test
+    fun `F-HOM-04 F-CHA-05 ciò che la chat fa da sola si ritrova nella Home, anche senza rete`() {
+        val home = BriefingModello(banco.foresta)
+        assertEquals(0, letto(home.lettore)?.briefing?.agenda?.size)
+        home.lettore.davanti(false)
+        val _ = chiede(backend.chat.creaEvento(NuovoEvento("Cena", oggi)))
+        banco.gira()
+        home.lettore.davanti(true) // Poco dopo l'ultima lettura: da sola non rileggerebbe.
+        fun agenda() = prova { banco.foresta.giornata.salvato(banco.foresta.turno) }.getOrThrow()?.briefing?.agenda?.map { it.titolo }
+        banco.finche("il briefing nuovo sul telefono") { agenda() == listOf("Cena") }
+        home.lettore.davanti(false)
+        inAereo()
+        assertEquals(listOf("Cena"), letto(BriefingModello(banco.foresta).lettore)?.briefing?.agenda?.map { it.titolo })
+    }
+
+    @Test
     fun `F-HOM-04 un briefing riscritto durante la pulizia resta`() {
         val note = List(20) { backend.contenuti.aggiungi("Nota $it") }
         prova {
