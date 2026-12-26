@@ -22,13 +22,13 @@ param modelloVettori string
 param prezzi { chatIngresso: string, chatUscita: string, vettori: string, millePagine: string, oraAudio: string } = {
   chatIngresso: '0.26'
   chatUscita: '2.01'
-  vettori: '0.021'
+  vettori: '0.14'
   millePagine: '1.37'
   oraAudio: '0.92'
 }
 
 @description('Tetto di spesa AI al giorno per nucleo. API e worker devono avere lo stesso valore.')
-param tettoGiornalieroCentesimi int = 50
+param tettoGiornalieroCentesimi int = 200
 
 @description('0: la prima richiesta dopo una pausa aspetta l\'avvio. 1: sempre pronta, ma si paga.')
 @allowed([0, 1])

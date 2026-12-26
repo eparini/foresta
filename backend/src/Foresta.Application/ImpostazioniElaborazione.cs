@@ -30,7 +30,7 @@ public sealed record ImpostazioniElaborazione
     public TimeSpan TempoVettori { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Tetto di spesa AI al giorno per nucleo (SPEC 11), in centesimi.</summary>
-    public int TettoGiornalieroCentesimi { get; init; } = 50;
+    public int TettoGiornalieroCentesimi { get; init; } = 200;
 
     /// <summary>Quanto testo si invia al modello. Il controllo delle citazioni usa comunque tutto il testo.</summary>
     public int CaratteriModello { get; init; } = 60_000;

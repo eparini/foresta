@@ -110,11 +110,11 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 
 - [ ] In aereo e con l'app chiusa a forza: calendario, pagamenti, Archivio e una nota già letti restano visibili con "Sei offline" (F-HOM-04)
 - [ ] In aereo, "Segna pagato" dice che non c'è connessione e non cambia nulla
-- [ ] Pagare da un altro telefono, poi togliere la modalità aereo: la schermata si aggiorna da sola
+- [ ] In aereo aprire Pagamenti (dice "Sei offline"), pagare da un altro telefono, poi togliere la modalità aereo: la schermata si aggiorna da sola
 - [ ] Con TalkBack, cambiare scheda, mese, giorno e filtro: ogni cambio viene annunciato
 - [ ] Icona nel launcher del telefono, normale e con le icone a tema; barra di stato con casa e albero riconoscibili
 - [ ] Sblocco con impronta e con PIN; dopo 5 minuti in un'altra app si richiede, prima no (F-SIC-01, F-SIC-02)
-- [ ] Nelle app recenti non si legge nulla (F-SIC-03)
+- [ ] Uscire da Foresta verso la schermata iniziale, poi aprire le app recenti: l'anteprima è vuota (F-SIC-03)
 - [ ] Condividere un file con Foresta bloccata: si accoda e non mostra dati (F-SIC-04)
 - [ ] Nota vocale in corso mentre scatta il blocco: continua, il microfono resta segnalato (F-SIC-02, F-ACQ-06)
 - [ ] Esportazione: lo ZIP si scarica e si apre sul computer, cartelle e indici leggibili in Excel (F-ESP-01)
