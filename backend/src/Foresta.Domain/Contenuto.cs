@@ -103,6 +103,7 @@ public sealed record Contenuto : IDocumento
                     TentativiInvio = Elaborazione.TentativiInvio + 1,
                     Passo = PassoElaborazione.LetturaTesto,
                     RinviataAl = null,
+                    RiprendeDal = null,
                     Presa = presa,
                     PresaFinoAl = finoAl,
                 },
@@ -131,7 +132,7 @@ public sealed record Contenuto : IDocumento
             : throw RegolaViolata.StatoNonCompatibile();
 
     /// <summary>Torna in coda senza aver concluso. Un'interruzione che non dipende dal contenuto non conta come tentativo.</summary>
-    public Contenuto Rilascia(bool contaTentativo, DateTimeOffset? rinviataAl, DateTimeOffset adesso) =>
+    public Contenuto Rilascia(bool contaTentativo, DateTimeOffset? rinviataAl, DateTimeOffset adesso, DateTimeOffset? riprendeDal = null) =>
         Stato == StatoContenuto.InElaborazione
             ? this with
             {
@@ -141,6 +142,7 @@ public sealed record Contenuto : IDocumento
                     TentativiInvio = Elaborazione.TentativiInvio - (contaTentativo ? 0 : 1),
                     Passo = PassoElaborazione.InCoda,
                     RinviataAl = rinviataAl,
+                    RiprendeDal = riprendeDal,
                     Presa = null,
                     PresaFinoAl = null,
                 },
@@ -161,7 +163,7 @@ public sealed record Contenuto : IDocumento
             : domande.Where(d => !CampiCorretti.Contains(d.Campo)).ToList();
         return ConDomande(aperte) with
         {
-            Elaborazione = Elaborazione with { Passo = null, RinviataAl = null, Presa = null, PresaFinoAl = null },
+            Elaborazione = Elaborazione with { Passo = null, RinviataAl = null, RiprendeDal = null, Presa = null, PresaFinoAl = null },
             AggiornatoIl = adesso,
         };
     }
@@ -171,7 +173,7 @@ public sealed record Contenuto : IDocumento
             ? this with
             {
                 Stato = StatoContenuto.Errore,
-                Elaborazione = Elaborazione with { Errore = errore, Passo = null, RinviataAl = null, Presa = null, PresaFinoAl = null },
+                Elaborazione = Elaborazione with { Errore = errore, Passo = null, RinviataAl = null, RiprendeDal = null, Presa = null, PresaFinoAl = null },
                 AggiornatoIl = adesso,
             }
             : throw RegolaViolata.StatoNonCompatibile();
@@ -306,6 +308,7 @@ public sealed record Contenuto : IDocumento
         {
             Passo = PassoElaborazione.InCoda,
             RinviataAl = null,
+            RiprendeDal = null,
             Errore = null,
             TentativiInvio = 0,
             Presa = null,
@@ -515,6 +518,9 @@ public sealed record Elaborazione
 
     /// <summary>Presente se è stato superato il tetto di spesa AI (SPEC 11).</summary>
     public DateTimeOffset? RinviataAl { get; init; }
+
+    /// <summary>Un servizio ha chiesto di aspettare a lungo: il messaggio non è più in coda e allora lo rimette il job.</summary>
+    public DateTimeOffset? RiprendeDal { get; init; }
     public ErroreElaborazione? Errore { get; init; }
 }
 

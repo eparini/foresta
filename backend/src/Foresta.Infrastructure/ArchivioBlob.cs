@@ -89,12 +89,40 @@ public sealed class ArchivioBlob(BlobServiceClient servizio, TimeProvider orolog
         return new Caricamento(url, new Dictionary<string, string> { ["Content-Type"] = mime, ["x-ms-blob-type"] = "BlockBlob" }, scadeIl);
     }
 
-    public async Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla)
+    /// <summary>Un blocco per volta. Finché non è finito il file non si vede; se `scrivi` fallisce non resta.</summary>
+    /// <returns>I byte scritti.</returns>
+    public async Task<long> Scrivi(string percorso, string mime, Func<Stream, Task> scrivi, CancellationToken annulla)
+    {
+        var blob = contenitore.GetBlockBlobClient(percorso);
+        try
+        {
+            await using (var flusso = await blob.OpenWriteAsync(
+                overwrite: true, new BlockBlobOpenWriteOptions { HttpHeaders = new BlobHttpHeaders { ContentType = mime } }, annulla))
+            {
+                await scrivi(flusso);
+            }
+
+            BlobProperties proprieta = await blob.GetPropertiesAsync(cancellationToken: annulla);
+            return proprieta.ContentLength;
+        }
+        catch
+        {
+            // Chiudere il flusso salva anche un file a metà.
+            await blob.DeleteIfExistsAsync(cancellationToken: CancellationToken.None);
+            throw;
+        }
+    }
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string mime, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        FirmaLettura(percorso, mime, "attachment", scadeIl, annulla);
+
+    /// <param name="disposizione">`Content-Disposition`, con un nome che non viene da fuori.</param>
+    internal async Task<UrlLettura> FirmaLettura(string percorso, string mime, string disposizione, DateTimeOffset scadeIl, CancellationToken annulla)
     {
         scadeIl = AlSecondo(scadeIl);
 
         // Il tipo è quello verificato, non quello scritto da chi ha caricato. Un browser scarica e non esegue.
-        var firma = new BlobSasBuilder(BlobSasPermissions.Read, scadeIl) { ContentType = mime, ContentDisposition = "attachment" };
+        var firma = new BlobSasBuilder(BlobSasPermissions.Read, scadeIl) { ContentType = mime, ContentDisposition = disposizione };
         return new UrlLettura(await Firma(firma, percorso, annulla), scadeIl);
     }
 

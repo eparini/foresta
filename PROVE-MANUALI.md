@@ -72,6 +72,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 
 - [ ] Microfono negato due volte, poi concesso dalle impostazioni: tornando si registra (F-ACQ-06)
 - [ ] Nota vocale di 10 minuti a schermo spento e in tasca: si salva e si riascolta bene (F-ACQ-06)
+- [ ] Registrare un minuto esatto con una pausa e lo schermo spento: la durata della nota coincide con quella contata, senza un secondo mancante (F-ACQ-06)
 - [ ] Telefonata mentre si registra: va in pausa, si riprende dopo, nulla è perso (F-ACQ-06)
 - [ ] Un'altra app prende il microfono mentre si registra (F-ACQ-06)
 - [ ] App chiusa a forza mentre si registra: riaprendola la nota è in Aggiungi, da salvare o buttare (F-ACQ-06)
@@ -100,7 +101,33 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Uscita dall'account con modifiche in attesa: la conferma avvisa che si perdono (F-LIS-05)
 - [ ] Voci aggiunte in aereo, sessione scaduta, rientro con lo stesso account: le voci arrivano all'altro telefono (F-LIS-05)
 - [ ] Lo stesso, ma prima entra un'altra persona: non vede né voci né avvisi; quando rientra la prima, le voci partono (F-LIS-05)
+- [ ] Nota vocale con voce vera oltre il minuto: domanda in chat, si tocca la fonte e l'ascolto parte dal punto giusto (F-CHA-03, F-ACQ-06)
+- [ ] Due telefoni sulla stessa lista: uno spunta mentre l'altro corregge la stessa voce, restano entrambe le modifiche (F-LIS-05)
+- [ ] Uscire in aereo con una nota vocale e una voce di lista in sospeso, poi rientrare: la nota parte, per la voce c'è stato l'avviso (F-LIS-05)
+- [ ] Evento settimanale già cominciato: chiederlo in chat, testo e riga mostrano la stessa prossima data (F-CAL-04, F-CHA-02)
 
 ## Fase 5
 
-- [ ] In aereo, calendario e pagamenti già letti restano visibili con "Sei offline"
+- [ ] In aereo e con l'app chiusa a forza: calendario, pagamenti, Archivio e una nota già letti restano visibili con "Sei offline" (F-HOM-04)
+- [ ] In aereo, "Segna pagato" dice che non c'è connessione e non cambia nulla
+- [ ] In aereo aprire Pagamenti (dice "Sei offline"), pagare da un altro telefono, poi togliere la modalità aereo: la schermata si aggiorna da sola
+- [ ] Con TalkBack, cambiare scheda, mese, giorno e filtro: ogni cambio viene annunciato
+- [ ] Icona nel launcher del telefono, normale e con le icone a tema; barra di stato con casa e albero riconoscibili
+- [ ] Sblocco con impronta e con PIN; dopo 5 minuti in un'altra app si richiede, prima no (F-SIC-01, F-SIC-02)
+- [ ] Uscire da Foresta verso la schermata iniziale, poi aprire le app recenti: l'anteprima è vuota (F-SIC-03)
+- [ ] Condividere un file con Foresta bloccata: si accoda e non mostra dati (F-SIC-04)
+- [ ] Nota vocale in corso mentre scatta il blocco: continua, il microfono resta segnalato (F-SIC-02, F-ACQ-06)
+- [ ] Esportazione: lo ZIP si scarica e si apre sul computer, cartelle e indici leggibili in Excel (F-ESP-01)
+- [ ] Troppi tentativi di impronta: si può ancora entrare con il PIN (F-SIC-01)
+- [ ] Su un telefono con Android 11 o 12: nelle app recenti non si legge nulla e gli screenshot sono bloccati (F-SIC-03)
+- [ ] Scaricare uno ZIP grande restando nella schermata, poi in una cartella su un servizio cloud, e condividerlo con un'altra app (F-ESP-01)
+- [ ] Eliminare una famiglia di prova con due telefoni: l'altro perde l'accesso e cancella i suoi dati (F-ESP-02)
+- [ ] TalkBack e caratteri al 200% su Home, Archivio, Calendario, Pagamenti, Liste, Chat
+
+### Con le risorse vere, dopo il via libera
+
+- [ ] `infra/prove/deploy.sh` completa in Git Bash su Windows
+- [ ] `./deploy.sh` da una sottoscrizione vuota, poi di nuovo: nessun dato perso (SPEC 15)
+- [ ] Il worker si accende con un documento e poi si spegne; tempo dal caricamento alla catalogazione
+- [ ] Notifica vera da Container Apps a Firebase (F-NOT-01)
+- [ ] Trascrizione della propria voce e lettura di una bolletta vera

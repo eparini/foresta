@@ -1,6 +1,9 @@
 package app.foresta.famiglia
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -516,6 +519,30 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         compose.fotografa("sezione-$scala")
     }
 
+    /** Vecchio di giorni diversi: vale la data più vecchia tra ciò che si vede. */
+    @Test
+    fun `F-SEZ-02 cio che e in arrivo dice se non e aggiornato`() {
+        val ieri = Instant.parse("2026-12-24T09:00:00Z")
+        val vecchio = Instant.parse("2026-12-05T09:00:00Z")
+        val guasto = ErroreForesta.ReteAssente(IOException())
+        val filtro = FiltroContenuti(membroId = giulia.id)
+        var elenco by mutableStateOf(StatoElenco(filtro, emptyList()))
+        val arrivo = Letto(listOf(Prossima(pagamento = mensa)), errore = guasto, alle = vecchio)
+        compose.mostra(scala) {
+            SezioneContenuto(Raccolta.Persona(giulia.id), lettura, elenco, "", { _, _ -> }, {}, {}, {}, {}, {}, {}, arrivo) {
+                inArrivo(arrivo, famiglia, {}, VersoCalendario({ _, _ -> }, {}, {})) {}
+            }
+        }
+        val riga = hasText("5 dicembre", substring = true) and hasText("offline", substring = true, ignoreCase = true)
+        compose.onNode(riga).assertExists() // L'elenco è aggiornato.
+        elenco = StatoElenco(filtro, emptyList(), errore = guasto, lettiAlle = ieri)
+        compose.waitForIdle()
+        compose.onNode(riga).assertExists()
+        elenco = StatoElenco(filtro, null, errore = guasto) // Una pillola mai letta.
+        compose.waitForIdle()
+        compose.onNode(riga).assertExists()
+    }
+
     private fun dettaglio(contenuto: Contenuto) = verifica {
         DettaglioContenuto(
             contenuto.copy(collegati = voci.collegati(contenuto.id)), null, famiglia, fermo, {}, {}, {}, {}, {}, { fatto += "elimina $it" }, {},
@@ -539,6 +566,21 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         compose.onNode(hasText("Elimina anche 1 evento e 1 pagamento") and isToggleable()).performClick()
         compose.onNode(hasText("Sposta nel cestino") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         assertEquals(listOf("paga Luce", "evento", "elimina true"), fatto.filter { !it.startsWith("proposte") })
+    }
+
+    @Test
+    fun `F-CAL-04 F-SEZ-04 di un evento collegato che si ripete si vede la prossima volta`() {
+        val volantino = finto.contenuti.aggiungi("Volantino")
+        fun evento(titolo: String, ripetizione: Ripetizione?) =
+            voci.aggiungiEvento(titolo, oggi.minusDays(21), da = volantino, stato = StatoEvento.confermato) { copy(ripetizione = ripetizione) }
+        evento("Nuoto", Ripetizione(Ripetizione.Ogni.settimana))
+        evento("Corso finito", Ripetizione(Ripetizione.Ogni.settimana, oggi.minusDays(10)))
+        evento("Gita", null)
+        dettaglio(volantino)
+        fun riga(titolo: String, giorno: String) = compose.onNode(hasText(titolo) and hasText(giorno) and hasClickAction()).assertExists()
+        riga("Nuoto", "Oggi")
+        riga("Corso finito", "Mercoledì 9") // Il 16 sarebbe dopo la fine.
+        riga("Gita", "Mercoledì 2")
     }
 
     @Test

@@ -44,6 +44,18 @@ public class BriefingTest(Ambiente ambiente)
         await (await ambiente.Entra("solo")).Rifiutata(HttpStatusCode.NotFound, "non_trovato", HttpMethod.Get, Briefing);
     }
 
+    [Fact] // F-CAL-04, F-HOM-05: conta la prossima data, non quella da cui si è cominciato a contare
+    public async Task Una_proposta_che_si_ripete_sta_al_posto_della_sua_prossima_data()
+    {
+        var scena = await Scena.NuovoNucleo(ambiente);
+        var contenutoId = await Proponi(scena, [Festa("Annuale", Fra(-3)), Festa("Vicina", Fra(3))], []);
+        string[] ids = [.. new[] { 1, 0 }.Select(n => ServizioProposte.IdDi<Evento>(contenutoId, n))];
+        var annuale = await scena.Anna.Ok(HttpMethod.Get, $"/v1/eventi/{ids[1]}");
+        await scena.Anna.Ok(HttpMethod.Patch, $"/v1/eventi/{ids[1]}", new { ripetizione = new { ogni = "anno" } }, etag: Etag(annuale));
+        Assert.Equal(ids.Select(id => $"evento {id}"), Decisioni(await Leggi(scena.Anna)));
+        Assert.Equal(ids, (await scena.Anna.Ok(HttpMethod.Get, $"/v1/contenuti/{contenutoId}"))["collegati"]!["eventi"]!.AsArray().Select(Id));
+    }
+
     [Fact] // F-HOM-02, F-HOM-03, F-HOM-05
     public async Task Le_decisioni_restano_finche_qualcuno_decide_e_le_proprie_vengono_prima()
     {

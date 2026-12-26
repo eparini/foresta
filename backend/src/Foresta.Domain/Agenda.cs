@@ -233,6 +233,21 @@ public sealed record Evento : VoceAgenda
         }
     }
 
+    /// <summary>
+    /// F-CAL-04: il giorno da mostrare quando non si parla di una ricorrenza precisa. È la prima non ancora finita o, se
+    /// sono finite tutte, l'ultima: come nel dettaglio dell'app.
+    /// </summary>
+    public DateOnly Prossima(DateOnly oggi)
+    {
+        foreach (var giorno in Occorrenze(oggi, DateOnly.MaxValue))
+        {
+            return giorno;
+        }
+
+        // In un anno ne cade almeno una, qualunque sia la frequenza.
+        return Ripetizione?.FinoAl is { } fine ? Occorrenze(fine.AddYears(-1), fine).Append(Giorno).Max() : Giorno;
+    }
+
     private int PrimoIndice(DateOnly dal) => dal <= Giorno
         ? 0
         : Ripetizione?.Ogni switch

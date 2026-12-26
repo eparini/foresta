@@ -28,6 +28,7 @@ import app.foresta.famiglia.chat.EsitoVoce
 import app.foresta.famiglia.chat.InArrivo
 import app.foresta.famiglia.chat.StatoChat
 import app.foresta.famiglia.contenuti.Bozze
+import app.foresta.famiglia.contenuti.TipoBozza
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -414,8 +415,8 @@ class ChatModelloTest {
         magazzino.clear()
         finche("vuoto") { deposito.scritte.isEmpty() }
         // Com'era salvata dalla versione precedente, che la credeva non presa.
-        deposito.scritte["chat-" + backend.io.utenteId] = """[{"testo":"Quando?","chiave":"chiave-inventata-1","chiaveConversazione":"chiave-inventata-2",
-            "quando":"2026-12-24T09:00:00Z","conversazioneId":"${prima.stato.value.conversazioneId}","rispostaId":"${risposta.id}","ferma":true}]"""
+        deposito.scrivi("chat-" + backend.io.utenteId, """[{"testo":"Quando?","chiave":"chiave-inventata-1","chiaveConversazione":"chiave-inventata-2",
+            "quando":"2026-12-24T09:00:00Z","conversazioneId":"${prima.stato.value.conversazioneId}","rispostaId":"${risposta.id}","ferma":true}]""")
         val dopo = entra { backend.offline = true }
         finche("senza rete") { dopo.stato.value.errore != null && dopo.stato.value.arrivo?.errore != null }
         assertFalse(dopo.stato.value.arrivo!!.ferma)
@@ -510,8 +511,8 @@ class ChatModelloTest {
 
     @Test
     fun `F-CHA-02 una vecchia domanda senza conversazione non resta bloccata`() {
-        deposito.scritte["chat-" + backend.io.utenteId] = """[{"testo":"Quando?","chiave":"chiave-inventata-1",
-            "chiaveConversazione":"chiave-inventata-2","quando":"2026-12-22T09:00:00Z"}]"""
+        deposito.scrivi("chat-" + backend.io.utenteId, """[{"testo":"Quando?","chiave":"chiave-inventata-1",
+            "chiaveConversazione":"chiave-inventata-2","quando":"2026-12-22T09:00:00Z"}]""")
         val modello = entra()
         finche("chiede") { modello.stato.value.arrivo?.scaduta == true }
         assertTrue(modello.stato.value.letta)
@@ -586,8 +587,8 @@ class ChatModelloTest {
             prima.avvia()
             prima.aggiorna()
         }
-        val mio = ChatModello.bozzaTesto(backend.io.utenteId)
-        val altrui = ChatModello.bozzaTesto(ulid('W'))
+        val mio = TipoBozza.TESTO_CHAT.di(backend.io.utenteId, ulid('F'))
+        val altrui = TipoBozza.TESTO_CHAT.di(ulid('W'), ulid('F'))
         deposito.scritte += mapOf(mio to "Riservata", altrui to "Di un'altra persona")
         // Si riapre senza rete: resta la schermata di avvio, da cui si può cambiare account.
         backend.offline = true
@@ -769,7 +770,7 @@ class ChatModelloTest {
         magazzino.clear()
         backend.aereo = false
         val lente = CountDownLatch(1)
-        val nomeTesto = ChatModello.bozzaTesto(backend.io.utenteId)
+        val nomeTesto = TipoBozza.TESTO_CHAT.di(backend.io.utenteId, ulid('F'))
         val leggo = CountDownLatch(1)
         lateinit var dopo: ChatModello
         entra {

@@ -5,6 +5,7 @@ import app.foresta.contratto.apis.ServizioApi
 import app.foresta.contratto.models.Area
 import app.foresta.contratto.models.CodiceErrore
 import app.foresta.contratto.models.Conteggi
+import app.foresta.contratto.models.EliminazioneFamiglia
 import app.foresta.contratto.models.Famiglia
 import app.foresta.contratto.models.Invito
 import app.foresta.contratto.models.Io
@@ -18,6 +19,7 @@ import app.foresta.contratto.models.NuovoMembro
 import app.foresta.contratto.models.OrdineAree
 import app.foresta.contratto.models.RefreshToken
 import app.foresta.contratto.models.Ruolo
+import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Duration
@@ -25,8 +27,10 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +42,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.KSerializer
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -66,6 +72,7 @@ data class Lettura(val dati: Dati? = null, val inCorso: Boolean = false, val err
  * letto. Ogni funzione che fallisce lancia [ErroreForesta].
  *
  * @param copia dove resta ciò che serve ad aprire l'app senza rete (F-HOM-04). Nullo se non deve restare.
+ * @param eliminati la cartella dove si segna quali nuclei cancellare (F-ESP-02). Nullo se vale solo in memoria.
  * @param modificheListe dove aspettano le modifiche alle liste (F-LIS-05). Nullo se non devono restare.
  * @param pausa fra due controlli di una risposta della chat: le prove non aspettano davvero.
  */
@@ -77,7 +84,9 @@ class Foresta(
     pausa: suspend (Long) -> Unit = { delay(it) },
     copia: DepositoBozze? = null,
     modificheListe: ArchivioListe? = null,
+    eliminati: File? = null,
 ) {
+    private val eliminati = NucleiEliminati(eliminati)
     private val _lettura = MutableStateFlow(Lettura())
     val lettura: StateFlow<Lettura> = _lettura.asStateFlow()
 
@@ -91,8 +100,8 @@ class Foresta(
     private fun retrofit(client: Call.Factory) =
         Retrofit.Builder().baseUrl(indirizzo).callFactory(client).addConverterFactory(formato).build()
 
-    private val copia = Copia(copia) { turno }
-    private val sessione = GestoreSessione(this.client, ::retrofit, deposito) { uscito ->
+    private val copia = Copia(copia, orologio) { turno }
+    private val sessione = GestoreSessione(this.client, ::retrofit, deposito, this.eliminati) { uscito ->
         _lettura.value = Lettura()
         dimenticaCopia(uscito)
     }
@@ -109,6 +118,8 @@ class Foresta(
     val avvisi = Avvisi(this)
     val voci = Voci(this)
     val liste = Liste(this, this.copia, modificheListe, orologio)
+
+    val esportazioni = Esportazioni(this, this.copia, client, orologio)
 
     private val servizio: ServizioApi = retrofit(this.client).create()
 
@@ -239,6 +250,40 @@ class Foresta(
         chiudi(mio) ?: throw ErroreForesta.SessioneFinita()
     }
 
+    /**
+     * F-ESP-02. Non si annulla. Se riesce, o se era già successo, la sessione è finita e [daCancellare] dice che
+     * cosa resta sul telefono.
+     */
+    suspend fun eliminaFamiglia(mio: Turno, nomeConferma: String): Unit = aTurno(mio) {
+        try {
+            crea(mio) { famiglie.eliminaFamiglia(EliminazioneFamiglia(nomeConferma)) }
+        } catch (e: ErroreForesta.SessioneFinita) {
+            // Con la prima risposta persa, ripetere dà `famiglia_eliminata`.
+            if (mio.eliminato) return@aTurno
+            throw e
+        }
+        withContext(NonCancellable + Dispatchers.IO) { val _ = sessione.chiudi(scaduta = false, mio, eliminato = true) }
+    }
+
+    /** I nuclei di cui cancellare tutto ciò che è rimasto qui. Resta anche dopo un riavvio, finché non si è finito. */
+    val daCancellare: StateFlow<List<NucleoEliminato>> get() = eliminati.restano
+
+    /**
+     * Le modifiche alle liste e le copie lette. Si può ripetere.
+     *
+     * @param altro il resto: vero se non è rimasto nulla.
+     */
+    suspend fun cancella(nucleo: NucleoEliminato, altro: suspend () -> Boolean) {
+        val restoFatto = altro()
+        withContext(Dispatchers.IO) {
+            if (turno.refresh == null) {
+                copia.cancella()
+                copia.eliminaChiave()
+            }
+            if (liste.eliminaNucleo(nucleo.famigliaId) && restoFatto) eliminati.finito(nucleo.famigliaId)
+        }
+    }
+
     suspend fun creaInvito(mio: Turno, chiave: String, corpo: NuovoInvito): Invito = cambia(mio) {
         crea(mio) { inviti.creaInvito(chiave, corpo) }
             .also { applica(mio) { copy(inviti = inviti.con(it, Invito::id)) } }
@@ -278,11 +323,76 @@ class Foresta(
         aTurno(mio, modifica).also { rileggiDopo(mio, conConteggi) }
 
     /** Una risposta che arriva dopo la fine della sessione non è di chi è entrato dopo. */
-    internal suspend fun <T> leggiInSessione(mio: Turno, chiamata: suspend Api.() -> Response<T>): T = try {
-        mio.chiama(chiamata).also { richiedi(mio) }
-    } catch (e: ErroreForesta) {
-        richiedi(mio)
-        throw e
+    internal suspend fun <T> leggiInSessione(mio: Turno, chiamata: suspend Api.() -> Response<T>): T {
+        currentCoroutineContext()[DallaCopia]?.let { throw it.motivo } // Questa risposta non si conserva.
+        return try {
+            mio.chiama(chiamata).also { richiedi(mio) }
+        } catch (e: ErroreForesta) {
+            richiedi(mio)
+            throw e
+        }
+    }
+
+    /** Come [leggiInSessione], e la risposta resta sul telefono per [dallaCopia], se è [conservabile]. */
+    internal suspend fun <T> leggiEConserva(
+        mio: Turno,
+        risposta: Risposta,
+        tipo: KSerializer<T>,
+        conservabile: (T) -> Boolean = { true },
+        chiamata: suspend Api.() -> Response<T>,
+    ): T {
+        val dallaCopia = currentCoroutineContext()[DallaCopia]
+        if (dallaCopia != null) {
+            val salvata = withContext(Dispatchers.IO) { copia.leggi(mio, risposta, tipo) } ?: throw dallaCopia.motivo
+            richiedi(mio)
+            dallaCopia.usata(salvata.istante)
+            return salvata.dati
+        }
+        val chiesta = orologio.instant()
+        val versione = mio.versione
+        val letta = try {
+            leggiInSessione(mio, chiamata)
+        } catch (e: ErroreForesta.Rifiutato) {
+            if (e.codice == CodiceErrore.non_trovato) withContext(Dispatchers.IO) { copia.togli(mio, risposta) }
+            throw e
+        }
+        withContext(Dispatchers.IO) {
+            if (!conservabile(letta)) {
+                copia.togli(mio, risposta)
+            } else if (mio.versione == versione) { // Altrimenti può essere di prima di una modifica.
+                copia.scrivi(mio, risposta, tipo, letta, chiesta)
+            }
+        }
+        return letta
+    }
+
+    /**
+     * Ripete [leggi] con le risposte rimaste sul telefono. Nullo se ne manca una, o se il server ha risposto che quei
+     * dati non si possono vedere.
+     *
+     * @param motivo perché il server non li ha dati.
+     */
+    suspend fun <T : Any> dallaCopia(motivo: ErroreForesta, leggi: suspend () -> T): Ricordato<T>? {
+        val rifiutati = motivo is ErroreForesta.SessioneFinita ||
+            motivo is ErroreForesta.Rifiutato && motivo.stato < 500 && motivo.stato != 429
+        if (rifiutati) return null
+        val copie = DallaCopia(motivo)
+        return try {
+            val dati = withContext(copie) { leggi() }
+            copie.alle?.let { Ricordato(dati, it) }
+        } catch (_: ErroreForesta) {
+            null
+        }
+    }
+
+    /**
+     * Dopo una modifica: le risposte chieste prima mostrerebbero ciò che non c'è più. Chi chiama aspetta che siano
+     * sparite, così non tornano nemmeno se l'app si chiude subito dopo; ma non più di [ATTESA_PULIZIA].
+     */
+    internal suspend fun dimentica(mio: Turno, ids: Set<String>, vararg tutte: Risposta.Tipo, briefing: Boolean = false) {
+        val adesso = orologio.instant()
+        val pulizia = inDisparte { copia.dimentica(mio, adesso, ids, tutte.toSet(), briefing) }
+        withContext(Dispatchers.IO) { val _ = withTimeoutOrNull(ATTESA_PULIZIA) { pulizia.join() } }
     }
 
     /** Se intanto la sessione è finita, l'operazione non passa a quella di chi è entrato dopo. */
@@ -343,19 +453,17 @@ class Foresta(
     }
 
     /** Non fa aspettare chi chiama, che non saprà se non riesce. */
-    internal fun inDisparte(fai: suspend () -> Unit) {
-        ambito.launch {
-            try {
-                fai()
-            } catch (_: ErroreForesta) {
-                // Lo dice chi chiama.
-            }
+    internal fun inDisparte(fai: suspend () -> Unit): Job = ambito.launch {
+        try {
+            fai()
+        } catch (_: ErroreForesta) {
+            // Lo dice chi chiama.
         }
     }
 
     /** Non fa aspettare chi chiama. */
     internal fun rileggiDopo(mio: Turno, conConteggi: Boolean = false) {
-        inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
+        val _ = inDisparte { rileggi(mio, conConteggi) } // Un errore è già in `lettura`: si riprova alla prossima schermata.
     }
 
     /** Non fa aspettare le modifiche: se intanto ce n'è stata una, ciò che ha letto può essere vecchio e rilegge. */
@@ -427,6 +535,9 @@ class Foresta(
 }
 
 private const val PAUSA = 1_000L
+
+/** Su un telefono lento, o con il Keystore occupato, la pulizia continua da sola. */
+private const val ATTESA_PULIZIA = 2_000L
 
 private fun <T> List<T>.con(elemento: T, id: (T) -> String): List<T> =
     if (any { id(it) == id(elemento) }) map { if (id(it) == id(elemento)) elemento else it } else this + elemento

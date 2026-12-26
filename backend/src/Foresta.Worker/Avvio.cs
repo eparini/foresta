@@ -32,7 +32,8 @@ internal static class Avvio
                 CancellationToken.None,
                 configurazione["Cosmos:Database"] ?? SchemaDatabase.Nome,
                 configurazione["File:Contenitore"] ?? ArchivioBlob.Contenitore,
-                configurazione["Code:Nome"] ?? CodaAzure.Nome);
+                configurazione["Code:Nome"] ?? CodaAzure.Nome,
+                configurazione["File:Esportazioni"] ?? ArchivioEsportazioni.Contenitore);
         }
 
         await host.RunAsync();

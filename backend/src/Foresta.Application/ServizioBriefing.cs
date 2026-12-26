@@ -100,7 +100,7 @@ public sealed class ServizioBriefing(IDeposito deposito, IRicercaContenuti conte
         var daVerificare = contenuti.Cerca(famigliaId, new FiltroContenuti { Lettore = membroId, Stati = [StatoContenuto.DaVerificare], Massimo = MassimoLetti }, annulla);
         return
         [
-            .. (await eventi).Select(e => (Decisione: new DecisioneDaPrendere(Evento: e), Persone: e.Valore.PersoneIds, Data: (DateOnly?)e.Valore.Giorno, Passato: Finisce(e.Valore) < oggi, e.Valore.Id))
+            .. (await eventi).Select(e => (Decisione: new DecisioneDaPrendere(Evento: e), Persone: e.Valore.PersoneIds, Data: (DateOnly?)e.Valore.Prossima(oggi), Passato: Finisce(e.Valore) < oggi, e.Valore.Id))
                 .Concat((await pagamenti).Select(p => (Decisione: new DecisioneDaPrendere(Pagamento: p), Persone: p.Valore.PersoneIds, Data: p.Valore.Scadenza, Passato: false, p.Valore.Id)))
                 .Concat((await daVerificare).Select(c => (Decisione: new DecisioneDaPrendere(Contenuto: c), Persone: c.Valore.PersoneIds, Data: c.Valore.DatiEstratti.Scadenza, Passato: false, c.Valore.Id)))
                 .OrderByDescending(d => d.Persone.Contains(membroId)).ThenBy(d => d.Passato).ThenBy(d => d.Data ?? DateOnly.MaxValue).ThenBy(d => d.Id, StringComparer.Ordinal)

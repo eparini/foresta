@@ -6,6 +6,7 @@ import app.foresta.contratto.apis.CalendarioApi
 import app.foresta.contratto.apis.CestinoApi
 import app.foresta.contratto.apis.ChatApi
 import app.foresta.contratto.apis.ContenutiApi
+import app.foresta.contratto.apis.EsportazioneApi
 import app.foresta.contratto.apis.FamigliaApi
 import app.foresta.contratto.apis.HomeApi
 import app.foresta.contratto.apis.InvitiApi
@@ -42,6 +43,7 @@ internal class Api(retrofit: Retrofit) {
     val home: HomeApi = retrofit.create()
     val notifiche: NotificheApi = retrofit.create()
     val liste: ListeApi = retrofit.create()
+    val esportazioni: EsportazioneApi = retrofit.create()
 }
 
 /**
@@ -59,6 +61,10 @@ class Turno internal constructor(
     /** Nullo finché non si sa, e per chi non ha un nucleo. */
     @Volatile
     internal var utente: Utente? = null
+
+    /** È finita perché il nucleo non c'è più (F-ESP-02). */
+    @Volatile
+    internal var eliminato = false
 
     private val api by lazy { apiDi(this) }
 

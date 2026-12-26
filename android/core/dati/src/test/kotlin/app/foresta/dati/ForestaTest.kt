@@ -154,7 +154,7 @@ class ForestaTest {
         val gestore = GestoreSessione(OkHttpClient(), { client ->
             Retrofit.Builder().baseUrl(server.url("/v1/")).callFactory(client)
                 .addConverterFactory(FormatoJson.asConverterFactory("application/json".toMediaType())).build()
-        }, deposito) {}
+        }, deposito, NucleiEliminati(null)) {}
         gestore.leggiDeposito()
         suspend fun leggi() = gestore.corrente.chiama { accesso.leggiIo() }
         leggi()

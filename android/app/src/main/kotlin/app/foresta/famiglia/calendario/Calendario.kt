@@ -1,6 +1,7 @@
 package app.foresta.famiglia.calendario
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +42,7 @@ import app.foresta.design.componenti.PulsanteIcona
 import app.foresta.design.componenti.Riga
 import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
+import app.foresta.famiglia.comuni.Annunciato
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.FiltroPersoneAree
@@ -128,7 +130,7 @@ class CalendarioModello(
     private val mio = foresta.turno
 
     // Un contenuto eliminato o ripristinato può portare con sé i suoi eventi.
-    val voci = Lettore(viewModelScope, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
+    val voci = Lettore(viewModelScope, foresta, foresta.voci.cambiamenti, foresta.contenuti.cambiamenti) {
         val s = _scelte.value
         val (dal, al) = s.giorni
         foresta.voci.calendario(mio, dal, al, s.tipo, s.filtro)
@@ -247,10 +249,12 @@ fun CalendarioContenuto(
         blocco("filtro") { FiltroPersoneAree(famiglia, scelte.filtro, fai.filtra) }
         blocco("titolo") {
             val da = if (inMese) scelte.scelto else oggi
-            TitoloConAzione(
-                stringResource(R.string.da_giorno, if (da == oggi) stringResource(R.string.oggi) else giornoIntero(da, oggi)),
-                Azione(stringResource(R.string.nuovo_evento)) { vai.nuovo(da) },
-            )
+            Annunciato { // Il giorno si sceglie più su, nel mese.
+                TitoloConAzione(
+                    stringResource(R.string.da_giorno, if (da == oggi) stringResource(R.string.oggi) else giornoIntero(da, oggi)),
+                    Azione(stringResource(R.string.nuovo_evento)) { vai.nuovo(da) },
+                )
+            }
         }
         if (voci == null) {
             blocco("attesa") { DatiMancanti(letto.errore, letto.inCorso, fai.riprova) }
@@ -258,7 +262,7 @@ fun CalendarioContenuto(
         }
         val daQui = if (inMese) voci.filter { it.ultimoGiorno >= scelte.scelto } else voci
         if (daQui.isEmpty()) {
-            blocco("vuoto") { Vuoto(scelte, vai) }
+            blocco("vuoto") { Annunciato(Modifier.fillMaxWidth()) { Vuoto(scelte, vai) } }
         } else {
             // Nella vista mese il mese è uno: basta il titolo che c'è già.
             daQui.groupBy { YearMonth.from(maxOf(it.giorno, scelte.giorni.first)) }.forEach { (mese, sue) ->

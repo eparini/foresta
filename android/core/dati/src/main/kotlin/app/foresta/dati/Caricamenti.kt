@@ -257,6 +257,21 @@ class Caricamenti(
         inviati.update { it - via }
     }
 
+    /**
+     * F-ESP-02: il nucleo non c'è più. Si può ripetere.
+     *
+     * @return falso se può essere rimasto qualcosa: ciò che adesso non si legge non si sa di chi è.
+     */
+    suspend fun eliminaNucleo(famigliaId: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(serratura) {
+            rileggi()
+            togliDove { it.utente.famigliaId == famigliaId }
+            val altre = archivio.altreOltre(lette().keys)
+            if (!altre && lette().isEmpty()) archivio.eliminaChiave()
+            !altre
+        }
+    }
+
     private fun mia(mio: Turno, id: String): VoceCaricamento? {
         foresta.richiedi(mio)
         return lette()[id]?.takeIf { it.utente == mio.utente }
@@ -362,7 +377,7 @@ class Caricamenti(
             val id = nuovoUlid(orologio)
             var tenuta = false
             try {
-                archivio.crea(id)
+                synchronized(serratura) { archivio.crea(id) } // Vedi [eliminaNucleo]: da qui la chiave serve.
                 val copiato = copia(id)
                 val voce = VoceCaricamento(
                     id, utente, lottoId, origine, copiato.testo != null, copiato.nome, copiato.mime, copiato.byte, copiato.sha256,

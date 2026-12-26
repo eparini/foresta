@@ -188,8 +188,8 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 - **F-ELI-03** I contenuti nel cestino spariscono subito da ricerca e chat. Le risposte già scritte nella cronologia restano leggibili; la fonte risulta non disponibile e non si apre.
 - **F-ELI-05** Il cestino si può svuotare subito, con conferma.
 - **F-ELI-04** Se il contenuto ha eventi o pagamenti confermati, l'app chiede se eliminare anche quelli.
-- **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e un indice CSV [A].
-- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma [A].
+- **F-ESP-01** L'amministratore può esportare tutto in uno ZIP con cartelle leggibili per area e indici CSV di contenuti, eventi, pagamenti e liste [A]. Restano fuori cestino, proposte non confermate e conversazioni con la chat, che sono private [A]. Il file si scarica per 2 giorni.
+- **F-ESP-02** L'amministratore può eliminare l'intero nucleo, con doppia conferma: un avviso, poi il nome della famiglia da scrivere [A]. Tutti perdono subito l'accesso; non si annulla. Quando il telefono lo viene a sapere cancella tutti i dati locali del nucleo, anche ciò che era in attesa di invio, e lo dice nella schermata di accesso [A].
 
 ### 4.12 Impostazioni
 
@@ -204,7 +204,7 @@ Nucleo e membri, acquisizione di contenuti, catalogazione automatica, briefing, 
 
 ### 4.13 Sicurezza dell'app
 
-- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A].
+- **F-SIC-01** Dopo il login Google, l'apertura richiede impronta, volto o PIN del telefono. L'app non gestisce un PIN proprio [A]. Se il telefono non ha un blocco schermo l'app si apre senza sblocco, come il pannello Condividi, e Impostazioni lo segnala e porta alle impostazioni di Android per metterlo [A].
 - **F-SIC-02** Lo sblocco viene richiesto di nuovo dopo 5 minuti in background [A].
 - **F-SIC-03** L'anteprima nelle app recenti è oscurata.
 - **F-SIC-04** Una condivisione da altre app può essere accodata senza sblocco, ma non mostra dati esistenti.
@@ -308,8 +308,8 @@ Nessuna cartella per persona o area: quelle sono etichette nel database. Il nome
 | `sessioni` | `/utenteId` | Una per accesso da dispositivo, con refresh token in hash, TTL attivo |
 | `richieste` | `/utenteId` | Chiavi di idempotenza e risorsa creata, TTL 24 ore |
 | `inviti` | `/email` | Inviti, TTL attivo |
-| `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`) |
-| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo, `spesa` AI del giorno (7 giorni) |
+| `famiglie` | `/famigliaId` | Nucleo, membri anche rimossi, aree (campo `tipo`); segno di un nucleo eliminato, per 24 ore |
+| `contenuti` | `/famigliaId` | Documenti, immagini, audio, note; documenti di servizio con TTL (campo `tipo`): esportazioni e ultima esportazione, impronte dei file in arrivo, `riordino` dopo un caricamento, `cancellazione` al posto di un contenuto eliminato in modo definitivo, `spesa` AI del giorno (7 giorni) |
 | `frammenti-v1` | `/famigliaId` | Testo, vettore, tag |
 | `eventi` | `/famigliaId` | Eventi e proposte |
 | `pagamenti` | `/famigliaId` | Pagamenti e proposte |
@@ -518,7 +518,7 @@ Sta nel contenitore `conversazioni`, accanto alla risposta, e si elimina con la 
 8. Il contenuto diventa `pronto` o `da_verificare`. La notifica al nucleo segue F-NOT-02.
 9. Solo dopo, il worker crea frammenti e vettori. Un guasto dell'indice non cambia lo stato del contenuto: tre tentativi, poi riprende il job orario. Una chiamata per i vettori scade dopo 30 secondi (10 nell'API) [A] e resta contata nella spesa. Dopo 3 guasti di seguito il servizio non si chiama per una pausa da 1 a 15 minuti [A]. Gli indici non occupano mai tutti i posti del worker: uno resta alla catalogazione. Un testo rifiutato si riprova una volta sola, dopo un giorno.
 
-Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. I record `in_caricamento` da più di 24 ore vengono eliminati.
+Ogni passo è idempotente. Un errore interno dopo la risposta del modello non si ripete, per non pagarla di nuovo. Lo stesso vale per una risposta già pagata ma tronca o fuori schema: il contenuto va in `errore` e resta consultabile, e la persona può riprovare. Negli altri casi tre tentativi con attesa crescente (30 secondi, 2 minuti [A]), poi stato `errore` e messaggio nella coda `elaborazione-errori`. Un'attesa oltre 15 minuti [A] non resta in coda: il momento della ripresa si salva nel documento e il lavoro lo riaccoda il job orario, così il worker può spegnersi. Il messaggio di un lavoro in mano a un worker resta invece sempre in coda. I record `in_caricamento` da più di 24 ore vengono eliminati.
 
 ### 8.2 Estrazione del testo
 
@@ -661,7 +661,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `POST /auth/google` | Scambia il token Google con una sessione Foresta |
 | `POST /auth/rinnova`, `POST /auth/esci` | Rinnovo e uscita |
 | `GET /io` | Profilo, nucleo, inviti in attesa |
-| `POST /famiglia`, `GET /famiglia`, `DELETE /famiglia` | Nucleo |
+| `POST /famiglia`, `GET /famiglia` | Nucleo |
 | `POST/PATCH/DELETE /famiglia/membri[/{id}]` | Membri |
 | `POST/DELETE /famiglia/inviti[/{id}]` | Inviti |
 | `PUT /famiglia/membri/{id}/foto`, `GET`, `DELETE` | Foto del membro |
@@ -696,6 +696,7 @@ Prefisso `/v1`. JSON, errori in formato Problem Details, elenchi con cursore, `I
 | `PUT /dispositivi/{id}`, `DELETE /dispositivi/{id}` | Telefono da avvisare (Firebase Installation ID) |
 | `GET /notifiche/{id}` | Dettagli di una notifica ricevuta |
 | `POST /esportazioni`, `GET /esportazioni/{id}` | Esportazione |
+| `POST /famiglia/elimina` | Eliminazione del nucleo |
 | `GET /salute` | Verifica di funzionamento |
 
 **Eventi SSE della chat:** `inizio`, `testo`, `strumento`, `fonte`, `azione`, `fine`, `errore`. Il server finisce e salva la risposta anche se l'app si scollega.
@@ -715,7 +716,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | 06:00 | Prepara i briefing |
 | 08:00 | Invia i promemoria |
 | 03:00 | Svuota il cestino oltre 30 giorni, elimina caricamenti incompleti |
-| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti, finisce di eliminare le conversazioni cancellate e quelle dei membri rimossi |
+| Ogni ora | Rimette in coda i contenuti fermi da oltre 1 ora, a qualsiasi passo dell'elaborazione, e i lavori rinviati il cui momento è arrivato, riprende le esportazioni ferme e le eliminazioni dei nuclei non finite, toglie i file delle esportazioni scadute, riallinea gli indici di ricerca, elimina i file e i frammenti dei contenuti cancellati e i resti dei caricamenti, finisce di eliminare le conversazioni cancellate e quelle dei membri rimossi |
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
@@ -735,7 +736,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
 - File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
-- Sull'app: refresh token cifrato con Android Keystore, database Room cifrato, backup automatico di Android disattivato per i dati dell'app.
+- Sull'app: refresh token cifrato con Android Keystore, copie locali in file cifrati con una chiave del Keystore, legate ad account e nucleo e cancellate all'uscita (al massimo 10 MB, 300 risposte e 30 giorni) [A], backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (2 € [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Document Intelligence conserva file e testo letto fino a 24 ore: il worker li cancella appena finita la lettura, anche se non è riuscita. Un tentativo solo, al massimo 5 secondi [A]: se fallisce il documento prosegue e li elimina il servizio alla scadenza.
 - Recupero dati: Cosmos DB con backup continuo di 7 giorni; Blob con eliminazione temporanea di 30 giorni. Dopo una cancellazione definitiva, le copie di sicurezza possono quindi restare per quel periodo: l'app lo dichiara.
@@ -752,7 +753,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 | Avvio a freddo dell'API | Entro 10 secondi, senza bloccare l'interfaccia |
 | Prima parola della chat | Entro 4 secondi con API attiva |
 | Documento di 3 pagine pronto | Entro 60 secondi |
-| Offline | Lettura di briefing, calendario, note e liste; modifiche alle liste |
+| Offline | Lettura di briefing, calendario, pagamenti, Archivio, note e liste già letti; modifiche alle liste |
 | Costo mensile | 5-10 € con l'uso previsto [V] |
 | Qualità estrazione | Sulle prove: importi e scadenze corretti almeno nel 95% dei casi, gli altri segnalati come dubbi |
 

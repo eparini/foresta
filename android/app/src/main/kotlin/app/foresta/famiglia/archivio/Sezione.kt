@@ -19,11 +19,12 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.calendario.VersoCalendario
+import app.foresta.famiglia.comuni.Letto
+import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.PaginaElenco
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.statoLetto
 import app.foresta.famiglia.contenuti.ElencoModello
-import app.foresta.famiglia.contenuti.ElencoNonAggiornato
 import app.foresta.famiglia.contenuti.RigaContenuto
 import app.foresta.famiglia.contenuti.StatoElenco
 import app.foresta.famiglia.contenuti.statoElenco
@@ -68,7 +69,7 @@ fun Sezione(
     var scelta by rememberSaveable { mutableStateOf(TUTTO) }
     SezioneContenuto(
         raccolta, lettura, elenco, scelta, { id, filtro -> scelta = id; voci.filtra(filtro) },
-        indietro, apri, aggiungi, modifica, voci::aggiorna, voci::altre,
+        indietro, apri, aggiungi, modifica, voci::aggiorna, voci::altre, prossime,
     ) {
         if (prossime != null && famiglia != null) inArrivo(prossime, famiglia, arrivo.prossime::aggiorna, versoArrivo, pagamenti)
     }
@@ -77,7 +78,7 @@ fun Sezione(
 private const val TUTTO = ""
 private const val NOTE = "note"
 
-/** F-SEZ-01, F-SEZ-02, F-SEZ-05. @param sopra ciò che viene prima dei contenuti: vedi [inArrivo]. */
+/** F-SEZ-01, F-SEZ-02, F-SEZ-05. @param sopra ciò che viene prima dei contenuti: vedi [inArrivo], che mostra [prossime]. */
 @Composable
 fun SezioneContenuto(
     raccolta: Raccolta,
@@ -91,6 +92,7 @@ fun SezioneContenuto(
     modifica: () -> Unit,
     riprova: () -> Unit,
     altre: () -> Unit,
+    prossime: Letto<List<Prossima>>? = null,
     sopra: LazyListScope.() -> Unit = {},
 ) {
     val dati = lettura.dati ?: return
@@ -131,7 +133,7 @@ fun SezioneContenuto(
         azioni = {
             if (modificabile) Pulsante(stringResource(R.string.modifica), modifica, stile = StilePulsante.CHIARO)
         },
-        avviso = { ElencoNonAggiornato(lettura, elenco) },
+        avviso = { SezioneNonAggiornata(lettura, elenco, prossime) },
     ) {
         sopra()
         if (attivo != null) {
@@ -143,6 +145,17 @@ fun SezioneContenuto(
             RigaContenuto(voce, famiglia, { apri(voce.id) }, persona = membro != null)
         }
     }
+}
+
+/** Una riga sola anche qui: vale per ciò che si vede, quindi con la data più vecchia. */
+@Composable
+private fun SezioneNonAggiornata(lettura: Lettura, elenco: StatoElenco, prossime: Letto<*>?) {
+    val vecchie = listOf(
+        lettura.errore to lettura.dati?.lettiAlle,
+        elenco.errore to elenco.lettiAlle.takeIf { elenco.voci != null },
+        prossime?.errore to prossime?.alle.takeIf { prossime?.dati != null },
+    ).filter { (errore, alle) -> errore != null && alle != null }
+    vecchie.minByOrNull { (_, alle) -> alle!! }?.let { (errore, alle) -> NonAggiornati(errore, alle) }
 }
 
 @Composable

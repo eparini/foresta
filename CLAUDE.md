@@ -4,7 +4,7 @@ App Android e backend .NET per la vita di una famiglia. Requisiti in `SPEC.md`, 
 
 ## Stato
 
-Fasi 0, 1, 2, 3 e 4 concluse nel codice; prossima la fase 5 (rilascio). La fase 1 è provata su un telefono vero con il server locale e l'AI simulata; le fasi 2 (chat, ricerca, lettore di PDF), 3 (calendario, pagamenti, briefing, notifiche) e 4 (note vocali, liste, azioni dalla chat) solo sull'emulatore, con il server vero e l'AI simulata. Gli adattatori Azure e Firebase sono scritti e provati solo con un server finto. Mancano le risorse Azure e la configurazione di Firebase per l'invio, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi, fino alla 5. Aggiorna questa sezione a ogni cambio di fase.
+Fasi 0-5 concluse nel codice. Il deploy (`deploy.sh`) è provato solo con un Azure finto. La fase 1 è provata su un telefono vero con il server locale e l'AI simulata; le fasi 2 (chat, ricerca, lettore di PDF), 3 (calendario, pagamenti, briefing, notifiche), 4 (note vocali, liste, azioni dalla chat) e 5 (sblocco, uso senza rete, esportazione, eliminazione della famiglia) solo sull'emulatore, con il server vero e l'AI simulata. Gli adattatori Azure e Firebase sono scritti e provati solo con un server finto. Mancano le risorse Azure e la configurazione di Firebase per l'invio, da autorizzare, e le prove manuali raccolte in `PROVE-MANUALI.md`, che il committente fa tutte alla fine: ogni fase vi aggiunge le proprie. Contratto della fase 1 e design approvati il 23 dicembre 2026; dal 24 dicembre 2026 il committente chiede di proseguire con le fasi successive senza fermarsi, fino alla 5. Aggiorna questa sezione a ogni cambio di fase.
 
 ## Regole
 
@@ -80,6 +80,13 @@ Android, dalla cartella `android/`:
 ./gradlew connectedDebugAndroidTest           # con un emulatore acceso
 ```
 
+Deploy, dalla radice (senza `--prova` crea risorse vere, che costano: serve l'autorizzazione):
+
+```
+./deploy.sh --prova                           # mostra che cosa farebbe, senza chiamare Azure
+infra/prove/deploy.sh                         # prove con un Azure finto
+```
+
 Contratto, dalla radice:
 
 ```
@@ -95,7 +102,7 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Ricerca su Cosmos DB:** i vettori non funzionano con throughput condiviso tra contenitori. Il full-text in italiano va attivato sull'account e non c'è in tutte le regioni. In locale i contenuti già presenti si indicizzano lanciando `Foresta.Jobs`. Il comportamento di `RRF` con frammenti senza vettore non è documentato: per questo la fusione sta nel codice.
 - **Strumenti con `strict` su Azure OpenAI:** richiedono `parallel_tool_calls: false`, che non è ammesso con ragionamento `minimal`.
 - **Document Intelligence Read:** HEIF è supportato, WebP non è elencato: va convertito prima. Il piano gratuito legge solo 2 pagine e 4 MB.
-- **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono. Verificato il 25 dicembre 2026: versione `2025-10-15`, al massimo 500 MB e 5 ore, italiano disponibile a Italia settentrionale; con Entra ID servono un sottodominio personalizzato e il ruolo Cognitive Services Speech User.
+- **Trascrizione rapida:** M4A non è tra i formati elencati. L'app registra in OGG/Opus; gli M4A ricevuti si provano e, se serve, si convertono. Verificato il 25 dicembre 2026: versione `2025-10-15`, al massimo 500 MB e 5 ore, italiano disponibile a Italia settentrionale; con Entra ID servono un sottodominio personalizzato e il ruolo Cognitive Services User, chiesto dalla guida; che basti Speech User non è documentato.
 - **Emulatore Cosmos DB sotto carico:** annulla le transazioni oltre 5 secondi e risponde 500 con sottostato 0. Nelle prove gruppi da 20 documenti; un tentativo in più basta.
 - **Emulatore Android:** con 2 GB e computer carico l'app può non avviarsi in tempo. Usare 4 GB.
 - **Job di Container Apps:** cron solo in UTC. L'ora di Roma la decide il codice.
@@ -111,3 +118,5 @@ Strumenti: .NET SDK 10, JDK 17, Android SDK 37, Docker per gli emulatori, Node. 
 - **Da Azure a Firebase senza chiavi:** federazione delle identità verso un service account. Google la documenta per VM e AKS, non per Container Apps: da provare con risorse vere.
 - **Testo della domanda:** l'app riconosce la propria domanda normalizzando il testo come il server. `TestoServer.kt` e `Riscontri.Pulisci` con `Convalida.Testo` si cambiano insieme.
 - **Notifiche Firebase (25 dicembre 2026):** i token di FCM sono deprecati. L'app registra il Firebase Installation ID e il server invia con `message.fid` (Admin SDK .NET dalla 3.6.0).
+- **Regione Azure (25 dicembre 2026):** italynorth offre `gpt-5-mini` ed embedding in `DataZoneStandard`, trascrizione rapida e Document Intelligence. Il testo italiano di Cosmos DB resta spento (`TESTO_ITALIANO=false`): è in anteprima e non è ovunque.
+- **Da Container Apps a Firebase:** se la federazione non funziona, l'alternativa è una chiave dell'account di servizio in Key Vault, che richiede codice e una decisione del committente.

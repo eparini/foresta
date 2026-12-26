@@ -87,7 +87,7 @@ class PrimoPianoTest {
 
     /** Android tratta le notifiche in fila: quando questa è comparsa, ciò che era stato chiesto prima è fatto. */
     private fun notificheAPosto() {
-        gestore.notify(SEGNALE, NotificationCompat.Builder(app, Notifiche.CANALE).setSmallIcon(R.drawable.ic_notifica).build())
+        gestore.notify(SEGNALE, NotificationCompat.Builder(app, Notifiche.CANALE).setSmallIcon(R.drawable.ic_stat_foresta).build())
         finche("segnale") { gestore.activeNotifications.any { it.id == SEGNALE } }
         gestore.cancel(SEGNALE)
         finche("segnale tolto") { gestore.activeNotifications.none { it.id == SEGNALE } }

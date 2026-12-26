@@ -287,7 +287,7 @@ class PercorsoArchivioTest {
         tocca("Salva la nota")
         sparisce("Salva la nota")
         assertEquals(listOf("Nota di Sara"), backend.contenuti.tutti.mapNotNull { it.testo }.filter { "Segreto" in it || "Sara" in it })
-        assertEquals(listOf("nota-" + ulid('U')), bozze.scritte.keys.toList())
+        assertEquals(listOf("nota-${ulid('U')}-${ulid('F')}"), bozze.scritte.keys.toList())
         assertTrue(bozze.scritte.values.single().contains("Segreto di Ema"))
     }
 

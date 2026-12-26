@@ -68,6 +68,8 @@ class ScansioniFerme(
 
     /** Quelle che stanno entrando in coda: non sono ferme. Con [serratura]. */
     private val inCorso = mutableSetOf<File>()
+    /** I nuclei che non ci sono più: vedi [eliminaNucleo]. Con [serratura]. */
+    private val eliminati = mutableSetOf<String>()
     private val tutte = MutableStateFlow<List<ScansioneFerma>>(emptyList())
 
     /** Quelle di chi è dentro. */
@@ -145,7 +147,11 @@ class ScansioniFerme(
 
     fun tieni(scansione: ScansioneFerma, motivo: MotivoFerma) = synchronized(serratura) {
         inCorso -= scansione.pdf
-        tutte.update { it + scansione.copy(motivo = motivo) }
+        if (scansione.utente.famigliaId in eliminati) {
+            val _ = scansione.pdf.delete()
+        } else {
+            tutte.update { it + scansione.copy(motivo = motivo) }
+        }
     }
 
     /** @return falso se non c'è più, o se la sta già riprendendo qualcun altro. */
@@ -187,6 +193,23 @@ class ScansioniFerme(
                 it.utente == utente -> it.pdf.setLastModified(adesso)
                 it.pdf.lastModified() < adesso - Caricamenti.ATTESA_PADRONE.toMillis() -> togli(it)
             }
+        }
+    }
+
+    /**
+     * F-ESP-02: il nucleo non c'è più. Si può ripetere. Quella che si sta registrando o mettendo in coda si
+     * elimina quando finisce.
+     *
+     * @return falso se può essere rimasto qualcosa.
+     */
+    suspend fun eliminaNucleo(famigliaId: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(serratura) {
+            eliminati += famigliaId
+            tutte.value.filter { it.utente.famigliaId == famigliaId }.forEach { it.pdf.delete() }
+            tutte.update { prima -> prima.filter { it.utente.famigliaId != famigliaId } }
+            val sue = cartella.listFiles().orEmpty().filter { ritrovata(it)?.utente?.famigliaId == famigliaId }
+            sue.filter { it !in inCorso }.forEach { it.delete() }
+            sue.none { it.exists() }
         }
     }
 

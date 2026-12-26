@@ -16,6 +16,9 @@ interface DepositoToken {
 
     /** Toglie tutto. */
     fun cancella()
+
+    /** Dopo [cancella]. */
+    fun eliminaChiave() {}
 }
 
 /** SPEC 11: su disco c'è solo il testo cifrato. */
@@ -46,6 +49,8 @@ class DepositoCifrato(contesto: Context) : DepositoToken {
     override fun scriviUtente(utente: String?) = preferenze.edit(commit = true) { putString(UTENTE, utente) }
 
     override fun cancella() = preferenze.edit(commit = true) { clear() }
+
+    override fun eliminaChiave() = cifrario.eliminaChiave()
 
     private companion object {
         const val VOCE = "refresh"

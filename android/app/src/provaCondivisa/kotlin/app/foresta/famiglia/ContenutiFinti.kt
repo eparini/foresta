@@ -22,6 +22,7 @@ import app.foresta.contratto.models.PassoElaborazione
 import app.foresta.contratto.models.StatoContenuto
 import app.foresta.contratto.models.Trascrizione
 import app.foresta.dati.DepositoBozze
+import app.foresta.dati.Scritto
 import app.foresta.dati.documento
 import app.foresta.famiglia.contenuti.nome
 import app.foresta.famiglia.contenuti.sintesi
@@ -378,10 +379,15 @@ class BozzeFinte : DepositoBozze {
         iniziate.incrementAndGet()
         lente.await()
         scritte[nome] = testo
+        quando[nome] = System.currentTimeMillis()
     }
     override fun cancella(nome: String) {
         scritte.remove(nome)
+        quando.remove(nome)
     }
+
+    val quando = ConcurrentHashMap<String, Long>()
+    override fun elenco() = scritte.map { (nome, testo) -> Scritto(nome, testo.length.toLong(), quando[nome] ?: 0) }
 }
 
 /** Sull'emulatore i file dell'app. Con Robolectric quella cartella sparisce: se ne sceglie una con `FORESTA_SCHERMATE`. */

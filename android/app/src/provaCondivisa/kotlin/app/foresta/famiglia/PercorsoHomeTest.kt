@@ -72,7 +72,7 @@ class PercorsoHomeTest {
 
     @After
     fun chiudi() {
-        listOf("casa", "briefing").forEach(copia::cancella)
+        copia.elenco().forEach { copia.cancella(it.nome) }
         backend.close()
     }
 

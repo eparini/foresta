@@ -67,6 +67,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Code:Endpoint", "http://localhost:11001/devstoreaccount1");
         builder.UseSetting("Cosmos:Database", Database);
         builder.UseSetting("File:Contenitore", Database);
+        builder.UseSetting("File:Esportazioni", $"{Database}-zip");
         builder.UseSetting("Code:Nome", CodaPropria ?? Database);
 
         // Qui non è Development: i simulati li mette AggiungiWorker.
@@ -98,6 +99,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.AddSingleton<IArchivioFile>(s => new ArchivioFragile(
                     new ArchivioBlob(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), Database)));
                 servizi.AddSingleton<ICodaElaborazione>(s => new CodaFragile(s.GetRequiredService<CodaAzure>()));
+                servizi.AddSingleton<IArchivioNuclei>(s => new NucleiFragile(
+                    new NucleiCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)), (DepositoFragile)s.GetRequiredService<IDeposito>()));
+                servizi.AddSingleton<IArchivioEsportazioni>(s => new EsportazioniFragile(
+                    new ArchivioEsportazioni(s.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(), s.GetRequiredService<TimeProvider>(), $"{Database}-zip")));
                 servizi.AddSingleton<IRicercaListe>(s => new ListeCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
                 servizi.AddSingleton<IRicercaNotifiche>(s => new NotificheCosmos(s.GetRequiredService<Microsoft.Azure.Cosmos.CosmosClient>().GetDatabase(Database)));
             }
@@ -106,7 +111,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 var deposito = new DepositoInMemoria();
                 var fragile = new DepositoFragile(deposito);
                 servizi.AddSingleton<IDeposito>(fragile);
-                servizi.AddSingleton<IArchivioFrammenti>(new FrammentiFragile(new FrammentiInMemoria(), fragile));
+                var frammenti = new FrammentiInMemoria();
+                servizi.AddSingleton<IArchivioFrammenti>(new FrammentiFragile(frammenti, fragile));
+                servizi.AddSingleton<IArchivioNuclei>(new NucleiFragile(new NucleiInMemoria(deposito, frammenti), fragile));
+                servizi.AddSingleton<IArchivioEsportazioni>(new EsportazioniFragile(new EsportazioniInMemoria()));
                 servizi.AddSingleton<IRicercaContenuti>(deposito);
                 servizi.AddSingleton<IRicercaAgenda>(deposito);
                 servizi.AddSingleton<IRicercaConversazioni>(deposito);
@@ -119,6 +127,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
             }
 
             servizi.AddSingleton<ICodaNotifiche>(s => (CodaFragile)s.GetRequiredService<ICodaElaborazione>());
+            servizi.AddSingleton<ICodaNuclei>(s => (CodaFragile)s.GetRequiredService<ICodaElaborazione>());
             servizi.AddSingleton<IInvioNotifiche>(new InvioFinto());
             AggiungiWorker(servizi, Valori);
         });
@@ -135,7 +144,7 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
                 servizi.GetRequiredService<Azure.Storage.Blobs.BlobServiceClient>(),
                 servizi.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>(),
                 CancellationToken.None,
-                Database, Database, CodaPropria ?? Database);
+                Database, Database, CodaPropria ?? Database, $"{Database}-zip");
         }
     }
 
@@ -179,6 +188,11 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal CodaFragile Coda => (CodaFragile)Services.GetRequiredService<ICodaElaborazione>();
 
+    /// <summary>I messaggi in coda, anche nascosti: finché ce n'è uno il worker resta acceso. Serve <see cref="CodaPropria"/>.</summary>
+    internal async Task<int> InCoda() => Services.GetRequiredService<ICodaLavori>() is CodaInMemoria coda
+        ? coda.Messaggi
+        : (await Services.GetRequiredService<Azure.Storage.Queues.QueueServiceClient>().GetQueueClient(CodaPropria!).GetPropertiesAsync()).Value.ApproximateMessagesCount;
+
     internal InvioFinto Invio => (InvioFinto)Services.GetRequiredService<IInvioNotifiche>();
 
     internal ModelloFragile Modello => (ModelloFragile)Services.GetRequiredService<IChatClient>();
@@ -196,6 +210,10 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
     internal FrammentiFragile Frammenti => (FrammentiFragile)Services.GetRequiredService<IArchivioFrammenti>();
 
     internal ArchivioFragile Archivio => (ArchivioFragile)Services.GetRequiredService<IArchivioFile>();
+
+    internal EsportazioniFragile Esportazioni => (EsportazioniFragile)Services.GetRequiredService<IArchivioEsportazioni>();
+
+    internal IArchivioNuclei Nuclei => Services.GetRequiredService<IArchivioNuclei>();
 
     /// <summary>Nullo sugli emulatori.</summary>
     internal ArchivioInMemoria? Memoria => Archivio.Vero as ArchivioInMemoria;
@@ -225,7 +243,9 @@ public class Ambiente : WebApplicationFactory<Program>, IAsyncLifetime
         var url = (string)lettura["url"]!;
         if (Memoria is { } memoria)
         {
-            return memoria.File[url["memoria:".Length..]];
+            return url.StartsWith(EsportazioniInMemoria.Schema, StringComparison.Ordinal)
+                ? ((EsportazioniInMemoria)Esportazioni.Vero).File[url[EsportazioniInMemoria.Schema.Length..]]
+                : memoria.File[url["memoria:".Length..]];
         }
 
         using var client = new HttpClient();

@@ -7,19 +7,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import app.foresta.design.TemaForesta
+import app.foresta.famiglia.blocco.copri
+import app.foresta.famiglia.blocco.oscuraRecenti
+import app.foresta.famiglia.blocco.scopri
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val dipendenze get() = (application as ConDipendenze).dipendenze
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         // Barre sempre chiare: l'app non segue il tema scuro del telefono.
         val barre = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(barre, barre)
         super.onCreate(savedInstanceState)
+        oscuraRecenti()
         if (savedInstanceState == null) guarda(intent)
-        setContent { TemaForesta { Radice(dipendenze) } }
+        setContent { TemaForesta { Radice(dipendenze, coperta = ::scopri) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -29,8 +37,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (dipendenze.blocco.davanti()) { // F-SIC-02.
+            copri()
+            lifecycleScope.launch {
+                dipendenze.blocco.chiuso.first { !it } // Se si apre prima che Compose abbia disegnato la schermata bloccata.
+                scopri()
+            }
+        }
         // F-ACQ-08: chi riapre l'app non aspetta la fine di una pausa tra due tentativi.
         dipendenze.operazioni.ambito.launch { dipendenze.caricamenti.riprendi(persona = true) }
+    }
+
+    override fun onStop() {
+        dipendenze.blocco.dietro()
+        super.onStop()
     }
 
     override fun onResume() {

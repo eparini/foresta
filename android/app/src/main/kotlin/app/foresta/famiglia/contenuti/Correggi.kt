@@ -231,7 +231,7 @@ class CorreggiModello(
     val stato: StateFlow<StatoCorreggi> = _stato.asStateFlow()
 
     /** Resta sul telefono solo finché la schermata è aperta: serve se Android chiude l'app. */
-    private val bozza = "correggi-" + foresta.lettura.value.dati?.io?.utenteId.orEmpty()
+    private val bozza = TipoBozza.CORREGGI.di(foresta)
 
     init {
         carica()

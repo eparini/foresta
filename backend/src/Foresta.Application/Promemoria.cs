@@ -57,7 +57,7 @@ public sealed class Promemoria(IDeposito deposito, IRicercaAgenda ricerca, ICoda
                 CreataIl = adesso,
                 Voce = voce,
                 Destinatari = membri,
-                RiaccodaDal = adesso + Consegna.MessaggioPerso,
+                RiaccodaDal = Consegna.RiaccodaDal(adesso, TimeSpan.Zero),
             }))
             {
                 await coda.Accoda(new LavoroNotifica(famigliaId, id), TimeSpan.Zero, annulla);

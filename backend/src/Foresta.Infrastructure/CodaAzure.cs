@@ -9,15 +9,9 @@ using Foresta.Infrastructure.Cosmos;
 namespace Foresta.Infrastructure;
 
 /// <summary>Azure Storage Queue. Messaggi in chiaro, senza Base64.</summary>
-public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
+public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzure.Nome) : ICodaElaborazione, ICodaNotifiche, ICodaNuclei, ICodaLavori
 {
     public const string Nome = "elaborazione";
-
-    /// <summary>
-    /// [A] Un messaggio non può restare nascosto per più di 7 giorni né oltre la sua scadenza, che è di 7 giorni. Se
-    /// ricompare presto, chi lo riceve lo rimanda ancora.
-    /// </summary>
-    private static readonly TimeSpan NascostoMassimo = TimeSpan.FromDays(1);
 
     private readonly QueueClient coda = servizio.GetQueueClient(nome);
     private readonly QueueClient errori = servizio.GetQueueClient(Errori(nome));
@@ -29,7 +23,13 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
         coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
 
     public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) =>
-        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), visibilityTimeout: fra, cancellationToken: annulla);
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), visibilityTimeout: Breve(fra), cancellationToken: annulla);
+
+    public Task Accoda(LavoroEsportazione lavoro, CancellationToken annulla) =>
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
+
+    public Task Accoda(LavoroEliminazione lavoro, CancellationToken annulla) =>
+        coda.SendMessageAsync(JsonSerializer.Serialize(lavoro, FormatoJson.Opzioni), annulla);
 
     public async Task<MessaggioLavoro?> Ricevi(TimeSpan nascosto, CancellationToken annulla)
     {
@@ -39,14 +39,16 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
             : new MessaggioLavoro(
                 messaggio.MessageId, messaggio.PopReceipt, messaggio.DequeueCount, messaggio.Body.ToString(),
                 Leggi<LavoroContenuto>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.ContenutoId)),
-                Leggi<LavoroNotifica>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.NotificaId)));
+                Leggi<LavoroNotifica>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.NotificaId)),
+                Leggi<LavoroEsportazione>(messaggio.Body, l => Identificativo.Valido(l.FamigliaId) && Identificativo.Valido(l.EsportazioneId)),
+                Leggi<LavoroEliminazione>(messaggio.Body, l => Identificativo.Valido(l.NucleoEliminatoId)));
     }
 
     public Task Elimina(MessaggioLavoro messaggio, CancellationToken annulla) =>
         SeAncoraNostro(() => coda.DeleteMessageAsync(messaggio.Id, messaggio.Ricevuta, annulla));
 
     public Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla) =>
-        SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: fra < NascostoMassimo ? fra : NascostoMassimo, cancellationToken: annulla));
+        SeAncoraNostro(() => coda.UpdateMessageAsync(messaggio.Id, messaggio.Ricevuta, visibilityTimeout: Breve(fra), cancellationToken: annulla));
 
     /// <summary>Le consegne le conta il servizio e non si azzerano: serve un messaggio nuovo.</summary>
     public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
@@ -61,6 +63,9 @@ public sealed class CodaAzure(QueueServiceClient servizio, string nome = CodaAzu
         await errori.SendMessageAsync(messaggio.Testo, annulla);
         await Elimina(messaggio, annulla);
     }
+
+    /// <summary>Un messaggio nascosto a lungo terrebbe acceso il worker per niente.</summary>
+    private static TimeSpan Breve(TimeSpan fra) => Rinvii.InCoda(fra) ? fra : throw new ArgumentOutOfRangeException(nameof(fra));
 
     private static T? Leggi<T>(BinaryData corpo, Func<T, bool> valido) where T : class
     {

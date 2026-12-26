@@ -48,6 +48,16 @@ internal static class Percorsi
             return Creato(VistaFamiglia.Di(nucleo, amministratore: true));
         }).WithName("creaFamiglia");
 
+        famiglia.MapPost("/elimina", async (EliminazioneFamiglia corpo, HttpContext http, ServizioEliminazione servizio, ILogger<ServizioEliminazione> log, CancellationToken annulla) =>
+        {
+            foreach (var errore in await servizio.Elimina(http.Chiamante(), corpo.NomeConferma, annulla))
+            {
+                log.LogWarning("Nucleo {FamigliaId} eliminato, ma il resto lo farà il job: {Errore}", http.Chiamante().FamigliaId, errore);
+            }
+
+            return Results.StatusCode(StatusCodes.Status202Accepted);
+        }).WithName("eliminaFamiglia");
+
         famiglia.MapPost("/membri", async (NuovoMembro corpo, HttpContext http, ServizioFamiglia servizio, CancellationToken annulla) =>
             Creato(VistaMembro.Di(await servizio.CreaMembro(
                 http.Chiamante(), http.ChiaveRichiesta(corpo), corpo.Nome, corpo.Soprannomi, corpo.Colore, annulla)))).WithName("creaMembro");

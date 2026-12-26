@@ -24,6 +24,7 @@ import app.foresta.design.componenti.PannelloDecisione
 import app.foresta.design.componenti.Riga
 import app.foresta.design.componenti.SchedaElenco
 import app.foresta.famiglia.R
+import app.foresta.famiglia.calendario.prossima
 import app.foresta.famiglia.comuni.LocalOggi
 import app.foresta.famiglia.comuni.StatoAzione
 import app.foresta.famiglia.comuni.TitoloSezione
@@ -110,7 +111,7 @@ fun ElementiCollegati(contenuto: Contenuto, famiglia: Famiglia, collegati: Azion
 private fun RigaEvento(evento: Evento, famiglia: Famiglia, apri: () -> Unit) = Riga(
     evento.titolo,
     Modifier.semantics { role = Role.Button },
-    dettaglio = giornoVicino(evento.giorno, LocalOggi.current()).replaceFirstChar(Char::uppercase),
+    dettaglio = giornoVicino(evento.prossima(LocalOggi.current()), LocalOggi.current()).replaceFirstChar(Char::uppercase),
     valore = evento.ora?.let(::oraDetta),
     premi = apri,
 ) { IconaSuFondo(iconaArea(famiglia, evento.areeIds) ?: IconaVoce.FESTA) }

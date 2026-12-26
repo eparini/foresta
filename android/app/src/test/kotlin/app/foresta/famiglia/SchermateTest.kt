@@ -232,7 +232,7 @@ class SchermateTest(private val scala: Float) {
         compose.onNodeWithText("Amministratore").assertIsDisplayed()
         compose.onNodeWithText("Usa l’app").assertIsDisplayed()
         assertEquals(2, compose.onAllNodes(hasText("Invito in attesa", substring = true)).fetchSemanticsNodes().size)
-        compose.onNodeWithText("Esporta tutto").assertDoesNotExist()
+        compose.onNodeWithText("Esporta tutto").assertExists() // Solo per l'amministratore: vedi SchermateEsportaTest.
         compose.onNodeWithText("Attive").assertExists()
     }
 
@@ -351,8 +351,9 @@ class SchermateTest(private val scala: Float) {
             schermata = it
             compose.waitForIdle()
             compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { nodo ->
-                assertTrue("schermata $it: ${nodo.boundsInRoot}", nodo.boundsInRoot.left >= lato)
-                assertTrue("schermata $it: ${nodo.boundsInRoot}", nodo.boundsInRoot.right <= LARGHEZZA - lato)
+                // Non boundsInRoot: di una riga da raggiungere scorrendo dà un rettangolo vuoto.
+                val (sinistra, destra) = nodo.positionInRoot.x to nodo.positionInRoot.x + nodo.size.width
+                assertTrue("schermata $it: da $sinistra a $destra", sinistra >= lato && destra > sinistra && destra <= LARGHEZZA - lato)
             }
         }
     }

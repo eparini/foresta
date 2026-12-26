@@ -272,7 +272,7 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
     public Task<IReadOnlyList<RiferimentoContenuto>> FermiInCoda(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
         DiTutti<Contenuto>(
             c => c is { EliminatoIl: null, Stato: StatoContenuto.InElaborazione }
-                && c.AggiornatoIl <= istante && !(c.Elaborazione.RinviataAl > adesso),
+                && (c.AggiornatoIl <= istante || c.Elaborazione.RiprendeDal <= adesso) && !(c.Elaborazione.RinviataAl > adesso),
             c => c.FamigliaId);
 
     public Task<IReadOnlyList<RiferimentoContenuto>> CancellatiEntro(DateTimeOffset istante, CancellationToken annulla) =>
@@ -312,6 +312,36 @@ internal sealed class DepositoInMemoria : IDeposito, IRicercaContenuti, IRicerca
         lock (dati)
         {
             return [.. dati.Where(d => d.Value.Tipo == typeof(T) && dove(d.Key)).Select(d => Converti<T>(d.Value)).Where(d => filtro(d.Valore))];
+        }
+    }
+
+    /// <summary>Di che nucleo è ogni documento, letto dal JSON come fa Cosmos DB.</summary>
+    public IReadOnlyList<ChiaveDocumento> DocumentiDi(string famigliaId)
+    {
+        lock (dati)
+        {
+            return [.. dati.Where(d => d.Value.Tipo != typeof(EliminazioneNucleo) && d.Key.Contenitore is not ("utenti" or "sessioni" or "richieste")
+                    && JsonDocument.Parse(d.Value.Json).RootElement.TryGetProperty("famigliaId", out var f) && f.GetString() == famigliaId)
+                .Select(d => new ChiaveDocumento(d.Key.Contenitore, d.Key.Partizione, d.Key.Id))];
+        }
+    }
+
+    public void Cancella(ChiaveDocumento d)
+    {
+        lock (dati)
+        {
+            dati.Remove((d.Contenitore, d.Partizione, d.Id));
+        }
+    }
+
+    public async Task<IReadOnlyList<T>> Tutti<T>(Func<T, bool> filtro) where T : class, IDocumento => [.. (await Cerca(_ => true, filtro)).Select(d => d.Valore)];
+
+    /// <summary>Tutto ciò che c'è, con quel testo nel JSON o nella chiave.</summary>
+    public IReadOnlyList<string> Con(string testo)
+    {
+        lock (dati)
+        {
+            return [.. dati.Where(d => $"{d.Key} {System.Text.Encoding.UTF8.GetString(d.Value.Json)}".Contains(testo, StringComparison.Ordinal)).Select(d => $"{d.Value.Tipo.Name} {d.Key}")];
         }
     }
 
@@ -372,6 +402,8 @@ internal sealed class FrammentiInMemoria : IArchivioFrammenti
     public Task<IReadOnlyList<string>> ConParola(string famigliaId, string parola, CancellationToken annulla) =>
         Task.FromResult<IReadOnlyList<string>>(
             [.. Tutti(famigliaId).Where(f => !f.Scheda && f.Testo.Contains(parola, StringComparison.OrdinalIgnoreCase)).Select(f => f.ContenutoId).Distinct()]);
+
+    public IReadOnlyList<string> Ids(string famigliaId) => [.. dati.Keys.Where(k => k.FamigliaId == famigliaId).Select(k => k.Id)];
 
     private IEnumerable<Frammento> Tutti(string famigliaId) =>
         dati.Where(d => d.Key.FamigliaId == famigliaId).Select(d => JsonSerializer.Deserialize<Frammento>(d.Value, FormatoJson.Opzioni)!);
@@ -618,6 +650,159 @@ internal sealed class ArchivioFragile(IArchivioFile vero) : IArchivioFile
     public Task<IReadOnlyList<string>> Elenca(string inizio, CancellationToken annulla) => vero.Elenca(inizio, annulla);
 }
 
+internal sealed class NucleiInMemoria(DepositoInMemoria deposito, FrammentiInMemoria frammenti) : IArchivioNuclei
+{
+    public DepositoInMemoria Deposito => deposito;
+
+    public Task<IReadOnlyList<ChiaveDocumento>> Documenti(string famigliaId, CancellationToken annulla) =>
+        Task.FromResult<IReadOnlyList<ChiaveDocumento>>(
+            [.. deposito.DocumentiDi(famigliaId), .. frammenti.Ids(famigliaId).Select(id => new ChiaveDocumento(SchemaDatabase.Frammenti, famigliaId, id))]);
+
+    public async Task<IReadOnlyList<string>> Utenti(string famigliaId, CancellationToken annulla) =>
+        [.. (await deposito.Tutti<Utente>(u => u.FamigliaId == famigliaId)).Select(u => u.Id)];
+
+    public Task Cancella(ChiaveDocumento documento, CancellationToken annulla)
+    {
+        deposito.Cancella(documento);
+        return documento.Contenitore == SchemaDatabase.Frammenti ? frammenti.Elimina(documento.Partizione, [documento.Id], annulla) : Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<EliminazioneNucleo>> Eliminati(CancellationToken annulla) => deposito.Tutti<EliminazioneNucleo>(_ => true);
+
+    public Task<IReadOnlyList<Esportazione>> EsportazioniInSospeso(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
+        deposito.Tutti<Esportazione>(e => (e.Stato == StatoEsportazione.InPreparazione && e.AggiornataIl <= istante) || (e.Stato == StatoEsportazione.Pronta && e.ScadeIl <= adesso)
+            || (e.Stato == StatoEsportazione.Errore && !e.Pulita));
+
+    public IAsyncEnumerable<Contenuto> Contenuti(string famigliaId, CancellationToken annulla) => InOrdine<Contenuto>(famigliaId, c => c.Consultabile);
+
+    public IAsyncEnumerable<T> Voci<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda => InOrdine<T>(famigliaId, v => v.EliminatoIl is null && v.Confermata);
+
+    public IAsyncEnumerable<Lista> Liste(string famigliaId, CancellationToken annulla) => InOrdine<Lista>(famigliaId, l => l.EliminatoIl is null);
+
+    private async IAsyncEnumerable<T> InOrdine<T>(string famigliaId, Func<T, bool> filtro) where T : class, IDocumento
+    {
+        foreach (var documento in (await deposito.Elenca<T>(famigliaId, CancellationToken.None)).Select(d => d.Valore).Where(filtro).OrderBy(d => d.Id, StringComparer.Ordinal))
+        {
+            yield return documento;
+        }
+    }
+}
+
+/// <summary>Ogni cancellazione conta come una scrittura del deposito: un processo che muore si ferma a una qualsiasi.</summary>
+internal sealed class NucleiFragile(IArchivioNuclei vero, DepositoFragile deposito) : IArchivioNuclei
+{
+    public IArchivioNuclei Vero => vero;
+
+    public Task<IReadOnlyList<ChiaveDocumento>> Documenti(string famigliaId, CancellationToken annulla) => vero.Documenti(famigliaId, annulla);
+
+    public Task<IReadOnlyList<string>> Utenti(string famigliaId, CancellationToken annulla) => vero.Utenti(famigliaId, annulla);
+
+    /// <summary>Come una rete: chi la annulla mentre è in corso la perde.</summary>
+    public async Task Cancella(ChiaveDocumento documento, CancellationToken annulla)
+    {
+        if (deposito.Interrotta)
+        {
+            throw new IOException(deposito.Messaggio);
+        }
+
+        await Task.Delay(1, annulla);
+        await vero.Cancella(documento, annulla);
+    }
+
+    public Task<IReadOnlyList<EliminazioneNucleo>> Eliminati(CancellationToken annulla) => vero.Eliminati(annulla);
+
+    public Task<IReadOnlyList<Esportazione>> EsportazioniInSospeso(DateTimeOffset istante, DateTimeOffset adesso, CancellationToken annulla) =>
+        vero.EsportazioniInSospeso(istante, adesso, annulla);
+
+    public IAsyncEnumerable<Contenuto> Contenuti(string famigliaId, CancellationToken annulla) => vero.Contenuti(famigliaId, annulla);
+
+    public IAsyncEnumerable<T> Voci<T>(string famigliaId, CancellationToken annulla) where T : VoceAgenda => vero.Voci<T>(famigliaId, annulla);
+
+    public IAsyncEnumerable<Lista> Liste(string famigliaId, CancellationToken annulla) => vero.Liste(famigliaId, annulla);
+}
+
+internal sealed class EsportazioniInMemoria : IArchivioEsportazioni
+{
+    public const string Schema = "memoria-zip:";
+
+    public ConcurrentDictionary<string, byte[]> File { get; } = [];
+
+    public async Task<long> Scrivi(string percorso, Func<Stream, Task> scrivi, CancellationToken annulla)
+    {
+        using var dati = new MemoryStream();
+        await using (var flusso = new SoloScrittura(dati))
+        {
+            await scrivi(flusso);
+        }
+
+        File[percorso] = dati.ToArray();
+        return dati.Length;
+    }
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string nome, DateTimeOffset scadeIl, CancellationToken annulla) =>
+        Task.FromResult(new UrlLettura($"{Schema}{percorso}", scadeIl));
+
+    public Task EliminaCartella(string cartella, CancellationToken annulla)
+    {
+        foreach (var percorso in File.Keys.Where(p => p.StartsWith(cartella, StringComparison.Ordinal)))
+        {
+            File.TryRemove(percorso, out _);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Come il flusso verso Azure: non si torna indietro.</summary>
+    private sealed class SoloScrittura(Stream sotto) : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush() => sotto.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => sotto.Write(buffer, offset, count);
+    }
+}
+
+internal sealed class EsportazioniFragile(IArchivioEsportazioni vero) : IArchivioEsportazioni
+{
+    public IArchivioEsportazioni Vero => vero;
+
+    /// <summary>Prima di cominciare a scrivere. Può fallire.</summary>
+    public Func<Task>? PrimaDiScrivere { get; set; }
+
+    /// <summary>Con il file completo, prima di salvarne l'esito.</summary>
+    public Func<Task>? DopoAverScritto { get; set; }
+
+    public bool EliminazioneGuasta { get; set; }
+
+    public async Task<long> Scrivi(string percorso, Func<Stream, Task> scrivi, CancellationToken annulla)
+    {
+        await (PrimaDiScrivere?.Invoke() ?? Task.CompletedTask);
+        var byteScritti = await vero.Scrivi(percorso, scrivi, annulla);
+        await (DopoAverScritto?.Invoke() ?? Task.CompletedTask);
+        return byteScritti;
+    }
+
+    public Task<UrlLettura> FirmaLettura(string percorso, string nome, DateTimeOffset scadeIl, CancellationToken annulla) => vero.FirmaLettura(percorso, nome, scadeIl, annulla);
+
+    public Task EliminaCartella(string cartella, CancellationToken annulla) =>
+        EliminazioneGuasta ? Task.FromException(new IOException("segreto")) : vero.EliminaCartella(cartella, annulla);
+}
+
 /// <summary>Il token di prova è l'email: chi la scrive è quella persona.</summary>
 internal sealed class GoogleFinto : IVerificaGoogle
 {
@@ -650,6 +835,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 
     /// <summary>Ogni scrittura di un documento di quel tipo trova che un'altra è arrivata prima.</summary>
     public Type? Conteso { get; set; }
+
+    /// <summary>Quante volte `Conteso` vale ancora.</summary>
+    public int Contese { get; set; } = int.MaxValue;
 
     public Task<Documento<T>?> Leggi<T>(string partizione, string id, CancellationToken annulla) where T : class, IDocumento
     {
@@ -699,8 +887,9 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
             throw new IOException(Messaggio);
         }
 
-        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso))
+        if (scritture.Any(s => (s is Scrittura.Crea c ? c.Documento : ((Scrittura.Sostituisci)s).Documento).GetType() == Conteso) && Contese > 0)
         {
+            Contese--;
             throw new ConflittoScrittura();
         }
 
@@ -727,8 +916,25 @@ internal sealed class DepositoFragile(IDeposito vero) : IDeposito
 }
 
 /// <summary>Ricorda che cosa è stato accodato e può smettere di funzionare.</summary>
-internal sealed class CodaFragile(ICodaElaborazione vera) : ICodaElaborazione, ICodaNotifiche
+internal sealed class CodaFragile(ICodaElaborazione vera) : ICodaElaborazione, ICodaNotifiche, ICodaNuclei
 {
+    public ConcurrentQueue<string> Nuclei { get; } = [];
+
+    public Task Accoda(LavoroEsportazione lavoro, CancellationToken annulla) => AccodaNucleo(lavoro.EsportazioneId, () => ((ICodaNuclei)vera).Accoda(lavoro, annulla));
+
+    public Task Accoda(LavoroEliminazione lavoro, CancellationToken annulla) => AccodaNucleo(lavoro.NucleoEliminatoId, () => ((ICodaNuclei)vera).Accoda(lavoro, annulla));
+
+    private async Task AccodaNucleo(string id, Func<Task> accoda)
+    {
+        if (Guasta)
+        {
+            throw new IOException("Coda non disponibile");
+        }
+
+        await accoda();
+        Nuclei.Enqueue(id);
+    }
+
     private readonly ConcurrentQueue<LavoroContenuto> accodati = [];
 
     public bool Guasta { get; set; }
@@ -761,21 +967,40 @@ internal sealed class CodaFragile(ICodaElaborazione vera) : ICodaElaborazione, I
 }
 
 /// <summary>Come Azure Storage Queue: chi riceve ha il messaggio per un po', poi torna visibile.</summary>
-internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaNotifiche, ICodaLavori
+internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, ICodaNotifiche, ICodaNuclei, ICodaLavori
 {
     private readonly List<(MessaggioLavoro Messaggio, DateTimeOffset Visibile)> messaggi = [];
 
     public ConcurrentQueue<MessaggioLavoro> Errori { get; } = [];
 
+    /// <summary>Anche quelli nascosti.</summary>
+    public int Messaggi
+    {
+        get
+        {
+            lock (messaggi)
+            {
+                return messaggi.Count;
+            }
+        }
+    }
+
+    /// <summary>Come <see cref="Foresta.Infrastructure.CodaAzure"/>.</summary>
+    private static TimeSpan Breve(TimeSpan fra) => Rinvii.InCoda(fra) ? fra : throw new ArgumentOutOfRangeException(nameof(fra));
+
     public Task Accoda(LavoroContenuto lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), lavoro, null, TimeSpan.Zero);
 
-    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, fra);
+    public Task Accoda(LavoroNotifica lavoro, TimeSpan fra, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, lavoro, Breve(fra));
 
-    private Task Aggiungi(string testo, LavoroContenuto? contenuto, LavoroNotifica? notifica, TimeSpan fra)
+    public Task Accoda(LavoroEsportazione lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, null, TimeSpan.Zero, lavoro);
+
+    public Task Accoda(LavoroEliminazione lavoro, CancellationToken annulla) => Aggiungi(JsonSerializer.Serialize(lavoro), null, null, TimeSpan.Zero, null, lavoro);
+
+    private Task Aggiungi(string testo, LavoroContenuto? contenuto, LavoroNotifica? notifica, TimeSpan fra, LavoroEsportazione? esportazione = null, LavoroEliminazione? eliminazione = null)
     {
         lock (messaggi)
         {
-            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, testo, contenuto, notifica), orologio.GetUtcNow() + fra));
+            messaggi.Add((new MessaggioLavoro(Guid.NewGuid().ToString(), "", 0, testo, contenuto, notifica, esportazione, eliminazione), orologio.GetUtcNow() + fra));
         }
 
         return Task.CompletedTask;
@@ -815,7 +1040,7 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
         {
             if (messaggi.RemoveAll(m => m.Messaggio.Ricevuta == messaggio.Ricevuta) > 0)
             {
-                messaggi.Add((messaggio, orologio.GetUtcNow() + fra));
+                messaggi.Add((messaggio, orologio.GetUtcNow() + Breve(fra)));
             }
         }
 
@@ -824,7 +1049,7 @@ internal sealed class CodaInMemoria(TimeProvider orologio) : ICodaElaborazione, 
 
     public async Task Rimetti(MessaggioLavoro messaggio, TimeSpan fra, CancellationToken annulla)
     {
-        await Aggiungi(messaggio.Testo, messaggio.Lavoro, messaggio.Notifica, fra);
+        await Aggiungi(messaggio.Testo, messaggio.Lavoro, messaggio.Notifica, fra, messaggio.Esportazione, messaggio.Eliminazione);
         await Elimina(messaggio, annulla);
     }
 

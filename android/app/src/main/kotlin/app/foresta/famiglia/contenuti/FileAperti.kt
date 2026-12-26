@@ -2,6 +2,7 @@ package app.foresta.famiglia.contenuti
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import app.foresta.contratto.models.FileContenuto
 import app.foresta.dati.ErroreForesta
@@ -10,8 +11,10 @@ import app.foresta.dati.Turno
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -50,21 +53,57 @@ class FileAperti(private val contesto: Context) {
     suspend fun scarica(foresta: Foresta, mio: Turno, id: String, copia: File) =
         foresta.contenuti.scarica(mio, id) { scrivi(foresta, mio, it, copia) }
 
-    private fun scrivi(foresta: Foresta, mio: Turno, dati: InputStream, copia: File) {
+    /** F-ESP-01, per passarla a un'altra app. @param progresso riceve i byte già scritti, da un altro thread. */
+    suspend fun copiaEsportazione(foresta: Foresta, mio: Turno, id: String, nome: String, progresso: (Long) -> Unit): Uri {
+        val copia = File(File(cartella, id), nomeSicuro(nome))
+        foresta.esportazioni.scarica(mio, id) { scrivi(foresta, mio, it, copia, progresso) }
+        return indirizzo(copia)
+    }
+
+    /**
+     * F-ESP-01, nel documento che la persona ha scelto. Non passa dalla cache: servirebbe il doppio dello spazio.
+     * Se non arriva in fondo il documento si elimina: uno ZIP a metà sembrerebbe una copia buona.
+     */
+    suspend fun salvaEsportazione(foresta: Foresta, mio: Turno, id: String, dove: Uri, progresso: (Long) -> Unit) {
+        var fatto = false
+        try {
+            foresta.esportazioni.scarica(mio, id) { dati ->
+                val uscita = sulTelefono { contesto.contentResolver.openOutputStream(dove, "wt") ?: throw IOException("Documento non apribile") }
+                try {
+                    copia(foresta, mio, dati, uscita, progresso)
+                } catch (e: Throwable) {
+                    val _ = runCatching { uscita.close() }
+                    throw e
+                }
+                sulTelefono { uscita.close() }
+            }
+            fatto = true
+        } finally {
+            if (!fatto) withContext(NonCancellable + Dispatchers.IO) { val _ = runCatching { DocumentsContract.deleteDocument(contesto.contentResolver, dove) } }
+        }
+    }
+
+    private fun copia(foresta: Foresta, mio: Turno, dati: InputStream, uscita: OutputStream, progresso: (Long) -> Unit) {
+        val blocco = ByteArray(BLOCCO)
+        var scritti = 0L
+        while (true) {
+            foresta.richiedi(mio) // Se intanto la sessione finisce, o la famiglia non c'è più, ci si ferma.
+            val letti = dati.read(blocco)
+            if (letti < 0) break
+            sulTelefono { uscita.write(blocco, 0, letti) }
+            scritti += letti
+            progresso(scritti)
+        }
+    }
+
+    private fun scrivi(foresta: Foresta, mio: Turno, dati: InputStream, copia: File, progresso: (Long) -> Unit = {}) {
         // Un'altra app può avere ancora aperta la copia di prima: si scrive a parte e si scambia.
         val parziale = sulTelefono { File.createTempFile("parziale", null, copia.parentFile!!.apply { mkdirs() }) }
         try {
             // Con il file già creato, una sessione che finisce da qui in poi lo trova e lo elimina.
             foresta.richiedi(mio)
             val uscita = sulTelefono { parziale.outputStream() }
-            uscita.use {
-                val blocco = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val letti = dati.read(blocco)
-                    if (letti < 0) break
-                    sulTelefono { it.write(blocco, 0, letti) }
-                }
-            }
+            uscita.use { copia(foresta, mio, dati, it, progresso) }
             sulTelefono { if (!parziale.renameTo(copia)) throw IOException("Copia non riuscita") }
         } finally {
             parziale.delete()
@@ -108,6 +147,8 @@ internal fun nomeSicuro(nome: String): String {
     val nomeTagliato = pulito.removeSuffix(estensione).entro(BYTE_NOME - estensione.encodeToByteArray().size).trimEnd()
     return (nomeTagliato + estensione).ifEmpty { "documento" }
 }
+
+private const val BLOCCO = 64 * 1024
 
 /** Il file system conta i byte, non i caratteri, e ne accetta 255. */
 private const val BYTE_NOME = 200

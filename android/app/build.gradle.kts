@@ -36,7 +36,8 @@ android {
         named("test") { kotlin.directories += "src/provaCondivisa/kotlin" }
         named("androidTest") { kotlin.directories += "src/provaCondivisa/kotlin" }
     }
-    lint { warningsAsErrors = true; disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion") }
+    // VectorPath: l'icona è definitiva e i suoi tracciati lunghi non si semplificano.
+    lint { warningsAsErrors = true; informational += "VectorPath"; disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion") }
 }
 
 // Indirizzo dell'API, con o senza barra finale. Il traffico in chiaro è ammesso solo in debug e solo
@@ -58,6 +59,7 @@ dependencies {
     implementation(project(":core:design"))
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
+    implementation(libs.core.splashscreen)
     implementation(project(":core:dati"))
     implementation(libs.coroutines.android)
     implementation(libs.lifecycle.runtime.compose)

@@ -1,0 +1,13 @@
+# Entra solo ciò che serve a compilare: un segreto lasciato in una cartella non finisce nell'immagine.
+*
+!.editorconfig
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/**/*.cs
+!src/**/*.csproj
+!src/**/packages.lock.json
+!src/**/appsettings.json
+!src/Foresta.Infrastructure/Ai/Prompt/*
+**/bin
+**/obj

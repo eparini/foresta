@@ -9,8 +9,10 @@ public sealed record PaginaConversazioni(IReadOnlyList<Conversazione> Voci, stri
 
 /// <summary>Ciò che i messaggi citano, com'è al momento della lettura. Manca chi non è più disponibile (F-ELI-03).</summary>
 /// <param name="Azioni">Nate da ogni risposta, per identificativo della risposta (F-CHA-05).</param>
+/// <param name="Oggi">Per la prossima data di un evento che si ripete (F-CAL-04).</param>
 public sealed record Citati(
-    IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, VoceAgenda> Voci, IReadOnlyDictionary<string, IReadOnlyList<AzioneMostrata>> Azioni);
+    IReadOnlyDictionary<string, Contenuto> Contenuti, IReadOnlyDictionary<VoceCitata, VoceAgenda> Voci, IReadOnlyDictionary<string, IReadOnlyList<AzioneMostrata>> Azioni,
+    DateOnly Oggi);
 
 public sealed record PaginaMessaggi(Conversazione Conversazione, IReadOnlyList<MessaggioChat> Messaggi, string? Cursore, Citati Citati);
 
@@ -90,7 +92,8 @@ public sealed class ServizioConversazioni(
         return new Citati(
             (await fonti).Where(c => c.Consultabile).ToDictionary(c => c.Id),
             (await eventi).Concat(await pagamenti).ToDictionary(v => v.Citata, v => v.Voce),
-            await nate);
+            await nate,
+            Roma.Giorno(orologio.GetUtcNow()));
 
         async Task<IReadOnlyDictionary<string, IReadOnlyList<AzioneMostrata>>> Azioni()
         {

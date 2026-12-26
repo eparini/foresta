@@ -54,7 +54,7 @@ private fun mega(byte: Long) = String.format(Locale.ITALIAN, "%.1f", byte / MEGA
 
 /** "1,1 di 1,8 MB". */
 @Composable
-private fun caricati(inviati: Long, byte: Long) =
+fun caricati(inviati: Long, byte: Long) =
     stringResource(R.string.caricati_di, if (byte >= MEGA) mega(inviati) else misura(inviati), misura(byte))
 
 @Composable
@@ -209,7 +209,7 @@ private val FileInCarico.icona
 
 /** DESIGN, `Condividi2`: come nelle altre righe il dettaglio sta sotto il nome, e la barra chiude. */
 @Composable
-private fun Barra(frazione: Float, testo: String) {
+fun Barra(frazione: Float, testo: String) {
     Dettaglio(testo)
     LinearProgressIndicator(
         progress = { frazione },
