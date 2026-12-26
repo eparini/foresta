@@ -217,8 +217,9 @@ class BackendFinto : AutoCloseable {
                 if (request.method == "GET") {
                     letture.await()
                     if (request.url.encodedPath.startsWith("/file/")) {
+                        val blocco = archivio // Prima di dirsi chiesto, come per le modifiche.
                         fileChiesti++
-                        archivio.await()
+                        blocco.await()
                     }
                 } else if ("auth/" !in request.url.encodedPath) {
                     val blocco = modifiche // Prima di dirsi arrivata: chi la vede può già cambiarlo per la successiva.
