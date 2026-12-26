@@ -216,6 +216,8 @@ class BackendFinto : AutoCloseable {
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                // All'arrivo e non dopo le attese: ciò che un'app ha mandato prima di morire un server vero lo esegue.
+                if (synchronized(this@BackendFinto) { request.headers[AppFinta.INTESTAZIONE] in morte }) return caduta
                 if (request.method == "GET") {
                     letture.await()
                     if (request.url.encodedPath.startsWith("/file/")) {
@@ -237,7 +239,6 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun esito(request: RecordedRequest): MockResponse {
-        if (request.headers[AppFinta.INTESTAZIONE] in morte) return caduta
         if (offline || spento) {
             cadute++
             return caduta
