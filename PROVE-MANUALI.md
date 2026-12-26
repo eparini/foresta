@@ -123,6 +123,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Scaricare uno ZIP grande restando nella schermata, poi in una cartella su un servizio cloud, e condividerlo con un'altra app (F-ESP-01)
 - [ ] Eliminare una famiglia di prova con due telefoni: l'altro perde l'accesso e cancella i suoi dati (F-ESP-02)
 - [ ] TalkBack e caratteri al 200% su Home, Archivio, Calendario, Pagamenti, Liste, Chat
+- [ ] TalkBack nella ricerca: mentre si scrive dice quanti contenuti ha trovato, senza interrompere di continuo (F-SEZ-03)
 
 ### Con le risorse vere, dopo il via libera
 
