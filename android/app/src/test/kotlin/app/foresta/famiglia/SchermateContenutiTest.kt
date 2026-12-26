@@ -409,7 +409,7 @@ class SchermateContenutiTest(private val scala: Float) {
         { SezioneContenuto(raccolta, lettura, elenco, "", { _, _ -> }, {}, {}, {}, {}, {}, {}) }
 
     @Test
-    fun `F-SEZ-01 F-SEZ-02 F-SEZ-03 senza rete e senza dati un messaggio solo, anche se la famiglia è di prima`() {
+    fun `F-SEZ-01 F-SEZ-02 F-SEZ-03 senza rete l'avviso c'è se si vede qualcosa di prima, e una volta sola`() {
         val senzaRete = lettura.copy(errore = rete)
         val manca = pieno.copy(voci = null, cursore = null, errore = rete)
         var quale by mutableStateOf(0)
@@ -418,15 +418,16 @@ class SchermateContenutiTest(private val scala: Float) {
             when (quale) {
                 0 -> archivio(elenco, senzaRete)()
                 1 -> sezione(Raccolta.Note, elenco, senzaRete)()
+                2 -> sezione(Raccolta.DaVerificare, elenco, senzaRete)()
                 else -> RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), senzaRete, elenco, {}, {}, {}, {}, {})
             }
         }
-        repeat(3) {
+        repeat(4) {
             quale = it
             elenco = manca
             compose.waitForIdle()
             c("Non riesco a leggere i dati")
-            nonC("Sei offline")
+            if (it < 2) c("Sei offline") else nonC("Sei offline") // Persone, aree e conteggi sono di prima.
             elenco = pieno // Restano i dati, con il loro avviso.
             compose.waitForIdle()
             nonC("Non riesco a leggere i dati")

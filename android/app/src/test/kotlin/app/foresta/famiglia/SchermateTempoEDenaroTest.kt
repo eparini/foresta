@@ -246,12 +246,17 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
     }
 
     @Test
-    fun `senza rete e senza dati un messaggio solo, anche se la famiglia è di prima`() {
+    fun `F-CAL-01 senza rete e senza dati il mese vuoto ha il suo avviso, l'agenda un messaggio solo`() {
         val senzaRete = lettura.copy(errore = rete)
         var letto by mutableStateOf(Letto<List<VoceCalendario>>(errore = rete))
+        var scelte by mutableStateOf(mese)
         compose.mostra(scala) {
-            CalendarioContenuto(senzaRete, mese, letto, AzioniCalendario({}, {}, {}, {}, {}, {}, {}), VersoCalendario({ _, _ -> }, {}, {}))
+            CalendarioContenuto(senzaRete, scelte, letto, AzioniCalendario({}, {}, {}, {}, {}, {}, {}), VersoCalendario({ _, _ -> }, {}, {}))
         }
+        c("Non riesco a leggere i dati")
+        c("Sei offline")
+        scelte = mese.copy(vista = Vista.AGENDA)
+        compose.waitForIdle()
         c("Non riesco a leggere i dati")
         nonC("Sei offline")
         letto = Letto(inCorso = true) // Mentre si riprova.

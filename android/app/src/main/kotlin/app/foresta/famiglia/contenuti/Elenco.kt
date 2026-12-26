@@ -39,6 +39,7 @@ import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Annunciato
 import app.foresta.famiglia.comuni.DatiMancanti
 import app.foresta.famiglia.comuni.DatiNonAggiornati
+import app.foresta.famiglia.comuni.FamigliaNonAggiornata
 import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.blocco
 import app.foresta.famiglia.comuni.testoDi
@@ -182,10 +183,14 @@ fun statoElenco(modello: ElencoModello): State<StatoElenco> {
     return modello.stato.collectAsStateWithLifecycle()
 }
 
-/** Sotto la fascia: una riga sola, anche se non si aggiorna né il nucleo né l'elenco. Senza l'elenco dice già tutto [voci]. */
+/**
+ * Sotto la fascia: una riga sola, anche se non si aggiorna né il nucleo né l'elenco. Senza l'elenco dice già tutto [voci].
+ *
+ * @param sempre se [voci] può restare fuori dallo schermo: allora si dice di quando è la famiglia.
+ */
 @Composable
-fun ElencoNonAggiornato(lettura: Lettura, elenco: StatoElenco) = when {
-    elenco.voci == null -> Unit
+fun ElencoNonAggiornato(lettura: Lettura, elenco: StatoElenco, sempre: Boolean = false) = when {
+    elenco.voci == null -> if (sempre) FamigliaNonAggiornata(lettura, elenco.errore) else Unit
     elenco.errore != null -> NonAggiornati(elenco.errore, elenco.lettiAlle)
     else -> DatiNonAggiornati(lettura)
 }
