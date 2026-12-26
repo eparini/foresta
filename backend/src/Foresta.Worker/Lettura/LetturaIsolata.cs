@@ -50,25 +50,27 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILett
     public async Task<TestoLocale> Leggi(string mime, Stream file, CancellationToken annulla)
     {
         var letto = await Esegui(LeggiTesto, mime, file, ((long)limiti.Caratteri * BytePerCarattere) + (1024 * 1024), annulla);
-        return JsonSerializer.Deserialize<TestoLocale>(letto, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
+        return JsonSerializer.Deserialize<TestoLocale>(letto.Span, Formato) ?? throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
     }
 
     /// <summary>Il figlio risponde con le due durate e, solo se l'ha cambiato, con il nuovo audio.</summary>
     async Task<AudioLetto> ILetturaAudio.Leggi(string mime, Stream file, CancellationToken annulla)
     {
-        using var memoria = new MemoryStream();
+        // Fino a 100 MB: crescendo un po' per volta ne occuperebbero più del doppio, e un M4A diventa AAC grande quasi uguale.
+        using var memoria = new MemoryStream(file.CanSeek ? (int)file.Length : 0);
         await file.CopyToAsync(memoria, annulla);
         memoria.Position = 0;
-        var letto = await Esegui(LeggiAudio, mime, memoria, BytePerDurate + memoria.Length + LettoreAudio.MassimaCrescita, annulla);
+        var previsti = mime == "audio/mp4" ? (int)(memoria.Length + (memoria.Length / 8)) : 0;
+        var letto = await Esegui(LeggiAudio, mime, memoria, BytePerDurate + memoria.Length + LettoreAudio.MassimaCrescita, annulla, previsti);
         if (letto.Length < BytePerDurate)
         {
             throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
         }
 
-        var (durata, massima) = (BinaryPrimitives.ReadInt64LittleEndian(letto), BinaryPrimitives.ReadInt64LittleEndian(letto.AsSpan(8)));
+        var (durata, massima) = (BinaryPrimitives.ReadInt64LittleEndian(letto.Span), BinaryPrimitives.ReadInt64LittleEndian(letto.Span[8..]));
         return letto.Length == BytePerDurate
             ? new AudioLetto(mime, memoria.GetBuffer().AsMemory(0, (int)memoria.Length), new TimeSpan(durata), new TimeSpan(massima))
-            : new AudioLetto("audio/aac", letto.AsMemory(BytePerDurate), new TimeSpan(durata), new TimeSpan(massima));
+            : new AudioLetto("audio/aac", letto[BytePerDurate..], new TimeSpan(durata), new TimeSpan(massima));
     }
 
     public Task<byte[]> Crea(string mime, Stream file, CancellationToken annulla) => Jpeg(CreaAnteprima, mime, file, MassimaAnteprima, annulla);
@@ -77,18 +79,19 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILett
 
     private async Task<byte[]> Jpeg(string comando, string mime, Stream file, int massimo, CancellationToken annulla)
     {
-        var jpeg = await Esegui(comando, mime, file, massimo, annulla);
+        var jpeg = (await Esegui(comando, mime, file, massimo, annulla)).ToArray();
         return jpeg is [0xFF, 0xD8, 0xFF, ..] ? jpeg : throw new FileNonLeggibile(ErroreElaborazione.FileIlleggibile);
     }
 
-    private async Task<byte[]> Esegui(string comando, string mime, Stream file, long massimo, CancellationToken annulla)
+    /// <param name="previsti">Byte della risposta, se si sanno già.</param>
+    private async Task<ReadOnlyMemory<byte>> Esegui(string comando, string mime, Stream file, long massimo, CancellationToken annulla, int previsti = 0)
     {
         using var figlio = Process.Start(Avvio(mime, Environment.ProcessId, limiti.Tempo + Margine, comando)) ?? throw new InvalidOperationException("Processo non avviato");
-        return await Esegui(figlio, file, massimo, annulla);
+        return await Esegui(figlio, file, massimo, annulla, previsti);
     }
 
     /// <summary>Comunque vada, al ritorno il figlio è stato fermato.</summary>
-    internal async Task<byte[]> Esegui(Process figlio, Stream file, long massimo, CancellationToken annulla)
+    internal async Task<ReadOnlyMemory<byte>> Esegui(Process figlio, Stream file, long massimo, CancellationToken annulla, int previsti = 0)
     {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(annulla);
         try
@@ -98,7 +101,7 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILett
 
             // Lo standard error di un processo caduto può citare il documento: si svuota e non si registra.
             var errori = figlio.StandardError.BaseStream.CopyToAsync(Stream.Null, tempo.Token);
-            var uscita = Limitata(figlio.StandardOutput.BaseStream, massimo, tempo.Token);
+            var uscita = Limitata(figlio.StandardOutput.BaseStream, massimo, previsti, tempo.Token);
             await Invia(file, figlio.StandardInput.BaseStream, tempo.Token);
             var risultato = await uscita;
             await errori;
@@ -282,9 +285,9 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILett
         }
     }
 
-    private static async Task<byte[]> Limitata(Stream uscita, long massimo, CancellationToken annulla)
+    private static async Task<ReadOnlyMemory<byte>> Limitata(Stream uscita, long massimo, int previsti, CancellationToken annulla)
     {
-        using var ricevuti = new MemoryStream();
+        var ricevuti = new MemoryStream(previsti);
         var blocco = new byte[128 * 1024];
         int letti;
         while ((letti = await uscita.ReadAsync(blocco, annulla)) > 0)
@@ -297,6 +300,6 @@ public sealed class LetturaIsolata(LimitiLettura limiti) : ILetturaLocale, ILett
             ricevuti.Write(blocco, 0, letti);
         }
 
-        return ricevuti.ToArray();
+        return ricevuti.GetBuffer().AsMemory(0, (int)ricevuti.Length);
     }
 }

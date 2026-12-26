@@ -20,7 +20,8 @@ public enum TipoConsegna
 
 /// <param name="Fra">Dopo quanto riprovare, se serve.</param>
 /// <param name="Causa">Codice per i log.</param>
-public sealed record EsitoConsegna(TipoConsegna Tipo, TimeSpan? Fra = null, string? Causa = null, int Inviati = 0);
+/// <param name="Resta">Il job arriverebbe tardi: il messaggio aspetta in coda anche oltre <see cref="Rinvii.Massimo"/>.</param>
+public sealed record EsitoConsegna(TipoConsegna Tipo, TimeSpan? Fra = null, string? Causa = null, int Inviati = 0, bool Resta = false);
 
 /// <summary>
 /// Invia una notifica (SPEC 10), a pochi telefoni per volta e per poco tempo: chi non si raggiunge si riprova. Dopo ogni
@@ -36,18 +37,17 @@ public sealed class Consegna(
     /// <summary>Quando deve pensarci il job: a un'attesa breve pensa il messaggio, finché non si perde.</summary>
     internal static DateTimeOffset RiaccodaDal(DateTimeOffset adesso, TimeSpan fra) => adesso + fra + (Rinvii.InCoda(fra) ? MessaggioPerso : TimeSpan.Zero);
 
-    /// <summary>[A]</summary>
-    private const int Tentativi = 5;
-
     /// <summary>[A] Telefoni avvisati insieme.</summary>
     private const int InParallelo = 5;
 
     /// <summary>Chi registra un identificativo nuovo mentre si invia al vecchio si cerca ancora, ma non all'infinito.</summary>
     private const int Giri = 3;
 
-    /// <summary>Per un limite superato Firebase chiede di aspettare almeno un minuto. Poi quadruplica, fino a un'ora.</summary>
-    private static readonly TimeSpan PrimaAttesa = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan MassimaAttesa = TimeSpan.FromHours(1);
+    /// <summary>
+    /// [A] Quanto si aspetta dopo ogni guasto, prima di arrendersi. Per un limite superato Firebase chiede almeno un minuto.
+    /// Solo l'ultima supera <see cref="Rinvii.Massimo"/> e aspetta il job.
+    /// </summary>
+    private static readonly TimeSpan[] Attese = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
 
     /// <summary>
     /// [A] Occupa un posto del worker. È meno di <see cref="DurataPresa"/>, che è meno di quanto il messaggio resta nascosto.
@@ -123,16 +123,26 @@ public sealed class Consegna(
             causa = "tempo_scaduto";
         }
 
-        var minima = TimeSpan.FromTicks(Math.Min((PrimaAttesa * Math.Pow(4, corrente.Valore.Tentativi)).Ticks, MassimaAttesa.Ticks));
-        attesa = attesa > minima ? attesa : minima;
-        if (causa is null || corrente.Valore.Tentativi + 1 >= Tentativi || attesa >= FineValidita(corrente.Valore) - Adesso)
+        var finiti = corrente.Valore.Tentativi >= Attese.Length;
+        attesa = finiti || attesa > Attese[corrente.Valore.Tentativi] ? attesa : Attese[corrente.Valore.Tentativi];
+        if (causa is null || finiti || attesa >= FineValidita(corrente.Valore) - Adesso)
         {
             await Salva(n => n with { ConclusaIl = Adesso, Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1 });
             return new EsitoConsegna(causa is null && rifiuto is null ? TipoConsegna.Conclusa : TipoConsegna.Fallita, Causa: causa ?? rifiuto, Inviati: inviati);
         }
 
-        await Salva(n => n with { Presa = null, PresaFinoAl = null, Tentativi = n.Tentativi + 1, NonPrimaDi = Adesso + attesa, RiaccodaDal = RiaccodaDal(Adesso, attesa) });
-        return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati);
+        // Di un promemoria che il job riprenderebbe a giorno finito il messaggio torna in coda un giro prima, e lì aspetta.
+        var adesso = Adesso;
+        var anticipata = JobInRitardo(corrente.Valore, adesso + attesa) && attesa > Rinvii.GiroDelJob;
+        await Salva(n => n with
+        {
+            Presa = null,
+            PresaFinoAl = null,
+            Tentativi = n.Tentativi + 1,
+            NonPrimaDi = adesso + attesa,
+            RiaccodaDal = anticipata ? adesso + attesa - Rinvii.GiroDelJob : RiaccodaDal(adesso, attesa),
+        });
+        return new EsitoConsegna(TipoConsegna.DaRiprovare, attesa, causa, inviati, Resta(corrente.Valore, adesso));
 
         async Task<EsitoInvio?> Avvisa(Telefono telefono, CancellationToken ferma)
         {
@@ -198,7 +208,7 @@ public sealed class Consegna(
             // Un doppione del messaggio non accorcia l'attesa chiesta dal servizio.
             if (notifica.NonPrimaDi > adesso)
             {
-                return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.NonPrimaDi - adesso));
+                return (null, new EsitoConsegna(TipoConsegna.InAttesa, notifica.NonPrimaDi - adesso, Resta: Resta(notifica, adesso)));
             }
 
             if (notifica.InRaccolta)
@@ -264,6 +274,13 @@ public sealed class Consegna(
     /// <summary>Un promemoria non serve più quando il suo giorno è finito; di nuovi contenuti, quando la notifica si cancella.</summary>
     private static DateTimeOffset FineValidita(Notifica notifica) =>
         notifica.Voce is { } voce ? Roma.InizioDi(voce.Giorno.AddDays(1 - voce.Anticipo)) : notifica.CreataIl + Notifica.Permanenza;
+
+    private static bool JobInRitardo(Notifica notifica, DateTimeOffset riprende) =>
+        notifica.Voce is not null && riprende + Rinvii.GiroDelJob >= FineValidita(notifica);
+
+    /// <summary>Al massimo un giro del job: per attese più lunghe il worker si spegne.</summary>
+    private static bool Resta(Notifica notifica, DateTimeOffset adesso) =>
+        notifica.NonPrimaDi is { } riprende && JobInRitardo(notifica, riprende) && riprende - adesso <= Rinvii.GiroDelJob;
 
     private MessaggioNotifica Messaggio(Notifica notifica, string membroId) =>
         new(notifica.Genere, notifica.Id, membroId, notifica.Voce is null ? null : FineValidita(notifica) - Adesso);
