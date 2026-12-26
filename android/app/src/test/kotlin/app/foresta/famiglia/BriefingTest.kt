@@ -164,7 +164,10 @@ class BriefingTest {
         entra()
         backend.offline = true
         runBlocking { foresta.aggiorna() }
+        val cadute = backend.cadute
         val radice = RadiceModello(foresta, Operazioni(foresta), GoogleFinto())
+        // Legge già quando nasce: se quella lettura arrivasse a rete tornata, basterebbe lei.
+        finche("la lettura di avvio caduta") { backend.cadute > cadute && !foresta.lettura.value.inCorso }
         val prima = foresta.lettura.value.dati?.lettiAlle
         try {
             radice.davanti(true)
