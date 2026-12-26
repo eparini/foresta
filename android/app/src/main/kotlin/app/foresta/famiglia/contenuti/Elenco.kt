@@ -182,14 +182,13 @@ fun statoElenco(modello: ElencoModello): State<StatoElenco> {
     return modello.stato.collectAsStateWithLifecycle()
 }
 
-/** Sotto la fascia: una riga sola, anche se non si aggiorna né il nucleo né l'elenco. */
+/** Sotto la fascia: una riga sola, anche se non si aggiorna né il nucleo né l'elenco. Senza l'elenco dice già tutto [voci]. */
 @Composable
-fun ElencoNonAggiornato(lettura: Lettura, elenco: StatoElenco) =
-    if (elenco.errore != null && elenco.voci != null) {
-        NonAggiornati(elenco.errore, elenco.lettiAlle)
-    } else {
-        DatiNonAggiornati(lettura)
-    }
+fun ElencoNonAggiornato(lettura: Lettura, elenco: StatoElenco) = when {
+    elenco.voci == null -> Unit
+    elenco.errore != null -> NonAggiornati(elenco.errore, elenco.lettiAlle)
+    else -> DatiNonAggiornati(lettura)
+}
 
 /** Le righe di un elenco, con gli stati di DESIGN 6. Tutte insieme sembrano una `SchedaElenco`. */
 fun LazyListScope.voci(

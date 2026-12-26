@@ -147,9 +147,10 @@ fun SezioneContenuto(
     }
 }
 
-/** Una riga sola anche qui: vale per ciò che si vede, quindi con la data più vecchia. */
+/** Una riga sola anche qui: vale per ciò che si vede, quindi con la data più vecchia. Se non si vede nulla non c'è. */
 @Composable
 private fun SezioneNonAggiornata(lettura: Lettura, elenco: StatoElenco, prossime: Letto<*>?) {
+    if (elenco.voci == null && prossime?.dati == null) return
     val vecchie = listOf(
         lettura.errore to lettura.dati?.lettiAlle,
         elenco.errore to elenco.lettiAlle.takeIf { elenco.voci != null },

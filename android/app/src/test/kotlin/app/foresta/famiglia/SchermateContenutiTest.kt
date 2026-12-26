@@ -359,7 +359,7 @@ class SchermateContenutiTest(private val scala: Float) {
         c("Chiedi a Foresta")
     }
 
-    private fun archivio(elenco: StatoElenco): @Composable () -> Unit =
+    private fun archivio(elenco: StatoElenco, lettura: Lettura = this.lettura): @Composable () -> Unit =
         { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}, {}), {}, {}) }
 
     @Test
@@ -405,8 +405,34 @@ class SchermateContenutiTest(private val scala: Float) {
     @Test
     fun `Archivio, la pagina dopo non arriva`() = verifica(archivio(pieno.copy(erroreAltre = rete)))
 
-    private fun sezione(raccolta: Raccolta, elenco: StatoElenco): @Composable () -> Unit =
+    private fun sezione(raccolta: Raccolta, elenco: StatoElenco, lettura: Lettura = this.lettura): @Composable () -> Unit =
         { SezioneContenuto(raccolta, lettura, elenco, "", { _, _ -> }, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    fun `F-SEZ-01 F-SEZ-02 F-SEZ-03 senza rete e senza dati un messaggio solo, anche se la famiglia è di prima`() {
+        val senzaRete = lettura.copy(errore = rete)
+        val manca = pieno.copy(voci = null, cursore = null, errore = rete)
+        var quale by mutableStateOf(0)
+        var elenco by mutableStateOf(manca)
+        compose.mostra(scala) {
+            when (quale) {
+                0 -> archivio(elenco, senzaRete)()
+                1 -> sezione(Raccolta.Note, elenco, senzaRete)()
+                else -> RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), senzaRete, elenco, {}, {}, {}, {}, {})
+            }
+        }
+        repeat(3) {
+            quale = it
+            elenco = manca
+            compose.waitForIdle()
+            c("Non riesco a leggere i dati")
+            nonC("Sei offline")
+            elenco = pieno // Restano i dati, con il loro avviso.
+            compose.waitForIdle()
+            nonC("Non riesco a leggere i dati")
+            c("Sei offline")
+        }
+    }
 
     @Test
     fun `F-SEZ-02 Sezione di una persona`() = verifica(sezione(Raccolta.Persona(giulia.id), pieno))
