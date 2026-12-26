@@ -56,7 +56,7 @@ Si fanno tutte insieme alla fine degli sviluppi. Ogni fase aggiunge qui ciò che
 - [ ] In chat, un totale di spesa: è uguale a quello della schermata Pagamenti con gli stessi filtri (F-CHA-01, F-PAG-07)
 - [ ] Lo stesso totale con una proposta in sospeso: la risposta dice che non è compresa (F-CHA-01)
 - [ ] In aereo la Home si apre con il briefing di prima e si aggiorna al ritorno della rete (F-HOM-04)
-- [ ] Home aperta, modalità aereo, uscire e rientrare dopo mezzo minuto: compare "Sei offline". Tolta la modalità aereo, l'avviso sparisce da solo entro mezzo minuto (F-HOM-04)
+- [ ] Home aperta, modalità aereo, uscire e rientrare dopo mezzo minuto: compare "Sei offline". Tolta la modalità aereo, l'avviso sparisce da solo in pochi secondi (F-HOM-04)
 - [ ] Spegnere un canale da Impostazioni: arriva solo l'altro (F-NOT-05)
 
 Con Firebase configurato per l'invio (richiede l'autorizzazione del committente):
@@ -109,6 +109,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 ## Fase 5
 
 - [ ] In aereo e con l'app chiusa a forza: calendario, pagamenti, Archivio e una nota già letti restano visibili con "Sei offline" (F-HOM-04)
+- [ ] Con una lista aperta, un minuto in modalità aereo, poi toglierla: la lista si aggiorna e "Sei offline" sparisce in pochi secondi. Lo stesso passando dal Wi-Fi ai dati e con una VPN (F-LIS-05)
 - [ ] In aereo, "Segna pagato" dice che non c'è connessione e non cambia nulla
 - [ ] In aereo aprire Pagamenti (dice "Sei offline"), pagare da un altro telefono, poi togliere la modalità aereo: la schermata si aggiorna da sola
 - [ ] Con TalkBack, cambiare scheda, mese, giorno e filtro: ogni cambio viene annunciato
@@ -123,6 +124,7 @@ Con Firebase configurato per l'invio (richiede l'autorizzazione del committente)
 - [ ] Scaricare uno ZIP grande restando nella schermata, poi in una cartella su un servizio cloud, e condividerlo con un'altra app (F-ESP-01)
 - [ ] Eliminare una famiglia di prova con due telefoni: l'altro perde l'accesso e cancella i suoi dati (F-ESP-02)
 - [ ] TalkBack e caratteri al 200% su Home, Archivio, Calendario, Pagamenti, Liste, Chat
+- [ ] TalkBack nella ricerca: mentre si scrive dice quanti contenuti ha trovato, senza interrompere di continuo (F-SEZ-03)
 
 ### Con le risorse vere, dopo il via libera
 

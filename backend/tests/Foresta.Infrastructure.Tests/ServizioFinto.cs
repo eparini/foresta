@@ -1,8 +1,12 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using Azure.Core;
 using Foresta.Infrastructure.Ai;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Hosting;
 
 namespace Foresta.Infrastructure.Tests;
 
@@ -21,24 +25,29 @@ internal sealed record Risposta(int Stato, string Corpo = "", TimeSpan Prima = d
 /// <see cref="Ammessi"/> arrivano qui; verso qualsiasi altro indirizzo falliscono, quindi nessuna prova
 /// può raggiungere un servizio vero.
 /// </summary>
+/// <remarks>
+/// Non con `HttpListener`: su Linux chiude due volte una risposta senza corpo, il client trova il resto al posto della
+/// risposta seguente e lascia la connessione, e chi serviva moriva scrivendoci. Da lì nessuno rispondeva più.
+/// </remarks>
 internal sealed class ServizioFinto : IDisposable
 {
     public static readonly Uri Indirizzo = new("https://inventato.cognitiveservices.azure.com/");
 
     private static readonly string[] Ammessi = [Indirizzo.Host, "fcm.googleapis.com", "sts.googleapis.com", "iamcredentials.googleapis.com"];
 
-    private readonly HttpListener server;
+    private readonly WebApplication server;
     private readonly Queue<Risposta> risposte;
 
     public ServizioFinto(params Risposta[] risposte)
     {
         this.risposte = new(risposte);
-        (server, Locale) = Avvia();
-        Http = new HttpClient(new Deviazione(Locale));
-        _ = Servi();
+        var costruttore = WebApplication.CreateEmptyBuilder(new());
+        costruttore.WebHost.UseKestrelCore().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        server = costruttore.Build();
+        server.Run(Servi);
+        server.Start();
+        Http = new HttpClient(new Deviazione(new Uri(server.Urls.Single())));
     }
-
-    private Uri Locale { get; }
 
     public HttpClient Http { get; }
 
@@ -48,65 +57,34 @@ internal sealed class ServizioFinto : IDisposable
 
     public void Dispose()
     {
+        // Le richieste ancora aperte si interrompono con il client: non c'è altro da aspettare.
         Http.Dispose();
-        server.Close();
+        ((IDisposable)server).Dispose();
     }
 
-    /// <summary>
-    /// `HttpListener` non sa scegliersi una porta. Tra quando se ne trova una libera e quando la si usa può prenderla
-    /// un'altra prova: allora se ne cerca un'altra.
-    /// </summary>
-    private static (HttpListener Server, Uri Locale) Avvia()
+    private async Task Servi(HttpContext contesto)
     {
-        for (var tentativo = 1; ; tentativo++)
+        var richiesta = contesto.Request;
+        using var corpo = new MemoryStream();
+        await richiesta.Body.CopyToAsync(corpo, contesto.RequestAborted);
+        Risposta risposta;
+        lock (risposte)
         {
-            Uri locale;
-            using (var libera = new TcpListener(IPAddress.Loopback, 0))
-            {
-                libera.Start();
-                locale = new Uri($"http://localhost:{((IPEndPoint)libera.LocalEndpoint).Port}/");
-            }
-
-            var server = new HttpListener();
-            server.Prefixes.Add(locale.ToString());
-            try
-            {
-                server.Start();
-                return (server, locale);
-            }
-            catch (HttpListenerException) when (tentativo < 20)
-            {
-                server.Close();
-            }
+            Ricevute.Add(new(richiesta.Method, contesto.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget, richiesta.ContentType, richiesta.Headers.Authorization, corpo.ToArray(), richiesta.Headers["X-Host"]!));
+            risposta = risposte.Count > 0 ? risposte.Dequeue() : new Risposta(418);
         }
-    }
 
-    private async Task Servi()
-    {
-        try
+        await Task.Delay(risposta.Prima, contesto.RequestAborted);
+        contesto.Response.StatusCode = risposta.Stato;
+        foreach (var (nome, valore) in risposta.Intestazioni)
         {
-            while (true)
-            {
-                var contesto = await server.GetContextAsync();
-                using var corpo = new MemoryStream();
-                await contesto.Request.InputStream.CopyToAsync(corpo);
-                Ricevute.Add(new(contesto.Request.HttpMethod, contesto.Request.RawUrl!, contesto.Request.ContentType, contesto.Request.Headers["Authorization"], corpo.ToArray(), contesto.Request.Headers["X-Host"]!));
-                var risposta = risposte.Count > 0 ? risposte.Dequeue() : new Risposta(418);
-                await Task.Delay(risposta.Prima);
-                contesto.Response.StatusCode = risposta.Stato;
-                contesto.Response.ContentType = risposta.Corpo.StartsWith("data: ", StringComparison.Ordinal) ? "text/event-stream" : "application/json";
-                foreach (var (nome, valore) in risposta.Intestazioni)
-                {
-                    contesto.Response.Headers[nome] = valore;
-                }
-
-                await contesto.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(risposta.Corpo));
-                contesto.Response.Close();
-            }
+            contesto.Response.Headers[nome] = valore;
         }
-        catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+
+        if (risposta.Corpo.Length > 0)
         {
-            // La prova è finita, o chi chiamava ha rinunciato.
+            contesto.Response.ContentType = risposta.Corpo.StartsWith("data: ", StringComparison.Ordinal) ? "text/event-stream" : "application/json";
+            await contesto.Response.WriteAsync(risposta.Corpo, contesto.RequestAborted);
         }
     }
 

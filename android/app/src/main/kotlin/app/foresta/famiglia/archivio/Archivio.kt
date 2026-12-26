@@ -126,7 +126,7 @@ fun ArchivioContenuto(lettura: Lettura, elenco: StatoElenco, vai: VersoArchivio,
     val conteggi = dati.conteggi
     // Un'area archiviata resta un'etichetta dei contenuti di prima: si mostra solo se ne ha.
     val aree = famiglia.aree.filter { !it.archiviata || (conteggi?.perArea?.get(it.id) ?: 0) > 0 }
-    PaginaElenco(stringResource(R.string.archivio), null, avviso = { ElencoNonAggiornato(lettura, elenco) }) {
+    PaginaElenco(stringResource(R.string.archivio), null, avviso = { ElencoNonAggiornato(lettura, elenco, sempre = true) }) {
         blocco("cerca") { Cerca(vai.cerca) }
         blocco("persone") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -228,6 +228,7 @@ class SchermateContenutiTest(private val scala: Float) {
         azione: StatoAzione = fermo,
         invito: InvitoNotifiche? = null,
         decise: StatoProposte = StatoProposte(),
+        lettura: Lettura = this.lettura,
     ) = HomeContenuto(
         lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, nessuna, {}, {}, {}), { _, _ -> }, {}, natale, invito, decise,
     ) { ProposteContenuto(it, decise, fermo, null, { _, _ -> }, {}, {}, nessuna) }
@@ -284,6 +285,13 @@ class SchermateContenutiTest(private val scala: Float) {
         verifica { CasaCon(briefing(cambia = senzaVoci)) }
         compose.fotografa("H-Niente-$scala")
         c("Oggi non c’è niente da segnalare")
+    }
+
+    @Test
+    fun `F-HOM-04 senza rete e senza briefing un messaggio solo, anche se la famiglia è di prima`() {
+        verifica { CasaCon(Letto(errore = rete), lettura = lettura.copy(errore = rete)) }
+        c("Non riesco a leggere i dati")
+        nonC("Sei offline")
     }
 
     @Test
@@ -351,7 +359,7 @@ class SchermateContenutiTest(private val scala: Float) {
         c("Chiedi a Foresta")
     }
 
-    private fun archivio(elenco: StatoElenco): @Composable () -> Unit =
+    private fun archivio(elenco: StatoElenco, lettura: Lettura = this.lettura): @Composable () -> Unit =
         { ArchivioContenuto(lettura, elenco, VersoArchivio({}, {}, {}, {}, {}, {}, {}, {}), {}, {}) }
 
     @Test
@@ -397,8 +405,35 @@ class SchermateContenutiTest(private val scala: Float) {
     @Test
     fun `Archivio, la pagina dopo non arriva`() = verifica(archivio(pieno.copy(erroreAltre = rete)))
 
-    private fun sezione(raccolta: Raccolta, elenco: StatoElenco): @Composable () -> Unit =
+    private fun sezione(raccolta: Raccolta, elenco: StatoElenco, lettura: Lettura = this.lettura): @Composable () -> Unit =
         { SezioneContenuto(raccolta, lettura, elenco, "", { _, _ -> }, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    fun `F-SEZ-01 F-SEZ-02 F-SEZ-03 senza rete l'avviso c'è se si vede qualcosa di prima, e una volta sola`() {
+        val senzaRete = lettura.copy(errore = rete)
+        val manca = pieno.copy(voci = null, cursore = null, errore = rete)
+        var quale by mutableStateOf(0)
+        var elenco by mutableStateOf(manca)
+        compose.mostra(scala) {
+            when (quale) {
+                0 -> archivio(elenco, senzaRete)()
+                1 -> sezione(Raccolta.Note, elenco, senzaRete)()
+                2 -> sezione(Raccolta.DaVerificare, elenco, senzaRete)()
+                else -> RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), senzaRete, elenco, {}, {}, {}, {}, {})
+            }
+        }
+        repeat(4) {
+            quale = it
+            elenco = manca
+            compose.waitForIdle()
+            c("Non riesco a leggere i dati")
+            if (it < 2) c("Sei offline") else nonC("Sei offline") // Persone, aree e conteggi sono di prima.
+            elenco = pieno // Restano i dati, con il loro avviso.
+            compose.waitForIdle()
+            nonC("Non riesco a leggere i dati")
+            c("Sei offline")
+        }
+    }
 
     @Test
     fun `F-SEZ-02 Sezione di una persona`() = verifica(sezione(Raccolta.Persona(giulia.id), pieno))
@@ -420,6 +455,28 @@ class SchermateContenutiTest(private val scala: Float) {
     @Test
     fun `F-SEZ-03 Ricerca con risultati`() =
         verifica { RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), lettura, pieno, {}, {}, {}, {}, {}) }
+
+    @Test
+    fun `F-SEZ-03 TalkBack dice quanti risultati ci sono, senza spostare nulla`() {
+        val due = pieno.copy(voci = pieno.voci!!.take(2), cursore = null)
+        var elenco by mutableStateOf(due.copy(voci = null, inCorso = true))
+        verifica { RicercaContenuto(TextFieldState("luce"), FiltriRicerca(), lettura, elenco, {}, {}, {}, {}, {}) }
+        val annuncio = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        fun detto(testo: String, inizio: Boolean = false) = compose.onAllNodes(annuncio and hasContentDescription(testo, substring = inizio)).fetchSemanticsNodes().size
+        fun filtri() = compose.onNodeWithText("Filtri").fetchSemanticsNode().boundsInRoot
+        val dove = filtri()
+        assertEquals("mentre cerca", 0, detto("Trovat", true))
+        listOf(due to "Trovati 2 contenuti", due.copy(voci = due.voci!!.take(1)) to "Trovato 1 contenuto", due.copy(cursore = "poi") to "Trovati almeno 2 contenuti")
+            .forEach { (stato, testo) ->
+                elenco = stato
+                compose.waitForIdle()
+                assertEquals(testo, 1, detto(testo))
+            }
+        elenco = vuoto
+        compose.waitForIdle()
+        assertEquals("lo dice già la schermata", 0, detto("Trovat", true))
+        assertEquals(dove, filtri())
+    }
 
     private fun dettaglio(contenuto: Contenuto, anteprima: Boolean = false, azione: StatoAzione = fermo): @Composable () -> Unit = {
         val immagine = if (anteprima) Bitmap.createBitmap(10, 14, Bitmap.Config.ARGB_8888).asImageBitmap() else null

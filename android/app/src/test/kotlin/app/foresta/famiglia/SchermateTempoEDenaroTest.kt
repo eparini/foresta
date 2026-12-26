@@ -1,10 +1,10 @@
 package app.foresta.famiglia
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -243,6 +243,28 @@ class SchermateTempoEDenaroTest(private val scala: Float) {
         calendario(mese, Letto(errore = rete))
         premi("Riprova")
         assertEquals(listOf("riprova"), fatto)
+    }
+
+    @Test
+    fun `F-CAL-01 senza rete e senza dati il mese vuoto ha il suo avviso, l'agenda un messaggio solo`() {
+        val senzaRete = lettura.copy(errore = rete)
+        var letto by mutableStateOf(Letto<List<VoceCalendario>>(errore = rete))
+        var scelte by mutableStateOf(mese)
+        compose.mostra(scala) {
+            CalendarioContenuto(senzaRete, scelte, letto, AzioniCalendario({}, {}, {}, {}, {}, {}, {}), VersoCalendario({ _, _ -> }, {}, {}))
+        }
+        c("Non riesco a leggere i dati")
+        c("Sei offline")
+        scelte = mese.copy(vista = Vista.AGENDA)
+        compose.waitForIdle()
+        c("Non riesco a leggere i dati")
+        nonC("Sei offline")
+        letto = Letto(inCorso = true) // Mentre si riprova.
+        compose.waitForIdle()
+        nonC("Sei offline")
+        letto = Letto(dicembre)
+        compose.waitForIdle()
+        c("Sei offline")
     }
 
     @Test

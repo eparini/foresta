@@ -38,6 +38,8 @@ import app.foresta.famiglia.chat.RiconoscimentoVocale
 import app.foresta.famiglia.chat.VoceConNota
 import app.foresta.famiglia.chat.VoceDelTelefono
 import app.foresta.famiglia.comuni.Operazioni
+import app.foresta.famiglia.comuni.aOgniRitorno
+import app.foresta.famiglia.comuni.rete
 import app.foresta.famiglia.contenuti.Bozze
 import app.foresta.famiglia.contenuti.FileAperti
 import app.foresta.famiglia.liste.pianificaListe
@@ -57,6 +59,7 @@ import java.io.File
 import java.time.Clock
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -140,6 +143,7 @@ class Dipendenze(
     pianificaListe: () -> Unit = { pianificaListe(contesto) },
     sblocco: Sblocco = SbloccoDelTelefono(contesto),
     daAcceso: () -> Long = SystemClock::elapsedRealtime,
+    rete: Flow<Boolean> = contesto.rete(),
 ) {
     val blocco = Blocco(sblocco, daAcceso)
     val operazioni = Operazioni(foresta)
@@ -161,9 +165,10 @@ class Dipendenze(
     val verso = MutableStateFlow<Verso?>(null)
 
     init {
+        operazioni.ambito.launch { rete.aOgniRitorno(foresta::reteTornata) }
         operazioni.ambito.launch { foresta.statoSessione.collect { if (it is StatoSessione.Assente) blocco.chiudi() } }
         operazioni.ambito.launch { foresta.uscite.collect { bozze.dimenticaTesto(it) } }
-        operazioni.ambito.launch { bozze.eliminaVecchie(orologioLocale().instant()) }
+        operazioni.ambito.launch { bozze.eliminaScadute(orologioLocale().instant()) }
         operazioni.ambito.launch { cancellaNucleiEliminati() }
         operazioni.ambito.launch(Dispatchers.IO) {
             file.svuota() // Ciò che era rimasto dall'ultima volta, anche se la sessione è già aperta.

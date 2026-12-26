@@ -19,6 +19,7 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.design.componenti.StilePulsante
 import app.foresta.famiglia.R
 import app.foresta.famiglia.calendario.VersoCalendario
+import app.foresta.famiglia.comuni.FamigliaNonAggiornata
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.NonAggiornati
 import app.foresta.famiglia.comuni.PaginaElenco
@@ -133,7 +134,7 @@ fun SezioneContenuto(
         azioni = {
             if (modificabile) Pulsante(stringResource(R.string.modifica), modifica, stile = StilePulsante.CHIARO)
         },
-        avviso = { SezioneNonAggiornata(lettura, elenco, prossime) },
+        avviso = { SezioneNonAggiornata(lettura, elenco, prossime, conFiltri = attivo != null) },
     ) {
         sopra()
         if (attivo != null) {
@@ -147,9 +148,18 @@ fun SezioneContenuto(
     }
 }
 
-/** Una riga sola anche qui: vale per ciò che si vede, quindi con la data più vecchia. */
+/**
+ * Una riga sola anche qui: vale per ciò che si vede, quindi con la data più vecchia. Se non si vede nulla non c'è.
+ *
+ * @param conFiltri mostrano persone, aree e un conteggio, e possono spingere fuori dallo schermo l'errore dell'elenco.
+ */
 @Composable
-private fun SezioneNonAggiornata(lettura: Lettura, elenco: StatoElenco, prossime: Letto<*>?) {
+private fun SezioneNonAggiornata(lettura: Lettura, elenco: StatoElenco, prossime: Letto<*>?, conFiltri: Boolean) {
+    if (elenco.voci == null && prossime?.dati == null) {
+        // L'errore di "In arrivo" sta sopra i filtri: basta quello.
+        if (conFiltri && prossime?.errore == null) FamigliaNonAggiornata(lettura, elenco.errore)
+        return
+    }
     val vecchie = listOf(
         lettura.errore to lettura.dati?.lettiAlle,
         elenco.errore to elenco.lettiAlle.takeIf { elenco.voci != null },

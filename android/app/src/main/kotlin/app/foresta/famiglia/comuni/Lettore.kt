@@ -48,7 +48,7 @@ class Lettore<T : Any>(
 
     /** L'unica lettura in corso: chi ne avvia un'altra la annulla, e il suo risultato non arriva più. */
     private var lavoro: Job? = null
-    private val riletture = Riletture(ambito, ::aggiorna)
+    private val riletture = Riletture(ambito, foresta.ritorni, ::aggiorna)
 
     init {
         cambiamenti.forEach { ambito.launch { it.collect { riletture.cambiato() } } }

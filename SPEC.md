@@ -243,6 +243,8 @@ Aspetto, componenti e testi sono in `design/DESIGN.md`. Qui sono fissati contenu
 - Solo tema chiaro: l'app non segue il tema scuro del telefono. Caratteri di sistema ingrandibili fino al 200%, TalkBack, aree toccabili di almeno 48 dp.
 - Ogni eliminazione offre "Annulla".
 - Nessuna schermata blocca l'utente mentre l'AI lavora.
+- Quando la rete torna ed è stabile da un secondo [A], l'app rilegge ciò che è sullo schermo.
+- "Sei offline" compare solo sopra dati già letti; se non ce ne sono, resta un solo messaggio di errore con "Riprova".
 
 ---
 
@@ -720,6 +722,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
+- **Riprove:** se Firebase non risponde si riprova dopo 1, 4, 15 e 60 minuti [A], o più tardi se lo chiede Firebase, poi si rinuncia. Le attese oltre 15 minuti le riprende il job orario (8.1). Fa eccezione un promemoria che il job rischierebbe di riprendere a giorno finito: aspetta in coda, a tratti di 15 minuti, per al massimo 75 minuti [A]. Un promemoria non si invia più quando il suo giorno è finito.
 - **Dispositivi** che Firebase dichiara non più registrati vengono eliminati. Uscire dalla sessione elimina il dispositivo.
 - **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
 - **Briefing:** le voci sono scelte dal codice. La frase introduttiva è un testo fisso dell'app: il modello potrà scriverla solo se il committente vorrà pagarla [A].
@@ -736,6 +739,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 - Nessun segreto nell'app o nel repository. La chiave dei modelli non arriva mai sul telefono.
 - Nei log solo identificativi, durate e costi: mai testi, domande, titoli, importi o email.
 - File in attesa di invio: nomi e testo delle note cifrati con Android Keystore; le copie dei file restano in chiaro nello spazio privato dell'app, esclusi dai backup [A]. Se la chiave non riesce a cifrare se ne usa una di riserva, senza eliminare la prima. Le scansioni e le note vocali non ancora in coda stanno nello stesso spazio, in chiaro, con un nome che contiene solo identificativi e data.
+- Bozze sul telefono (domanda e testo della chat, note, correzioni): legate ad account e nucleo, scadono 30 giorni dopo l'ultima scrittura [A]. Il controllo si fa all'avvio dell'app, che le elimina solo se le trova ancora scadute almeno un giorno dopo [A]: l'orologio del telefono può essere sbagliato.
 - Sull'app: refresh token cifrato con Android Keystore, copie locali in file cifrati con una chiave del Keystore, legate ad account e nucleo e cancellate all'uscita (al massimo 10 MB, 300 risposte e 30 giorni) [A], backup automatico di Android disattivato per i dati dell'app.
 - Limiti di richieste per utente e tetto giornaliero di spesa AI per nucleo, configurabile (2 € [A]). La stima si prenota prima della chiamata; il primo contenuto del giorno passa comunque. Superato il tetto, i contenuti vengono archiviati ed elaborati il giorno dopo.
 - Document Intelligence conserva file e testo letto fino a 24 ore: il worker li cancella appena finita la lettura, anche se non è riuscita. Un tentativo solo, al massimo 5 secondi [A]: se fallisce il documento prosegue e li elimina il servizio alla scadenza.

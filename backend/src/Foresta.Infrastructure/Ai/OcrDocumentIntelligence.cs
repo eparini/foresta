@@ -128,9 +128,9 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
         {
             using var risposta = await client.Invia(HttpMethod.Delete, analisi, null, limite.Token);
         }
-        catch (Exception e) when (e is ServizioNonDisponibile or OperationCanceledException or InvalidOperationException)
+        catch (Exception)
         {
-            // Vedi sopra.
+            // Qualunque sia il guasto: da qui farebbe perdere il testo già pagato, o nasconderebbe l'errore di lettura.
         }
     }
 

@@ -10,6 +10,7 @@ import app.foresta.famiglia.comuni.oggiARoma
 import java.nio.file.Files
 import java.time.Clock
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -32,6 +33,9 @@ class Banco : ExternalResource() {
         backend.richieste.clear()
     }
 
+    /** Se il telefono ha la rete, per ciò che ne sa lui. */
+    val rete = MutableStateFlow(true)
+
     /** Le letture rimaste sul telefono. */
     val copia = BozzeFinte()
     private val deposito = DepositoFinto("refresh")
@@ -44,7 +48,7 @@ class Banco : ExternalResource() {
             foresta.avvia()
             foresta.aggiorna()
         }
-        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto, pianificaListe = {})) // Senza WorkManager, che qui non parte.
+        dipendenze = backend.segui(Dipendenze(foresta, GoogleFinto(), BozzeFinte(), contesto, pianificaListe = {}, rete = rete)) // Senza WorkManager, che qui non parte.
         gira()
     }
 

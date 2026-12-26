@@ -14,9 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -252,7 +250,7 @@ fun CronologiaContenuto(
 @Composable
 private fun VoceCronologia(titolo: String, dettaglio: String, abilitata: Boolean, apri: () -> Unit, elimina: () -> Unit) {
     val riga = @Composable { modifier: Modifier ->
-        Riga(titolo, modifier.semantics { role = Role.Button }, dettaglio = dettaglio, premi = apri)
+        Riga(titolo, modifier, dettaglio = dettaglio, premi = apri)
     }
     // "Elimina" da solo, ripetuto a ogni riga, a TalkBack non direbbe che cosa.
     val descrizione = stringResource(R.string.cronologia_elimina_voce, titolo)

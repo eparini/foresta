@@ -138,7 +138,7 @@ class DettaglioModello(
     private val mio = foresta.turno
     private var lavoro: Job? = null
     private var anteprima: Job? = null
-    private val riletture = Riletture(viewModelScope, ::aggiorna)
+    private val riletture = Riletture(viewModelScope, foresta.ritorni, ::aggiorna)
 
     init {
         viewModelScope.launch {

@@ -40,6 +40,9 @@ public static class Rinvii
     /// <summary>[A]</summary>
     public static readonly TimeSpan Massimo = TimeSpan.FromMinutes(15);
 
+    /// <summary>[A] Entro quanto passa di certo il job: un'ora, e il tempo di partire e di arrivare a quella voce.</summary>
+    public static readonly TimeSpan GiroDelJob = TimeSpan.FromMinutes(75);
+
     public static bool InCoda(TimeSpan fra) => fra <= Massimo;
 }
 

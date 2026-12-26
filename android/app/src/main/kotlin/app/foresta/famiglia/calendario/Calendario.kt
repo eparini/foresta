@@ -15,9 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -44,7 +41,6 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Annunciato
 import app.foresta.famiglia.comuni.DatiMancanti
-import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.FiltroPersoneAree
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Lettore
@@ -228,7 +224,7 @@ fun CalendarioContenuto(
                 PulsanteIcona(Icone.avanti, stringResource(R.string.mese_seguente), { fai.mese(scelte.mese.plusMonths(1)) }, fondo = Colori.carta)
             }
         },
-        avviso = { if (letto.errore != null) NonAggiornati(letto.errore, letto.alle) else DatiNonAggiornati(lettura) },
+        avviso = { NonAggiornati(lettura, letto, sempre = inMese) }, // L'errore sta sotto il mese, che senza voci sembra vuoto.
     ) {
         blocco("vista") {
             Filtri(listOf(stringResource(R.string.vista_mese), stringResource(R.string.vista_agenda)), scelte.vista.ordinal, { fai.vista(Vista.entries[it]) })
@@ -339,7 +335,6 @@ fun RigaVoce(voce: VoceCalendario, dettaglio: String, quando: String, apri: () -
     val letto = importo?.let { importoLetto(it, valuta) } ?: voce.ora?.let { stringResource(R.string.alle_ore, oraDetta(it)) }
     Riga(
         voce.titolo,
-        Modifier.semantics { role = Role.Button },
         dettaglio = dettaglio,
         valore = valore,
         urgente = voce.statoPagamento == StatoPagamento.da_pagare && urgente(voce.giorno, voce.inRitardo, oggi),

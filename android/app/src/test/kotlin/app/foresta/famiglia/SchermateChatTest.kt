@@ -106,7 +106,7 @@ class SchermateChatTest(private val scala: Float) {
     )
 
     @Composable
-    private fun Mostra(stato: StatoChat, testo: String = "", voce: Boolean = true) = ChatContenuto(stato, TextFieldState(testo), lettura, azioni(voce))
+    private fun Mostra(stato: StatoChat, testo: String = "", voce: Boolean = true, lettura: Lettura = this.lettura) = ChatContenuto(stato, TextFieldState(testo), lettura, azioni(voce))
 
     private fun verifica(schermata: @Composable () -> Unit) = compose.verifica(scala, schermata)
     private fun c(testo: String) = compose.onNodeWithText(testo, substring = true).assertExists()
@@ -338,6 +338,21 @@ class SchermateChatTest(private val scala: Float) {
         c("Ci sto lavorando…")
         c("Non ho preso la domanda")
         compose.fotografa("ChatAltra-$scala")
+    }
+
+    @Test
+    fun `F-CHA-03 senza rete un messaggio solo, e la conversazione già letta resta con il suo avviso`() {
+        val rete = ErroreForesta.ReteAssente(IOException())
+        val alle = Instant.parse("2026-12-24T09:00:00Z")
+        var stato by mutableStateOf(StatoChat(conversazioneId = ulid('C'), letta = false, errore = rete))
+        compose.mostra(scala) { Mostra(stato, lettura = lettura.copy(errore = rete)) }
+        c("Non riesco a leggere i dati")
+        nonC("Sei offline")
+        stato = conMessaggi(domanda, risposta).copy(errore = rete, lettiAlle = alle)
+        compose.waitForIdle()
+        c("Un solo pagamento")
+        c("Sei offline") // Fallisce se ce n'è più di uno.
+        nonC("Non riesco a leggere i dati")
     }
 
     @Test

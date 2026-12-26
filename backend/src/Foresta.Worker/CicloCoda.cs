@@ -171,10 +171,13 @@ public sealed class CicloCoda(
     }
 
     /// <summary>Quando riprendere è già salvato: oltre <see cref="Rinvii.Massimo"/> ci pensa il job, e il worker si può spegnere.</summary>
-    /// <param name="inCarico">Un altro ci sta lavorando: il messaggio resta, o il worker si spegnerebbe a metà.</param>
-    private Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, bool inCarico = false) =>
+    /// <param name="resta">
+    /// Aspetta comunque in coda, un tratto per volta: un altro ci sta lavorando e il worker si spegnerebbe a metà, o il job
+    /// arriverebbe tardi.
+    /// </param>
+    private Task Rimanda(MessaggioLavoro messaggio, TimeSpan fra, bool resta = false) =>
         Rinvii.InCoda(fra) ? coda.Rimanda(messaggio, fra, CancellationToken.None)
-            : inCarico ? coda.Rimanda(messaggio, Rinvii.Massimo, CancellationToken.None)
+            : resta ? coda.Rimanda(messaggio, Rinvii.Massimo, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None);
 
     /// <summary>F-ESP-02: per un nucleo eliminato non si spende e non si scrive più nulla.</summary>
@@ -292,7 +295,7 @@ public sealed class CicloCoda(
                 _ => LogLevel.Debug,
             },
             "Notifica {NotificaId}: {Esito} {Causa}, {Inviati} telefoni avvisati", lavoro.NotificaId, esito.Tipo, esito.Causa, esito.Inviati);
-        await (esito.Fra is { } fra ? Rimanda(messaggio, fra)
+        await (esito.Fra is { } fra ? Rimanda(messaggio, fra, esito.Resta)
             : esito.Tipo == TipoConsegna.Fallita ? coda.MettiTraGliErrori(messaggio, CancellationToken.None)
             : coda.Elimina(messaggio, CancellationToken.None));
     }
