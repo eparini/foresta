@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Se la rete c'è e porta davvero fuori, adesso e a ogni cambiamento. Finisce se il telefono non permette di ascoltare. */
 fun Context.rete(): Flow<Boolean> = callbackFlow {
@@ -40,11 +41,11 @@ fun Context.rete(): Flow<Boolean> = callbackFlow {
 
 /**
  * La rete mancava ed è tornata. Conta solo ciò che dura [STABILE]: una rete che va e viene, o il passaggio dal Wi-Fi ai
- * dati, non fanno una raffica di richieste.
+ * dati, non fanno una raffica di richieste. Il telefono ripete che c'è a ogni cambio di segnale: l'attesa non ricomincia.
  */
 suspend fun Flow<Boolean>.aOgniRitorno(fai: () -> Unit) {
     var cEra = true
-    collectLatest { ce ->
+    distinctUntilChanged().collectLatest { ce ->
         delay(STABILE)
         if (ce && !cEra) fai()
         cEra = ce
