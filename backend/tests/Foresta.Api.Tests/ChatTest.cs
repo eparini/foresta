@@ -741,7 +741,8 @@ public class ChatTest
         await Documento(scena, "Bolletta luce novembre", Bolletta);
         var conversazione = await Apri(scena.Anna);
         var chiave = Persona.NuovaChiave();
-        await Spesi(490_000);
+        var tetto = new ImpostazioniElaborazione().TettoGiornalieroCentesimi * 10_000L;
+        await Spesi(tetto - 10_000);
         using (var rifiutata = await Invia(scena.Anna, conversazione, "Quando scade?", chiave))
         {
             Assert.Equal(HttpStatusCode.TooManyRequests, rifiutata.StatusCode);
@@ -758,7 +759,7 @@ public class ChatTest
         Assert.Equal("fine", (await Chiedi(scena.Anna, conversazione, "Quando scade?", chiave))[^1].Nome);
 
         // Un'altra persona del nucleo spende mentre si prepara la risposta.
-        scena.Ambiente.Chat.Durante = (_, _) => Spesi(520_000);
+        scena.Ambiente.Chat.Durante = (_, _) => Spesi(tetto + 20_000);
         var pagate = scena.Ambiente.Chat.Chiamate;
         var ultima = Persona.NuovaChiave();
         var eventi = await Chiedi(scena.Anna, conversazione, "E la bolletta della luce?", ultima);

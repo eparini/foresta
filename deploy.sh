@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source infra/comuni.sh
 
 readonly MODELLO_CHAT=gpt-5-mini VERSIONE_CHAT=2025-08-07 CAPACITA_CHAT=100
-readonly MODELLO_VETTORI=text-embedding-3-small VERSIONE_VETTORI=1 CAPACITA_VETTORI=100
+readonly MODELLO_VETTORI=text-embedding-3-large VERSIONE_VETTORI=1 CAPACITA_VETTORI=100
 readonly PAUSA=${FORESTA_PAUSA:-15} # Secondi tra un tentativo e l'altro.
 readonly PROGRAMMI=(api worker job)
 job_da_guardare=no

@@ -26,6 +26,9 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
     /// <summary>[A] Un valore assurdo non deve far scadere il tempo dell'elaborazione con il file già pagato.</summary>
     private static readonly TimeSpan AttesaMassima = TimeSpan.FromSeconds(30);
 
+    /// <summary>[A] La cancellazione non deve far aspettare il documento.</summary>
+    private static readonly TimeSpan TempoCancellazione = TimeSpan.FromSeconds(5);
+
     internal TimeProvider Orologio { get; init; } = TimeProvider.System;
 
     public long Stima(int pagine) => ((pagine * prezzoMillePagine) + 999) / 1000;
@@ -49,7 +52,17 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
             throw ClientAzure.Errore(accettata);
         }
 
-        var esito = await Attendi(new Uri(operazione.First()), ClientAzure.Attesa(accettata), annulla);
+        var analisi = new Uri(operazione.First());
+        Operazione esito;
+        try
+        {
+            esito = await Attendi(analisi, ClientAzure.Attesa(accettata), annulla);
+        }
+        finally
+        {
+            await Cancella(analisi);
+        }
+
         if (esito is { Status: "succeeded", AnalyzeResult.Pages: { } lette })
         {
             return new TestoRiconosciuto(
@@ -101,6 +114,23 @@ public sealed class OcrDocumentIntelligence(ClientAzure client, IConversioneImma
             {
                 throw new ServizioNonDisponibile { Motivo = "risposta_illeggibile", ForsePagato = true };
             }
+        }
+    }
+
+    /// <summary>
+    /// Toglie subito dal servizio il file e il testo letto, che altrimenti ci restano 24 ore (SPEC 11). Se non riesce
+    /// il documento prosegue: li elimina il servizio alla scadenza. Vale anche a elaborazione annullata.
+    /// </summary>
+    private async Task Cancella(Uri analisi)
+    {
+        using var limite = new CancellationTokenSource(TempoCancellazione);
+        try
+        {
+            using var risposta = await client.Invia(HttpMethod.Delete, analisi, null, limite.Token);
+        }
+        catch (Exception e) when (e is ServizioNonDisponibile or OperationCanceledException or InvalidOperationException)
+        {
+            // Vedi sopra.
         }
     }
 
