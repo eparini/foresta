@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import app.foresta.contratto.apis.ContenutiApi.VarianteLeggiUrlFile
 import app.foresta.contratto.models.Categoria
 import app.foresta.contratto.models.Colore
+import app.foresta.contratto.models.NuovaNota
 import app.foresta.contratto.models.NuovoEvento
 import app.foresta.contratto.models.StatoAzione
 import app.foresta.contratto.models.StatoPagamento
+import app.foresta.contratto.models.TipoAzione
 import app.foresta.dati.Cambiamento
 import app.foresta.dati.Domanda
 import app.foresta.dati.ErroreForesta
@@ -371,6 +373,18 @@ class SenzaReteTest {
         home.lettore.davanti(false)
         inAereo()
         assertEquals(listOf("Cena"), letto(BriefingModello(banco.foresta).lettore)?.briefing?.agenda?.map { it.titolo })
+    }
+
+    @Test
+    fun `F-CHA-05 una nota scritta dalla chat si conta subito in Archivio`() {
+        fun note() = banco.foresta.lettura.value.dati?.conteggi?.note
+        assertEquals(0, note())
+        val nota = AzioneFinta(
+            backend.chat.scheda(TipoAzione.crea_nota, false).copy(nota = NuovaNota("Latte")),
+            esegui = { backend.contenuti.aggiungi("Latte", Categoria.nota).id }, annulla = {},
+        )
+        val _ = chiede(nota)
+        banco.finche("il conto") { note() == 1 }
     }
 
     @Test

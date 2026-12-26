@@ -245,6 +245,7 @@ class Conversazioni internal constructor(private val foresta: Foresta, private v
                 if (nuove.any { it.tipo != TipoAzione.modifica_lista }) {
                     foresta.voci.forseCambiate(mio, inRisposta = true)
                     foresta.contenuti.forseCambiati(mio, inRisposta = true)
+                    foresta.rileggiDopo(mio, conConteggi = true) // Una nota in più, in Archivio.
                 }
             }
         }
