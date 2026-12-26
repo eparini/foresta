@@ -40,12 +40,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -418,7 +416,6 @@ private fun VoceUsata(voce: VoceCitata, apri: (VoceCitata) -> Unit) = Column {
     val evento = voce.tipo == TipoVoce.evento
     Riga(
         if (disponibile) voce.titolo.orEmpty() else stringResource(if (evento) R.string.chat_evento_sparito else R.string.chat_pagamento_sparito),
-        if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
         dettaglio = if (disponibile) dettaglio(voce, ::importo) else stringResource(R.string.chat_voce_sparita_testo),
         lettura = if (disponibile && voce.importoCentesimi != null) voce.titolo + ", " + dettaglio(voce, ::importoLetto) else null,
         premi = { apri(voce) }.takeIf { disponibile },
@@ -444,7 +441,6 @@ private fun Fonti(fonti: List<Fonte>, apri: (Fonte) -> Unit) {
             val disponibile = fonte.disponibile && fonte.titolo != null
             Riga(
                 if (disponibile) fonte.titolo.orEmpty() else stringResource(R.string.chat_fonte_sparita),
-                if (disponibile) Modifier.semantics { role = Role.Button } else Modifier,
                 dettaglio = if (disponibile) {
                     dettaglio(fonte, ::tempo)
                 } else {

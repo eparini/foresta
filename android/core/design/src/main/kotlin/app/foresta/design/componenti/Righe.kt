@@ -81,7 +81,7 @@ fun Riga(
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (premi == null) Modifier else Modifier.clickable(onClick = premi))
+            .then(if (premi == null) Modifier else Modifier.clickable(role = Role.Button, onClick = premi))
             .then(semantica)
             .heightIn(min = 64.dp)
             .padding(vertical = 8.dp),

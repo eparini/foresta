@@ -3,12 +3,8 @@ package app.foresta.famiglia.contenuti
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.foresta.contratto.models.Contenuto
 import app.foresta.contratto.models.Evento
@@ -110,7 +106,6 @@ fun ElementiCollegati(contenuto: Contenuto, famiglia: Famiglia, collegati: Azion
 @Composable
 private fun RigaEvento(evento: Evento, famiglia: Famiglia, apri: () -> Unit) = Riga(
     evento.titolo,
-    Modifier.semantics { role = Role.Button },
     dettaglio = giornoVicino(evento.prossima(LocalOggi.current()), LocalOggi.current()).replaceFirstChar(Char::uppercase),
     valore = evento.ora?.let(::oraDetta),
     premi = apri,
