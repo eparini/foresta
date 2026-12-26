@@ -720,6 +720,7 @@ Un job parte ogni ora e decide cosa fare in base all'ora di Roma, così l'ora le
 
 - **Raggruppamento:** il primo contenuto elaborato crea un gruppo e un messaggio in coda visibile dopo 2 minuti; quelli successivi si aggiungono al gruppo.
 - **Una sola volta:** ogni invio ha una chiave, per esempio `eventoId:data:anticipo:membroId`, registrata in `notifiche`.
+- **Riprove:** se Firebase non risponde si riprova dopo 1, 4, 15 e 60 minuti [A], o più tardi se lo chiede Firebase, poi si rinuncia. Le attese oltre 15 minuti le riprende il job orario (8.1). Fa eccezione un promemoria che il job rischierebbe di riprendere a giorno finito: aspetta in coda, a tratti di 15 minuti, per al massimo 75 minuti [A]. Un promemoria non si invia più quando il suo giorno è finito.
 - **Dispositivi** che Firebase dichiara non più registrati vengono eliminati. Uscire dalla sessione elimina il dispositivo.
 - **Contenuto del messaggio:** Firebase riceve solo il tipo e identificativi. Titoli, nomi e importi li legge l'app dal server; se non ci riesce mostra un testo generico.
 - **Briefing:** le voci sono scelte dal codice. La frase introduttiva è un testo fisso dell'app: il modello potrà scriverla solo se il committente vorrà pagarla [A].
