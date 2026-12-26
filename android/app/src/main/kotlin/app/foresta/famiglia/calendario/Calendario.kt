@@ -224,7 +224,7 @@ fun CalendarioContenuto(
                 PulsanteIcona(Icone.avanti, stringResource(R.string.mese_seguente), { fai.mese(scelte.mese.plusMonths(1)) }, fondo = Colori.carta)
             }
         },
-        avviso = { NonAggiornati(lettura, letto) },
+        avviso = { NonAggiornati(lettura, letto, sempre = inMese) }, // L'errore sta sotto il mese, che senza voci sembra vuoto.
     ) {
         blocco("vista") {
             Filtri(listOf(stringResource(R.string.vista_mese), stringResource(R.string.vista_agenda)), scelte.vista.ordinal, { fai.vista(Vista.entries[it]) })

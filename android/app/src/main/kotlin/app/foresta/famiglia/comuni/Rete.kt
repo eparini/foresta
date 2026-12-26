@@ -25,7 +25,8 @@ fun Context.rete(): Flow<Boolean> = callbackFlow {
         }
     }
     trySend(connesso()) // Senza rete l'ascolto non dice nulla.
-    // Alcuni telefoni rifiutano l'ascolto per un loro difetto. WorkManager intercetta le stesse due (`NetworkStateTracker`).
+    // Alcuni telefoni rifiutano l'ascolto per un loro difetto: `NetworkStateTracker.startTracking` di WorkManager
+    // intercetta queste due eccezioni. Anche chiedere se la rete c'è può fallire: ci pensa `connesso`.
     // Non vale chiudere l'app: chi mostra qualcosa riprova comunque a intervalli.
     try {
         reti.registerDefaultNetworkCallback(ascolto)

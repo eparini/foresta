@@ -189,13 +189,23 @@ fun NonAggiornati(errore: ErroreForesta?, lettiAlle: Instant?) {
 /**
  * Come sopra, per una schermata con dati suoi oltre a quelli della famiglia. Se i suoi non ci sono non si dice nulla:
  * al loro posto [DatiMancanti] dice già che cosa non va.
+ *
+ * @param sempre se [DatiMancanti] può restare fuori dallo schermo: allora vale [FamigliaNonAggiornata].
  */
 @Composable
-fun NonAggiornati(lettura: Lettura, letto: Letto<*>, alle: Instant? = letto.alle) = when {
-    letto.dati == null -> Unit
+fun NonAggiornati(lettura: Lettura, letto: Letto<*>, alle: Instant? = letto.alle, sempre: Boolean = false) = when {
+    letto.dati == null -> if (sempre) FamigliaNonAggiornata(lettura, letto.errore) else Unit
     letto.errore != null -> NonAggiornati(letto.errore, alle)
     else -> DatiNonAggiornati(lettura)
 }
+
+/**
+ * Quando della schermata si vede solo ciò che è della famiglia. Se la rete manca a [altro], quella mostrata è di prima
+ * anche se nessuno ha ancora provato a rileggerla.
+ */
+@Composable
+fun FamigliaNonAggiornata(lettura: Lettura, altro: ErroreForesta?) =
+    NonAggiornati(lettura.errore ?: altro as? ErroreForesta.ReteAssente, lettura.dati?.lettiAlle)
 
 /** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */
 @Composable

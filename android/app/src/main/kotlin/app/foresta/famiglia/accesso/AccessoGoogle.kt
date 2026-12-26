@@ -2,7 +2,6 @@ package app.foresta.famiglia.accesso
 
 import android.content.Context
 import android.content.MutableContextWrapper
-import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -17,6 +16,7 @@ import androidx.credentials.exceptions.NoCredentialException
 import app.foresta.dati.Foresta
 import app.foresta.dati.Turno
 import app.foresta.famiglia.BuildConfig
+import app.foresta.famiglia.caricamento.connesso
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -73,7 +73,7 @@ class CredentialManagerGoogle(private val applicazione: Context) : AccessoGoogle
             // Il messaggio può contenere l'email: non si registra.
             when {
                 e is GetCredentialCancellationException -> EsitoGoogle.NonCompletato
-                !connesso() -> EsitoGoogle.ReteAssente
+                !applicazione.connesso(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> EsitoGoogle.ReteAssente
                 e is NoCredentialException -> EsitoGoogle.NessunAccount
                 e is GetCredentialProviderConfigurationException -> EsitoGoogle.NonDisponibile
                 e is GetCredentialUnsupportedException -> EsitoGoogle.NonDisponibile
@@ -88,12 +88,6 @@ class CredentialManagerGoogle(private val applicazione: Context) : AccessoGoogle
         } catch (_: ClearCredentialException) {
             // Conta solo per la scelta dell'account al prossimo accesso.
         }
-    }
-
-    private fun connesso(): Boolean {
-        val reti = applicazione.getSystemService(ConnectivityManager::class.java)
-        return reti.getNetworkCapabilities(reti.activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
     private companion object {

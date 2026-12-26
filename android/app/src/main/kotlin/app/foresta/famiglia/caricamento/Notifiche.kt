@@ -204,10 +204,23 @@ class Notifiche(private val contesto: Context, private val caricamenti: Caricame
     }
 }
 
-/** Vero se la rete c'è e porta davvero fuori. */
-fun Context.connesso(): Boolean {
+/**
+ * Vero se la rete c'è e porta davvero fuori.
+ *
+ * Su alcuni telefoni chiederlo lancia `SecurityException`: allora non si sa, e vale vero. Così si prova, e a dire se la
+ * rete c'è è il server. Con falso la coda dei caricamenti si crederebbe sempre senza rete: un file che non passa non
+ * conterebbe mai come fallito e si riproverebbe per sempre.
+ */
+fun Context.connesso(): Boolean = connesso(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+/** Come sopra, ma può bastare una rete che ha solo [capacita]. */
+fun Context.connesso(capacita: Int): Boolean {
     val reti = getSystemService(ConnectivityManager::class.java)
-    return reti.getNetworkCapabilities(reti.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    return try {
+        reti.getNetworkCapabilities(reti.activeNetwork)?.hasCapability(capacita) == true
+    } catch (_: SecurityException) {
+        true
+    }
 }
 
 /** Finché la schermata è davanti l'avanzamento si vede lì, e la notifica non serve. */
