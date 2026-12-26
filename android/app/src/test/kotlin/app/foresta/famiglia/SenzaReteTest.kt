@@ -407,6 +407,21 @@ class SenzaReteTest {
     private fun passa(millis: Long) = shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofMillis(millis))
 
     @Test
+    fun `F-CHA-05 senza rete un'azione che non si riesce ad annullare lascia Home e Calendario come erano`() {
+        val azione = chiede(backend.chat.creaEvento(NuovoEvento("Cena", oggi)))
+        val home = BriefingModello(banco.foresta)
+        val calendario = calendario()
+        fun agenda(modello: BriefingModello) = letto(modello.lettore)?.briefing?.agenda?.map { it.titolo }
+        assertEquals(listOf("Cena") to listOf("Cena"), agenda(home) to titoli(calendario))
+        backend.aereo = true
+        assertTrue(prova { banco.foresta.conversazioni.annulla(banco.foresta.turno, azione) }.isFailure)
+        banco.gira()
+        assertEquals(listOf("Cena") to listOf("Cena"), agenda(home) to titoli(calendario))
+        banco.riapri()
+        assertEquals("anche a processo chiuso", listOf("Cena") to listOf("Cena"), agenda(BriefingModello(banco.foresta)) to titoli(calendario()))
+    }
+
+    @Test
     fun `F-HOM-04 un briefing riscritto durante la pulizia resta`() {
         val note = List(20) { backend.contenuti.aggiungi("Nota $it") }
         prova {

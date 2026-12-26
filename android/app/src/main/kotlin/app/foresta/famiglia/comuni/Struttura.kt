@@ -186,6 +186,17 @@ fun NonAggiornati(errore: ErroreForesta?, lettiAlle: Instant?) {
     RigaOffline(stringResource(testo, momento(lettiAlle)))
 }
 
+/**
+ * Come sopra, per una schermata con dati suoi oltre a quelli della famiglia. Se i suoi non ci sono non si dice nulla:
+ * al loro posto [DatiMancanti] dice già che cosa non va.
+ */
+@Composable
+fun NonAggiornati(lettura: Lettura, letto: Letto<*>, alle: Instant? = letto.alle) = when {
+    letto.dati == null -> Unit
+    letto.errore != null -> NonAggiornati(letto.errore, alle)
+    else -> DatiNonAggiornati(lettura)
+}
+
 /** Al posto dei dati, finché non ci sono: sagome, poi eventualmente l'errore. */
 @Composable
 fun DatiMancanti(lettura: Lettura, riprova: () -> Unit, righe: Int = 4) =

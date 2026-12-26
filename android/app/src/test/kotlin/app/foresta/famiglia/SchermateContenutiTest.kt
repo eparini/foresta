@@ -228,6 +228,7 @@ class SchermateContenutiTest(private val scala: Float) {
         azione: StatoAzione = fermo,
         invito: InvitoNotifiche? = null,
         decise: StatoProposte = StatoProposte(),
+        lettura: Lettura = this.lettura,
     ) = HomeContenuto(
         lettura, stato, risposto, azione, VersoHome({}, {}, {}, {}, {}, {}, nessuna, {}, {}, {}), { _, _ -> }, {}, natale, invito, decise,
     ) { ProposteContenuto(it, decise, fermo, null, { _, _ -> }, {}, {}, nessuna) }
@@ -284,6 +285,13 @@ class SchermateContenutiTest(private val scala: Float) {
         verifica { CasaCon(briefing(cambia = senzaVoci)) }
         compose.fotografa("H-Niente-$scala")
         c("Oggi non c’è niente da segnalare")
+    }
+
+    @Test
+    fun `F-HOM-04 senza rete e senza briefing un messaggio solo, anche se la famiglia è di prima`() {
+        verifica { CasaCon(Letto(errore = rete), lettura = lettura.copy(errore = rete)) }
+        c("Non riesco a leggere i dati")
+        nonC("Sei offline")
     }
 
     @Test

@@ -41,7 +41,6 @@ import app.foresta.design.componenti.StatoVuoto
 import app.foresta.famiglia.R
 import app.foresta.famiglia.comuni.Annunciato
 import app.foresta.famiglia.comuni.DatiMancanti
-import app.foresta.famiglia.comuni.DatiNonAggiornati
 import app.foresta.famiglia.comuni.FiltroPersoneAree
 import app.foresta.famiglia.comuni.Letto
 import app.foresta.famiglia.comuni.Lettore
@@ -225,7 +224,7 @@ fun CalendarioContenuto(
                 PulsanteIcona(Icone.avanti, stringResource(R.string.mese_seguente), { fai.mese(scelte.mese.plusMonths(1)) }, fondo = Colori.carta)
             }
         },
-        avviso = { if (letto.errore != null) NonAggiornati(letto.errore, letto.alle) else DatiNonAggiornati(lettura) },
+        avviso = { NonAggiornati(lettura, letto) },
     ) {
         blocco("vista") {
             Filtri(listOf(stringResource(R.string.vista_mese), stringResource(R.string.vista_agenda)), scelte.vista.ordinal, { fai.vista(Vista.entries[it]) })
