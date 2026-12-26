@@ -5,18 +5,25 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
  * Quando rileggere ciò che si vede: dopo un cambiamento, se è vecchio e, a intervalli crescenti,
  * mentre si aspetta il server. Solo finché la schermata è davanti.
+ *
+ * @param ritorni quando la rete torna: intanto può essere cambiato qualcosa, anche se nessuna lettura è fallita.
  */
-class Riletture(private val ambito: CoroutineScope, private val leggi: () -> Unit) {
+class Riletture(private val ambito: CoroutineScope, ritorni: Flow<Unit>, private val leggi: () -> Unit) {
     private var davanti = false
     private var daRileggere = true
     private var lette: Instant? = null
     private var attesa = ATTESA_MINIMA
     private var prossima: Job? = null
+
+    init {
+        ambito.launch { ritorni.collect { cambiato() } }
+    }
 
     /** @param aspetta come in [finita]. */
     fun davanti(davanti: Boolean, inCorso: Boolean, aspetta: Boolean) {

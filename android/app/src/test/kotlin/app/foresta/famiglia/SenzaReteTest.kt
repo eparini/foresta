@@ -58,6 +58,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 /** SPEC 5, "Offline": ciò che si è già letto resta visibile, anche a processo chiuso. */
 @RunWith(RobolectricTestRunner::class)
@@ -386,6 +387,24 @@ class SenzaReteTest {
         val _ = chiede(nota)
         banco.finche("il conto") { note() == 1 }
     }
+
+    @Test
+    fun `quando la rete torna si rilegge ciò che si guarda, anche se nessuna lettura era fallita`() {
+        val davanti = calendario()
+        val dietro = calendario()
+        listOf(davanti, dietro).forEach { assertEquals(emptyList<String>(), titoli(it)) }
+        dietro.voci.davanti(false)
+        voci.aggiungiEvento("Cena", oggi.plusDays(1))
+        val prima = banco.richieste("GET", "calendario")
+        banco.rete.value = false
+        passa(1_500)
+        banco.rete.value = true
+        passa(1_500)
+        banco.finche("il calendario nuovo") { davanti.voci.stato.value.dati?.map { it.titolo } == listOf("Cena") }
+        assertEquals("solo ciò che si guarda", prima + 1, banco.richieste("GET", "calendario"))
+    }
+
+    private fun passa(millis: Long) = shadowOf(RuntimeEnvironment.getApplication().mainLooper).idleFor(Duration.ofMillis(millis))
 
     @Test
     fun `F-HOM-04 un briefing riscritto durante la pulizia resta`() {

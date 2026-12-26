@@ -78,7 +78,7 @@ class EsportaModello(
     private val mio = foresta.turno
     private val chiave = ChiaveCreazione(salvato)
     private var lavoro: Job? = null
-    private val riletture = Riletture(viewModelScope, ::aggiorna)
+    private val riletture = Riletture(viewModelScope, foresta.ritorni, ::aggiorna)
 
     fun visibile(davanti: Boolean) = riletture.davanti(davanti, inCorso = lavoro?.isActive == true, aspetta = aspetta())
 

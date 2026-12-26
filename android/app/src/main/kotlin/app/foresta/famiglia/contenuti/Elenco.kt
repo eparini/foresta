@@ -82,7 +82,7 @@ class ElencoModello(
 
     /** L'unica lettura in corso: chi ne avvia un'altra la annulla, e il suo risultato non arriva più. */
     private var lavoro: Job? = null
-    private val riletture = Riletture(viewModelScope, ::aggiorna)
+    private val riletture = Riletture(viewModelScope, foresta.ritorni, ::aggiorna)
 
     init {
         viewModelScope.launch { foresta.contenuti.cambiamenti.collect(::applica) }

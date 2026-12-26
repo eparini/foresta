@@ -154,6 +154,34 @@ class ListeModelloTest {
     }
 
     @Test
+    fun `F-LIS-04 F-LIS-05 quando la rete torna la lista aperta si rilegge subito, e una volta sola`() {
+        apri()
+        banco.rete.value = false
+        backend.offline = true
+        passa(4_000)
+        banco.finche("errore") { stato.errore != null }
+        repeat(3) { // L'attesa arriva a mezzo minuto.
+            passa(30_000)
+            Thread.sleep(150)
+            banco.gira()
+        }
+        backend.liste.aggiungi(SPESA, lei, "Latte")
+        backend.offline = false
+        val prima = letture()
+        repeat(5) { // Va e viene.
+            banco.rete.value = true
+            passa(200)
+            banco.rete.value = false
+            passa(200)
+        }
+        assertEquals("finché non è stabile", prima, letture())
+        banco.rete.value = true
+        passa(1_000)
+        banco.finche("la voce di Sara") { viste == listOf("Latte") && stato.errore == null }
+        assertEquals(prima + 1, letture())
+    }
+
+    @Test
     fun `F-LIS-03 più voci di seguito partono subito, nell'ordine in cui sono scritte`() {
         apri()
         backend.offline = true
