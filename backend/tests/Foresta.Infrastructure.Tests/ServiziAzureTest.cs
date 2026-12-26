@@ -120,6 +120,32 @@ public sealed class ServiziAzureTest
         Assert.Single(servizio.Ricevute, r => r.Metodo == "DELETE");
     }
 
+    [Fact] // F-CAT-01: allo scadere del tempo l'identità può fallire con un errore suo, che non è un annullamento
+    public async Task Un_identita_che_fallisce_alla_scadenza_non_perde_il_testo_ne_nasconde_l_errore()
+    {
+        await Task.WhenAll(ConTesto(), ConErrore());
+
+        static async Task ConTesto()
+        {
+            using var servizio = new ServizioFinto(Accettata, Letta);
+            var identita = new IdentitaCheScade(buone: 2);
+            Assert.Equal(2, (await Con(servizio, identita)).Pagine.Count);
+            Assert.True(identita.Scaduta);
+        }
+
+        static async Task ConErrore()
+        {
+            using var servizio = new ServizioFinto(Accettata, new Risposta(200, "non è JSON"));
+            var identita = new IdentitaCheScade(buone: 2);
+            var errore = await Assert.ThrowsAsync<ServizioNonDisponibile>(() => Con(servizio, identita));
+            Assert.Equal(("risposta_illeggibile", true, true), (errore.Motivo, errore.ForsePagato, identita.Scaduta));
+        }
+
+        static Task<TestoRiconosciuto> Con(ServizioFinto servizio, TokenCredential identita) =>
+            new OcrDocumentIntelligence(new ClientAzure(servizio.Http, ServizioFinto.Indirizzo, identita), new Conversione(), 1) { Orologio = new OrologioSvelto() }
+                .Riconosci(FormatoFile.Pdf, new MemoryStream(File), [2, 5], Annulla);
+    }
+
     [Fact] // L'annullamento dell'elaborazione non deve annullare anche la cancellazione
     public async Task A_elaborazione_annullata_si_cancella_lo_stesso()
     {
@@ -261,6 +287,28 @@ public sealed class ServiziAzureTest
         {
             annullata.Cancel();
             return System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
+        }
+    }
+
+    /// <summary>Dopo le prime `buone` richieste aspetta fino alla scadenza, e fallisce con il proprio errore.</summary>
+    private sealed class IdentitaCheScade(int buone) : TokenCredential
+    {
+        private int richieste;
+
+        public bool Scaduta { get; private set; }
+
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public override async ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken)
+        {
+            if (++richieste > buone)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, TaskScheduler.Default);
+                Scaduta = true;
+                throw new AuthenticationFailedException("scaduta");
+            }
+
+            return new AccessToken("token-inventato", DateTimeOffset.MaxValue);
         }
     }
 
