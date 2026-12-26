@@ -160,6 +160,24 @@ class BriefingTest {
     }
 
     @Test
+    fun `F-HOM-04 quando la rete torna non si resta offline fino alla prossima riprova`() {
+        entra()
+        backend.offline = true
+        runBlocking { foresta.aggiorna() }
+        val radice = RadiceModello(foresta, Operazioni(foresta), GoogleFinto())
+        val prima = foresta.lettura.value.dati?.lettiAlle
+        try {
+            radice.davanti(true)
+            shadowOf(RuntimeEnvironment.getApplication().mainLooper).idle()
+            backend.offline = false
+            foresta.reteTornata()
+            finche("i dati di nuovo buoni, senza che passi il tempo") { foresta.lettura.value.run { errore == null && dati?.lettiAlle != prima } }
+        } finally {
+            radice.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `F-HOM-04 una risposta arrivata dopo l'uscita non si salva`() {
         entra()
         val lente = CountDownLatch(1)
