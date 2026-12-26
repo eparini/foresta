@@ -54,6 +54,7 @@ import java.net.URI
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -70,6 +71,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.ConnectionPool
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okio.Buffer
 
@@ -234,6 +236,7 @@ class BackendFinto : AutoCloseable {
     }
 
     private fun esito(request: RecordedRequest): MockResponse {
+        if (request.headers[AppFinta.INTESTAZIONE] in morte) return caduta
         if (offline || spento) {
             cadute++
             return caduta
@@ -270,23 +273,44 @@ class BackendFinto : AutoCloseable {
         server.close()
     }
 
+    /** L'app in vita su ogni telefono, cioè su ogni deposito. */
+    private val vive = IdentityHashMap<DepositoToken, AppFinta>()
+    private val morte = mutableSetOf<String>()
+
+    /**
+     * Un telefono ha un solo processo dell'app: quella nuova parte quando la vecchia è finita. Nelle prove i suoi
+     * lavori in sottofondo girano ancora, ma da qui non arrivano al server e non scrivono più i token: con un
+     * rinnovo in ritardo revocherebbero la sessione di quella nuova.
+     */
+    @Synchronized
+    private fun avviata(deposito: DepositoToken): AppFinta {
+        vive.remove(deposito)?.let {
+            it.muore()
+            morte += it.nome
+        }
+        return AppFinta("${vive.size + morte.size}", deposito).also { vive[deposito] = it }
+    }
+
     /**
      * L'app chiama l'indirizzo di sviluppo, l'unico ammesso in chiaro: qui le connessioni arrivano
-     * a questo server, senza toccare la configurazione di rete.
+     * a questo server, senza toccare la configurazione di rete. Con lo stesso [deposito] è un riavvio: vedi [avviata].
      */
-    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null, eliminati: File? = null) = Foresta(
-        "http://10.0.2.2:8080/v1/",
-        deposito,
-        client = OkHttpClient.Builder().socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
-        pausa = {
-            pause += it
-            durantePausa()
-        },
-        copia = copia,
-        modificheListe = modificheListe,
-        orologio = orologio,
-        eliminati = eliminati,
-    )
+    fun foresta(deposito: DepositoToken, copia: DepositoBozze? = null, orologio: Clock = Clock.systemUTC(), modificheListe: ArchivioListe? = null, eliminati: File? = null): Foresta {
+        val app = avviata(deposito)
+        return Foresta(
+            "http://10.0.2.2:8080/v1/",
+            app,
+            client = OkHttpClient.Builder().addInterceptor(app).socketFactory(Deviazione(server.port) { aereo }).connectionPool(ConnectionPool().also { pozzi += it }).build(),
+            pausa = {
+                pause += it
+                durantePausa()
+            },
+            copia = copia,
+            modificheListe = modificheListe,
+            orologio = orologio,
+            eliminati = eliminati,
+        )
+    }
 
     fun conFamiglia(vararg altri: Membro): BackendFinto {
         io = io.copy(membroId = ulid('E'), ruolo = Ruolo.amministratore, puoCreareFamiglia = false)
@@ -714,6 +738,33 @@ class CifraFinta : Cifra {
         controlla()
         if (dati[0] != chiave) throw AEADBadTagException()
         return gira(dati.copyOfRange(1, dati.size)).decodeToString()
+    }
+}
+
+/** Un processo dell'app: firma le sue richieste e, finito, non scrive più. */
+private class AppFinta(val nome: String, private val deposito: DepositoToken) : DepositoToken, Interceptor {
+    private var viva = true
+
+    @Synchronized
+    fun muore() {
+        viva = false
+    }
+
+    @Synchronized
+    private fun seViva(scrivi: () -> Unit) {
+        if (viva) scrivi()
+    }
+
+    override fun leggi() = deposito.leggi()
+    override fun scrivi(token: String) = seViva { deposito.scrivi(token) }
+    override fun leggiUtente() = deposito.leggiUtente()
+    override fun scriviUtente(utente: String?) = seViva { deposito.scriviUtente(utente) }
+    override fun cancella() = seViva { deposito.cancella() }
+    override fun eliminaChiave() = seViva { deposito.eliminaChiave() }
+    override fun intercept(chain: Interceptor.Chain) = chain.proceed(chain.request().newBuilder().header(INTESTAZIONE, nome).build())
+
+    companion object {
+        const val INTESTAZIONE = "App-Finta"
     }
 }
 
